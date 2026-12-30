@@ -1,0 +1,242 @@
+[redis]
+fetch https://api.upstash.com/v2/redis/databases
+header Authorization: Basic {base64:{set.email}:{secret:key}}
+header Content-Type: application/json
+failed 401 Upstash did not take the email and key
+failed * {refusal}
+each .
+  match {database_name}
+  row {database_name}
+  beside {region}
+  note {endpoint} · {state}
+  go details {database_id}
+  label View Details & Usage
+  go keys {database_id}
+  label Data Browser
+  open https://console.upstash.com/redis/{database_id}
+  label Open in Upstash
+  copy {endpoint}
+  label Copy Endpoint
+end
+row Create a Redis Database
+  ask create
+  label Create Database
+  question name Name
+  question region Primary Region
+  kind choice
+  start eu-central-1
+  choice us-east-1 N. Virginia, USA
+  choice us-west-1 N. California, USA
+  choice us-west-2 Oregon, USA
+  choice eu-central-1 Frankfurt, Germany
+  choice eu-west-1 Ireland
+  choice sa-east-1 Sao Paulo, Brazil
+  choice ap-southeast-1 Singapore
+  choice ap-southeast-2 Sydney, Australia
+
+[redis details]
+fetch https://api.upstash.com/v2/redis/database/{value}
+header Authorization: Basic {base64:{set.email}:{secret:key}}
+header Content-Type: application/json
+failed 401 Upstash did not take the email and key
+failed * {refusal}
+row Endpoint
+  beside {endpoint}
+  copy {endpoint}
+row Port
+  beside {port}
+row TLS
+  beside {tls|map:true=Enabled,*=Disabled}
+fetch https://api.upstash.com/v2/redis/stats/{value}
+header Authorization: Basic {base64:{set.email}:{secret:key}}
+header Content-Type: application/json
+failed 401 Upstash did not take the email and key
+failed * {refusal}
+row Commands this month
+  beside {total_monthly_requests|thousands}
+row Bandwidth
+  beside {total_monthly_bandwidth|size}
+row Storage
+  beside {current_storage|size}
+row Cost
+  beside ${total_monthly_billing}
+
+[redis keys]
+let id {value}
+fetch https://api.upstash.com/v2/redis/database/{id}
+header Authorization: Basic {base64:{set.email}:{secret:key}}
+header Content-Type: application/json
+failed 401 Upstash did not take the email and key
+failed * {refusal}
+let pass {password}
+let host {endpoint}
+fetch https://{host|raw}
+method POST
+header Authorization: Bearer {pass}
+header Content-Type: application/json
+body ["SCAN","0","COUNT","200"]
+failed * The database did not answer
+each result.1
+  match {.}
+  row {.}
+  go key {id} {.}
+  label Show Value
+  copy {.}
+  label Copy Key
+  ask drop {id} {.}
+  label Delete Key
+end
+row Create New Key
+  ask set {id}
+  label Create New Key
+  question name Key
+  question type Type
+  kind choice
+  start SET
+  choice SET STRING
+  choice RPUSH LIST
+  question data Value
+
+[redis key]
+let id {value|word:1}
+let key {value|after: }
+fetch https://api.upstash.com/v2/redis/database/{id}
+header Authorization: Basic {base64:{set.email}:{secret:key}}
+header Content-Type: application/json
+failed 401 Upstash did not take the email and key
+failed * {refusal}
+let pass {password}
+let host {endpoint}
+fetch https://{host|raw}
+method POST
+header Authorization: Bearer {pass}
+header Content-Type: application/json
+body ["TYPE","{key}"]
+failed * The database did not answer
+let type {result}
+let verb GET
+when type = list
+  set verb LRANGE
+end
+let tail
+when type = list
+  set tail ,"0","100"
+end
+fetch https://{host|raw}
+method POST
+header Authorization: Bearer {pass}
+header Content-Type: application/json
+body ["{verb}","{key}"{tail|raw}]
+failed * Only strings and lists can be shown
+page ## {key}
+page Type: {type}
+page ```\n{result|json}\n```
+copy {result}
+label Copy Value
+
+[do redis create]
+fetch https://api.upstash.com/v2/redis/database
+method POST
+header Authorization: Basic {base64:{set.email}:{secret:key}}
+header Content-Type: application/json
+failed 401 Upstash did not take the email and key
+failed * {refusal}
+body {"name":"{answer.name}","region":"global","primary_region":"{answer.region}","tls":true}
+say Database created
+
+[do redis set]
+let id {value}
+fetch https://api.upstash.com/v2/redis/database/{id}
+header Authorization: Basic {base64:{set.email}:{secret:key}}
+header Content-Type: application/json
+failed 401 Upstash did not take the email and key
+failed * {refusal}
+let pass {password}
+let host {endpoint}
+fetch https://{host|raw}
+method POST
+header Authorization: Bearer {pass}
+header Content-Type: application/json
+body ["{answer.type}","{answer.name}","{answer.data}"]
+failed * The database did not answer
+say Key created
+
+[do redis drop]
+let id {value|word:1}
+let key {value|after: }
+fetch https://api.upstash.com/v2/redis/database/{id}
+header Authorization: Basic {base64:{set.email}:{secret:key}}
+header Content-Type: application/json
+failed 401 Upstash did not take the email and key
+failed * {refusal}
+let pass {password}
+let host {endpoint}
+fetch https://{host|raw}
+method POST
+header Authorization: Bearer {pass}
+header Content-Type: application/json
+body ["DEL","{key}"]
+failed * The database did not answer
+say Key deleted
+
+[vector]
+fetch https://api.upstash.com/v2/vector/index
+header Authorization: Basic {base64:{set.email}:{secret:key}}
+header Content-Type: application/json
+failed 401 Upstash did not take the email and key
+failed * {refusal}
+each .
+  match {name}
+  row {name}
+  beside {region}
+  note {index_type} · {dimension_count} dimensions · {similarity_function} · {vector_count|thousands} vectors
+  open https://console.upstash.com/vector/{id}
+  label Open in Upstash
+  copy {endpoint}
+  label Copy Endpoint
+  ask delete {id}
+  label Delete Index
+end
+row Create Index
+  ask create
+  label Create Index
+  question name Name
+  question region Region
+  kind choice
+  start us-east-1
+  choice us-east-1 N. Virginia, USA
+  choice eu-west-1 Ireland
+  question type Type
+  kind choice
+  start DENSE
+  choice DENSE Dense
+  choice SPARSE Sparse
+  choice HYBRID Hybrid
+  question dims Dimensions
+  start 1536
+  about Not used by a sparse index
+  question metric Metric
+  kind choice
+  start COSINE
+  choice COSINE COSINE
+  choice EUCLIDEAN EUCLIDEAN
+  choice DOT_PRODUCT DOT_PRODUCT
+
+[do vector create]
+fetch https://api.upstash.com/v2/vector/index
+method POST
+header Authorization: Basic {base64:{set.email}:{secret:key}}
+header Content-Type: application/json
+failed 401 Upstash did not take the email and key
+failed * {refusal}
+body {"name":"{answer.name}","region":"{answer.region}","index_type":"{answer.type}","dimension_count":{answer.dims},"similarity_function":"{answer.metric}","type":"payg"}
+say Index created
+
+[do vector delete]
+fetch https://api.upstash.com/v2/vector/index/{value}
+method DELETE
+header Authorization: Basic {base64:{set.email}:{secret:key}}
+header Content-Type: application/json
+failed 401 Upstash did not take the email and key
+failed * {refusal}
+say Index deleted

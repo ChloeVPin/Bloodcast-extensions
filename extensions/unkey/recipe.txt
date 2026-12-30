@@ -1,0 +1,126 @@
+[keys]
+row Verify Key
+  note Asks for the key and says whether it is valid
+  ask verify
+  label Verify Key
+  question key Key
+  kind secret
+  about The key you want to verify
+
+[do keys verify]
+fetch https://api.unkey.com/v2/keys.verifyKey
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"key":"{answer.key}"}
+failed 401 Unkey did not take this root key
+failed * {refusal.error.detail, refusal.error.message}
+when data.valid
+  say Valid · {data.identity.externalId} · {data.credits} credits left
+else
+  say Not valid: {data.code}
+end
+
+[dashboard]
+kept apis
+each lines
+  match {2} {1}
+  row {2}
+  beside {1}
+  go list {1}
+  label List Keys
+  copy {1}
+  label Copy API ID To Clipboard
+  open https://app.unkey.com/apis/{1}
+  label Open in Unkey
+  ask remove {1}
+  label Remove API
+end
+row Add API
+  ask add
+  label Add API
+  question id API ID
+  about Such as api_1234
+
+[do dashboard add]
+fetch https://api.unkey.com/v2/apis.getApi
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"apiId":"{answer.id}"}
+failed 401 Unkey did not take this root key
+failed * {refusal.error.detail, refusal.error.message}
+keep apis {data.id}\t{data.name}
+say API added
+
+[do dashboard remove]
+forget apis {value}
+say Removed
+
+[dashboard list]
+let api {value}
+fetch https://api.unkey.com/v2/apis.listKeys
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"apiId":"{value}","limit":100}
+failed 401 Unkey did not take this root key
+failed * {refusal.error.detail, refusal.error.message}
+each data
+  match {name} {start} {identity.externalId}
+  row {name|or:{keyId}}
+  beside {enabled|map:true=Enabled,*=Disabled}
+  note {start} · {identity.externalId} · {createdAt|over:1000|date}
+  copy {keyId}
+  label Copy ID to Clipboard
+  ask update {keyId}
+  label Update Key
+  question name Name
+  question on Enabled
+  kind choice
+  start true
+  choice true Yes
+  choice false No
+  ask delete {keyId}
+  label Delete Key
+  open https://app.unkey.com/apis/{api}/keys/{keyId}
+  label Open in Unkey
+end
+row Create New Key
+  ask create {api}
+  label Create New Key
+  question name Name
+  question prefix Prefix
+  start sk
+  question owner External ID
+  start me
+
+[do dashboard create]
+fetch https://api.unkey.com/v2/keys.createKey
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"apiId":"{value}","name":"{answer.name}","prefix":"{answer.prefix}","externalId":"{answer.owner}"}
+failed 401 Unkey did not take this root key
+failed * {refusal.error.detail, refusal.error.message}
+copy {data.key}
+
+[do dashboard update]
+fetch https://api.unkey.com/v2/keys.updateKey
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"keyId":"{value}","name":"{answer.name}","enabled":{answer.on}}
+failed 401 Unkey did not take this root key
+failed * {refusal.error.detail, refusal.error.message}
+say Key updated
+
+[do dashboard delete]
+fetch https://api.unkey.com/v2/keys.deleteKey
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"keyId":"{value}"}
+failed 401 Unkey did not take this root key
+failed * {refusal.error.detail, refusal.error.message}
+say Key deleted

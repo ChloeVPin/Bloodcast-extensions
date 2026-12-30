@@ -1,0 +1,170 @@
+namespace jsoneditor
+
+priv const SAMPLE: str = "{\"name\":\"Bloodcast\",\"tags\":[\"fast\"],\"owner\":{\"login\":\"mia\",\"id\":42,\"verified\":true,\"site\":null},\"releases\":[{\"version\":\"1.0.0\",\"downloads\":1200},{\"version\":\"1.1.0\",\"downloads\":3500.5,\"beta\":true}],\"nothing\":[]}"
+
+test "JSON is read and written back as it was" {
+    let got = try parse_json("{\"a\":1,\"b\":[true,null,\"Größe 🚀\"],\"c\":{\"d\":-2.5}}")
+    let .Ok(maybe) = got else { assert false; return }
+    let .Some(v) = maybe else { assert false; return }
+    assert encode(v) == "{\"a\":1,\"b\":[true,null,\"Größe 🚀\"],\"c\":{\"d\":-2.5}}"
+    assert encode(Value.Null) == "null" && encode(Value.Bool(false)) == "false" && encode(Value.Number("1e3")) == "1e3"
+    for bad in ["", "nope", "{", "[1,]", "{\"a\":}", "1 2"] {
+        let r = try parse_json(bad)
+        assert r is .Ok(maybe2) && maybe2 is .None
+    }
+    // An escaped key is read as the key it stands for.
+    let esc = try parse_json("{\"a\\u0062\":1}")
+    let .Ok(m) = esc else { assert false; return }
+    assert m is .Some(obj) && encode(obj) == "{\"ab\":1}"
+}
+
+test "a path picks what it leads to" {
+    let got = try parse_json(SAMPLE)
+    let .Ok(whole) = got else { assert false; return }
+    let .Some(v) = whole else { assert false; return }
+    let .Some(s1) = steps_of(".owner.login") else { assert false; return }
+    let .Some(p1) = pick(v.clone(), s1) else { assert false; return }
+    assert encode(p1) == "\"mia\""
+    let .Some(s2) = steps_of(".releases[1].version") else { assert false; return }
+    let .Some(p2) = pick(v.clone(), s2) else { assert false; return }
+    assert encode(p2) == "\"1.1.0\""
+    let .Some(s3) = steps_of(".releases[*].version") else { assert false; return }
+    let .Some(p3) = pick(v.clone(), s3) else { assert false; return }
+    assert encode(p3) == "[\"1.0.0\",\"1.1.0\"]"
+    let .Some(s4) = steps_of("tags[0]") else { assert false; return }
+    let .Some(p4) = pick(v.clone(), s4) else { assert false; return }
+    assert encode(p4) == "\"fast\""
+    // A path that leads nowhere, or cannot be read.
+    let .Some(s5) = steps_of(".owner.nope") else { assert false; return }
+    assert pick(v.clone(), s5) is .None
+    let .Some(s6) = steps_of(".tags[5]") else { assert false; return }
+    assert pick(v.clone(), s6) is .None
+    let .Some(s7) = steps_of("") else { assert false; return }
+    assert pick(v.clone(), s7) is .Some(_)
+    for bad in [".releases[", ".releases[x]", ".releases[-1]", "a..b", ".a.", "[1"] { assert steps_of(bad) is .None }
+}
+
+test "YAML is written as a person reads it" {
+    let got = try parse_json(SAMPLE)
+    let .Ok(whole) = got else { assert false; return }
+    let .Some(v) = whole else { assert false; return }
+    let text = yaml(v)
+    assert text == "name: Bloodcast\ntags:\n  - fast\nowner:\n  login: mia\n  id: 42\n  verified: true\n  site: null\nreleases:\n  - version: \"1.0.0\"\n    downloads: 1200\n  - version: \"1.1.0\"\n    downloads: 3500.5\n    beta: true\nnothing: []"
+    // Words that YAML would read as something else are quoted, and nested lists keep their steps.
+    assert yaml(Value.Str("true".clone())) == "\"true\"" && yaml(Value.Str("yes".clone())) == "\"yes\"" && yaml(Value.Str("a: b".clone())) == "\"a: b\"" && yaml(Value.Str("Größe".clone())) == "\"Größe\""
+    assert yaml(Value.Str("a plain line".clone())) == "a plain line"
+    assert yaml(Value.List([Value.List([Value.Number("1"), Value.Number("2")]), Value.List([Value.Number("3")])])) == "- - 1\n  - 2\n- - 3"
+    assert yaml(Value.Object([])) == "{}" && yaml(Value.List([])) == "[]"
+    assert yaml(Value.Object([("a b".clone(), Value.Null), ("ok".clone(), Value.Bool(true))])) == "a b: null\nok: true"
+}
+
+test "TypeScript interfaces are made from the value" {
+    let got = try parse_json(SAMPLE)
+    let .Ok(whole) = got else { assert false; return }
+    let .Some(v) = whole else { assert false; return }
+    let (text, count) = typescript(v, "Root")
+    assert count == 3u64
+    assert text == "interface Root {\n  name: string\n  tags: string[]\n  owner: Owner\n  releases: Release[]\n  nothing: unknown[]\n}\n\ninterface Owner {\n  login: string\n  id: number\n  verified: boolean\n  site: null\n}\n\ninterface Release {\n  version: string\n  downloads: number\n  beta: boolean\n}"
+    // A field that is a string in one item and a number in another is both, and a list of mixed items is a union.
+    let mixed = try parse_json("{\"items\":[{\"v\":\"a\"},{\"v\":2}],\"weird\":[1,\"x\"],\"bad-key\":1}")
+    let .Ok(m) = mixed else { assert false; return }
+    let .Some(mv) = m else { assert false; return }
+    let (t2, c2) = typescript(mv, "Root")
+    assert c2 == 2u64 && t2.contains("  v: string | number\n") && t2.contains("  weird: (number | string)[]\n") && t2.contains("  \"bad-key\": number\n")
+    let list = try parse_json("[{\"a\":1},{\"b\":2}]")
+    let .Ok(l) = list else { assert false; return }
+    let .Some(lv) = l else { assert false; return }
+    let (t3, c3) = golang(lv, "Root")
+    assert c3 == 1u64 && t3.contains("type Root []Item\n\ntype Item struct {")
+}
+
+test "Go structs are made from the value" {
+    let got = try parse_json(SAMPLE)
+    let .Ok(whole) = got else { assert false; return }
+    let .Some(v) = whole else { assert false; return }
+    let (text, count) = golang(v, "Root")
+    assert count == 3u64
+    assert text == "type Root struct {\n\tName     string        `json:\"name\"`\n\tTags     []string      `json:\"tags\"`\n\tOwner    Owner         `json:\"owner\"`\n\tReleases []Release     `json:\"releases\"`\n\tNothing  []interface{} `json:\"nothing\"`\n}\n\ntype Owner struct {\n\tLogin    string      `json:\"login\"`\n\tID       int         `json:\"id\"`\n\tVerified bool        `json:\"verified\"`\n\tSite     interface{} `json:\"site\"`\n}\n\ntype Release struct {\n\tVersion   string  `json:\"version\"`\n\tDownloads float64 `json:\"downloads\"`\n\tBeta      bool    `json:\"beta\"`\n}"
+    assert go_field("user_id") == "UserID" && go_field("api_url") == "APIURL" && go_field("firstName") == "FirstName" && go_field("2fa") == "N2fa" && go_field("") == "Field"
+}
+
+test "the rows are the formats, and the clipboard or what is typed is the JSON" {
+    provide { std.sys.MemFs } {
+        let got = rows_for(kit.Ask { facts: [("clipboard", SAMPLE)] }).text
+        assert got.starts_with("section Result\nrow Formatted JSON\nnote 329 bytes\ncopy ")
+        assert got.contains("\nrow Minified JSON\nnote 210 bytes\n")
+        assert got.contains("\nrow YAML\nnote ")
+        assert got.contains("\nrow TypeScript\nnote 3 interfaces\n")
+        assert got.contains("\nrow Go\nnote 3 structs\n")
+        assert got.contains("label Copy Escaped\n")
+        // The selection wins when both are JSON.
+        let both = rows_for(kit.Ask { facts: [("clipboard", "{\"c\":2}"), ("selection", "{\"s\":1}")] }).text
+        assert both.contains("copy {\\n  \"s\": 1\\n}") && !both.contains("\"c\"")
+        // A path narrows it, and JSON typed in the field is the JSON itself.
+        let login = rows_for(kit.Ask { typed: ".owner.login", facts: [("clipboard", SAMPLE)] }).text
+        assert login.starts_with("section Value\nrow mia\nbeside Text\nnote 3 bytes\ncopy mia\npaste mia\nsection Result\n")
+        assert rows_for(kit.Ask { typed: ".owner.id", facts: [("clipboard", SAMPLE)] }).text.starts_with("section Value\nrow 42\nbeside Number\nnote 2 bytes\ncopy 42\npaste 42\n")
+        assert rows_for(kit.Ask { typed: "{\"a\":[1,2]}" }).text.contains("copy {\\n  \"a\": [\\n    1,\\n    2\\n  ]\\n}")
+        // Nothing to work with says what to do.
+        assert rows_for(kit.Ask {}).text.starts_with("section Text\nrow Type Your Own JSON\n")
+        assert rows_for(kit.Ask { facts: [("clipboard", "hello")] }).text.starts_with("row Line 1 has hello, which is no value\n")
+        assert rows_for(kit.Ask { typed: ".nope", facts: [("clipboard", SAMPLE)] }).text == "nothing Nothing is at that path\n"
+        assert rows_for(kit.Ask { typed: ".releases[", facts: [("clipboard", SAMPLE)] }).text == "nothing Type a path such as .data.items[0] or .items[*].name\n"
+    }
+}
+
+priv fn mended(t: str) -> str { match read(t) { .Err(why) => why.clone(), .Ok(x) => "${encode(x.value.clone())}${if x.mended.len() > 0u64 { " without ${std.text.join(x.mended, ", ")}" } else { "" }}" } }
+
+test "JSON as people write it is put right" {
+    for (t, out) in [
+        ("{\"a\":1}", "{\"a\":1}"), ("{a: 1, 'b': 'it\\'s \"x\"',}", "{\"a\":1,\"b\":\"it's \\\"x\\\"\"} without Keys Without Quotes, Single Quotes, Commas at the End"), ("[1, // one\n 2 /* two */]", "[1,2] without Notes")
+        ("{'a': None, 'b': True}", "{\"a\":null,\"b\":true} without Single Quotes, Words of Python"), ("[.5, +1, 0x1F, 1_000]", "[0.5,1,31,1000]"), ("{\"a\":1}\n{\"a\":2}", "[{\"a\":1},{\"a\":2}]"), ("const x = {\"ü\": [ ]};", "{\"ü\":[]} without the Name in Front")
+        ("\"{\\\"a\\\":1}\"", "{\"a\":1} without the Quotes around It"), ("\"just a text\"", "\"just a text\""), ("[\"a\nb\"]", "[\"a\\nb\"]")
+    ] { assert mended(t) == out }
+}
+
+test "what is wrong with JSON is said with its line" {
+    for (t, why) in [("hello", "Line 1 has hello, which is no value"), ("{\"a\":1", "Line 1 opens a { that is never closed"), ("{\n\"a\" 1}", "Line 2 lacks a colon behind a"), ("[1\n2]", "Line 2 lacks a comma in front of 2]"), ("[\"a]", "Line 1 begins a text that never ends"), ("{\"a\":}", "Line 1 has } where a value belongs"), ("{} x", "Line 1 has more behind the end"), ("", "Nothing is there"), ("ü", "Line 1 has ü, which is no value")] { assert mended(t) == why }
+    assert read("[".repeat(5000)) is .Err(_)
+}
+
+test "it is laid out as the settings say" {
+    let v = Value.Object([("a", Value.List([Value.Number("1"), Value.Number("2")])), ("b", Value.List([])), ("c", Value.Object([]))])
+    assert pretty(v, Style {}) == "{\n  \"a\": [\n    1,\n    2\n  ],\n  \"b\": [],\n  \"c\": {}\n}"
+    assert pretty(v, Style { unit: "\t", short: true }) == "{\n\t\"a\": [1, 2],\n\t\"b\": [],\n\t\"c\": {}\n}"
+    assert json_lines(Value.List([Value.Null, Value.List([])])) is .Some(t) && t == "null\n[]" && json_lines(Value.Null) is .None
+}
+
+test "a path leads back to what it was made for" {
+    let v = Value.Object([("a.b", Value.Str("{\"x\":[7]}"))])
+    let path = "${below("", "a.b")}[json]${below("", "x")}[0]"
+    assert path == "[\"a.b\"][json].x[0]" && steps_of(path) is .Some(s) && pick(v.clone(), s) is .Some(n) && encode(n) == "7"
+    assert encode(opened(v, 0)) == "{\"a.b\":{\"x\":[7]}}"
+}
+
+test "each level leads to the next, and the search finds what is below" {
+    provide { std.sys.MemFs } {
+        let facts: Vec<(str, str)> = [("clipboard", "{\"user\":{\"name\":\"Zoë\",\"tags\":[1,2]},\"raw\":\"{\\\"id\\\":5}\",\"ok\":true}")]
+        let top = rows_for(kit.Ask { command: "browse", facts: facts.clone() }).text
+        assert top.starts_with("section Document\nrow user\nbeside name, tags\nnote 2 keys\nicon folder\ngo .user\n") && top.contains("note JSON inside\nicon folder\ngo .raw[json]\n") && top.contains("label Copy With the JSON in Texts Opened\n")
+        assert rows_for(kit.Ask { command: "browse", value: ".raw[json]", facts: facts.clone() }).text.starts_with("section .raw[json]\nrow id\nbeside 5\n")
+        assert rows_for(kit.Ask { command: "browse", typed: "zoë", facts: facts.clone() }).text.starts_with("section 1 Match\nrow name\nbeside .user.name\nnote Zoë\n")
+        assert rows_for(kit.Ask { command: "browse", facts: [("filter", "numbers"), facts[0u64].clone()] }).text.starts_with("section 2 Matches\nrow [0]\nbeside .user.tags[0]\nnote 1\n")
+        assert rows_for(kit.Ask { command: "browse", value: ".gone", facts: facts.clone() }).text == "nothing It is not there any more\n"
+    }
+}
+
+priv fn value_in(text: str) -> Value { let read = try parse_json(text); if read is .Ok(v) { v ?? Value.Null } else { Value.Null } }
+
+test "Swift" {
+    let (text, count) = swift(value_in("{\"user_id\":1,\"class\":\"a\",\"all\":[{\"a\":1.5,\"b\":null},{\"a\":2}],\"on\":true}"), "Root", false)
+    assert count == 2u64 && text == "struct Root: Codable {\n    let userId: Int\n    let `class`: String\n    let all: [All]\n    let on: Bool\n\n    enum CodingKeys: String, CodingKey {\n        case userId = \"user_id\"\n        case `class`\n        case all\n        case on\n    }\n}\n\nstruct All: Codable {\n    let a: Double\n    let b: JSONValue?\n}\n\n$SWIFT_VALUE"
+    let (list, _) = swift(value_in("[{\"a\":\"x\"},{\"b\":[1,\"y\"]}]"), "People", true)
+    assert list.starts_with("typealias People = [Item]\n\nfinal class Item: Codable {\n    let a: String?\n    let b: [JSONValue]?\n}")
+    assert small_name("URL") == "url" && small_name("first name") == "firstName" && small_name("2fa") == "n2fa" && small_name("ü") == "field"
+}
+
+test "Objective-C" {
+    let (text, count) = objective_c(value_in("{\"id\":1,\"description\":\"a\",\"tags\":[\"b\"],\"one\":{\"c\":null},\"n\":[1]}"), "Root", "AB")
+    assert count == 2u64 && text == "#import <Foundation/Foundation.h>\n\n@class ABRoot;\n@class ABOne;\n\nNS_ASSUME_NONNULL_BEGIN\n\n@interface ABRoot : NSObject\n@property (nonatomic, assign) NSInteger identifier; // id\n@property (nonatomic, copy) NSString *theDescription; // description\n@property (nonatomic, copy) NSArray<NSString *> *tags;\n@property (nonatomic, strong) ABOne *one;\n@property (nonatomic, copy) NSArray<NSNumber *> *n;\n@end\n\n@interface ABOne : NSObject\n@property (nonatomic, strong, nullable) id c;\n@end\n\nNS_ASSUME_NONNULL_END"
+}

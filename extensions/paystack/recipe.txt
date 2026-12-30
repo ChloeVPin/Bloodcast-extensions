@@ -1,0 +1,108 @@
+[search]
+let what {filter|or:transaction}
+fetch https://api.paystack.co/{what}?perPage=100
+header Authorization: Bearer {secret:key}
+when what = balance
+  each data
+    row {balance|over:100|decimal:2} {currency}
+    beside available
+    copy {balance|over:100}
+  end
+else
+  when what = customer
+    each data
+      row {first_name} {last_name}
+      beside {email}
+      note {createdAt|ago}
+      open https://dashboard.paystack.com/#/customers/{id}
+      copy {email}
+      label Copy Mail Address
+    end
+  else
+    when what = settlement
+      each data
+        row {total_amount|over:100|decimal:2} {currency}
+        note {status|capital} · {settlement_date, createdAt|date}
+        icon {status|map:success=dot #30a46c,failed=dot #e5484d,*=dot #f5a524}
+        open https://dashboard.paystack.com/#/payouts
+        copy {total_amount|over:100}
+        label Copy Amount
+      end
+    else
+      when what = plan
+        each data
+          row {name}
+          beside {plan_code}
+          note {amount|over:100|decimal:2} {currency} · {interval|capital}
+          open https://dashboard.paystack.com/#/plans
+          copy {plan_code}
+          label Copy Plan Code
+        end
+      else
+        when what = subscription
+          each data
+            row {customer.email}
+            beside {plan.name}
+            note {status|replace:-= |capital} · {amount|over:100|decimal:2} {plan.currency}
+            icon {status|map:active=dot #30a46c,cancelled=dot #e5484d,*=dot #f5a524}
+            open https://dashboard.paystack.com/#/subscriptions
+            copy {subscription_code}
+            label Copy Subscription Code
+          end
+        else
+          each data
+            row {customer.email}
+            beside {reference}
+            note {amount|over:100|decimal:2} {currency} · {paid_at, createdAt|ago}
+            icon {status|map:success=dot #30a46c,failed=dot #e5484d,*=dot #f5a524}
+            open https://dashboard.paystack.com/#/transactions/{id}
+            copy {reference}
+            label Copy Reference
+            when status = success
+              ask refund {reference}
+              label Refund
+            end
+          end
+        end
+      end
+    end
+  end
+end
+nothing Nothing there yet
+
+[link]
+when typed has @
+  row Payment link for {typed}
+  icon plus
+  do link {typed|trim}
+  label Make Link
+  question amount Amount
+  about Such as 2500
+  kind text
+  question currency Currency
+  kind choice
+  choice NGN Naira
+  choice GHS Cedi
+  choice ZAR Rand
+  choice KES Shilling
+  choice USD US Dollar
+else
+  nothing Type the mail address of who should pay
+end
+
+[do search refund]
+fetch https://api.paystack.co/refund
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"transaction":"{value}"}
+say {message|or:Refunded}
+
+[do link link]
+fetch https://api.paystack.co/transaction/initialize
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"email":"{value}","amount":{=answer.amount * 100},"currency":"{answer.currency}"}
+copy {data.authorization_url}
+say Link copied

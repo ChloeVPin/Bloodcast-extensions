@@ -1,0 +1,901 @@
+# The Resend API with an API key.
+
+[emails]
+when !set.key
+  nothing Add your Resend API key
+  settings
+else
+  fetch https://api.resend.com/emails?limit=100
+    header Authorization: Bearer {secret:key}
+    header Accept: application/json
+    failed 401 Resend does not take this API key
+    failed 403 {refusal.message}
+    failed 422 {refusal.message}
+    as e
+  nothing No emails sent yet
+  section Sent
+  each e.data
+    match {subject} {to|list:} {from} {last_event}
+    row {subject|or:(no subject)}
+    beside {to|list:}
+    note {last_event} · {created_at|ago}
+    icon M2 4H14V12H2ZM2 5L8 9L14 5
+    when last_event = delivered || last_event = opened || last_event = clicked
+      icon check #30a46c
+    end
+    when last_event = bounced || last_event = complained || last_event = failed
+      icon dot #e5484d
+    end
+    go email {id}
+    label Show Email
+    open https://resend.com/emails/{id}
+    label Open in Resend
+    when last_event = scheduled
+      do cancel {id}
+      label Cancel Scheduled Email
+      question sure Cancel this email?
+        kind choice
+        choice no No
+        choice yes Yes
+        start no
+    end
+    copy {to|list:}
+    label Copy Recipient
+    copy {id}
+    label Copy ID
+  end
+end
+
+[emails email]
+fetch https://api.resend.com/emails/{value}
+  header Authorization: Bearer {secret:key}
+  header Accept: application/json
+  failed 401 Resend does not take this API key
+  failed 403 {refusal.message}
+  failed 422 {refusal.message}
+  as m
+page # {m.subject|or:(no subject)}
+page - **From** {m.from}
+page - **To** {m.to|list:}
+when m.reply_to
+  page - **Reply To** {m.reply_to|list:}
+end
+when m.last_event
+  page - **State** {m.last_event}
+end
+page - **Date** {m.created_at|date}
+page
+page {m.text|or:{m.html|markdown}}
+copy {m.text|or:{m.html|plain}}
+label Copy Text
+copy {m.from}
+label Copy Sender
+open https://resend.com/emails/{value}
+label Open in Resend
+
+[do emails cancel]
+when answer.sure = yes
+  fetch https://api.resend.com/emails/{value}/cancel
+    method POST
+    header Authorization: Bearer {secret:key}
+    header Accept: application/json
+    failed 401 Resend does not take this API key
+    failed 403 {refusal.message}
+    failed 422 {refusal.message}
+    header Content-Type: application/json
+    as r
+  say Email canceled
+  then again
+else
+  say Kept it
+end
+
+[send]
+when !set.key
+  nothing Add your Resend API key
+  settings
+else
+  when !set.from
+    nothing Add your sender address in the settings
+    settings
+  else
+    nothing Type who the email goes to
+    when typed has @
+      section Send
+      row Write to {typed}
+      icon plus
+      note from {set.from}
+      do send {typed}
+      label Write and Send
+      question subject Subject
+      question text Message
+        kind long
+      question reply Reply To, or empty
+    end
+  end
+end
+
+[do send send]
+let sender {set.from}
+when set.name
+  let sender {set.name} <{set.from}>
+end
+let reply null
+when answer.reply
+  set reply "{answer.reply|replace:"=}"
+end
+fetch https://api.resend.com/emails
+  method POST
+  header Authorization: Bearer {secret:key}
+  header Accept: application/json
+  failed 401 Resend does not take this API key
+  failed 403 {refusal.message}
+  failed 422 {refusal.message}
+  header Content-Type: application/json
+  body {"from":"{sender}","to":"{value}","subject":"{answer.subject}","text":"{answer.text}","reply_to":{reply|raw}}
+  as r
+say Sent
+
+[received]
+when !set.key
+  nothing Add your Resend API key
+  settings
+else
+  fetch https://api.resend.com/emails/receiving?limit=100
+    header Authorization: Bearer {secret:key}
+    header Accept: application/json
+    failed 401 Resend does not take this API key
+    failed 403 {refusal.message}
+    failed 422 {refusal.message}
+    as e
+  nothing No emails received yet
+  section Received
+  each e.data
+    match {subject} {from} {to|list:}
+    row {subject|or:(no subject)}
+    beside {from}
+    note {created_at|ago}
+    icon M2 4H14V12H2ZM2 5L8 9L14 5
+    go email {id}
+    label Show Email
+    go files {id}
+    label Show Attachments
+    copy {from}
+    label Copy Sender
+    copy {id}
+    label Copy ID
+  end
+end
+
+[received email]
+fetch https://api.resend.com/emails/receiving/{value}
+  header Authorization: Bearer {secret:key}
+  header Accept: application/json
+  failed 401 Resend does not take this API key
+  failed 403 {refusal.message}
+  failed 422 {refusal.message}
+  as m
+page # {m.subject|or:(no subject)}
+page - **From** {m.from}
+page - **To** {m.to|list:}
+when m.reply_to
+  page - **Reply To** {m.reply_to|list:}
+end
+when m.last_event
+  page - **State** {m.last_event}
+end
+page - **Date** {m.created_at|date}
+page
+page {m.text|or:{m.html|markdown}}
+copy {m.text|or:{m.html|plain}}
+label Copy Text
+copy {m.from}
+label Copy Sender
+go files {value}
+label Show Attachments
+
+[received files]
+fetch https://api.resend.com/emails/receiving/{value}/attachments
+  header Authorization: Bearer {secret:key}
+  header Accept: application/json
+  failed 401 Resend does not take this API key
+  failed 403 {refusal.message}
+  failed 422 {refusal.message}
+  as a
+nothing No attachments
+section Attachments
+each a.data
+  match {filename}
+  row {filename}
+  note {size|size}
+  icon M4 2H10L13 5V14H4Z
+  open {download_url}
+  label Download
+  copy {download_url}
+  label Copy Download Link
+end
+
+[inboxes]
+when !set.key
+  nothing Add your Resend API key
+  settings
+else
+  fetch https://api.resend.com/inboxes
+    header Authorization: Bearer {secret:key}
+    header Accept: application/json
+    failed 401 Resend does not take this API key
+    failed 403 {refusal.message}
+    failed 422 {refusal.message}
+    as i
+  nothing No inboxes: create one in Resend
+  section Inboxes
+  each i.data
+    match {name} {email} {address}
+    row {name|or:{email|or:{address}}}
+    beside {email|or:{address}}
+    icon M2 9L4 3H12L14 9V13H2ZM2 9H6L7 11H9L10 9H14
+    go threads {id}
+    label Open Inbox
+    go archive {id}
+    label Show Archive
+    go trash {id}
+    label Show Trash
+    copy {email|or:{address}}
+    label Copy Email Address
+    copy {id}
+    label Copy Inbox ID
+    open https://resend.com/inboxes
+    label Open Inboxes in Resend
+  end
+end
+
+[inboxes threads]
+fetch https://api.resend.com/inboxes/{value}/threads?folder=inbox&limit=100
+  header Authorization: Bearer {secret:key}
+  header Accept: application/json
+  failed 401 Resend does not take this API key
+  failed 403 {refusal.message}
+  failed 422 {refusal.message}
+  as t
+nothing Nothing in Inbox
+section Inbox
+each t.data
+  match {subject} {from}
+  row {subject|or:(no subject)}
+  beside {from}
+  when read = false
+    icon dot #3b82f6
+    note unread
+  else
+    icon M2 4H14V12H2ZM2 5L8 9L14 5
+  end
+  go thread {value}~{id}
+  label Read Thread
+  when read = false
+    do markread {value}~{id}
+    label Mark as Read
+  else
+    do unread {value}~{id}
+    label Mark as Unread
+  end
+  do toarchive {value}~{id}
+  label Archive Thread
+  do totrash {value}~{id}
+  label Move to Trash
+  copy {id}
+  label Copy Thread ID
+end
+
+[inboxes archive]
+fetch https://api.resend.com/inboxes/{value}/threads?folder=archive&limit=100
+  header Authorization: Bearer {secret:key}
+  header Accept: application/json
+  failed 401 Resend does not take this API key
+  failed 403 {refusal.message}
+  failed 422 {refusal.message}
+  as t
+nothing Nothing in Archive
+section Archive
+each t.data
+  match {subject} {from}
+  row {subject|or:(no subject)}
+  beside {from}
+  when read = false
+    icon dot #3b82f6
+    note unread
+  else
+    icon M2 4H14V12H2ZM2 5L8 9L14 5
+  end
+  go thread {value}~{id}
+  label Read Thread
+  when read = false
+    do markread {value}~{id}
+    label Mark as Read
+  else
+    do unread {value}~{id}
+    label Mark as Unread
+  end
+  do toinbox {value}~{id}
+  label Move to Inbox
+  do totrash {value}~{id}
+  label Move to Trash
+  copy {id}
+  label Copy Thread ID
+end
+
+[inboxes trash]
+fetch https://api.resend.com/inboxes/{value}/threads?folder=trash&limit=100
+  header Authorization: Bearer {secret:key}
+  header Accept: application/json
+  failed 401 Resend does not take this API key
+  failed 403 {refusal.message}
+  failed 422 {refusal.message}
+  as t
+nothing Nothing in Trash
+section Trash
+each t.data
+  match {subject} {from}
+  row {subject|or:(no subject)}
+  beside {from}
+  when read = false
+    icon dot #3b82f6
+    note unread
+  else
+    icon M2 4H14V12H2ZM2 5L8 9L14 5
+  end
+  go thread {value}~{id}
+  label Read Thread
+  when read = false
+    do markread {value}~{id}
+    label Mark as Read
+  else
+    do unread {value}~{id}
+    label Mark as Unread
+  end
+  do toinbox {value}~{id}
+  label Move to Inbox
+  copy {id}
+  label Copy Thread ID
+end
+
+[inboxes thread]
+let box {value|before:~}
+let thread {value|after:~}
+fetch https://api.resend.com/inboxes/{box}/threads/{thread}/emails
+  header Authorization: Bearer {secret:key}
+  header Accept: application/json
+  failed 401 Resend does not take this API key
+  failed 403 {refusal.message}
+  failed 422 {refusal.message}
+  as t
+nothing No messages
+section Messages
+each t.data
+  match {from} {text}
+  row {from}
+  beside {text|line}
+  note {created_at|ago}
+  icon M2 3H14V11H8L4 14V11H2Z
+  large {text|or:{html|plain}}
+  label Read
+  do reply {box}~{thread}~{id}
+  label Reply
+  question text Reply to {from}
+    kind long
+  do replyall {box}~{thread}~{id}
+  label Reply All
+  question text Reply to everyone
+    kind long
+  copy {text|or:{html|plain}}
+  label Copy Text
+  copy {from}
+  label Copy Email Address
+end
+
+[do inboxes markread]
+let box {value|before:~}
+let thread {value|after:~}
+fetch https://api.resend.com/inboxes/{box}/threads/{thread}
+  method PATCH
+  header Authorization: Bearer {secret:key}
+  header Accept: application/json
+  failed 401 Resend does not take this API key
+  failed 403 {refusal.message}
+  failed 422 {refusal.message}
+  header Content-Type: application/json
+  body {"read":true}
+  as r
+say Marked as read
+then again
+
+[do inboxes unread]
+let box {value|before:~}
+let thread {value|after:~}
+fetch https://api.resend.com/inboxes/{box}/threads/{thread}
+  method PATCH
+  header Authorization: Bearer {secret:key}
+  header Accept: application/json
+  failed 401 Resend does not take this API key
+  failed 403 {refusal.message}
+  failed 422 {refusal.message}
+  header Content-Type: application/json
+  body {"read":false}
+  as r
+say Marked as unread
+then again
+
+[do inboxes toarchive]
+let box {value|before:~}
+let thread {value|after:~}
+fetch https://api.resend.com/inboxes/{box}/threads/{thread}
+  method PATCH
+  header Authorization: Bearer {secret:key}
+  header Accept: application/json
+  failed 401 Resend does not take this API key
+  failed 403 {refusal.message}
+  failed 422 {refusal.message}
+  header Content-Type: application/json
+  body {"folder":"archive"}
+  as r
+say Archived
+then again
+
+[do inboxes toinbox]
+let box {value|before:~}
+let thread {value|after:~}
+fetch https://api.resend.com/inboxes/{box}/threads/{thread}
+  method PATCH
+  header Authorization: Bearer {secret:key}
+  header Accept: application/json
+  failed 401 Resend does not take this API key
+  failed 403 {refusal.message}
+  failed 422 {refusal.message}
+  header Content-Type: application/json
+  body {"folder":"inbox"}
+  as r
+say Moved to the inbox
+then again
+
+[do inboxes totrash]
+let box {value|before:~}
+let thread {value|after:~}
+fetch https://api.resend.com/inboxes/{box}/threads/{thread}
+  method PATCH
+  header Authorization: Bearer {secret:key}
+  header Accept: application/json
+  failed 401 Resend does not take this API key
+  failed 403 {refusal.message}
+  failed 422 {refusal.message}
+  header Content-Type: application/json
+  body {"folder":"trash"}
+  as r
+say Moved to the trash
+then again
+
+[do inboxes reply]
+let box {value|before:~}
+let rest {value|after:~}
+let thread {rest|before:~}
+let email {rest|after:~}
+fetch https://api.resend.com/inboxes/{box}/threads/{thread}/emails/{email}/reply
+  method POST
+  header Authorization: Bearer {secret:key}
+  header Accept: application/json
+  failed 401 Resend does not take this API key
+  failed 403 {refusal.message}
+  failed 422 {refusal.message}
+  header Content-Type: application/json
+  body {"text":"{answer.text}"}
+  as r
+say Reply sent
+then again
+
+[do inboxes replyall]
+let box {value|before:~}
+let rest {value|after:~}
+let thread {rest|before:~}
+let email {rest|after:~}
+fetch https://api.resend.com/inboxes/{box}/threads/{thread}/emails/{email}/reply
+  method POST
+  header Authorization: Bearer {secret:key}
+  header Accept: application/json
+  failed 401 Resend does not take this API key
+  failed 403 {refusal.message}
+  failed 422 {refusal.message}
+  header Content-Type: application/json
+  body {"text":"{answer.text}","reply_all":true}
+  as r
+say Reply sent
+then again
+
+[contacts]
+when !set.key
+  nothing Add your Resend API key
+  settings
+else
+  fetch https://api.resend.com/segments
+    header Authorization: Bearer {secret:key}
+    header Accept: application/json
+    failed 401 Resend does not take this API key
+    failed 403 {refusal.message}
+    failed 422 {refusal.message}
+    as s
+  also https://api.resend.com/contacts?limit=100
+    header Authorization: Bearer {secret:key}
+    header Accept: application/json
+    failed 401 Resend does not take this API key
+    failed 403 {refusal.message}
+    failed 422 {refusal.message}
+    as c
+  nothing No contacts
+  section Contacts
+  each c.data
+    match {email} {first_name} {last_name}
+    row {email}
+    beside {first_name} {last_name}
+    when unsubscribed = true
+      icon dot #8b8d98
+      note unsubscribed · {created_at|ago}
+    else
+      icon M8 3A3 3 0 1 0 8 9A3 3 0 1 0 8 3ZM3 14A5 5 0 0 1 13 14
+      note {created_at|ago}
+    end
+    copy {email}
+    label Copy Email Address
+    do edit {id}
+    label Update Contact
+    question first First Name
+      start {first_name}
+    question last Last Name
+      start {last_name}
+    question unsubscribed Unsubscribed
+      kind choice
+      choice false No
+      choice true Yes
+      start {unsubscribed}
+    do remove {id}
+    label Delete Contact
+    question sure Delete {email} for good, from all segments?
+      kind choice
+      choice no No
+      choice yes Yes
+      start no
+    copy {id}
+    label Copy ID
+  end
+  section Segments
+  each s.data
+    match {name}
+    row {name}
+    icon M2 3H7L8 5H14V13H2Z
+    go segment {id}
+    label Show Contacts
+    do add {id}
+    label Add Contact
+    question email Email Address
+    question first First Name, or empty
+    question last Last Name, or empty
+    copy {id}
+    label Copy Segment ID
+  end
+end
+
+[contacts segment]
+fetch https://api.resend.com/contacts?segment_id={value}&limit=100
+  header Authorization: Bearer {secret:key}
+  header Accept: application/json
+  failed 401 Resend does not take this API key
+  failed 403 {refusal.message}
+  failed 422 {refusal.message}
+  as c
+nothing No contacts
+section Contacts
+each c.data
+  match {email} {first_name} {last_name}
+  row {email}
+  beside {first_name} {last_name}
+  when unsubscribed = true
+    icon dot #8b8d98
+    note unsubscribed · {created_at|ago}
+  else
+    icon M8 3A3 3 0 1 0 8 9A3 3 0 1 0 8 3ZM3 14A5 5 0 0 1 13 14
+    note {created_at|ago}
+  end
+  copy {email}
+  label Copy Email Address
+  do edit {id}
+  label Update Contact
+  question first First Name
+    start {first_name}
+  question last Last Name
+    start {last_name}
+  question unsubscribed Unsubscribed
+    kind choice
+    choice false No
+    choice true Yes
+    start {unsubscribed}
+  do leave {value}~{id}
+  label Remove from Segment
+  question sure Take this contact out of the segment?
+    kind choice
+    choice no No
+    choice yes Yes
+    start no
+  do remove {id}
+  label Delete Contact
+  question sure Delete {email} for good, from all segments?
+    kind choice
+    choice no No
+    choice yes Yes
+    start no
+  copy {id}
+  label Copy ID
+end
+
+[do contacts edit]
+fetch https://api.resend.com/contacts/{value}
+  method PATCH
+  header Authorization: Bearer {secret:key}
+  header Accept: application/json
+  failed 401 Resend does not take this API key
+  failed 403 {refusal.message}
+  failed 422 {refusal.message}
+  header Content-Type: application/json
+  body {"first_name":"{answer.first}","last_name":"{answer.last}","unsubscribed":{answer.unsubscribed|raw}}
+  as r
+say Contact saved
+then again
+
+[do contacts add]
+fetch https://api.resend.com/contacts
+  method POST
+  header Authorization: Bearer {secret:key}
+  header Accept: application/json
+  failed 401 Resend does not take this API key
+  failed 403 {refusal.message}
+  failed 422 {refusal.message}
+  header Content-Type: application/json
+  body {"email":"{answer.email}","first_name":"{answer.first}","last_name":"{answer.last}","segments":[{"id":"{value}"}]}
+  as r
+say Contact added
+then again
+
+[do contacts remove]
+when answer.sure = yes
+  fetch https://api.resend.com/contacts/{value}
+    method DELETE
+    header Authorization: Bearer {secret:key}
+    header Accept: application/json
+    failed 401 Resend does not take this API key
+    failed 403 {refusal.message}
+    failed 422 {refusal.message}
+    header Content-Type: application/json
+    as r
+  say Contact deleted
+  then again
+else
+  say Kept it
+end
+
+[do contacts leave]
+let seg {value|before:~}
+let who {value|after:~}
+when answer.sure = yes
+  fetch https://api.resend.com/contacts/{who}/segments/{seg}
+    method DELETE
+    header Authorization: Bearer {secret:key}
+    header Accept: application/json
+    failed 401 Resend does not take this API key
+    failed 403 {refusal.message}
+    failed 422 {refusal.message}
+    header Content-Type: application/json
+    as r
+  say Removed from the segment
+  then again
+else
+  say Kept it
+end
+
+[domains]
+when !set.key
+  nothing Add your Resend API key
+  settings
+else
+  fetch https://api.resend.com/domains
+    header Authorization: Bearer {secret:key}
+    header Accept: application/json
+    failed 401 Resend does not take this API key
+    failed 403 {refusal.message}
+    failed 422 {refusal.message}
+    as d
+  nothing No domains yet
+  when typed has .
+    section Add
+    row Add {typed}
+    icon plus
+    do add {typed}
+    label Add Domain
+    question region Region
+      kind choice
+      choice us-east-1 North Virginia
+      choice eu-west-1 Ireland
+      choice sa-east-1 São Paulo
+      choice ap-northeast-1 Tokyo
+  end
+  section Domains
+  each d.data
+    match {name} {status} {region}
+    row {name}
+    note {status|replace:_= } · {region}
+    icon dot #f5a524
+    when status = verified
+      icon check #30a46c
+    end
+    when status = failed
+      icon dot #e5484d
+    end
+    go records {id}
+    label Show DNS Records
+    do verify {id}
+    label Verify Domain
+    open https://resend.com/domains/{id}
+    label Open in Resend
+    copy {name}
+    label Copy Name
+    copy {id}
+    label Copy ID
+    do delete {id}
+    label Delete Domain
+    question sure Delete {name}?
+      kind choice
+      choice no No
+      choice yes Yes
+      start no
+  end
+end
+
+[domains records]
+fetch https://api.resend.com/domains/{value}
+  header Authorization: Bearer {secret:key}
+  header Accept: application/json
+  failed 401 Resend does not take this API key
+  failed 403 {refusal.message}
+  failed 422 {refusal.message}
+  as d
+nothing No records
+section DNS Records of {d.name}
+each d.records
+  match {record} {name} {type} {value}
+  row {.value}
+  beside {type} {name}
+  note {record} · {status|replace:_= }
+  icon dot #f5a524
+  when status = verified
+    icon check #30a46c
+  end
+  copy {.value}
+  label Copy Value
+  copy {name}
+  label Copy Name
+end
+
+[do domains add]
+fetch https://api.resend.com/domains
+  method POST
+  header Authorization: Bearer {secret:key}
+  header Accept: application/json
+  failed 401 Resend does not take this API key
+  failed 403 {refusal.message}
+  failed 422 {refusal.message}
+  header Content-Type: application/json
+  body {"name":"{value}","region":"{answer.region}"}
+  as r
+say Domain added: set its DNS records
+then again
+
+[do domains verify]
+fetch https://api.resend.com/domains/{value}/verify
+  method POST
+  header Authorization: Bearer {secret:key}
+  header Accept: application/json
+  failed 401 Resend does not take this API key
+  failed 403 {refusal.message}
+  failed 422 {refusal.message}
+  header Content-Type: application/json
+  as r
+say Verification started
+then again
+
+[do domains delete]
+when answer.sure = yes
+  fetch https://api.resend.com/domains/{value}
+    method DELETE
+    header Authorization: Bearer {secret:key}
+    header Accept: application/json
+    failed 401 Resend does not take this API key
+    failed 403 {refusal.message}
+    failed 422 {refusal.message}
+    header Content-Type: application/json
+    as r
+  say Domain deleted
+  then again
+else
+  say Kept it
+end
+
+[keys]
+when !set.key
+  nothing Add your Resend API key
+  settings
+else
+  fetch https://api.resend.com/api-keys
+    header Authorization: Bearer {secret:key}
+    header Accept: application/json
+    failed 401 Resend does not take this API key
+    failed 403 {refusal.message}
+    failed 422 {refusal.message}
+    as k
+  nothing No API keys
+  when typed
+    section Create
+    row Create a key called {typed}
+    icon plus
+    do create {typed}
+    label Create API Key
+    question permission Permission
+      kind choice
+      choice full_access Full access
+      choice sending_access Sending access
+  end
+  section API Keys
+  each k.data
+    match {name}
+    row {name}
+    note made {created_at|ago}
+    icon M10 2A4 4 0 1 0 10 10A4 4 0 1 0 10 2ZM7 9L2 14M4 12L6 14
+    copy {id}
+    label Copy ID
+    copy {name}
+    label Copy Name
+    open https://resend.com/api-keys
+    label Open in Resend
+    do delete {id}
+    label Delete API Key
+    question sure Delete the key {name}?
+      kind choice
+      choice no No
+      choice yes Yes
+      start no
+  end
+end
+
+[do keys create]
+fetch https://api.resend.com/api-keys
+  method POST
+  header Authorization: Bearer {secret:key}
+  header Accept: application/json
+  failed 401 Resend does not take this API key
+  failed 403 {refusal.message}
+  failed 422 {refusal.message}
+  header Content-Type: application/json
+  body {"name":"{value}","permission":"{answer.permission}"}
+  as r
+copy-secret {r.token}
+say Key created and copied: it is shown only now
+
+[do keys delete]
+when answer.sure = yes
+  fetch https://api.resend.com/api-keys/{value}
+    method DELETE
+    header Authorization: Bearer {secret:key}
+    header Accept: application/json
+    failed 401 Resend does not take this API key
+    failed 403 {refusal.message}
+    failed 422 {refusal.message}
+    header Content-Type: application/json
+    as r
+  say Key deleted
+  then again
+else
+  say Kept it
+end

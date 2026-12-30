@@ -1,0 +1,126 @@
+[add]
+when !typed
+  nothing Type what to remember, or an address to keep
+else
+  row Add Memory
+    note {typed}
+    do save - {typed}
+    label Add Memory
+  fetch https://api.supermemory.ai/v3/projects
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/json
+  failed 401 Invalid API key
+  failed * {refusal.message, refusal.error}
+  each projects
+    row Add to {name}
+    note {typed}
+    do save {containerTag} {typed}
+    label Add Memory
+  end
+end
+
+[do add save]
+let tag {value|word:1}
+let what {value|after: }
+let more
+when tag != -
+  set more ,"containerTag":"{tag}"
+end
+when what has http
+  set more {more},"url":"{what}"
+end
+fetch https://api.supermemory.ai/v3/documents
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+failed 401 Invalid API key
+failed * {refusal.message, refusal.error}
+body {"content":"{what}"{more|raw}}
+say Memory added
+
+[search]
+when !typed
+  nothing Type to search your memories
+else
+  let ask {typed}
+  let tags
+  when typed has #
+    let first {typed|word:1}
+    set tags ,"containerTags":["{first|after:#}"]
+    set ask {typed|after: }
+  end
+  fetch https://api.supermemory.ai/v3/search
+  method POST
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/json
+  failed 401 Invalid API key
+  failed * {refusal.message, refusal.error}
+  body {"q":"{ask}","limit":50{tags|raw}}
+  each results
+    row {title|or:Untitled Memory}
+    beside {score|times:100|decimal:0}%
+    note {chunks.0.content|line|or:{createdAt|date}}
+    go show {documentId}
+    label View Details
+    copy {chunks.0.content}
+    label Copy Content
+    open {metadata.url|raw}
+    label Open URL
+    ask remove {documentId}
+    label Remove Memory
+  end
+  nothing No memories found
+end
+
+[search show]
+fetch https://api.supermemory.ai/v3/documents/{value}
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+failed 401 Invalid API key
+failed * {refusal.message, refusal.error}
+page # {title|or:Untitled Memory}
+page {content}
+page
+page {createdAt|date}
+copy {content}
+label Copy Content
+open {url, metadata.url|raw}
+label Open URL
+
+[do search remove]
+fetch https://api.supermemory.ai/v3/documents/{value}
+method DELETE
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+failed 401 Invalid API key
+failed * {refusal.message, refusal.error}
+say Memory removed
+
+[projects]
+fetch https://api.supermemory.ai/v3/projects
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+failed 401 Invalid API key
+failed * {refusal.message, refusal.error}
+each projects
+  match {name} {description}
+  row {name}
+  beside #{containerTag}
+  note {description}
+  copy #{containerTag}
+  label Copy Tag to Search With
+end
+row Create Project
+  do create
+  label Create Project
+  question name Name
+
+[do projects create]
+fetch https://api.supermemory.ai/v3/projects
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+failed 401 Invalid API key
+failed * {refusal.message, refusal.error}
+body {"name":"{answer.name}"}
+say Project added

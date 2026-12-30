@@ -1,0 +1,112 @@
+[projects]
+fetch {set.site|site}/admin/projects
+header Authorization: {secret:token}
+header Content-Type: application/json
+failed 401 Unleash did not take this token
+failed 403 You are not allowed to do that
+failed * {refusal.details.0.message, refusal.message}
+each projects
+  match {name} {description}
+  row {name}
+  beside {featureCount|plural:flag}
+  note {description}
+  go flags {id}
+  label View Toggles
+  copy {id}
+end
+nothing No project is called that
+
+[projects flags]
+let project {value}
+fetch {set.site|site}/admin/projects/{value}/features
+header Authorization: {secret:token}
+header Content-Type: application/json
+failed 401 Unleash did not take this token
+failed 403 You are not allowed to do that
+failed * {refusal.details.0.message, refusal.message}
+let page {set.site|site|before:/api}
+each features
+  match {name} {type}
+  let state
+  each environments
+    set state {state} {name|capital} {enabled|map:true=on,*=off} ·
+  end
+  row {name}
+  beside #{type}
+  note {state} {createdAt|ago}
+  go toggle {project} {name}
+  label Toggle Feature
+  open {page|raw}/projects/{project}/features/{name}
+  label Go to Dashboard
+  copy {name}
+  label Copy Feature Name
+  ask archive {project} {name}
+  label Archive Feature
+end
+row Create New Feature
+  ask create {project}
+  label Create New Feature
+  question name Name
+  question kind Toggle Type
+  kind choice
+  start release
+  choice release Release
+  choice experiment Experiment
+  choice operational Operational
+  choice kill-switch Kill Switch
+  choice permission Permission
+  question about Description
+  start A feature flag
+nothing No feature is called that
+
+[projects toggle]
+let project {value|word:1}
+let feature {value|word:2}
+fetch {set.site|site}/admin/projects/{project}/features
+header Authorization: {secret:token}
+header Content-Type: application/json
+failed 401 Unleash did not take this token
+failed 403 You are not allowed to do that
+failed * {refusal.details.0.message, refusal.message}
+each features
+  when name = {feature}
+    each environments
+      row {enabled|map:true=Disable,*=Enable} in {name|capital}
+      beside {enabled|map:true=On,*=Off}
+      icon {enabled|map:true=check #30a46c,*=close #e5484d}
+      do set {project} {feature} {name} {enabled|map:true=off,*=on}
+      label {enabled|map:true=Disable,*=Enable}
+    end
+  end
+end
+
+[do projects set]
+fetch {set.site|site}/admin/projects/{value|word:1}/features/{value|word:2}/environments/{value|word:3}/{value|word:4}
+method POST
+header Authorization: {secret:token}
+header Content-Type: application/json
+failed 401 Unleash did not take this token
+failed 403 You are not allowed to do that
+failed * {refusal.details.0.message, refusal.message}
+say {value|word:2} is {value|word:4} in {value|word:3}
+
+[do projects create]
+fetch {set.site|site}/admin/projects/{value}/features
+method POST
+header Authorization: {secret:token}
+header Content-Type: application/json
+failed 401 Unleash did not take this token
+failed 403 You are not allowed to do that
+failed * {refusal.details.0.message, refusal.message}
+body {"name":"{answer.name}","type":"{answer.kind}","description":"{answer.about}"}
+say Feature created
+
+[do projects archive]
+fetch {set.site|site}/admin/projects/{value|word:1}/features/{value|word:2}
+method DELETE
+header Authorization: {secret:token}
+header Content-Type: application/json
+failed 401 Unleash did not take this token
+failed 403 You are not allowed to do that
+failed * {refusal.details.0.message, refusal.message}
+say Feature Archived

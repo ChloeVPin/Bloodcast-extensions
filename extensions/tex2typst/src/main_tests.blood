@@ -1,0 +1,40 @@
+namespace tex2typst
+
+priv fn go(t: str, back: bool) -> str { match try turned(t, back) { .Ok(x) => x, .Err(e) => e.why.clone() } }
+
+test "from TeX to Typst" {
+    let all: Vec<(str, str)> = [
+        (r"\frac{a}{b}", "frac(a, b)"), (r"\frac12", "frac(1, 2)"), (r"x^{2}", "x^2"), (r"x^12", "x^1 2"), (r"x_{ab}^{-1}", "x_(a b)^(- 1)"), (r"x_\alpha", "x_alpha"), ("f'(x)", "f' (x)"), ("f(x)", "f(x)"), (r"\sqrt{x} \sqrt[3]{y}", "sqrt(x) root(3, y)"),
+        (r"\sum_{i=1}^{n} i", "sum_(i = 1)^n i"), (r"\int_0^\infty e^{-x} \, \mathrm{d}x", "integral_0^infinity e^(- x) thin dif x"), (r"a \leq b \neq c \to d", "a <= b != c -> d"), (r"\mathbb{R}^n", "RR^n"), (r"\mathbf{v} \mathrm{max}", "upright(bold(v)) upright(\"max\")"), (r"\text{if } x", "\"if \" x"),
+        (r"\begin{pmatrix} a & b \\ c & d \end{pmatrix}", "mat(a, b; c, d)"), (r"\begin{bmatrix}1\\2\\\end{bmatrix}", "mat(delim: \"[\", 1; 2)"), (r"\begin{cases} x & \text{if } a, b \\ y \end{cases}", "cases(x & \"if \" a\\, b, y)"), (r"\begin{aligned} a &= b \\ &= c \end{aligned}", "a & = b \\\n& = c"),
+        (r"\left( \frac{1}{2} \right)", "(frac(1, 2))"), (r"\left| x \right|", "abs(x)"), (r"\left[ 0, 1 \right)", "lr(\\[ 0, 1 \\))"), (r"\left\langle a \right\rangle", "lr(chevron.l a chevron.r)"), (r"\hat{x} \vec{v} \overline{AB}", "hat(x) arrow(v) overline(A B)"), (r"90^\circ", "90 degree"), (r"a/b", "a \\/ b"), (r"\overbrace{a+b}^{n}", "overbrace(a + b, n)"),
+        (r"\operatorname{rank} A", "op(\"rank\") A"), (r"\underset{x}{\min}", "limits(min)_(x)"), (r"a \not= b \not\in c", "a != b in.not c"), (r"\frac{f(a, b)}{c, d}", "frac(f(a, b), c\\, d)"), (r"\{ x \mid y \}", "{x divides y}"), (r"3.14 x", "3.14 x"), (r"x % note", "x"), (r"\varepsilon \epsilon \phi \varphi", "epsilon epsilon.alt phi.alt phi"), (r"\xrightarrow{f}", "stretch(arrow.r)^(f)"),
+    ]
+    for (q, want) in all { let got = go(q, false); if got != want { assert "$q: $got" == want } }
+}
+
+test "from Typst to TeX" {
+    let all: Vec<(str, str)> = [
+        ("a/b", r"\frac{a}{b}"), ("(a + b)/2", r"\frac{a + b}{2}"), ("frac(1, x^2)", r"\frac{1}{x^2}"), ("x_(i j)^10", r"x_{i j}^{10}"), ("sum_(i = 1)^n i^2", r"\sum_{i = 1}^n i^2"), ("sqrt(x) root(3, y)", r"\sqrt{x} \sqrt[3]{y}"), ("a <= b -> c => d", r"a \leq b \to c \Rightarrow d"),
+        ("RR^n", r"\mathbb{R}^n"), ("integral_0^oo e^(-x) dif x", r"\int_0^{\infty} e^{- x} \mathrm{d} x"), ("mat(1, 2; 3, 4)", "\\begin{pmatrix}\n1 & 2 \\\\\n3 & 4\n\\end{pmatrix}"), ("mat(delim: \"[\", 1; 2)", "\\begin{bmatrix}\n1 \\\\\n2\n\\end{bmatrix}"), ("vec(a, b)", "\\begin{pmatrix}\na \\\\\nb\n\\end{pmatrix}"),
+        ("cases(x &\"if\" y, z)", "\\begin{cases}\nx & \\text{if} y \\\\\nz\n\\end{cases}"), ("a &= b \\\n &= c", "\\begin{aligned}\na & = b \\\\\n& = c\n\\end{aligned}"), ("sin(x)", r"\sin(x)"), ("f(x, y)", "f(x, y)"), ("abs(x)", r"\left|x\right|"), ("hat(x) + arrow(v)", r"\hat{x} + \vec{v}"), ("hat(A B)", r"\widehat{A B}"),
+        ("bold(x) upright(\"max\")", r"\boldsymbol{x} \mathrm{max}"), ("op(\"rank\") A", r"\operatorname{rank} A"), ("x in.not A", r"x \notin A"), ("epsilon.alt epsilon phi.alt", r"\epsilon \varepsilon \phi"), ("\"two words\"", r"\text{two words}"), ("f'(x)", "f'(x)"), ("a dot b", r"a \cdot b"), ("[0, 1)", "[0, 1)"), ("alpha beta", r"\alpha \beta"), ("overbrace(a + b, n)", r"\overbrace{a + b}^{n}"), ("lr(chevron.l a chevron.r)", r"\left\langle a\right\rangle"),
+    ]
+    for (q, want) in all { let got = go(q, true); if got != want { assert "$q: $got" == want } }
+}
+
+test "formulas in a text" {
+    assert go("Let $$x \\in A$$ and $$$$\\frac{1}{2}$$$$ be.", false) == "Let $$x in A$$ and $$ frac(1, 2) $$ be."
+    assert go("Let $$x in A$$ and $$ 1/2 $$ be.", true) == "Let $$x \\in A$$ and $$$$\\frac{1}{2}$$$$ be."
+    assert go("\\[ a \\]", false) == "$$ a $$" && go("$$a$$", false) == "$$a$$"
+}
+
+test "what can't be read" {
+    for (q, want) in [(r"\foo", "\\foo is not known here"), (r"\frac{a}", "Something is missing at the end"), ("{a", "A } is missing"), ("a}", "There is one “}” too many"), (r"\left( a", "A \\right is missing"), (r"\begin{pmatrix} a", "\\end{pmatrix} is missing"), ("", "Copy or select a formula of TeX first")] { let got = go(q, false); if got != want { assert "$q: $got" == want } }
+    for (q, want) in [("frac(a", "A ) is missing"), ("#let x = 1", "“#let x = 1” is code, which TeX can’t do"), ("\"a", "A \" is missing")] { let got = go(q, true); if got != want { assert "$q: $got" == want } }
+    for q in ["{".repeat(3000u64), "(".repeat(3000u64), "\\", "^", "_", "'", "x^", "$$", "$$$$", "\\left", "\\begin{", "\\text{", "é^é", "a/", "/", "mat(", "lr()", "lr(|", "x^^2", "hat()", "&&\\\\", "\\\\[", "\\(", "a:b", "mat(;;)", "$$\\$$", "\\sqrt[", "🎉/🎉"] { let _ = go(q, true); let _ = go(q, false) }
+}
+
+test "there and back" {
+    for q in ["alpha + beta", "frac(a, b)", "x_1^2", "sqrt(x)", "a <= b", "sum_(i = 1)^n i", "mat(a, b; c, d)", "RR", "arrow.r.hook", "plus.o", "integral.double", "subset.eq", "emptyset"] { let got = go(go(q, true), false); if got != q { assert got == q } }
+}

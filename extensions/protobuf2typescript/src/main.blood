@@ -1,0 +1,196 @@
+namespace protobuf2typescript
+
+priv struct Schema {
+    words: Vec<str> = []
+    at: u64 = 0
+}
+
+/// Quoted options may contain braces and comment marks.
+priv fn scan(text: str) -> Option<Schema> {
+    let s = Schema {}
+    let at: u64 = 0
+    while at < text.len() {
+        let start = at
+        let b = text.byte(at)
+        at += 1u64
+        if b <= 32u8 { continue }
+        if text[start..].starts_with("//") {
+            while at < text.len() && text.byte(at) != 10u8 { at += 1u64 }
+        } else if text[start..].starts_with("/*") {
+            at += 1u64
+            while at + 1u64 < text.len() && !(text.byte(at) == 42u8 && text.byte(at + 1u64) == 47u8) { at += 1u64 }
+            if at + 1u64 >= text.len() { return .None }
+            at += 2u64
+        } else if b == 34u8 || b == 39u8 {
+            while at < text.len() && text.byte(at) != b {
+                if text.byte(at) == 92u8 { at += 1u64 }
+                at += 1u64
+            }
+            if at >= text.len() { return .None }
+            at += 1u64
+        } else if word_byte(b) {
+            while at < text.len() && word_byte(text.byte(at)) { at += 1u64 }
+        } else if b >= 128u8 { return .None }
+        s.words.push(text[start..at].clone())
+    }
+    .Some(s)
+}
+
+priv fn digit(b: u8) -> bool { b >= 48u8 && b <= 57u8 }
+priv fn word_byte(b: u8) -> bool {
+    digit(b) || b == 95u8 || b == 46u8 || (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8)
+}
+
+priv fn peek(s: Schema) -> str { s.words.get_cloned(s.at) ?? "" }
+priv fn take(mut s: Schema) -> str {
+    let t = peek(s)
+    s.at += 1u64
+    t
+}
+
+priv fn eat(mut s: Schema, t: str) -> bool {
+    if peek(s) != t { return false }
+    s.at += 1u64
+    true
+}
+
+priv fn name_ok(t: str) -> bool { t.len() > 0u64 && word_byte(t.byte(0u64)) && !digit(t.byte(0u64)) && !t.contains(".") }
+
+priv fn kind(mut s: Schema) -> Option<str> {
+    let token = take(mut s)
+    let t = std.text.strip_prefix(token, ".") ?? token
+    if !t.split(".").all(|p| name_ok(p)) { return .None }
+    .Some(match t {
+        "bool" => "boolean"
+        "bytes" => "string"
+        "double" | "float" | "int32" | "int64" | "uint32" | "uint64" | "sint32" | "sint64" | "fixed32" | "fixed64" | "sfixed32" | "sfixed64" => "number"
+        _ => t.clone()
+    })
+}
+
+priv fn member(mut s: Schema, enumeration: bool, choice: bool) -> Option<str> {
+    let field_type = ""
+    let optional = choice
+    if !enumeration {
+        let first = peek(s)
+        let label = if first == "repeated" || first == "required" || first == "optional" { take(mut s) } else { "" }
+        optional = optional || label == "optional"
+        if eat(mut s, "map") {
+            if !eat(mut s, "<") { return .None }
+            let key = kind(mut s)?
+            if !eat(mut s, ",") { return .None }
+            let value = kind(mut s)?
+            if !eat(mut s, ">") { return .None }
+            let index = if key == "number" { "number" } else { "string" }
+            field_type = "Record<$index, $value>"
+        } else {
+            field_type = kind(mut s)?
+            if label == "repeated" { field_type.push("[]") }
+        }
+    }
+    let name = take(mut s)
+    if !name_ok(name) || !eat(mut s, "=") { return .None }
+    let negative = enumeration && eat(mut s, "-")
+    let n = std.num.parse_u64(take(mut s)) ?? return .None
+    if !enumeration && (n == 0u64 || n > 536870911u64) { return .None }
+    if eat(mut s, "[") {
+        while s.at < s.words.len() && !eat(mut s, "]") { s.at += 1u64 }
+    }
+    if !eat(mut s, ";") { return .None }
+    if enumeration { return .Some("$name = ${if negative { "-" } else { "" }}$n,") }
+    .Some("$name${if optional { "?" } else { "" }}: $field_type;")
+}
+
+priv fn skip_line(mut s: Schema) -> bool {
+    while s.at < s.words.len() {
+        if eat(mut s, ";") { return true }
+        if peek(s) == "}" { break }
+        s.at += 1u64
+    }
+    false
+}
+
+priv fn comment(t: str) -> bool { t.starts_with("//") || t.starts_with("/*") }
+
+priv fn declaration(mut s: Schema) -> Option<str> {
+    let enumeration = eat(mut s, "enum")
+    if !enumeration && !eat(mut s, "message") { return .None }
+    let name = take(mut s)
+    if !name_ok(name) || !eat(mut s, "{") { return .None }
+    let lines: Vec<str> = []
+    let choice = false
+    loop {
+        let word = peek(s)
+        if eat(mut s, "}") {
+            if choice { choice = false; continue }
+            break
+        }
+        if eat(mut s, ";") { continue }
+        if comment(word) { lines.push(take(mut s)); continue }
+        if word == "reserved" || word == "option" {
+            if !skip_line(mut s) { return .None }
+            continue
+        }
+        if eat(mut s, "oneof") {
+            if choice || enumeration || !name_ok(take(mut s)) || !eat(mut s, "{") { return .None }
+            choice = true
+            continue
+        }
+        lines.push(member(mut s, enumeration, choice)?)
+    }
+    let head = if enumeration { "declare enum" } else { "interface" }
+    let body = if lines.len() == 0u64 { "" } else { "\n  ${std.text.join(lines, "\n  ")}\n" }
+    .Some("$head $name {$body}")
+}
+
+pub fn convert(text: str) -> Option<str> {
+    let s = scan(text)?
+    let out: Vec<str> = []
+    let found = false
+    while s.at < s.words.len() {
+        let word = peek(s)
+        if comment(word) { out.push(take(mut s)); continue }
+        if eat(mut s, ";") { continue }
+        if word == "syntax" || word == "edition" || word == "package" || word == "option" || word == "import" {
+            if !skip_line(mut s) { return .None }
+            continue
+        }
+        out.push(declaration(mut s)?)
+        found = true
+    }
+    if found { .Some(std.text.join(out, "\n")) } else { .None }
+}
+
+pub fn rows_for(a: kit.Ask) -> kit.Rows {
+    let r = kit.Rows {}
+    let text = if a.does && a.value == "edit" { kit.answered(a, "schema") } else if a.typed.len() > 0u64 { a.typed.clone() } else { kit.fact(a, "clipboard") }
+    let .Some(code) = convert(text) else {
+        if a.does { kit.say(mut r, "Use complete top-level messages or enums. The clipboard is unchanged"); return r }
+        if a.typed.len() > 0u64 { kit.nothing(mut r, "Use complete top-level messages or enums, with numbered fields"); return r }
+        kit.row(mut r, "Enter a Protobuf Message")
+        kit.beside(mut r, "One or more messages or enums")
+        kit.do_it(mut r, "edit", "Convert")
+        kit.question(mut r, "schema", "Protocol Buffer definitions", "long", "")
+        return r
+    }
+    if !a.does {
+        let title = "TypeScript Declarations"
+        for line in code.lines() {
+            if line.starts_with("interface ") || line.starts_with("declare enum ") {
+                title = line.split(" {")[0u64].clone()
+                break
+            }
+        }
+        kit.row(mut r, title)
+        kit.beside(mut r, "TypeScript")
+    }
+    kit.copy(mut r, code, "Copy TypeScript")
+    if !a.does {
+        kit.page(mut r, "```\n$code\n```")
+        kit.write(mut r, "label", "Preview Declarations")
+        kit.paste(mut r, code, "Paste TypeScript")
+    }
+    r
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } { kit.answer(rows_for(kit.asked())) }

@@ -1,0 +1,94 @@
+[part stations]
+fetch https://api.gios.gov.pl/pjp-api/v1/rest/station/findAll?size=500
+  failed * GIOŚ does not answer
+each Lista stacji pomiarowych
+  sort Nazwa miasta
+  when !only || Nazwa miasta = {only}
+    row {Nazwa stacji}
+    beside {Nazwa miasta}
+    note {Województwo|lower}
+    icon globe
+    go station {Identyfikator stacji}
+    label Show Air Quality
+    open https://www.google.com/maps/search/?api=1&query={WGS84 φ N},{WGS84 λ E}
+    label Find in Google Maps
+    copy {Nazwa stacji}
+    label Copy Station Name
+  end
+end
+
+[all]
+let only
+use stations
+nothing No station found
+
+[city]
+let only {set.city|trim}
+when only
+  use stations
+  nothing No station in {only}
+else
+  nothing Set your city to see its stations
+  settings city
+end
+
+[* station]
+fetch https://api.gios.gov.pl/pjp-api/v1/rest/aqindex/getIndex/{value}
+  failed * GIOŚ has no index for this station
+  as ix
+also https://api.gios.gov.pl/pjp-api/v1/rest/station/sensors/{value}
+  failed * GIOŚ does not list the sensors of this station
+  as list
+section Air Quality
+row Main Index
+note {ix.AqIndex.Nazwa kategorii indeksu|map:Bardzo dobry=Very good,Dobry=Good,Umiarkowany=Moderate,Dostateczny=Sufficient,Zły=Bad,Bardzo zły=Very bad,Brak indeksu=No index,*=Unknown}
+icon activity
+each list.Lista stanowisk pomiarowych dla podanej stacji
+  let code {Wskaźnik - kod}
+  when code = PM10 || code = PM2.5 || code = SO2 || code = NO2 || code = O3
+    fetch https://api.gios.gov.pl/pjp-api/v1/rest/data/getData/{Identyfikator stanowiska}
+      failed * go on
+      as data
+    let amount
+    let when
+    each data.Lista danych pomiarowych
+      when !amount && Wartość != null && Wartość != ""
+        set amount {Wartość}
+        set when {Data}
+      end
+    end
+    let word {code}
+    when code = PM2.5
+      set word PM25
+    end
+    let level
+    when word = PM10
+      set level {ix.AqIndex.Nazwa kategorii indeksu dla wskażnika PM10}
+    end
+    when word = PM25
+      set level {ix.AqIndex.Nazwa kategorii indeksu dla wskażnika PM2.5}
+    end
+    when word = SO2
+      set level {ix.AqIndex.Nazwa kategorii indeksu dla wskażnika SO2}
+    end
+    when word = NO2
+      set level {ix.AqIndex.Nazwa kategorii indeksu dla wskażnika NO2}
+    end
+    when word = O3
+      set level {ix.AqIndex.Nazwa kategorii indeksu dla wskażnika O3}
+    end
+    # A station can name a substance twice; the one measured by hand has nothing to show.
+    when amount
+      row {code}
+      when level
+        note {level|map:Bardzo dobry=Very good,Dobry=Good,Umiarkowany=Moderate,Dostateczny=Sufficient,Zły=Bad,Bardzo zły=Very bad,Brak indeksu=No index,*=Unknown} · {amount|fixed:1} µg/m³
+      else
+        note {amount|fixed:1} µg/m³
+      end
+      beside {when|cut:11,5}
+      icon dot
+      copy {code}: {amount} µg/m³
+    end
+  end
+end
+nothing Nothing is measured here

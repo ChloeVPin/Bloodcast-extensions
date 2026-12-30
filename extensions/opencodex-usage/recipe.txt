@@ -1,0 +1,282 @@
+# The proxy answers on this Mac unless another address is set. Its admin token stands in a file of the user's own, and is read
+# from there only for a proxy on this Mac.
+[part base]
+let base {set.url|or:http://127.0.0.1:10100|site}
+let host {base|after:://|before:/|before::}
+let near
+when host = 127.0.0.1 || host = localhost
+  set near yes
+end
+let token
+when near && !set.token
+  run sqlite3
+    with :memory:
+    input SELECT trim(CAST(readfile('{home}/.opencodex/admin-api-token') AS TEXT));
+    as file
+  set token {file|trim}
+end
+
+[part get]
+# A token that is not set is nothing here, so the header holds the one from the setting or the one from the file.
+fetch {base|raw}{path|raw}
+  header x-opencodex-api-key: {secret:token}{token}
+  failed 401 {base} rejected the admin token. Check it in the settings.
+  failed 403 {base} rejected the admin token. Check it in the settings.
+  failed * Cannot reach {base}. Make sure the OpenCodex proxy is running.
+
+[part name]
+let title {provider|map:anthropic=Claude,anthropic-apikey=Claude API,openai=Codex,openai-apikey=OpenAI API,codex=Codex,claude=Claude,azure-openai=Azure,google=Google,google-vertex=Vertex AI,gemini=Gemini,xai=xAI,*=}
+let title {title|or:{label}}
+let title {title|or:{provider}}
+
+[part windows]
+# Every window of the report as a line: name, percent, reset in seconds.
+let rows
+when quota.fiveHourPercent
+  set rows {rows}5h~{quota.fiveHourPercent}~{quota.fiveHourResetAt};
+end
+when quota.weeklyPercent
+  set rows {rows}Weekly~{quota.weeklyPercent}~{quota.weeklyResetAt};
+end
+when quota.monthlyPercent
+  set rows {rows}Monthly~{quota.monthlyPercent}~{quota.monthlyResetAt};
+end
+each quota.customWindows
+  set rows {rows}{label}~{percent}~{resetAt};
+end
+let rows {rows|replace:;=\n|replace:~=\t}
+
+[part pick]
+# The window that the setting names, or the fullest one, and the pace of the one that the pace setting names.
+let chosen {set.window|or:weekly|map:weekly=Weekly,5h=5h,monthly=Monthly,worst=}
+let paced {set.pace|or:weekly|map:weekly=Weekly,5h=5h,monthly=Monthly,off=}
+let worst {=-1}
+let shown
+let pace
+each lines rows
+  when 2
+    when =2 > worst
+      set worst {2}
+    end
+    when 1 = {chosen}
+      set shown {2}
+    end
+    when 1 = {paced}
+      use pace
+    end
+  end
+end
+when !shown && worst >= 0
+  set shown {worst}
+end
+
+[part pace]
+let long {1|map:5h=18000,Weekly=604800,Monthly=2592000}
+let reset {3}
+when =reset > 100000000000
+  set reset {=reset / 1000}
+end
+let left {=reset - now}
+when =left > 0 && left <= long
+  let used {2}
+  let delta {=round(used - (long - left) / long * 100)}
+  set pace Well over pace
+  when delta < 20
+    set pace Over pace
+  end
+  when delta < 5
+    set pace On pace
+  end
+  when delta <= -3
+    set pace Under pace
+  end
+  when delta <= -10
+    set pace Well under pace
+  end
+end
+
+[part color]
+# One of the four says so: green, yellow, orange, red.
+when !error && shown >= 90
+  icon dot #e5484d
+end
+when !error && shown >= 70 && shown < 90
+  icon dot #f5a524
+end
+when !error && shown >= 40 && shown < 70
+  icon dot #f5d90a
+end
+when !error && shown < 40
+  icon dot #30a46c
+end
+
+[part summary]
+# What is copied: "5h: 12%, Weekly: 35%".
+let sum
+each lines rows
+  when 2
+    set sum {sum}{sum|then:, }{1}: {2|fixed:0}%
+  end
+end
+
+[part list]
+use base
+let path /api/provider-quotas{fresh}
+use get
+  as got
+each got.reports
+  use name
+  use windows
+  use pick
+  use name
+    set order {order}{worst}~{provider}~{title};
+end
+
+[part providers]
+let order
+use list
+let order {order|replace:;=\n|replace:~=\t}
+each lines order
+  match {3}
+  sort 1 down
+  when 2
+    let wanted {2}
+    each got.reports
+      when provider = {wanted}
+        use name
+        use windows
+        use pick
+        section Providers
+        row {title}
+        let percent
+        when shown
+          set percent {shown|fixed:0}%
+        end
+        note {pace} · {percent} · {error}
+        beside {provider}
+        use color
+        when error
+          icon warning-triangle
+        end
+        go provider {provider}
+        label Show Details
+        use summary
+        copy {sum}
+        label Copy Quota Summary
+        go fresh
+        label Refresh
+        open {base|raw}
+        label Open OpenCodex Dashboard
+        settings url
+        label Open Extension Preferences
+      end
+    end
+  end
+end
+nothing No providers connected, connect one in OpenCodex
+
+[search]
+let fresh
+use providers
+
+[search fresh]
+let fresh ?refresh=1
+use providers
+
+[search provider]
+use base
+let path /api/provider-quotas
+use get
+  as got
+set path /api/providers
+use get
+  as info
+set path /api/config
+use get
+  as conf
+set path /api/usage?range={set.range|or:30d}
+use get
+  as used
+each got.reports
+  when provider = {value}
+    use name
+    use windows
+    page # {title}
+    when error
+      page > {error}
+    end
+    each lines rows
+      let used {2}
+      let full {=min(10, max(0, round(used / 10)))}
+      let bar {full|map:0=░░░░░░░░░░,1=█░░░░░░░░░,2=██░░░░░░░░,3=███░░░░░░░,4=████░░░░░░,5=█████░░░░░,6=██████░░░░,7=███████░░░,8=████████░░,9=█████████░,10=██████████}
+      let reset {3}
+      when =reset > 100000000000
+        set reset {=reset / 1000}
+      end
+      when reset
+        let reset · resets {reset|date} {reset|clock}
+      end
+      page - {1} {bar} {2|fixed:0}% {reset}
+    end
+    let mark
+    when conf.defaultProvider = {value}
+      set mark Default ·
+    end
+    each info
+      when name = {value}
+        page
+        page Adapter: {adapter} · {baseUrl} · {disabled|map:true=Disabled,*=Active} {codexAccountMode}
+      end
+    end
+    each used.providers
+      when provider = {value}
+        page
+        page {mark} Requests ({set.range|or:30d}): {requests|thousands} · Tokens: {totalTokens|short} · Share: {=round(shareRatio * 100)}% · Cost: ${estimatedCostUsd|fixed:2}
+      end
+    end
+    page
+    page Quota source: {source|or:unknown} · Reset credits: {quota.resetCredits|or:none}
+    open {base|raw}
+    label Open OpenCodex Dashboard
+  end
+end
+nothing That provider is not there any more
+
+[stats]
+use base
+let path /api/usage?range={set.range|or:30d}{filter|map:all=,*=&surface=}{filter|map:all=}
+use get
+  as u
+section Overview
+row Summary
+note {u.summary.requests|thousands} requests · {u.summary.totalTokens|short} tokens · ${u.summary.estimatedCostUsd|fixed:2}
+icon bar-chart
+page # Summary\n\nRequests: {u.summary.requests|thousands}\nMeasured: {u.summary.measuredRequests|thousands}\nTotal tokens: {u.summary.totalTokens|thousands}\nInput: {u.summary.inputTokens|thousands}\nOutput: {u.summary.outputTokens|thousands}\nCached in: {u.summary.cachedInputTokens|thousands}\nCache write: {u.summary.cacheCreationInputTokens|thousands}\nReasoning: {u.summary.reasoningOutputTokens|thousands}\nList price: ${u.summary.estimatedCostUsd|fixed:2}
+open {base|raw}/#usage
+label Open Usage Dashboard
+each u.providers
+  section Providers
+  use name
+  row {title}
+  note {requests|thousands} requests · {totalTokens|short} tokens
+  icon server
+  page # {title}\n\nRequests: {requests|thousands}\nMeasured: {measuredRequests|thousands}\nProvider reported: {reportedRequests|thousands}\nTokens: {totalTokens|thousands}\nTraffic share: {=round(shareRatio * 100)}%
+end
+each u.models
+  section Models
+  row {resolvedModel, model}
+  note {requests|thousands} requests · {totalTokens|short} tokens
+  icon sparkles
+  page # {resolvedModel, model}\n\nProvider: {provider}\nRequests: {requests|thousands}\nMeasured: {measuredRequests|thousands}\nTotal tokens: {totalTokens|thousands}\nInput: {inputTokens|thousands}\nOutput: {outputTokens|thousands}
+end
+each u.days
+  sort date down
+  take 14
+  when requests > 0
+    section Daily
+    row {date|date}
+    note {requests|thousands} requests · {totalTokens|short} tokens · {models|count|plural:model/models}
+    icon calendar
+  end
+end
+nothing No usage yet

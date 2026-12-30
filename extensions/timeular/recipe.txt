@@ -1,0 +1,122 @@
+[status]
+fetch https://api.timeular.com/api/v3/tracking
+header Authorization: Bearer {secret:token}
+also https://api.timeular.com/api/v3/activities
+header Authorization: Bearer {secret:token}
+as list
+let day {now|iso|cut:0,10}
+fetch https://api.timeular.com/api/v3/report/data/{day}T00:00:00.000/{day}T23:59:59.999
+header Authorization: Bearer {secret:token}
+as report
+let running x
+let current {currentTracking.activityId}
+each list.activities
+  when id = {current}
+    set running {name}
+  end
+end
+when currentTracking.activityId && !typed
+  section Tracking
+  row {running}
+  beside {currentTracking.note.text}
+  note Since {currentTracking.startedAt|clock}
+  icon dot #e5484d
+  do stop now
+  label Stop
+  open https://app.timeular.com/#/weekly_view/calendar
+  label Open Calendar in Browser
+end
+when !currentTracking.activityId && !typed
+  section Tracking
+  row No tracking is happening at the moment
+  icon clock
+  open https://app.timeular.com/#/weekly_view/calendar
+  label Open Calendar in Browser
+end
+section Start Tracking
+each list.activities
+  match {name}
+  when id != {current}
+    row {name}
+    icon dot {color}
+    do start {id}
+    label Start Tracking
+  end
+end
+when currentTracking.activityId && typed
+  section Change the Running Entry
+  when typed has :
+    row Set Start to {typed}
+    icon clock
+    do since {typed}
+    label Set Start
+  end
+  row Set Note: {typed}
+  icon note
+  do note {typed}
+  label Save Note
+  row Stop {running}
+  icon dot #e5484d
+  do stop now
+  label Stop
+end
+when !typed
+  section Today
+  each list.activities
+    let sum 0
+    let one {id}
+    each report.timeEntries
+      when activity.id = {one}
+        let began {duration.startedAt|cut:0,16|replace:T= |unix}
+        let ended {duration.stoppedAt|cut:0,16|replace:T= |unix}
+        set sum {=sum + ended - began}
+      end
+    end
+    when sum > 0
+      row {name}
+      note {=floor(sum / 3600)} h {=floor(sum % 3600 / 60)} min
+      icon dot {color}
+      do start {id}
+      label Start Tracking
+    end
+  end
+end
+
+[do status start]
+fetch https://api.timeular.com/api/v3/tracking/stop
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"stoppedAt":"{now|iso|cut:0,19}.000"}
+failed * go on
+fetch https://api.timeular.com/api/v3/tracking/{value}/start
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"startedAt":"{now|iso|cut:0,19}.000"}
+say Tracking started
+
+[do status stop]
+fetch https://api.timeular.com/api/v3/tracking/stop
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"stoppedAt":"{now|iso|cut:0,19}.000"}
+failed * Nothing was stopped. A tracking must last at least a minute
+say Tracking stopped
+
+[do status note]
+fetch https://api.timeular.com/api/v3/tracking
+method PATCH
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"note":{"text":"{value}"}}
+say Note saved
+
+[do status since]
+fetch https://api.timeular.com/api/v3/tracking
+method PATCH
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"startedAt":"{value|unix|iso|cut:0,19}.000"}
+say Start changed

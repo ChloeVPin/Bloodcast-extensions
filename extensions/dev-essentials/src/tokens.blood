@@ -1,0 +1,209 @@
+/// Tokens as in RFC 7515, 7516 and 7519: taken apart, checked, signed, locked and opened.
+namespace dev_essentials
+
+/// `parts` has three in a signed one and five in a locked one.
+pub struct Token { pub text: str, pub parts: Vec<str>, pub head: str, pub body: str }
+
+/// A token as it stands in a header or in quotes: `Authorization: Bearer "…"`.
+pub fn cleaned(said: str) -> str {
+    let t = flat(said.trim().trim_matches("\""))
+    let at = std.text.rfind(t.lower(), "bearer") ?? t.len()
+    let t = if at < t.len() && at < 25u64 { t[at + 6u64..].clone() } else { t }
+    t.trim_matches("\"").trim_matches("'").clone()
+}
+
+pub fn read_token(said: str) -> Option<Token> {
+    let text = cleaned(said)
+    if text.len() < 10u64 || text.len() > 400000u64 { return .None }
+    let parts = text.split(".")
+    if !(parts.len() is 3u64 | 5u64) { return .None }
+    let head = text_of((from64(parts[0u64])?).view_of())
+    if !head.starts_with("{") || !kit.is_json(head) || kit.json(head).say("alg").len() == 0u64 { return .None }
+    let body = if parts.len() == 3u64 { from64(parts[1u64])? } else { [] }
+    let said = text_of(body.view_of())
+    .Some(Token { body: if parts.len() == 3u64 && said.len() == 0u64 && body.len() > 0u64 { std.enc.hex_str(body.view_of()) } else { said }, text: text, parts: parts, head: head })
+}
+
+pub fn Token.locked(t: Token) -> bool { t.parts.len() == 5u64 }
+pub fn Token.is_jwt(t: Token) -> bool { !t.locked() && t.body.trim().starts_with("{") && kit.is_json(t.body.trim()) }
+
+pub fn hash(bits: str, b: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    if bits == "384" { for x in std.crypto.sha384(b) { out.push(x) } } else if bits == "512" { for x in std.crypto.sha512(b) { out.push(x) } } else { for x in std.crypto.sha256(b) { out.push(x) } }
+    out
+}
+
+pub fn sealed(bits: str, key: [u8], text: str) -> Vec<u8> {
+    let out: Vec<u8> = []
+    if bits == "384" { for x in std.crypto.hmac_sha384(key, text) { out.push(x) } } else if bits == "512" { for x in std.crypto.hmac_sha512(key, text) { out.push(x) } } else { for x in std.crypto.hmac_sha256(key, text) { out.push(x) } }
+    out
+}
+
+/// PKCS #1 v1.5: what stands before the hash is fixed.
+priv fn is_filled(block: Vec<u8>, bits: str, h: Vec<u8>) -> bool {
+    let head = std.enc.hex_decode_vec(match bits { "384" => "3041300d060960864801650304020205000430", "512" => "3051300d060960864801650304020305000440", _ => "3031300d060960864801650304020105000420" }) ?? return false
+    let tail = head.len() + h.len()
+    if block.len() < tail + 11u64 { return false }
+    let from = block.len() - tail
+    if block[0u64] != 0u8 || block[1u64] != 1u8 || block[from - 1u64] != 0u8 { return false }
+    for i in 2u64..from - 1u64 { if block[i] != 255u8 { return false } }
+    for i in 0u64..head.len() { if block[from + i] != head[i] { return false } }
+    for i in 0u64..h.len() { if block[from + head.len() + i] != h[i] { return false } }
+    true
+}
+
+/// PSS with a salt of any length.
+priv fn is_pss(block: Vec<u8>, bits: str, h: Vec<u8>) -> bool {
+    let n = block.len()
+    let long = h.len()
+    if n < long * 2u64 + 2u64 || block[n - 1u64] != 188u8 || block[0u64] >= 128u8 { return false }
+    let half = n - long - 1u64
+    let mark: Vec<u8> = [block[i] for i in half..n - 1u64]
+    let db: Vec<u8> = []
+    let count = 0u64
+    while db.len() < half {
+        let one = mark.clone()
+        for s in [24u32, 16u32, 8u32, 0u32] { one.push(((count.to_u32() >> s) & 255u32).to_u8()) }
+        for x in hash(bits, one.view_of()) { if db.len() < half { db.push(block[db.len()] ^ x) } }
+        count += 1u64
+    }
+    db[0u64] = db[0u64] & 127u8
+    let at = 0u64
+    while at < half && db[at] == 0u8 { at += 1u64 }
+    if at >= half || db[at] != 1u8 { return false }
+    let all = Vec.filled<u8>(8u64, 0u8)
+    for x in h { all.push(x) }
+    for i in at + 1u64..half { all.push(db[i]) }
+    hash(bits, all.view_of()) == mark
+}
+
+pub fn is_symmetric(alg: str) -> bool { alg.starts_with("HS") }
+
+/// Whether the signature is the one of this key, or why that can't be said.
+pub fn checked(t: Token, key: Key) -> Result<bool, str> {
+    let alg = kit.json(t.head).say("alg")
+    if alg.lower() == "none" { return .Err("The token has no signature") }
+    let text = "${t.parts[0u64]}.${t.parts[1u64]}"
+    let signature = from64(t.parts[2u64]) ?? return .Err("The signature is damaged")
+    let bits = if alg.len() == 5u64 { alg[2u64..].clone() } else { "" }
+    if !(alg is "EdDSA" | "Ed25519") && !(bits is "256" | "384" | "512") { return .Err("“${kit.clipped(alg, 20)}” is no algorithm that this can check") }
+    match key {
+        .Secret { bytes } => if !is_symmetric(alg) { .Err("$alg needs the public key, not a secret") } else {
+            let want = sealed(bits, bytes.view_of(), text)
+            .Ok(want.len() == signature.len() && std.enc.hex_str(want.view_of()) == std.enc.hex_str(signature.view_of()))
+        }
+        .Rsa { n, e } => {
+            if !(alg.starts_with("RS") || alg.starts_with("PS")) { return .Err("This is a key for RSA, and the token has $alg") }
+            let block = rsa_open(n.view_of(), e.view_of(), signature.view_of())
+            let h = hash(bits, text)
+            .Ok(if alg.starts_with("RS") { is_filled(block, bits, h) } else { is_pss(block, bits, h) })
+        }
+        .Curve { name, x, y } => {
+            let want = match alg { "ES256" => "P-256", "ES384" => "P-384", "ES512" => "P-521", _ => return .Err("This is a key for $name, and the token has $alg") }
+            if want != name { return .Err("$alg needs a key for $want, and this one is for $name") }
+            .Ok(ecdsa_fits(name, x.view_of(), y.view_of(), hash(bits, text).view_of(), signature.view_of()))
+        }
+        .Edwards { public, .. } => {
+            if !(alg is "EdDSA" | "Ed25519") { return .Err("This is a key for Ed25519, and the token has $alg") }
+            if public.len() != 32u64 { return .Err("The key is damaged") }
+            let one: [u8; 32] = [0u8; 32]
+            for i in 0u64..32u64 { one[i] = public[i] }
+            .Ok(std.crypto.ed25519_verify_bytes(one, text, signature.view_of()) is .Valid)
+        }
+    }
+}
+
+/// The header with `alg`, and what else is to stand in it, in the order it was given.
+pub fn head_with(said: str, first: Vec<(str, str)>) -> Option<str> {
+    let t = said.trim()
+    if t.len() > 0u64 && !(t.starts_with("{") && kit.is_json(t)) { return .None }
+    let out: Vec<str> = [for_json(p.0, kit.in_json(p.1)) for p in first]
+    if t.len() > 0u64 { for (k, v) in kit.json(t).pairs("") { if !first.any(|p| p.0 == k) { out.push(for_json(k, v.written())) } } }
+    .Some("{${std.text.join(out, ",")}}")
+}
+
+priv fn for_json(key: str, value: str) -> str { "${kit.in_json(key)}:$value" }
+
+pub fn signed(alg: str, head: str, body: str, key: Key) -> Result<str, str> {
+    let text = "${to64(head)}.${to64(body)}"
+    match key {
+        .Secret { bytes } => if is_symmetric(alg) { .Ok("$text.${to64(sealed(alg[2u64..], bytes.view_of(), text).view_of())}") } else { .Err("$alg needs a private key of Ed25519") }
+        .Edwards { seed, .. } => {
+            if alg != "EdDSA" { return .Err("This is a key for EdDSA. $alg needs a secret") }
+            if seed.len() != 32u64 { return .Err("This is the public key. The private one signs") }
+            .Ok("$text.${to64(std.crypto.ed25519_sign_slice(seed.view_of(), text))}")
+        }
+        _ => .Err("Only a secret or a private key of Ed25519 signs here")
+    }
+}
+
+// --- Locked tokens
+
+/// How long the key of `A128GCM` and its like is, or 0 when this can't do it.
+pub fn length_of(enc: str) -> u64 { match enc { "A128GCM" | "A128GCMKW" => 16u64, "A256GCM" | "A256GCMKW" => 32u64, _ => 0u64 } }
+
+priv fn lock(key: Vec<u8>, nonce: Vec<u8>, beside: str, text: Vec<u8>) -> Option<(Vec<u8>, Vec<u8>)> {
+    let out = std.bytes.Bytes.new()
+    std.crypto.aes_gcm_seal(key.view_of(), nonce.view_of(), beside, text.view_of(), mut out) catch { _ => return .None }
+    let all = out.view_of()
+    let end = all.len() - 16u64
+    .Some(([all[i] for i in 0u64..end], [all[i] for i in end..all.len()]))
+}
+
+priv fn unlock(key: Vec<u8>, nonce: Vec<u8>, beside: str, text: Vec<u8>, tag: Vec<u8>) -> Option<Vec<u8>> {
+    if nonce.len() != 12u64 || tag.len() != 16u64 { return .None }
+    let all = text.clone()
+    for x in tag { all.push(x) }
+    let out = std.bytes.Bytes.new()
+    std.crypto.aes_gcm_open(key.view_of(), nonce.view_of(), beside, all.view_of(), mut out) catch { _ => return .None }
+    let b = out.view_of()
+    .Some([b[i] for i in 0u64..b.len()])
+}
+
+/// `chance` is 56 random bytes.
+pub fn locked_up(alg: str, enc: str, head: str, body: str, key: Key, chance: Vec<u8>) -> Result<str, str> {
+    let .Secret { bytes: secret } = key else { return .Err("$alg needs a secret, not a pair of keys") }
+    let need = length_of(if alg == "dir" { enc } else { alg })
+    if need == 0u64 || length_of(enc) == 0u64 { return .Err("This can't lock with $alg and $enc") }
+    if secret.len() != need { return .Err("The secret has to have $need bytes, and this one has ${secret.len()}") }
+    let inner: Vec<u8> = if alg == "dir" { secret.clone() } else { [chance[i] for i in 0u64..length_of(enc)] }
+    let first: Vec<(str, str)> = [("alg", alg.clone()), ("enc", enc.clone())]
+    let wrapped: Vec<u8> = []
+    if alg != "dir" {
+        let nonce: Vec<u8> = [chance[i] for i in 32u64..44u64]
+        let .Some((box, tag)) = lock(secret, nonce, "", inner) else { return .Err("It could not be locked") }
+        wrapped = box
+        first.push(("iv", to64(nonce.view_of())))
+        first.push(("tag", to64(tag.view_of())))
+    }
+    let .Some(said) = head_with(head, first) else { return .Err("The header is no JSON") }
+    let begin = to64(said)
+    let nonce: Vec<u8> = [chance[i] for i in 44u64..56u64]
+    let .Some((box, tag)) = lock(inner, nonce, begin, std.bytes.of_str(body)) else { return .Err("It could not be locked") }
+    .Ok("$begin.${to64(wrapped.view_of())}.${to64(nonce.view_of())}.${to64(box.view_of())}.${to64(tag.view_of())}")
+}
+
+pub fn opened(t: Token, key: Key) -> Result<str, str> {
+    let j = kit.json(t.head)
+    let (alg, enc) = (j.say("alg"), j.say("enc"))
+    if why_shut(t).len() > 0u64 { return .Err(why_shut(t)) }
+    let .Secret { bytes: secret } = key else { return .Err("$alg needs a secret, not a pair of keys") }
+    let need = length_of(if alg == "dir" { enc } else { alg })
+    if secret.len() != need { return .Err("The secret has to have $need bytes, and this one has ${secret.len()}") }
+    let p: Vec<Vec<u8>> = [from64(x) ?? [] for x in t.parts]
+    let inner = if alg == "dir" { secret.clone() } else { unlock(secret, from64(j.say("iv")) ?? [], "", p[1u64].clone(), from64(j.say("tag")) ?? []) ?? return .Err("This is not its key") }
+    if inner.len() != length_of(enc) { return .Err("The token is damaged") }
+    let all = unlock(inner, p[2u64].clone(), t.parts[0u64], p[3u64].clone(), p[4u64].clone()) ?? return .Err(if alg == "dir" { "This is not its key" } else { "The token is damaged" })
+    if j.say("zip").len() > 0u64 { return .Err("What is in it is packed, which this can't read") }
+    let said = text_of(all.view_of())
+    .Ok(if said.len() == 0u64 && all.len() > 0u64 { std.enc.hex_str(all.view_of()) } else { said })
+}
+
+/// Why this locked token can't be opened here, or `""`.
+pub fn why_shut(t: Token) -> str {
+    let j = kit.json(t.head)
+    let (alg, enc) = (j.say("alg"), j.say("enc"))
+    if length_of(enc) == 0u64 { "Tokens with $enc can't be opened here, only A128GCM and A256GCM" }
+    else if alg != "dir" && (length_of(alg) == 0u64 || !alg.ends_with("KW")) { "Tokens with $alg can't be opened here, only dir, A128GCMKW and A256GCMKW" }
+    else { "" }
+}

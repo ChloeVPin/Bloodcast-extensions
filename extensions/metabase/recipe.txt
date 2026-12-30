@@ -1,0 +1,116 @@
+[search]
+fetch {set.url|site}/api/card
+  header x-api-key: {secret:key}
+each .
+  match {name} {description}
+  when !archived
+    row {name}
+    beside {description|line}
+    note {creator.first_name} · {updated_at|ago}
+    icon {display|map:bar=bar-chart,line=bar-chart,pie=bar-chart,table=list,scalar=hash,*=database}
+    open {set.url|site}/question/{id}
+    label Open in Browser
+    go run {id}
+    label Run and Show the Rows
+    copy {set.url|site}/question/{id}
+    label Copy Link
+    copy {id}
+    label Copy ID
+    copy {dataset_query.native.query}
+    label Copy SQL
+  end
+end
+nothing No question like this
+
+[search run]
+fetch {set.url|site}/api/card/{value}/query
+  method POST
+  header x-api-key: {secret:key}
+  header Content-Type: application/json
+  body {}
+  as got
+use results
+
+[part results]
+when got.error
+  nothing {got.error|line}
+else
+  let names
+  each got.data.cols
+    set names {names} · {display_name|or:{name}}
+  end
+  section {names|after: · }
+  each got.data.rows
+    take 100
+    let all
+    each .
+      when all
+        set all {all} · {.}
+      else
+        set all {.}
+      end
+    end
+    row {0}
+    beside {all|after: · }
+    copy {all}
+    label Copy Row
+    copy {0}
+    label Copy First Value
+  end
+  nothing No rows
+end
+
+[databases]
+fetch {set.url|site}/api/database
+  header x-api-key: {secret:key}
+  as got
+each got.data
+  match {name}
+  row {name}
+  beside {engine}
+  icon database
+  go tables {id}
+  label Show Tables
+  go sql {id}
+  label Run SQL
+  open {set.url|site}/browse/databases/{id}
+  label Open in Browser
+  copy {id}
+  label Copy ID
+end
+nothing No database like this
+
+[databases tables]
+fetch {set.url|site}/api/database/{value}?include=tables
+  header x-api-key: {secret:key}
+each tables
+  match {name} {schema}
+  row {name}
+  beside {schema}
+  icon list
+  copy {name}
+  label Copy Name
+  open {set.url|site}/question#?db={value}&table={id}
+  label Open in Browser
+end
+nothing No table like this
+
+[databases sql]
+when typed
+  row Run This SQL
+  beside {typed}
+  icon database
+  go rows {value} {typed}
+  label Run
+else
+  nothing Type the SQL
+end
+
+[databases rows]
+fetch {set.url|site}/api/dataset
+  method POST
+  header x-api-key: {secret:key}
+  header Content-Type: application/json
+  body {"database":{value|before: },"type":"native","native":{"query":"{value|after: }"}}
+  as got
+use results

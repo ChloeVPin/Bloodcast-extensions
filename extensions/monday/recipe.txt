@@ -1,0 +1,104 @@
+[search]
+fetch https://api.monday.com/v2
+method POST
+header Authorization: {secret:token}
+header Content-Type: application/json
+body {"query":"query { boards(limit: 100, order_by: used_at) { id name url items_count workspace { name } } }"}
+each data.boards
+  row {name}
+  beside {workspace.name}
+  note {items_count|plural:item/items}
+  open {url}
+  go items {id}
+  label Show Items
+  do add {id}
+  label Add Item
+  question name Name of the Item
+  copy {url}
+  label Copy Link
+end
+when !typed
+  when set.board
+    row Add an Item to Your Board
+    icon plus
+    do add {set.board}
+    label Add Item
+    question name Name of the Item
+  end
+end
+when !typed
+  row Go to My Account
+  icon user
+  go account me
+  label Show
+  row My Team
+  icon users
+  go team all
+  label Show
+end
+nothing No boards yet
+
+[search items]
+fetch https://api.monday.com/v2
+method POST
+header Authorization: {secret:token}
+header Content-Type: application/json
+body {"query":"query($b:[ID!]){ boards(ids:$b){ items_page(limit:100){ items{ name url group{ title } } } } }","variables":{"b":[{value}]}}
+each data.boards.0.items_page.items
+  match {name} {group.title}
+  section {group.title}
+  row {name}
+  open {url}
+  label Open
+  copy {url}
+  label Copy Link
+  page # {name}\n\nGroup: {group.title}
+  label Show Details
+end
+nothing This board is empty
+
+[search account]
+fetch https://api.monday.com/v2
+method POST
+header Authorization: {secret:token}
+header Content-Type: application/json
+body {"query":"query { me { name email url account { name slug } } }"}
+row {data.me.name}
+beside {data.me.account.name}
+note {data.me.email}
+open {data.me.url}
+label Open My Profile
+open https://{data.me.account.slug}.monday.com
+label Open the Account
+
+[search team]
+fetch https://api.monday.com/v2
+method POST
+header Authorization: {secret:token}
+header Content-Type: application/json
+body {"query":"query { users(kind:non_guests) { name title url email phone location } }"}
+each data.users
+  match {name} {title}
+  row {name}
+  beside {title}
+  note {email}
+  open {url}
+  label Open
+  copy {email}
+  label Copy Email
+  page # {name}\n\n{title}\n\n{email}\n\n{phone}\n\n{location}
+  label Show Details
+end
+nothing Nobody is called that
+
+[do search add]
+fetch https://api.monday.com/v2
+method POST
+header Authorization: {secret:token}
+header Content-Type: application/json
+body {"query":"mutation($b:ID!,$n:String!){ create_item(board_id:$b,item_name:$n){ id } }","variables":{"b":"{value}","n":"{answer.name}"}}
+when errors
+  say {errors.0.message}
+else
+  say Added
+end

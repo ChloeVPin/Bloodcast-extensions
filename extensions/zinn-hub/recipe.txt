@@ -1,0 +1,252 @@
+[services]
+let q {typed|trim|cut:0,80}
+when !q
+  nothing What do you need? Search services, such as logo design
+else
+  fetch https://zinnhub.com/api/search/?q={q}
+  header Accept: application/json
+  failed 429 Too many searches at once: wait a minute
+  let total {total}
+  let n 0
+  each results
+    when url && title
+      set n {=n + 1}
+      let cur {currency}
+      let low {sale_from_minor|or:{price_from_minor}}
+      let lowtext
+      when low
+        let v {=low / 100}
+        when =v == floor(v)
+          set lowtext {v|thousands}
+        else
+          set lowtext {v|fixed:2}
+        end
+        set lowtext {cur|map:USD=$,EUR=€,GBP=£ }{lowtext}
+      end
+      section Results
+      row {title|line}
+      beside {seller.store_name|or:{seller.name}|line}
+      let days
+      when delivery_days_min > 0
+        set days {delivery_days_min|plural:day/days}
+      end
+      let stars
+      when rating_count > 0 && rating_avg > 0
+        set stars ★ {rating_avg|fixed:1} ({rating_count})
+      end
+      note {lowtext} · {stars} · {days}
+      when cover.url has https://media.zinnhub.com/ || cover.url has https://zinnhub.com/
+        picture {cover.url}
+      else
+        icon user
+      end
+      open https://zinnhub.com{url|raw}
+      label Open in Browser
+      copy https://zinnhub.com{url|raw}
+      label Copy Link
+      copy {title|line}
+      label Copy Title
+    end
+  end
+  when total > {n} && n > 0
+    row See All on Zinn Hub
+    icon globe
+    open https://zinnhub.com/search/?q={q}
+  end
+  when n = 0
+    row Open Zinn Hub
+    note Nothing found: try fewer or other words
+    icon globe
+    open https://zinnhub.com/search/?q={q}
+  end
+end
+
+[launches]
+let q {typed|trim|cut:0,80}
+when q
+  fetch https://zinnhub.com/api/launches/?q={q}&size=50&gambling=0
+  header Accept: application/json
+  failed 429 Too many searches at once: wait a minute
+else
+  fetch https://zinnhub.com/api/launches/?period=today&sort=votes&size=50&gambling=0
+  header Accept: application/json
+  failed 429 Too many searches at once: wait a minute
+end
+let total {count}
+let head Results
+when !q
+  set head Launched Today
+end
+let n 0
+each results
+  when url && name
+    set n {=n + 1}
+    section {head}
+    row {name|line}
+    beside {tagline|line}
+    note {category.name} · ▲ {votes|or:0}
+    when logo has https://media.zinnhub.com/ || logo has https://zinnhub.com/
+      picture {logo}
+    else
+      icon rocket
+    end
+    open https://zinnhub.com{url|raw}
+    label Open in Browser
+    copy https://zinnhub.com{url|raw}
+    label Copy Link
+    copy {name|line}
+    label Copy Name
+  end
+end
+let all https://zinnhub.com/launches/today/
+when q
+  set all https://zinnhub.com/launches/?q={q|encode}
+end
+when total > {n} && n > 0
+  row See All on Zinn Hub
+  icon globe
+  open {all|raw}
+end
+when n = 0
+  row Open Zinn Hub
+  note Nothing found
+  icon globe
+  open {all|raw}
+end
+
+[jobs]
+let q {typed|trim|cut:0,80}
+when q
+  fetch https://zinnhub.com/api/jobs/?q={q}
+  header Accept: application/json
+  failed 429 Too many searches at once: wait a minute
+else
+  fetch https://zinnhub.com/api/jobs/?sort=newest
+  header Accept: application/json
+  failed 429 Too many searches at once: wait a minute
+end
+let total {count}
+let head Results
+when !q
+  set head Newest Jobs
+end
+let n 0
+each results
+  when path && title
+    set n {=n + 1}
+    let cur {salary_currency}
+    let a {salary_min}
+    let b {salary_max}
+    let atext
+    when a
+      let v {=a / 100}
+      when =v == floor(v)
+        set atext {v|thousands}
+      else
+        set atext {v|fixed:2}
+      end
+      set atext {cur|map:USD=$,EUR=€,GBP=£ }{atext}
+    end
+    let btext
+    when b
+      let v {=b / 100}
+      when =v == floor(v)
+        set btext {v|thousands}
+      else
+        set btext {v|fixed:2}
+      end
+      set btext {cur|map:USD=$,EUR=€,GBP=£ }{btext}
+    end
+    let pay {atext|or:{btext}}
+    when atext && btext && atext != {btext}
+      set pay {atext} - {btext}
+    end
+    when pay && salary_period
+      set pay {pay} per {salary_period|lower}
+    end
+    let where
+    when work_mode = remote
+      set where Remote
+      let r {allowed_regions|list}
+      let c {allowed_countries|list}
+      let both {r}\n{c}
+      let near {both|lines:full|replace:\n=, |trim}
+      when near
+        set where Remote ({near})
+      end
+    else
+      let places
+      each office_locations
+        let p {city}
+        when city && country
+          set p {city}, {country}
+        else
+          set p {city|or:{country}}
+        end
+        set places {places}; {p}
+      end
+      set where {places|after:; }
+      when work_mode = hybrid
+        set where Hybrid
+        when places
+          set where Hybrid ({places|after:; })
+        end
+      end
+    end
+    section {head}
+    row {title|line}
+    beside {company.name|line}
+    note {where} · {pay} · {published_at|ago}
+    when company.logo_url has https://media.zinnhub.com/ || company.logo_url has https://zinnhub.com/
+      picture {company.logo_url}
+    else
+      icon building
+    end
+    open https://zinnhub.com{path|raw}
+    label Open in Browser
+    copy https://zinnhub.com{path|raw}
+    label Copy Link
+    copy {title|line}
+    label Copy Title
+  end
+end
+let all https://zinnhub.com/jobs/
+when q
+  set all https://zinnhub.com/jobs/search/?q={q|encode}
+end
+when total > {n} && n > 0
+  row See All on Zinn Hub
+  icon globe
+  open {all|raw}
+end
+when n = 0
+  row Open Zinn Hub
+  note Nothing found
+  icon globe
+  open {all|raw}
+end
+
+[pages]
+data pages
+each lines
+  match {1} {2}
+  row {1}
+  note {2}
+  icon globe
+  open https://zinnhub.com{3|raw}
+  label Open in Browser
+  copy https://zinnhub.com{3|raw}
+  label Copy Link
+end
+nothing No page is called that
+
+[data pages]
+Dashboard	Sign-in needed	/dashboard/
+Messages	Sign-in needed	/account/messages/
+Orders	Sign-in needed	/dashboard/orders/
+Launch Your Product		/launches/submit/
+Post a Job		/jobs/post/
+Projects		/projects/
+Domains		/domains/
+AI Connector	Use Zinn Hub from your AI app	/mcp/docs/
+Contact		/contact-us/

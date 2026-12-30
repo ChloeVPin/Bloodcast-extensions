@@ -1,0 +1,3049 @@
+[content]
+fetch https://api.usenotra.com/v1/me/workspaces
+  header Authorization: Bearer {secret:token}
+  as me
+let org
+let home {me.currentWorkspace.slug}
+let workspace {me.currentWorkspace.name}
+when set.workspace
+  each me.workspaces
+    when name = {set.workspace} || slug = {set.workspace}
+      set org {id}
+      set home {slug}
+      set workspace {name}
+    end
+  end
+end
+let latest
+let latestkind
+kept jobs
+each lines
+  let at {3}
+  when !latest && =now - at < 86400
+    set latest {1}
+    set latestkind {2}
+  end
+end
+when latest && !more
+  fetch https://api.usenotra.com/v1/posts/generate/{latest}
+    header Authorization: Bearer {secret:token}
+    header X-Notra-Organization-Id: {org}
+    failed * go on
+    as g
+  when g.job.status
+    section Latest Generation
+    row {latestkind}
+    beside {g.job.status|map:queued=Queued,running=Writing,completed=Ready,failed=Failed}
+    note {g.job.error}
+    icon sparkles
+    when g.job.postId
+      go post {g.job.postId}
+      label Show Post
+    else
+      open https://app.usenotra.com/{home}/content
+      label View on Notra
+    end
+  end
+end
+let type
+when filter != all && filter
+  set type &contentType={filter}
+end
+fetch https://api.usenotra.com/v1/posts?limit=20&page={more|or:1}&status=draft%2Cpublished{type|raw}
+  header Authorization: Bearer {secret:token}
+  header X-Notra-Organization-Id: {org}
+  as r
+section Content
+each r.posts
+  row {title|or:(untitled)}
+  beside {contentType|map:blog_post=Blog Post,changelog=Changelog,twitter_post=Tweet,linkedin_post=LinkedIn Post,*=Content}
+  let day {createdAt|date}
+  note {status|map:published=Published,*=Draft} · {day}
+  icon {contentType|map:blog_post=file-text,changelog=list,twitter_post=message-circle,linkedin_post=user,*=note}
+  go post {id}
+  label Show Details
+  open https://app.usenotra.com/{home}/content/{id}
+  label View on Notra
+  when markdown
+    copy {markdown}
+    label Copy Markdown
+  end
+  copy https://app.usenotra.com/{home}/content/{id}
+  label Copy Link
+  when status = published
+    do draft {id}
+    label Move to Draft
+  else
+    do publish {id}
+    label Publish Post
+  end
+  question title Title
+  when title
+    start {title}
+  end
+  question text Content, markdown
+  kind long
+  when markdown
+    start {markdown}
+  end
+  when contentType = blog_post || contentType = changelog
+    question slug Slug, empty for none
+    when slug
+      start {slug}
+    end
+    do editslug {id}
+    label Edit Post
+  else
+    do edit {id}
+    label Edit Post
+  end
+  ask delete {id}
+  label Delete Post
+end
+when r.pagination.nextPage
+  more {r.pagination.nextPage}
+end
+nothing No posts found
+
+[content post]
+fetch https://api.usenotra.com/v1/me/workspaces
+  header Authorization: Bearer {secret:token}
+  as me
+let org
+let home {me.currentWorkspace.slug}
+let workspace {me.currentWorkspace.name}
+when set.workspace
+  each me.workspaces
+    when name = {set.workspace} || slug = {set.workspace}
+      set org {id}
+      set home {slug}
+      set workspace {name}
+    end
+  end
+end
+fetch https://api.usenotra.com/v1/posts/{value}
+  header Authorization: Bearer {secret:token}
+  header X-Notra-Organization-Id: {org}
+  as r
+page # {r.post.title}
+page
+page {r.post.contentType|map:blog_post=Blog Post,changelog=Changelog,twitter_post=Tweet,linkedin_post=LinkedIn Post,*=Content} · {r.post.status|map:published=Published,*=Draft} · {r.organization.name} · {r.post.createdAt|date} · updated {r.post.updatedAt|date}
+when r.post.slug
+  page
+  page Slug: {r.post.slug}
+end
+page
+page {r.post.markdown}
+
+[do content publish]
+fetch https://api.usenotra.com/v1/me/workspaces
+  header Authorization: Bearer {secret:token}
+  as me
+let org
+let home {me.currentWorkspace.slug}
+let workspace {me.currentWorkspace.name}
+when set.workspace
+  each me.workspaces
+    when name = {set.workspace} || slug = {set.workspace}
+      set org {id}
+      set home {slug}
+      set workspace {name}
+    end
+  end
+end
+fetch https://api.usenotra.com/v1/posts/{value}
+  header Authorization: Bearer {secret:token}
+  header X-Notra-Organization-Id: {org}
+  as r
+when !r.post.id
+  say That post is gone
+else
+  fetch https://api.usenotra.com/v1/posts/{value}
+    method PATCH
+    header Authorization: Bearer {secret:token}
+    header X-Notra-Organization-Id: {org}
+    header Content-Type: application/json
+    body {"title":"{r.post.title|replace:\=\\|replace:"=\"|replace:\n=\\n}","markdown":"{r.post.markdown|replace:\=\\|replace:"=\"|replace:\n=\\n}","status":"published"}
+    as u
+  say Post published
+end
+
+[do content draft]
+fetch https://api.usenotra.com/v1/me/workspaces
+  header Authorization: Bearer {secret:token}
+  as me
+let org
+let home {me.currentWorkspace.slug}
+let workspace {me.currentWorkspace.name}
+when set.workspace
+  each me.workspaces
+    when name = {set.workspace} || slug = {set.workspace}
+      set org {id}
+      set home {slug}
+      set workspace {name}
+    end
+  end
+end
+fetch https://api.usenotra.com/v1/posts/{value}
+  header Authorization: Bearer {secret:token}
+  header X-Notra-Organization-Id: {org}
+  as r
+when !r.post.id
+  say That post is gone
+else
+  fetch https://api.usenotra.com/v1/posts/{value}
+    method PATCH
+    header Authorization: Bearer {secret:token}
+    header X-Notra-Organization-Id: {org}
+    header Content-Type: application/json
+    body {"title":"{r.post.title|replace:\=\\|replace:"=\"|replace:\n=\\n}","markdown":"{r.post.markdown|replace:\=\\|replace:"=\"|replace:\n=\\n}","status":"draft"}
+    as u
+  say Post moved to draft
+end
+
+[do content edit]
+fetch https://api.usenotra.com/v1/me/workspaces
+  header Authorization: Bearer {secret:token}
+  as me
+let org
+let home {me.currentWorkspace.slug}
+let workspace {me.currentWorkspace.name}
+when set.workspace
+  each me.workspaces
+    when name = {set.workspace} || slug = {set.workspace}
+      set org {id}
+      set home {slug}
+      set workspace {name}
+    end
+  end
+end
+fetch https://api.usenotra.com/v1/posts/{value}
+  header Authorization: Bearer {secret:token}
+  header X-Notra-Organization-Id: {org}
+  as r
+when !answer.title || !answer.text
+  say Title and content are required
+else
+  fetch https://api.usenotra.com/v1/posts/{value}
+    method PATCH
+    header Authorization: Bearer {secret:token}
+    header X-Notra-Organization-Id: {org}
+    header Content-Type: application/json
+    body {"title":"{answer.title|trim|replace:\=\\|replace:"=\"|replace:\n=\\n}","markdown":"{answer.text|trim|replace:\=\\|replace:"=\"|replace:\n=\\n}","status":"{r.post.status}"}
+    as u
+  say Post updated
+end
+
+[do content editslug]
+fetch https://api.usenotra.com/v1/me/workspaces
+  header Authorization: Bearer {secret:token}
+  as me
+let org
+let home {me.currentWorkspace.slug}
+let workspace {me.currentWorkspace.name}
+when set.workspace
+  each me.workspaces
+    when name = {set.workspace} || slug = {set.workspace}
+      set org {id}
+      set home {slug}
+      set workspace {name}
+    end
+  end
+end
+fetch https://api.usenotra.com/v1/posts/{value}
+  header Authorization: Bearer {secret:token}
+  header X-Notra-Organization-Id: {org}
+  as r
+when !answer.title || !answer.text
+  say Title and content are required
+else
+  let extra ,"slug":null
+  when answer.slug
+    set extra ,"slug":"{answer.slug|trim|replace:\=\\|replace:"=\"|replace:\n=\\n}"
+  end
+  fetch https://api.usenotra.com/v1/posts/{value}
+    method PATCH
+    header Authorization: Bearer {secret:token}
+    header X-Notra-Organization-Id: {org}
+    header Content-Type: application/json
+    body {"title":"{answer.title|trim|replace:\=\\|replace:"=\"|replace:\n=\\n}","markdown":"{answer.text|trim|replace:\=\\|replace:"=\"|replace:\n=\\n}","status":"{r.post.status}"{extra|raw}}
+    as u
+  say Post updated
+end
+
+[do content delete]
+fetch https://api.usenotra.com/v1/me/workspaces
+  header Authorization: Bearer {secret:token}
+  as me
+let org
+let home {me.currentWorkspace.slug}
+let workspace {me.currentWorkspace.name}
+when set.workspace
+  each me.workspaces
+    when name = {set.workspace} || slug = {set.workspace}
+      set org {id}
+      set home {slug}
+      set workspace {name}
+    end
+  end
+end
+fetch https://api.usenotra.com/v1/posts/{value}
+  method DELETE
+  header Authorization: Bearer {secret:token}
+  header X-Notra-Organization-Id: {org}
+  as r
+say Post deleted
+
+[create]
+fetch https://api.usenotra.com/v1/me/workspaces
+  header Authorization: Bearer {secret:token}
+  as me
+let org
+let home {me.currentWorkspace.slug}
+let workspace {me.currentWorkspace.name}
+when set.workspace
+  each me.workspaces
+    when name = {set.workspace} || slug = {set.workspace}
+      set org {id}
+      set home {slug}
+      set workspace {name}
+    end
+  end
+end
+fetch https://api.usenotra.com/v1/brand-identities
+  header Authorization: Bearer {secret:token}
+  header X-Notra-Organization-Id: {org}
+  as b
+also https://api.usenotra.com/v1/integrations
+  header Authorization: Bearer {secret:token}
+  header X-Notra-Organization-Id: {org}
+  as i
+let def
+let defname
+each b.brandIdentities
+  when isDefault = true
+    set def {id}
+    set defname {name}
+  end
+end
+each b.brandIdentities
+  when !def
+    set def {id}
+    set defname {name}
+  end
+end
+when !def
+  row Create a Brand Identity First
+  beside Content is written in a brand's voice
+  icon user
+  question url Website
+  question name Name, empty for none
+  do brand
+  label Create Brand Identity
+else
+  row Create Content
+  beside {workspace}
+  note {defname}
+  icon sparkles
+  question type Content Type
+  kind choice
+  choice changelog Changelog
+  choice blog_post Blog Post
+  choice twitter_post Tweet
+  choice linkedin_post LinkedIn Post
+  question window Lookback Window
+  kind choice
+  choice last_7_days Last 7 Days
+  choice current_day Today
+  choice yesterday Yesterday
+  choice last_14_days Last 14 Days
+  choice last_30_days Last 30 Days
+  question brand Brand Identity
+  kind choice
+  choice {def} {defname}
+  each b.brandIdentities
+    when id != {def}
+      choice {id} {name}
+    end
+  end
+  question repo GitHub Repos
+  kind choice
+  choice none All Connected
+  each i.github
+    choice {id} {displayName}
+  end
+  question team Linear Team
+  kind choice
+  choice none All Connected
+  each i.linear
+    choice {id} {displayName}
+  end
+  question data What to Include
+  kind choice
+  choice code Pull requests, commits and releases
+  choice all Code and Linear
+  choice prs Pull requests only
+  choice commits Commits only
+  choice releases Releases only
+  choice linear Linear only
+  do generate
+  label Create Content
+end
+
+[do create generate]
+fetch https://api.usenotra.com/v1/me/workspaces
+  header Authorization: Bearer {secret:token}
+  as me
+let org
+let home {me.currentWorkspace.slug}
+let workspace {me.currentWorkspace.name}
+when set.workspace
+  each me.workspaces
+    when name = {set.workspace} || slug = {set.workspace}
+      set org {id}
+      set home {slug}
+      set workspace {name}
+    end
+  end
+end
+let prs false
+let commits false
+let releases false
+let linear false
+when answer.data = code || answer.data = all || answer.data = prs
+  set prs true
+end
+when answer.data = code || answer.data = all || answer.data = commits
+  set commits true
+end
+when answer.data = code || answer.data = all || answer.data = releases
+  set releases true
+end
+when answer.data = all || answer.data = linear
+  set linear true
+end
+let extra
+let gh
+let ln
+when answer.repo && answer.repo != none
+  set gh "github":["{answer.repo}"]
+end
+when answer.team && answer.team != none
+  set ln "linear":["{answer.team}"]
+end
+when gh || ln
+  let comma
+  when gh && ln
+    set comma ,
+  end
+  set extra ,"integrations":{ {gh}{comma}{ln}}
+end
+fetch https://api.usenotra.com/v1/posts/generate
+  method POST
+  header Authorization: Bearer {secret:token}
+  header X-Notra-Organization-Id: {org}
+  header Content-Type: application/json
+  body {"contentType":"{answer.type}","lookbackWindow":"{answer.window}","brandIdentityId":"{answer.brand}"{extra|raw},"dataPoints":{"includePullRequests":{prs},"includeCommits":{commits},"includeReleases":{releases},"includeLinearData":{linear}}}
+  as r
+when !r.job.id
+  say Notra did not queue the post
+else
+  keep jobs {r.job.id}\t{answer.type|map:blog_post=Blog Post,changelog=Changelog,twitter_post=Tweet,linkedin_post=LinkedIn Post,*=Content}\t{now}
+  say Generation queued. List Content shows how far it is
+end
+
+[do create brand]
+fetch https://api.usenotra.com/v1/me/workspaces
+  header Authorization: Bearer {secret:token}
+  as me
+let org
+let home {me.currentWorkspace.slug}
+let workspace {me.currentWorkspace.name}
+when set.workspace
+  each me.workspaces
+    when name = {set.workspace} || slug = {set.workspace}
+      set org {id}
+      set home {slug}
+      set workspace {name}
+    end
+  end
+end
+let extra
+when answer.name
+  set extra ,"name":"{answer.name|trim|replace:\=\\|replace:"=\"|replace:\n=\\n}"
+end
+when !answer.url
+  say A website is needed
+else
+  fetch https://api.usenotra.com/v1/brand-identities/generate
+    method POST
+    header Authorization: Bearer {secret:token}
+    header X-Notra-Organization-Id: {org}
+    header Content-Type: application/json
+    body {"websiteUrl":"{answer.url|trim|replace:\=\\|replace:"=\"|replace:\n=\\n}"{extra|raw}}
+    as r
+  keep brandjobs {r.job.id}\tBrand\t{now}
+  say Generation queued. List Brand Identities shows how far it is
+end
+
+[brands]
+fetch https://api.usenotra.com/v1/me/workspaces
+  header Authorization: Bearer {secret:token}
+  as me
+let org
+let home {me.currentWorkspace.slug}
+let workspace {me.currentWorkspace.name}
+when set.workspace
+  each me.workspaces
+    when name = {set.workspace} || slug = {set.workspace}
+      set org {id}
+      set home {slug}
+      set workspace {name}
+    end
+  end
+end
+let latest
+kept brandjobs
+each lines
+  let at {3}
+  when !latest && =now - at < 86400
+    set latest {1}
+  end
+end
+when latest
+  fetch https://api.usenotra.com/v1/brand-identities/generate/{latest}
+    header Authorization: Bearer {secret:token}
+    header X-Notra-Organization-Id: {org}
+    failed * go on
+    as g
+  when g.job.status && g.job.status != completed
+    section Latest Generation
+    row Brand Identity
+    beside {g.job.status|map:queued=Queued,running=Reading the website,failed=Failed}
+    note {g.job.error}
+    icon sparkles
+    open https://app.usenotra.com/{home}/brand/identity
+    label View on Notra
+  end
+end
+fetch https://api.usenotra.com/v1/brand-identities
+  header Authorization: Bearer {secret:token}
+  header X-Notra-Organization-Id: {org}
+  as r
+read brands {r.brandIdentities|json|replace:"language":="lang":}
+section Brand Identities
+each brands
+  let mark user
+  let def
+  when isDefault = true
+    set mark star
+    set def Default
+  end
+  row {name}
+  beside {companyName|or:}
+  note {def} · {toneProfile|or:}
+  icon {mark}
+  go brand {id}
+  label View Details
+  open https://app.usenotra.com/{home}/brand/identity
+  label View on Notra
+  when websiteUrl
+    open {websiteUrl|raw}
+    label Open Website
+  end
+  when isDefault != true
+    do default {id}
+    label Set as Default
+  end
+  question name Name
+  when name
+    start {name}
+  end
+  question url Website URL
+  when websiteUrl
+    start {websiteUrl}
+  end
+  question company Company Name, empty for none
+  when companyName
+    start {companyName}
+  end
+  question about Company Description, empty for none
+  kind long
+  when companyDescription
+    start {companyDescription}
+  end
+  let now {toneProfile|or:none}
+  question tone Tone Profile
+  kind choice
+  when now != none
+    choice {now} {now}
+  end
+  choice none None
+  each words Conversational Professional Casual Formal
+    when . != {now}
+      choice {.} {.}
+    end
+  end
+  question custom Custom Tone, empty for none
+  when customTone
+    start {customTone}
+  end
+  question rules Custom Instructions, empty for none
+  kind long
+  when customInstructions
+    start {customInstructions}
+  end
+  question audience Audience, empty for none
+  when audience
+    start {audience}
+  end
+  question language Language, empty for none
+  when lang
+    start {lang}
+  end
+  do editbrand {id}
+  label Edit Brand Identity
+  copy {name}
+  label Copy Name
+  ask delbrand {id}
+  label Delete Brand Identity
+end
+nothing No Brand Identities
+section More
+row New Brand Identity
+beside From your website
+icon plus
+question url Website URL
+question name Name, empty for none
+do brand
+label Create Brand Identity
+
+[brands brand]
+fetch https://api.usenotra.com/v1/me/workspaces
+  header Authorization: Bearer {secret:token}
+  as me
+let org
+let home {me.currentWorkspace.slug}
+let workspace {me.currentWorkspace.name}
+when set.workspace
+  each me.workspaces
+    when name = {set.workspace} || slug = {set.workspace}
+      set org {id}
+      set home {slug}
+      set workspace {name}
+    end
+  end
+end
+fetch https://api.usenotra.com/v1/brand-identities
+  header Authorization: Bearer {secret:token}
+  header X-Notra-Organization-Id: {org}
+  as r
+let found
+read brands {r.brandIdentities|json|replace:"language":="lang":}
+each brands
+  when id = {value}
+    set found yes
+    page # {name}
+    page
+    page {isDefault|map:true=Default,*=Not the default} · {toneProfile|or:no tone profile}
+    when companyName
+      page
+      page **Company:** {companyName}
+    end
+    when websiteUrl
+      page
+      page **Website:** {websiteUrl}
+    end
+    when companyDescription
+      page
+      page **About:** {companyDescription}
+    end
+    when audience
+      page
+      page **Audience:** {audience}
+    end
+    when lang
+      page
+      page **Language:** {lang}
+    end
+    when customTone
+      page
+      page **Custom tone:** {customTone}
+    end
+    when customInstructions
+      page
+      page **Instructions:** {customInstructions}
+    end
+    page
+    page Created {createdAt|date} · updated {updatedAt|date}
+    open https://app.usenotra.com/{home}/brand/identity
+    label View on Notra
+    when websiteUrl
+      open {websiteUrl|raw}
+      label Open Website
+    end
+  end
+end
+when !found
+  nothing That brand identity is gone
+end
+
+[do brands brand]
+fetch https://api.usenotra.com/v1/me/workspaces
+  header Authorization: Bearer {secret:token}
+  as me
+let org
+let home {me.currentWorkspace.slug}
+let workspace {me.currentWorkspace.name}
+when set.workspace
+  each me.workspaces
+    when name = {set.workspace} || slug = {set.workspace}
+      set org {id}
+      set home {slug}
+      set workspace {name}
+    end
+  end
+end
+let extra
+when answer.name
+  set extra ,"name":"{answer.name|trim|replace:\=\\|replace:"=\"|replace:\n=\\n}"
+end
+when !answer.url
+  say A website is needed
+else
+  fetch https://api.usenotra.com/v1/brand-identities/generate
+    method POST
+    header Authorization: Bearer {secret:token}
+    header X-Notra-Organization-Id: {org}
+    header Content-Type: application/json
+    body {"websiteUrl":"{answer.url|trim|replace:\=\\|replace:"=\"|replace:\n=\\n}"{extra|raw}}
+    as r
+  keep brandjobs {r.job.id}\tBrand\t{now}
+  say Generation queued. List Brand Identities shows how far it is
+end
+
+[do brands default]
+fetch https://api.usenotra.com/v1/me/workspaces
+  header Authorization: Bearer {secret:token}
+  as me
+let org
+let home {me.currentWorkspace.slug}
+let workspace {me.currentWorkspace.name}
+when set.workspace
+  each me.workspaces
+    when name = {set.workspace} || slug = {set.workspace}
+      set org {id}
+      set home {slug}
+      set workspace {name}
+    end
+  end
+end
+fetch https://api.usenotra.com/v1/brand-identities/{value}
+  method PATCH
+  header Authorization: Bearer {secret:token}
+  header X-Notra-Organization-Id: {org}
+  header Content-Type: application/json
+  body {"isDefault":true}
+  as r
+say Set as default brand identity
+
+[do brands delbrand]
+fetch https://api.usenotra.com/v1/me/workspaces
+  header Authorization: Bearer {secret:token}
+  as me
+let org
+let home {me.currentWorkspace.slug}
+let workspace {me.currentWorkspace.name}
+when set.workspace
+  each me.workspaces
+    when name = {set.workspace} || slug = {set.workspace}
+      set org {id}
+      set home {slug}
+      set workspace {name}
+    end
+  end
+end
+fetch https://api.usenotra.com/v1/brand-identities/{value}
+  method DELETE
+  header Authorization: Bearer {secret:token}
+  header X-Notra-Organization-Id: {org}
+  as r
+say Brand identity deleted
+
+[do brands editbrand]
+fetch https://api.usenotra.com/v1/me/workspaces
+  header Authorization: Bearer {secret:token}
+  as me
+let org
+let home {me.currentWorkspace.slug}
+let workspace {me.currentWorkspace.name}
+when set.workspace
+  each me.workspaces
+    when name = {set.workspace} || slug = {set.workspace}
+      set org {id}
+      set home {slug}
+      set workspace {name}
+    end
+  end
+end
+let company null
+when answer.company
+  set company "{answer.company|trim|replace:\=\\|replace:"=\"|replace:\n=\\n}"
+end
+let about null
+when answer.about
+  set about "{answer.about|trim|replace:\=\\|replace:"=\"|replace:\n=\\n}"
+end
+let custom null
+when answer.custom
+  set custom "{answer.custom|trim|replace:\=\\|replace:"=\"|replace:\n=\\n}"
+end
+let rules null
+when answer.rules
+  set rules "{answer.rules|trim|replace:\=\\|replace:"=\"|replace:\n=\\n}"
+end
+let audience null
+when answer.audience
+  set audience "{answer.audience|trim|replace:\=\\|replace:"=\"|replace:\n=\\n}"
+end
+let language null
+when answer.language
+  set language "{answer.language|trim|replace:\=\\|replace:"=\"|replace:\n=\\n}"
+end
+let tone null
+when answer.tone && answer.tone != none
+  set tone "{answer.tone}"
+end
+when !answer.name || !answer.url
+  say A name and a website are needed
+else
+  fetch https://api.usenotra.com/v1/brand-identities/{value}
+    method PATCH
+    header Authorization: Bearer {secret:token}
+    header X-Notra-Organization-Id: {org}
+    header Content-Type: application/json
+    body {"name":"{answer.name|trim|replace:\=\\|replace:"=\"|replace:\n=\\n}","websiteUrl":"{answer.url|trim|replace:\=\\|replace:"=\"|replace:\n=\\n}","companyName":{company|raw},"companyDescription":{about|raw},"toneProfile":{tone|raw},"customTone":{custom|raw},"customInstructions":{rules|raw},"audience":{audience|raw},"language":{language|raw}}
+    as r
+  say Brand identity updated
+end
+
+[integrations]
+fetch https://api.usenotra.com/v1/me/workspaces
+  header Authorization: Bearer {secret:token}
+  as me
+let org
+let home {me.currentWorkspace.slug}
+let workspace {me.currentWorkspace.name}
+when set.workspace
+  each me.workspaces
+    when name = {set.workspace} || slug = {set.workspace}
+      set org {id}
+      set home {slug}
+      set workspace {name}
+    end
+  end
+end
+fetch https://api.usenotra.com/v1/integrations
+  header Authorization: Bearer {secret:token}
+  header X-Notra-Organization-Id: {org}
+  as r
+section GitHub
+each r.github
+  row {displayName}
+  let branch
+  when defaultBranch
+    set branch Branch: {defaultBranch}
+  end
+  beside {branch}
+  icon git-branch
+  when owner && repo
+    open https://github.com/{owner}/{repo}
+    label Open on GitHub
+  end
+  open https://app.usenotra.com/{home}/integrations
+  label View on Notra
+  copy {displayName}
+  label Copy Display Name
+end
+section Linear
+each r.linear
+  row {displayName}
+  let team {linearTeamName, linearOrganizationName}
+  beside {team}
+  icon list
+  open https://app.usenotra.com/{home}/integrations
+  label Manage on Notra
+  copy {displayName}
+  label Copy Display Name
+end
+nothing No Integrations
+section More
+row New GitHub Integration
+icon plus
+question owner Owner, an organization or username
+question repo Repository
+question branch Branch, empty for the default
+do github
+label Create GitHub Integration
+
+[do integrations github]
+fetch https://api.usenotra.com/v1/me/workspaces
+  header Authorization: Bearer {secret:token}
+  as me
+let org
+let home {me.currentWorkspace.slug}
+let workspace {me.currentWorkspace.name}
+when set.workspace
+  each me.workspaces
+    when name = {set.workspace} || slug = {set.workspace}
+      set org {id}
+      set home {slug}
+      set workspace {name}
+    end
+  end
+end
+let extra
+when answer.branch
+  set extra ,"branch":"{answer.branch|trim|replace:\=\\|replace:"=\"|replace:\n=\\n}"
+end
+when !answer.owner || !answer.repo
+  say An owner and a repository are needed
+else
+  fetch https://api.usenotra.com/v1/integrations/github
+    method POST
+    header Authorization: Bearer {secret:token}
+    header X-Notra-Organization-Id: {org}
+    header Content-Type: application/json
+    body {"owner":"{answer.owner|trim|replace:\=\\|replace:"=\"|replace:\n=\\n}","repo":"{answer.repo|trim|replace:\=\\|replace:"=\"|replace:\n=\\n}"{extra|raw}}
+    as r
+  say GitHub integration created
+end
+
+[newbrand]
+fetch https://api.usenotra.com/v1/me/workspaces
+  header Authorization: Bearer {secret:token}
+  as me
+let org
+let home {me.currentWorkspace.slug}
+let workspace {me.currentWorkspace.name}
+when set.workspace
+  each me.workspaces
+    when name = {set.workspace} || slug = {set.workspace}
+      set org {id}
+      set home {slug}
+      set workspace {name}
+    end
+  end
+end
+row New Brand Identity
+beside {workspace}
+note Notra reads your website for tone, audience and style
+icon sparkles
+question url Website URL
+question name Name, empty for none
+do brand
+label Create Brand Identity
+
+[do newbrand brand]
+fetch https://api.usenotra.com/v1/me/workspaces
+  header Authorization: Bearer {secret:token}
+  as me
+let org
+let home {me.currentWorkspace.slug}
+let workspace {me.currentWorkspace.name}
+when set.workspace
+  each me.workspaces
+    when name = {set.workspace} || slug = {set.workspace}
+      set org {id}
+      set home {slug}
+      set workspace {name}
+    end
+  end
+end
+let extra
+when answer.name
+  set extra ,"name":"{answer.name|trim|replace:\=\\|replace:"=\"|replace:\n=\\n}"
+end
+when !answer.url
+  say A website is needed
+else
+  fetch https://api.usenotra.com/v1/brand-identities/generate
+    method POST
+    header Authorization: Bearer {secret:token}
+    header X-Notra-Organization-Id: {org}
+    header Content-Type: application/json
+    body {"websiteUrl":"{answer.url|trim|replace:\=\\|replace:"=\"|replace:\n=\\n}"{extra|raw}}
+    as r
+  keep brandjobs {r.job.id}\tBrand\t{now}
+  say Generation queued. List Brand Identities shows how far it is
+end
+
+[newintegration]
+fetch https://api.usenotra.com/v1/me/workspaces
+  header Authorization: Bearer {secret:token}
+  as me
+let org
+let home {me.currentWorkspace.slug}
+let workspace {me.currentWorkspace.name}
+when set.workspace
+  each me.workspaces
+    when name = {set.workspace} || slug = {set.workspace}
+      set org {id}
+      set home {slug}
+      set workspace {name}
+    end
+  end
+end
+row New GitHub Integration
+beside {workspace}
+icon git-branch
+question owner Owner, an organization or username
+question repo Repository
+question branch Branch, empty for the default
+do github
+label Create GitHub Integration
+
+[do newintegration github]
+fetch https://api.usenotra.com/v1/me/workspaces
+  header Authorization: Bearer {secret:token}
+  as me
+let org
+let home {me.currentWorkspace.slug}
+let workspace {me.currentWorkspace.name}
+when set.workspace
+  each me.workspaces
+    when name = {set.workspace} || slug = {set.workspace}
+      set org {id}
+      set home {slug}
+      set workspace {name}
+    end
+  end
+end
+let extra
+when answer.branch
+  set extra ,"branch":"{answer.branch|trim|replace:\=\\|replace:"=\"|replace:\n=\\n}"
+end
+when !answer.owner || !answer.repo
+  say An owner and a repository are needed
+else
+  fetch https://api.usenotra.com/v1/integrations/github
+    method POST
+    header Authorization: Bearer {secret:token}
+    header X-Notra-Organization-Id: {org}
+    header Content-Type: application/json
+    body {"owner":"{answer.owner|trim|replace:\=\\|replace:"=\"|replace:\n=\\n}","repo":"{answer.repo|trim|replace:\=\\|replace:"=\"|replace:\n=\\n}"{extra|raw}}
+    as r
+  say GitHub integration created
+end
+
+[geo]
+fetch https://api.usenotra.com/v1/me/workspaces
+  header Authorization: Bearer {secret:token}
+  as me
+let org
+let home {me.currentWorkspace.slug}
+let workspace {me.currentWorkspace.name}
+when set.workspace
+  each me.workspaces
+    when name = {set.workspace} || slug = {set.workspace}
+      set org {id}
+      set home {slug}
+      set workspace {name}
+    end
+  end
+end
+let days {set.days|or:30}
+let view {filter|or:overview}
+fetch https://api.usenotra.com/v1/projects
+  header Authorization: Bearer {secret:token}
+  header X-Notra-Organization-Id: {org}
+  as p
+let pid
+let pname
+each p.projects
+  when set.project && name = {set.project}
+    set pid {id}
+    set pname {name}
+  end
+end
+each p.projects
+  when !pid
+    set pid {id}
+    set pname {name}
+  end
+end
+when !pid
+  nothing No GEO project in this workspace yet
+else
+  when view = overview
+    fetch https://api.usenotra.com/v1/projects/{pid}/geo/visibility/overview?days={days}
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as o
+    also https://api.usenotra.com/v1/projects/{pid}/geo/visibility/competitor-share?days={days}
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as c
+    also https://api.usenotra.com/v1/projects/{pid}/geo/traffic/overview?days={days}
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as t
+    fetch https://api.usenotra.com/v1/projects/{pid}/geo/gaps
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as g
+    also https://api.usenotra.com/v1/projects/{pid}/geo/briefs
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as bf
+    also https://api.usenotra.com/v1/projects/{pid}/geo/agent-readiness
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as rd
+    also https://api.usenotra.com/v1/projects/{pid}/geo/prompts
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as pr
+    also https://api.usenotra.com/v1/projects/{pid}/geo/sequences
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as sq
+    let total 0
+    let seen 0
+    let posum 0
+    let poscount 0
+    each o.engines
+      let m {mentions}
+      let n {checks}
+      set total {=total + n}
+      set seen {=seen + m}
+      when avgPosition
+        set posum {=posum + avgPosition * m}
+        set poscount {=poscount + m}
+      end
+    end
+    let rate 0
+    when total > 0
+      set rate {=round(seen / total * 100)}
+    end
+    let pos -
+    when poscount > 0
+      set pos {=posum / poscount|fixed:1}
+    end
+    section Visibility
+    row {rate}% AI Visibility
+    beside {seen} mentions in {total} checks
+    note avg. position {pos} · {days} days
+    icon eye
+    go show visibility
+    label Show by Engine
+    open https://app.usenotra.com/{home}/geo?project={pid}
+    label Open GEO Dashboard
+    row Share of Voice
+    beside {c.points|count} tracked brands
+    icon sliders
+    go show share
+    label Show Share of Voice
+    when t.totals.crawler || t.totals.aiReferral
+      section AI Traffic
+      row Traffic
+      beside {t.totals.crawler|or:0} crawler visits, {t.totals.aiReferral|or:0} AI referrals
+      icon activity
+      go show traffic
+      label Show Traffic
+    end
+    section Improve
+    row Content Gaps
+    beside {g.promptGaps|count} prompt, {g.searchGaps|count} search
+    icon sparkles
+    go show gaps
+    label Review Content Gaps
+    row Content Briefs
+    beside {bf.briefs|count} ready to review
+    icon file-text
+    go show briefs
+    label Review Content Briefs
+    when rd.report.status
+      row Agent Readiness
+      beside {rd.report.score|or:-} of 100
+      note {rd.report.scoreLabel}
+      icon check
+      go show readiness
+      label View All Readiness Issues
+      when rd.report.reportUrl
+        open {rd.report.reportUrl|raw}
+        label Open Full Report
+      end
+    end
+    section Tracking
+    row Prompts and Sequences
+    beside {pr.prompts|count|plural:prompt/prompts}, {sq.sequences|count|plural:sequence/sequences}
+    icon message-circle
+    go show prompts
+    label View Prompts and Sequences
+    row Languages
+    icon globe
+    go show languages
+    label Show by Language
+    row Settings
+    icon sliders
+    go show settings
+    label Show Settings
+  end
+  when view = visibility
+    fetch https://api.usenotra.com/v1/projects/{pid}/geo/visibility/overview?days={days}
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as o
+    section Visibility by Engine
+    each o.engines
+      sort mentionRate down
+      row {engine|last:/|replace:gpt-=GPT@|replace:glm-=GLM@|replace:deepseek=DeepSeek|replace:-= |replace:@=-|capital:words}
+      beside {=round(mentionRate * 100)}%
+      note {mentions} of {checks} checks · position {avgPosition|fixed:1|or:-} · {lastCheckedAt|ago}
+      icon eye
+      copy {engine|last:/|replace:gpt-=GPT@|replace:glm-=GLM@|replace:deepseek=DeepSeek|replace:-= |replace:@=-|capital:words}: {=round(mentionRate * 100)}%
+      label Copy
+    end
+    nothing No scan results yet. Run a GEO scan
+  end
+  when view = share
+    fetch https://api.usenotra.com/v1/projects/{pid}/geo/visibility/competitor-share?days={days}
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as c
+    also https://api.usenotra.com/v1/projects/{pid}/geo/competitors
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as co
+    let all {c.points|sum:mentions}
+    section Share of Voice
+    each c.points
+      sort mentions down
+      let share 0
+      when all > 0
+        set share {=round(mentions / all * 100)}
+      end
+      row {brand}
+      beside {share}%
+      note {mentions} mentions
+      icon sliders
+      copy {brand}: {share}%
+      label Copy
+    end
+    section Tracked Competitors
+    each co.competitors
+      row {name}
+      beside {domain, kind}
+      note {synonyms|list}
+      icon users
+      when domain
+        open https://{domain|raw}
+        label Open Website
+      end
+      copy {name}
+      label Copy Name
+    end
+    nothing No brands tracked yet
+  end
+  when view = languages
+    fetch https://api.usenotra.com/v1/projects/{pid}/geo/visibility/language-share?days={days}
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as l
+    section Performance by Language
+    read lp {l.points|json|replace:"language":="lang":}
+    each lp
+      sort mentionRate down
+      row {lang}
+      beside {=round(mentionRate * 100)}%
+      note {mentions} mentions in {checks} checks · position {avgPosition|fixed:1|or:-}
+      icon globe
+    end
+    nothing No language results yet
+  end
+  when view = prompts
+    fetch https://api.usenotra.com/v1/projects/{pid}/geo/prompts
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as pr
+    also https://api.usenotra.com/v1/projects/{pid}/geo/sequences
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as sq
+    also https://api.usenotra.com/v1/projects/{pid}/geo/visibility/prompt-results?days={days}
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as res
+    section Latest Results
+    each res.results
+      let said Not mentioned
+      let mark close
+      when mentioned = true
+        set said Mentioned
+        set mark check
+      end
+      row {prompt}
+      beside {engine|last:/|replace:gpt-=GPT@|replace:glm-=GLM@|replace:deepseek=DeepSeek|replace:-= |replace:@=-|capital:words}
+      note {said} · {lastCheckedAt|ago}
+      icon {mark}
+      go result {pid} {promptId} {engine}
+      label Show Answer
+    end
+    section Tracked Prompts
+    each pr.prompts
+      row {prompt}
+      beside {source|map:auto=Generated by Notra,*=Custom prompt}
+      note {enabled|map:true=Active,*=Paused}
+      icon message-circle
+      copy {prompt}
+      label Copy Prompt
+    end
+    section Prompt Sequences
+    each sq.sequences
+      row {name}
+      beside {steps|count} conversational steps
+      note {enabled|map:true=Active,*=Paused}
+      icon list
+      go sequence {pid} {id}
+      label Show Steps
+    end
+    nothing No prompts yet
+  end
+  when view = gaps
+    fetch https://api.usenotra.com/v1/projects/{pid}/geo/gaps
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as g
+    let max 0
+    each g.promptGaps
+      let o {opportunity}
+      when =o > max
+        set max {o}
+      end
+    end
+    section Prompt Opportunities
+    each g.promptGaps
+      sort opportunity down
+      let o {opportunity}
+      let score 0
+      when =max > 0
+        set score {=round(o / max * 100)}
+      end
+      row {title, prompt}
+      beside {score}% opportunity
+      note {competitors|count|plural:competitor/competitors} · {engines|count|plural:engine/engines} · you {=round(ownMentionRate * 100)}%
+      icon sparkles
+      go gap {pid} {id}
+      label Show Details
+      copy {prompt}
+      label Copy Prompt
+    end
+    section Search Opportunities
+    each g.searchGaps
+      let shown
+      when impressions
+        set shown {impressions|thousands} impressions
+      end
+      row {title, prompt}
+      beside {shown}
+      let query
+      when title
+        set query {prompt}
+      end
+      note {query}
+      icon search
+      copy {prompt}
+      label Copy Query
+    end
+    nothing No content gaps found
+  end
+  when view = briefs
+    fetch https://api.usenotra.com/v1/projects/{pid}/geo/briefs
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as bf
+    section Content Briefs
+    each bf.briefs
+      sort createdAt down
+      row {workingTitle}
+      beside {topic}
+      note {status} · {createdAt|date}
+      icon file-text
+      go brief {pid} {id}
+      label Open Full Content Brief
+      open https://app.usenotra.com/{home}/geo?project={pid}
+      label Open GEO Writer
+    end
+    nothing No content briefs yet
+  end
+  when view = readiness
+    fetch https://api.usenotra.com/v1/projects/{pid}/geo/agent-readiness
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as rd
+    when rd.report.status
+      section Latest Report
+      row Score {rd.report.score|or:-} of 100
+      beside {rd.report.scoreLabel|or:Agent Readiness}
+      note {rd.report.targetUrl} · {rd.report.scannedAt|date}
+      icon check
+      go report {pid}
+      label Show Report
+      when rd.report.reportUrl
+        open {rd.report.reportUrl|raw}
+        label Open Full Report
+      end
+      when rd.scan.status = running
+        row Readiness scan in progress
+        beside {rd.scan.targetUrl}
+        icon refresh
+      end
+    end
+    section Issues
+    each rd.report.issues
+      sort result
+      let mark warning-triangle
+      when result = failed
+        set mark close
+      end
+      row {name}
+      beside {tier}
+      note {result}
+      icon {mark}
+      go issue {pid} {id}
+      label Show Details
+    end
+    section Score History
+    each rd.history
+      sort scannedAt down
+      row {score|or:-} of 100
+      beside {scannedAt|date}
+      note {failedCount} failed, {partialCount} partial
+      icon bar-chart
+    end
+    nothing No readiness scan yet
+  end
+  when view = settings
+    fetch https://api.usenotra.com/v1/projects/{pid}/geo/settings
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as st
+    also https://api.usenotra.com/v1/geo/ingest/setup
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as in
+    when st.settings.companyName
+      section Tracking Configuration
+      row {st.settings.companyName}
+      beside {st.settings.engines|count} engines, {st.settings.languages|count} languages
+      note {st.settings.enabled|map:true=Live,*=Paused} · every {st.settings.scanIntervalHours} hours
+      icon sliders
+      go config {pid}
+      label Show Details
+    end
+    when in.snippet
+      section Traffic Setup
+      row Copy Tracking Snippet
+      beside {in.ingestUrl}
+      icon code
+      copy {in.snippet}
+      label Copy Snippet
+      copy {in.snippets.next}
+      label Copy Next.js Snippet
+      copy {in.snippets.nuxt}
+      label Copy Nuxt Snippet
+      copy {in.snippets.netlify}
+      label Copy Netlify Snippet
+    end
+    nothing GEO is not set up for this project yet
+  end
+  when view = traffic
+    fetch https://api.usenotra.com/v1/projects/{pid}/geo/traffic/overview?days={days}
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as t
+    also https://api.usenotra.com/v1/projects/{pid}/geo/traffic/pages?limit=100&days={days}
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as pg
+    also https://api.usenotra.com/v1/projects/{pid}/geo/traffic/journeys?limit=100&days={days}
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as jr
+    also https://api.usenotra.com/v1/projects/{pid}/geo/traffic/log?limit=100
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as lg
+    section Traffic Summary
+    row {t.totals.crawler|or:0} crawler visits
+    beside {days} days
+    icon activity
+    row {t.totals.aiReferral|or:0} AI referrals
+    beside {days} days
+    icon external-link
+    section Sources
+    each t.sources
+      sort visits down
+      row {source}
+      beside {category}
+      note {visits} visits · {paths} pages · {lastSeenAt|ago}
+      icon server
+    end
+    section Top Pages
+    each pg.pages
+      sort visits down
+      take 20
+      row {path}
+      beside {source}
+      note {visits} visits · {lastSeenAt|ago}
+      icon file-text
+      copy {path}
+      label Copy Path
+    end
+    section Journeys
+    each jr.journeys
+      take 20
+      row {source} journey
+      beside {distinctPaths} distinct paths
+      note {pages} pages · {lastSeenAt|ago}
+      icon globe
+      go journey {pid} {journeyId}
+      label Show Journey
+    end
+    section Recent Visits
+    each lg.log
+      take 20
+      row {path}
+      beside {source}
+      note {country} · {capturedAt|ago}
+      icon clock
+    end
+    nothing No AI traffic yet
+  end
+  section Project
+  row Run GEO Scan
+  beside {pname}
+  icon refresh
+  do scan {pid}
+  label Run GEO Scan
+  open https://app.usenotra.com/{home}/geo?project={pid}
+  label Open GEO Dashboard
+  each p.projects
+    when id != {pid}
+      row {name}
+      beside Other project
+      icon globe
+      go project {id}
+      label Show Project
+    end
+  end
+end
+
+[geo project]
+fetch https://api.usenotra.com/v1/me/workspaces
+  header Authorization: Bearer {secret:token}
+  as me
+let org
+let home {me.currentWorkspace.slug}
+let workspace {me.currentWorkspace.name}
+when set.workspace
+  each me.workspaces
+    when name = {set.workspace} || slug = {set.workspace}
+      set org {id}
+      set home {slug}
+      set workspace {name}
+    end
+  end
+end
+let days {set.days|or:30}
+let view {filter|or:overview}
+fetch https://api.usenotra.com/v1/projects
+  header Authorization: Bearer {secret:token}
+  header X-Notra-Organization-Id: {org}
+  as p
+let pid
+let pname
+each p.projects
+  when set.project && name = {set.project}
+    set pid {id}
+    set pname {name}
+  end
+end
+each p.projects
+  when !pid
+    set pid {id}
+    set pname {name}
+  end
+end
+set pid {value}
+let pname
+each p.projects
+  when id = {value}
+    set pname {name}
+  end
+end
+when !pid
+  nothing No GEO project in this workspace yet
+else
+  when view = overview
+    fetch https://api.usenotra.com/v1/projects/{pid}/geo/visibility/overview?days={days}
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as o
+    also https://api.usenotra.com/v1/projects/{pid}/geo/visibility/competitor-share?days={days}
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as c
+    also https://api.usenotra.com/v1/projects/{pid}/geo/traffic/overview?days={days}
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as t
+    fetch https://api.usenotra.com/v1/projects/{pid}/geo/gaps
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as g
+    also https://api.usenotra.com/v1/projects/{pid}/geo/briefs
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as bf
+    also https://api.usenotra.com/v1/projects/{pid}/geo/agent-readiness
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as rd
+    also https://api.usenotra.com/v1/projects/{pid}/geo/prompts
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as pr
+    also https://api.usenotra.com/v1/projects/{pid}/geo/sequences
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as sq
+    let total 0
+    let seen 0
+    let posum 0
+    let poscount 0
+    each o.engines
+      let m {mentions}
+      let n {checks}
+      set total {=total + n}
+      set seen {=seen + m}
+      when avgPosition
+        set posum {=posum + avgPosition * m}
+        set poscount {=poscount + m}
+      end
+    end
+    let rate 0
+    when total > 0
+      set rate {=round(seen / total * 100)}
+    end
+    let pos -
+    when poscount > 0
+      set pos {=posum / poscount|fixed:1}
+    end
+    section Visibility
+    row {rate}% AI Visibility
+    beside {seen} mentions in {total} checks
+    note avg. position {pos} · {days} days
+    icon eye
+    go show visibility
+    label Show by Engine
+    open https://app.usenotra.com/{home}/geo?project={pid}
+    label Open GEO Dashboard
+    row Share of Voice
+    beside {c.points|count} tracked brands
+    icon sliders
+    go show share
+    label Show Share of Voice
+    when t.totals.crawler || t.totals.aiReferral
+      section AI Traffic
+      row Traffic
+      beside {t.totals.crawler|or:0} crawler visits, {t.totals.aiReferral|or:0} AI referrals
+      icon activity
+      go show traffic
+      label Show Traffic
+    end
+    section Improve
+    row Content Gaps
+    beside {g.promptGaps|count} prompt, {g.searchGaps|count} search
+    icon sparkles
+    go show gaps
+    label Review Content Gaps
+    row Content Briefs
+    beside {bf.briefs|count} ready to review
+    icon file-text
+    go show briefs
+    label Review Content Briefs
+    when rd.report.status
+      row Agent Readiness
+      beside {rd.report.score|or:-} of 100
+      note {rd.report.scoreLabel}
+      icon check
+      go show readiness
+      label View All Readiness Issues
+      when rd.report.reportUrl
+        open {rd.report.reportUrl|raw}
+        label Open Full Report
+      end
+    end
+    section Tracking
+    row Prompts and Sequences
+    beside {pr.prompts|count|plural:prompt/prompts}, {sq.sequences|count|plural:sequence/sequences}
+    icon message-circle
+    go show prompts
+    label View Prompts and Sequences
+    row Languages
+    icon globe
+    go show languages
+    label Show by Language
+    row Settings
+    icon sliders
+    go show settings
+    label Show Settings
+  end
+  when view = visibility
+    fetch https://api.usenotra.com/v1/projects/{pid}/geo/visibility/overview?days={days}
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as o
+    section Visibility by Engine
+    each o.engines
+      sort mentionRate down
+      row {engine|last:/|replace:gpt-=GPT@|replace:glm-=GLM@|replace:deepseek=DeepSeek|replace:-= |replace:@=-|capital:words}
+      beside {=round(mentionRate * 100)}%
+      note {mentions} of {checks} checks · position {avgPosition|fixed:1|or:-} · {lastCheckedAt|ago}
+      icon eye
+      copy {engine|last:/|replace:gpt-=GPT@|replace:glm-=GLM@|replace:deepseek=DeepSeek|replace:-= |replace:@=-|capital:words}: {=round(mentionRate * 100)}%
+      label Copy
+    end
+    nothing No scan results yet. Run a GEO scan
+  end
+  when view = share
+    fetch https://api.usenotra.com/v1/projects/{pid}/geo/visibility/competitor-share?days={days}
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as c
+    also https://api.usenotra.com/v1/projects/{pid}/geo/competitors
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as co
+    let all {c.points|sum:mentions}
+    section Share of Voice
+    each c.points
+      sort mentions down
+      let share 0
+      when all > 0
+        set share {=round(mentions / all * 100)}
+      end
+      row {brand}
+      beside {share}%
+      note {mentions} mentions
+      icon sliders
+      copy {brand}: {share}%
+      label Copy
+    end
+    section Tracked Competitors
+    each co.competitors
+      row {name}
+      beside {domain, kind}
+      note {synonyms|list}
+      icon users
+      when domain
+        open https://{domain|raw}
+        label Open Website
+      end
+      copy {name}
+      label Copy Name
+    end
+    nothing No brands tracked yet
+  end
+  when view = languages
+    fetch https://api.usenotra.com/v1/projects/{pid}/geo/visibility/language-share?days={days}
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as l
+    section Performance by Language
+    read lp {l.points|json|replace:"language":="lang":}
+    each lp
+      sort mentionRate down
+      row {lang}
+      beside {=round(mentionRate * 100)}%
+      note {mentions} mentions in {checks} checks · position {avgPosition|fixed:1|or:-}
+      icon globe
+    end
+    nothing No language results yet
+  end
+  when view = prompts
+    fetch https://api.usenotra.com/v1/projects/{pid}/geo/prompts
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as pr
+    also https://api.usenotra.com/v1/projects/{pid}/geo/sequences
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as sq
+    also https://api.usenotra.com/v1/projects/{pid}/geo/visibility/prompt-results?days={days}
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as res
+    section Latest Results
+    each res.results
+      let said Not mentioned
+      let mark close
+      when mentioned = true
+        set said Mentioned
+        set mark check
+      end
+      row {prompt}
+      beside {engine|last:/|replace:gpt-=GPT@|replace:glm-=GLM@|replace:deepseek=DeepSeek|replace:-= |replace:@=-|capital:words}
+      note {said} · {lastCheckedAt|ago}
+      icon {mark}
+      go result {pid} {promptId} {engine}
+      label Show Answer
+    end
+    section Tracked Prompts
+    each pr.prompts
+      row {prompt}
+      beside {source|map:auto=Generated by Notra,*=Custom prompt}
+      note {enabled|map:true=Active,*=Paused}
+      icon message-circle
+      copy {prompt}
+      label Copy Prompt
+    end
+    section Prompt Sequences
+    each sq.sequences
+      row {name}
+      beside {steps|count} conversational steps
+      note {enabled|map:true=Active,*=Paused}
+      icon list
+      go sequence {pid} {id}
+      label Show Steps
+    end
+    nothing No prompts yet
+  end
+  when view = gaps
+    fetch https://api.usenotra.com/v1/projects/{pid}/geo/gaps
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as g
+    let max 0
+    each g.promptGaps
+      let o {opportunity}
+      when =o > max
+        set max {o}
+      end
+    end
+    section Prompt Opportunities
+    each g.promptGaps
+      sort opportunity down
+      let o {opportunity}
+      let score 0
+      when =max > 0
+        set score {=round(o / max * 100)}
+      end
+      row {title, prompt}
+      beside {score}% opportunity
+      note {competitors|count|plural:competitor/competitors} · {engines|count|plural:engine/engines} · you {=round(ownMentionRate * 100)}%
+      icon sparkles
+      go gap {pid} {id}
+      label Show Details
+      copy {prompt}
+      label Copy Prompt
+    end
+    section Search Opportunities
+    each g.searchGaps
+      let shown
+      when impressions
+        set shown {impressions|thousands} impressions
+      end
+      row {title, prompt}
+      beside {shown}
+      let query
+      when title
+        set query {prompt}
+      end
+      note {query}
+      icon search
+      copy {prompt}
+      label Copy Query
+    end
+    nothing No content gaps found
+  end
+  when view = briefs
+    fetch https://api.usenotra.com/v1/projects/{pid}/geo/briefs
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as bf
+    section Content Briefs
+    each bf.briefs
+      sort createdAt down
+      row {workingTitle}
+      beside {topic}
+      note {status} · {createdAt|date}
+      icon file-text
+      go brief {pid} {id}
+      label Open Full Content Brief
+      open https://app.usenotra.com/{home}/geo?project={pid}
+      label Open GEO Writer
+    end
+    nothing No content briefs yet
+  end
+  when view = readiness
+    fetch https://api.usenotra.com/v1/projects/{pid}/geo/agent-readiness
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as rd
+    when rd.report.status
+      section Latest Report
+      row Score {rd.report.score|or:-} of 100
+      beside {rd.report.scoreLabel|or:Agent Readiness}
+      note {rd.report.targetUrl} · {rd.report.scannedAt|date}
+      icon check
+      go report {pid}
+      label Show Report
+      when rd.report.reportUrl
+        open {rd.report.reportUrl|raw}
+        label Open Full Report
+      end
+      when rd.scan.status = running
+        row Readiness scan in progress
+        beside {rd.scan.targetUrl}
+        icon refresh
+      end
+    end
+    section Issues
+    each rd.report.issues
+      sort result
+      let mark warning-triangle
+      when result = failed
+        set mark close
+      end
+      row {name}
+      beside {tier}
+      note {result}
+      icon {mark}
+      go issue {pid} {id}
+      label Show Details
+    end
+    section Score History
+    each rd.history
+      sort scannedAt down
+      row {score|or:-} of 100
+      beside {scannedAt|date}
+      note {failedCount} failed, {partialCount} partial
+      icon bar-chart
+    end
+    nothing No readiness scan yet
+  end
+  when view = settings
+    fetch https://api.usenotra.com/v1/projects/{pid}/geo/settings
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as st
+    also https://api.usenotra.com/v1/geo/ingest/setup
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as in
+    when st.settings.companyName
+      section Tracking Configuration
+      row {st.settings.companyName}
+      beside {st.settings.engines|count} engines, {st.settings.languages|count} languages
+      note {st.settings.enabled|map:true=Live,*=Paused} · every {st.settings.scanIntervalHours} hours
+      icon sliders
+      go config {pid}
+      label Show Details
+    end
+    when in.snippet
+      section Traffic Setup
+      row Copy Tracking Snippet
+      beside {in.ingestUrl}
+      icon code
+      copy {in.snippet}
+      label Copy Snippet
+      copy {in.snippets.next}
+      label Copy Next.js Snippet
+      copy {in.snippets.nuxt}
+      label Copy Nuxt Snippet
+      copy {in.snippets.netlify}
+      label Copy Netlify Snippet
+    end
+    nothing GEO is not set up for this project yet
+  end
+  when view = traffic
+    fetch https://api.usenotra.com/v1/projects/{pid}/geo/traffic/overview?days={days}
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as t
+    also https://api.usenotra.com/v1/projects/{pid}/geo/traffic/pages?limit=100&days={days}
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as pg
+    also https://api.usenotra.com/v1/projects/{pid}/geo/traffic/journeys?limit=100&days={days}
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as jr
+    also https://api.usenotra.com/v1/projects/{pid}/geo/traffic/log?limit=100
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as lg
+    section Traffic Summary
+    row {t.totals.crawler|or:0} crawler visits
+    beside {days} days
+    icon activity
+    row {t.totals.aiReferral|or:0} AI referrals
+    beside {days} days
+    icon external-link
+    section Sources
+    each t.sources
+      sort visits down
+      row {source}
+      beside {category}
+      note {visits} visits · {paths} pages · {lastSeenAt|ago}
+      icon server
+    end
+    section Top Pages
+    each pg.pages
+      sort visits down
+      take 20
+      row {path}
+      beside {source}
+      note {visits} visits · {lastSeenAt|ago}
+      icon file-text
+      copy {path}
+      label Copy Path
+    end
+    section Journeys
+    each jr.journeys
+      take 20
+      row {source} journey
+      beside {distinctPaths} distinct paths
+      note {pages} pages · {lastSeenAt|ago}
+      icon globe
+      go journey {pid} {journeyId}
+      label Show Journey
+    end
+    section Recent Visits
+    each lg.log
+      take 20
+      row {path}
+      beside {source}
+      note {country} · {capturedAt|ago}
+      icon clock
+    end
+    nothing No AI traffic yet
+  end
+  section Project
+  row Run GEO Scan
+  beside {pname}
+  icon refresh
+  do scan {pid}
+  label Run GEO Scan
+  open https://app.usenotra.com/{home}/geo?project={pid}
+  label Open GEO Dashboard
+end
+
+[geo show]
+fetch https://api.usenotra.com/v1/me/workspaces
+  header Authorization: Bearer {secret:token}
+  as me
+let org
+let home {me.currentWorkspace.slug}
+let workspace {me.currentWorkspace.name}
+when set.workspace
+  each me.workspaces
+    when name = {set.workspace} || slug = {set.workspace}
+      set org {id}
+      set home {slug}
+      set workspace {name}
+    end
+  end
+end
+let days {set.days|or:30}
+let view {filter|or:overview}
+fetch https://api.usenotra.com/v1/projects
+  header Authorization: Bearer {secret:token}
+  header X-Notra-Organization-Id: {org}
+  as p
+let pid
+let pname
+each p.projects
+  when set.project && name = {set.project}
+    set pid {id}
+    set pname {name}
+  end
+end
+each p.projects
+  when !pid
+    set pid {id}
+    set pname {name}
+  end
+end
+set view {value}
+when !pid
+  nothing No GEO project in this workspace yet
+else
+  when view = overview
+    fetch https://api.usenotra.com/v1/projects/{pid}/geo/visibility/overview?days={days}
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as o
+    also https://api.usenotra.com/v1/projects/{pid}/geo/visibility/competitor-share?days={days}
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as c
+    also https://api.usenotra.com/v1/projects/{pid}/geo/traffic/overview?days={days}
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as t
+    fetch https://api.usenotra.com/v1/projects/{pid}/geo/gaps
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as g
+    also https://api.usenotra.com/v1/projects/{pid}/geo/briefs
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as bf
+    also https://api.usenotra.com/v1/projects/{pid}/geo/agent-readiness
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as rd
+    also https://api.usenotra.com/v1/projects/{pid}/geo/prompts
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as pr
+    also https://api.usenotra.com/v1/projects/{pid}/geo/sequences
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as sq
+    let total 0
+    let seen 0
+    let posum 0
+    let poscount 0
+    each o.engines
+      let m {mentions}
+      let n {checks}
+      set total {=total + n}
+      set seen {=seen + m}
+      when avgPosition
+        set posum {=posum + avgPosition * m}
+        set poscount {=poscount + m}
+      end
+    end
+    let rate 0
+    when total > 0
+      set rate {=round(seen / total * 100)}
+    end
+    let pos -
+    when poscount > 0
+      set pos {=posum / poscount|fixed:1}
+    end
+    section Visibility
+    row {rate}% AI Visibility
+    beside {seen} mentions in {total} checks
+    note avg. position {pos} · {days} days
+    icon eye
+    go show visibility
+    label Show by Engine
+    open https://app.usenotra.com/{home}/geo?project={pid}
+    label Open GEO Dashboard
+    row Share of Voice
+    beside {c.points|count} tracked brands
+    icon sliders
+    go show share
+    label Show Share of Voice
+    when t.totals.crawler || t.totals.aiReferral
+      section AI Traffic
+      row Traffic
+      beside {t.totals.crawler|or:0} crawler visits, {t.totals.aiReferral|or:0} AI referrals
+      icon activity
+      go show traffic
+      label Show Traffic
+    end
+    section Improve
+    row Content Gaps
+    beside {g.promptGaps|count} prompt, {g.searchGaps|count} search
+    icon sparkles
+    go show gaps
+    label Review Content Gaps
+    row Content Briefs
+    beside {bf.briefs|count} ready to review
+    icon file-text
+    go show briefs
+    label Review Content Briefs
+    when rd.report.status
+      row Agent Readiness
+      beside {rd.report.score|or:-} of 100
+      note {rd.report.scoreLabel}
+      icon check
+      go show readiness
+      label View All Readiness Issues
+      when rd.report.reportUrl
+        open {rd.report.reportUrl|raw}
+        label Open Full Report
+      end
+    end
+    section Tracking
+    row Prompts and Sequences
+    beside {pr.prompts|count|plural:prompt/prompts}, {sq.sequences|count|plural:sequence/sequences}
+    icon message-circle
+    go show prompts
+    label View Prompts and Sequences
+    row Languages
+    icon globe
+    go show languages
+    label Show by Language
+    row Settings
+    icon sliders
+    go show settings
+    label Show Settings
+  end
+  when view = visibility
+    fetch https://api.usenotra.com/v1/projects/{pid}/geo/visibility/overview?days={days}
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as o
+    section Visibility by Engine
+    each o.engines
+      sort mentionRate down
+      row {engine|last:/|replace:gpt-=GPT@|replace:glm-=GLM@|replace:deepseek=DeepSeek|replace:-= |replace:@=-|capital:words}
+      beside {=round(mentionRate * 100)}%
+      note {mentions} of {checks} checks · position {avgPosition|fixed:1|or:-} · {lastCheckedAt|ago}
+      icon eye
+      copy {engine|last:/|replace:gpt-=GPT@|replace:glm-=GLM@|replace:deepseek=DeepSeek|replace:-= |replace:@=-|capital:words}: {=round(mentionRate * 100)}%
+      label Copy
+    end
+    nothing No scan results yet. Run a GEO scan
+  end
+  when view = share
+    fetch https://api.usenotra.com/v1/projects/{pid}/geo/visibility/competitor-share?days={days}
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as c
+    also https://api.usenotra.com/v1/projects/{pid}/geo/competitors
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as co
+    let all {c.points|sum:mentions}
+    section Share of Voice
+    each c.points
+      sort mentions down
+      let share 0
+      when all > 0
+        set share {=round(mentions / all * 100)}
+      end
+      row {brand}
+      beside {share}%
+      note {mentions} mentions
+      icon sliders
+      copy {brand}: {share}%
+      label Copy
+    end
+    section Tracked Competitors
+    each co.competitors
+      row {name}
+      beside {domain, kind}
+      note {synonyms|list}
+      icon users
+      when domain
+        open https://{domain|raw}
+        label Open Website
+      end
+      copy {name}
+      label Copy Name
+    end
+    nothing No brands tracked yet
+  end
+  when view = languages
+    fetch https://api.usenotra.com/v1/projects/{pid}/geo/visibility/language-share?days={days}
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as l
+    section Performance by Language
+    read lp {l.points|json|replace:"language":="lang":}
+    each lp
+      sort mentionRate down
+      row {lang}
+      beside {=round(mentionRate * 100)}%
+      note {mentions} mentions in {checks} checks · position {avgPosition|fixed:1|or:-}
+      icon globe
+    end
+    nothing No language results yet
+  end
+  when view = prompts
+    fetch https://api.usenotra.com/v1/projects/{pid}/geo/prompts
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as pr
+    also https://api.usenotra.com/v1/projects/{pid}/geo/sequences
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as sq
+    also https://api.usenotra.com/v1/projects/{pid}/geo/visibility/prompt-results?days={days}
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as res
+    section Latest Results
+    each res.results
+      let said Not mentioned
+      let mark close
+      when mentioned = true
+        set said Mentioned
+        set mark check
+      end
+      row {prompt}
+      beside {engine|last:/|replace:gpt-=GPT@|replace:glm-=GLM@|replace:deepseek=DeepSeek|replace:-= |replace:@=-|capital:words}
+      note {said} · {lastCheckedAt|ago}
+      icon {mark}
+      go result {pid} {promptId} {engine}
+      label Show Answer
+    end
+    section Tracked Prompts
+    each pr.prompts
+      row {prompt}
+      beside {source|map:auto=Generated by Notra,*=Custom prompt}
+      note {enabled|map:true=Active,*=Paused}
+      icon message-circle
+      copy {prompt}
+      label Copy Prompt
+    end
+    section Prompt Sequences
+    each sq.sequences
+      row {name}
+      beside {steps|count} conversational steps
+      note {enabled|map:true=Active,*=Paused}
+      icon list
+      go sequence {pid} {id}
+      label Show Steps
+    end
+    nothing No prompts yet
+  end
+  when view = gaps
+    fetch https://api.usenotra.com/v1/projects/{pid}/geo/gaps
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as g
+    let max 0
+    each g.promptGaps
+      let o {opportunity}
+      when =o > max
+        set max {o}
+      end
+    end
+    section Prompt Opportunities
+    each g.promptGaps
+      sort opportunity down
+      let o {opportunity}
+      let score 0
+      when =max > 0
+        set score {=round(o / max * 100)}
+      end
+      row {title, prompt}
+      beside {score}% opportunity
+      note {competitors|count|plural:competitor/competitors} · {engines|count|plural:engine/engines} · you {=round(ownMentionRate * 100)}%
+      icon sparkles
+      go gap {pid} {id}
+      label Show Details
+      copy {prompt}
+      label Copy Prompt
+    end
+    section Search Opportunities
+    each g.searchGaps
+      let shown
+      when impressions
+        set shown {impressions|thousands} impressions
+      end
+      row {title, prompt}
+      beside {shown}
+      let query
+      when title
+        set query {prompt}
+      end
+      note {query}
+      icon search
+      copy {prompt}
+      label Copy Query
+    end
+    nothing No content gaps found
+  end
+  when view = briefs
+    fetch https://api.usenotra.com/v1/projects/{pid}/geo/briefs
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as bf
+    section Content Briefs
+    each bf.briefs
+      sort createdAt down
+      row {workingTitle}
+      beside {topic}
+      note {status} · {createdAt|date}
+      icon file-text
+      go brief {pid} {id}
+      label Open Full Content Brief
+      open https://app.usenotra.com/{home}/geo?project={pid}
+      label Open GEO Writer
+    end
+    nothing No content briefs yet
+  end
+  when view = readiness
+    fetch https://api.usenotra.com/v1/projects/{pid}/geo/agent-readiness
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as rd
+    when rd.report.status
+      section Latest Report
+      row Score {rd.report.score|or:-} of 100
+      beside {rd.report.scoreLabel|or:Agent Readiness}
+      note {rd.report.targetUrl} · {rd.report.scannedAt|date}
+      icon check
+      go report {pid}
+      label Show Report
+      when rd.report.reportUrl
+        open {rd.report.reportUrl|raw}
+        label Open Full Report
+      end
+      when rd.scan.status = running
+        row Readiness scan in progress
+        beside {rd.scan.targetUrl}
+        icon refresh
+      end
+    end
+    section Issues
+    each rd.report.issues
+      sort result
+      let mark warning-triangle
+      when result = failed
+        set mark close
+      end
+      row {name}
+      beside {tier}
+      note {result}
+      icon {mark}
+      go issue {pid} {id}
+      label Show Details
+    end
+    section Score History
+    each rd.history
+      sort scannedAt down
+      row {score|or:-} of 100
+      beside {scannedAt|date}
+      note {failedCount} failed, {partialCount} partial
+      icon bar-chart
+    end
+    nothing No readiness scan yet
+  end
+  when view = settings
+    fetch https://api.usenotra.com/v1/projects/{pid}/geo/settings
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as st
+    also https://api.usenotra.com/v1/geo/ingest/setup
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as in
+    when st.settings.companyName
+      section Tracking Configuration
+      row {st.settings.companyName}
+      beside {st.settings.engines|count} engines, {st.settings.languages|count} languages
+      note {st.settings.enabled|map:true=Live,*=Paused} · every {st.settings.scanIntervalHours} hours
+      icon sliders
+      go config {pid}
+      label Show Details
+    end
+    when in.snippet
+      section Traffic Setup
+      row Copy Tracking Snippet
+      beside {in.ingestUrl}
+      icon code
+      copy {in.snippet}
+      label Copy Snippet
+      copy {in.snippets.next}
+      label Copy Next.js Snippet
+      copy {in.snippets.nuxt}
+      label Copy Nuxt Snippet
+      copy {in.snippets.netlify}
+      label Copy Netlify Snippet
+    end
+    nothing GEO is not set up for this project yet
+  end
+  when view = traffic
+    fetch https://api.usenotra.com/v1/projects/{pid}/geo/traffic/overview?days={days}
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as t
+    also https://api.usenotra.com/v1/projects/{pid}/geo/traffic/pages?limit=100&days={days}
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as pg
+    also https://api.usenotra.com/v1/projects/{pid}/geo/traffic/journeys?limit=100&days={days}
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as jr
+    also https://api.usenotra.com/v1/projects/{pid}/geo/traffic/log?limit=100
+      header Authorization: Bearer {secret:token}
+      header X-Notra-Organization-Id: {org}
+      failed * go on
+      as lg
+    section Traffic Summary
+    row {t.totals.crawler|or:0} crawler visits
+    beside {days} days
+    icon activity
+    row {t.totals.aiReferral|or:0} AI referrals
+    beside {days} days
+    icon external-link
+    section Sources
+    each t.sources
+      sort visits down
+      row {source}
+      beside {category}
+      note {visits} visits · {paths} pages · {lastSeenAt|ago}
+      icon server
+    end
+    section Top Pages
+    each pg.pages
+      sort visits down
+      take 20
+      row {path}
+      beside {source}
+      note {visits} visits · {lastSeenAt|ago}
+      icon file-text
+      copy {path}
+      label Copy Path
+    end
+    section Journeys
+    each jr.journeys
+      take 20
+      row {source} journey
+      beside {distinctPaths} distinct paths
+      note {pages} pages · {lastSeenAt|ago}
+      icon globe
+      go journey {pid} {journeyId}
+      label Show Journey
+    end
+    section Recent Visits
+    each lg.log
+      take 20
+      row {path}
+      beside {source}
+      note {country} · {capturedAt|ago}
+      icon clock
+    end
+    nothing No AI traffic yet
+  end
+  section Project
+  row Run GEO Scan
+  beside {pname}
+  icon refresh
+  do scan {pid}
+  label Run GEO Scan
+  open https://app.usenotra.com/{home}/geo?project={pid}
+  label Open GEO Dashboard
+end
+
+[do geo scan]
+fetch https://api.usenotra.com/v1/me/workspaces
+  header Authorization: Bearer {secret:token}
+  as me
+let org
+let home {me.currentWorkspace.slug}
+let workspace {me.currentWorkspace.name}
+when set.workspace
+  each me.workspaces
+    when name = {set.workspace} || slug = {set.workspace}
+      set org {id}
+      set home {slug}
+      set workspace {name}
+    end
+  end
+end
+fetch https://api.usenotra.com/v1/projects/{value}/geo/scans
+  method POST
+  header Authorization: Bearer {secret:token}
+  header X-Notra-Organization-Id: {org}
+  as r
+say GEO scan started. Refresh in a few minutes
+
+[geo brief]
+let pid {value|word:1}
+let key {value|word:2}
+fetch https://api.usenotra.com/v1/me/workspaces
+  header Authorization: Bearer {secret:token}
+  as me
+let org
+let home {me.currentWorkspace.slug}
+let workspace {me.currentWorkspace.name}
+when set.workspace
+  each me.workspaces
+    when name = {set.workspace} || slug = {set.workspace}
+      set org {id}
+      set home {slug}
+      set workspace {name}
+    end
+  end
+end
+let days {set.days|or:30}
+fetch https://api.usenotra.com/v1/projects/{pid}/geo/briefs/{key}
+  header Authorization: Bearer {secret:token}
+  header X-Notra-Organization-Id: {org}
+  as r
+page # {r.brief.brief.workingTitle}
+page
+page {r.brief.status} · {r.brief.brief.contentSubtype} · {r.brief.createdAt|date}
+when r.brief.brief.targetPrompt
+  page
+  page **Target prompt:** {r.brief.brief.targetPrompt}
+end
+when r.brief.brief.intent
+  page
+  page **Intent:** {r.brief.brief.intent}
+end
+when r.brief.brief.audience
+  page
+  page **Audience:** {r.brief.brief.audience}
+end
+when r.brief.brief.jobToBeDone
+  page
+  page **Job to be done:** {r.brief.brief.jobToBeDone}
+end
+page
+page ## Outline
+each r.brief.brief.sections
+  page
+  page ### {heading}
+  page
+  page {goal}
+  each claims
+    page
+    page - {.}
+  end
+end
+when r.brief.brief.questionsToAnswer.0
+  page
+  page ## Questions to Answer
+  each r.brief.brief.questionsToAnswer
+    page
+    page - {.}
+  end
+end
+when r.brief.brief.acceptanceChecklist.0
+  page
+  page ## Acceptance Checklist
+  each r.brief.brief.acceptanceChecklist
+    page
+    page - {.}
+  end
+end
+when r.brief.brief.internalLinks.0.url
+  page
+  page ## Internal Links
+  each r.brief.brief.internalLinks
+    page
+    page - [{anchor}]({url}): {why}
+  end
+end
+when r.brief.error
+  page
+  page Error: {r.brief.error}
+end
+copy {r.brief.brief.workingTitle}
+label Copy Title
+open https://app.usenotra.com/{home}/geo?project={pid}
+label Open GEO Writer
+
+[geo journey]
+let pid {value|word:1}
+let key {value|word:2}
+fetch https://api.usenotra.com/v1/me/workspaces
+  header Authorization: Bearer {secret:token}
+  as me
+let org
+let home {me.currentWorkspace.slug}
+let workspace {me.currentWorkspace.name}
+when set.workspace
+  each me.workspaces
+    when name = {set.workspace} || slug = {set.workspace}
+      set org {id}
+      set home {slug}
+      set workspace {name}
+    end
+  end
+end
+let days {set.days|or:30}
+fetch https://api.usenotra.com/v1/projects/{pid}/geo/traffic/journeys/{key}?days={days}
+  header Authorization: Bearer {secret:token}
+  header X-Notra-Organization-Id: {org}
+  as r
+page # Journey
+each r.events
+  page
+  page ### {method} {path}
+  page
+  page {capturedAt|date} {capturedAt|clock} · {host} · {agent} · {category} · {country}
+  when referer
+    page
+    page Referrer: {referer}
+  end
+end
+copy {r.events|list:path}
+label Copy Journey
+
+[geo result]
+let pid {value|word:1}
+let key {value|word:2}
+let engine {value|word:3}
+fetch https://api.usenotra.com/v1/me/workspaces
+  header Authorization: Bearer {secret:token}
+  as me
+let org
+let home {me.currentWorkspace.slug}
+let workspace {me.currentWorkspace.name}
+when set.workspace
+  each me.workspaces
+    when name = {set.workspace} || slug = {set.workspace}
+      set org {id}
+      set home {slug}
+      set workspace {name}
+    end
+  end
+end
+let days {set.days|or:30}
+fetch https://api.usenotra.com/v1/projects/{pid}/geo/visibility/prompt-results?days={days}
+  header Authorization: Bearer {secret:token}
+  header X-Notra-Organization-Id: {org}
+  as r
+each r.results
+  when promptId = {key} && engine = {engine}
+    page ## {prompt}
+    page
+    page {engine|last:/|replace:gpt-=GPT@|replace:glm-=GLM@|replace:deepseek=DeepSeek|replace:-= |replace:@=-|capital:words} · {mentioned|map:true=Mentioned,*=Not mentioned} · position {position|or:-} · {lastCheckedAt|date}
+    page
+    page {answer, excerpt|or:No answer was captured.}
+    when sources.0.url
+      page
+      page ### Sources
+      each sources
+        page
+        page - [{title, domain}]({url})
+      end
+    end
+    when searchQueries.0
+      page
+      page ### Search Queries
+      each searchQueries
+        page
+        page - {.}
+      end
+    end
+    copy {answer}
+    label Copy Answer
+  end
+end
+
+[geo sequence]
+let pid {value|word:1}
+let key {value|word:2}
+fetch https://api.usenotra.com/v1/me/workspaces
+  header Authorization: Bearer {secret:token}
+  as me
+let org
+let home {me.currentWorkspace.slug}
+let workspace {me.currentWorkspace.name}
+when set.workspace
+  each me.workspaces
+    when name = {set.workspace} || slug = {set.workspace}
+      set org {id}
+      set home {slug}
+      set workspace {name}
+    end
+  end
+end
+let days {set.days|or:30}
+fetch https://api.usenotra.com/v1/projects/{pid}/geo/sequences
+  header Authorization: Bearer {secret:token}
+  header X-Notra-Organization-Id: {org}
+  as r
+each r.sequences
+  when id = {key}
+    page ## {name}
+    each steps
+      page
+      page {nr}. {.}
+    end
+    copy {steps|list}
+    label Copy Steps
+  end
+end
+
+[geo gap]
+let pid {value|word:1}
+let key {value|word:2}
+fetch https://api.usenotra.com/v1/me/workspaces
+  header Authorization: Bearer {secret:token}
+  as me
+let org
+let home {me.currentWorkspace.slug}
+let workspace {me.currentWorkspace.name}
+when set.workspace
+  each me.workspaces
+    when name = {set.workspace} || slug = {set.workspace}
+      set org {id}
+      set home {slug}
+      set workspace {name}
+    end
+  end
+end
+let days {set.days|or:30}
+fetch https://api.usenotra.com/v1/projects/{pid}/geo/gaps
+  header Authorization: Bearer {secret:token}
+  header X-Notra-Organization-Id: {org}
+  as r
+each r.promptGaps
+  when id = {key}
+    page ## {title, prompt}
+    page
+    page **Prompt:** {prompt}
+    page
+    page Own mention rate {=round(ownMentionRate * 100)}% · {engineCoverage} engine checks
+    when brief.status
+      page
+      page Brief: {brief.status}
+    end
+    page
+    page ### Competitors
+    each competitors
+      page
+      page - {.}
+    end
+    page
+    page ### Engines
+    each engines
+      page
+      page - {.|last:/|replace:gpt-=GPT@|replace:glm-=GLM@|replace:deepseek=DeepSeek|replace:-= |replace:@=-|capital:words}
+    end
+    copy {prompt}
+    label Copy Prompt
+  end
+end
+
+[geo report]
+let pid {value|word:1}
+let key {value|word:2}
+fetch https://api.usenotra.com/v1/me/workspaces
+  header Authorization: Bearer {secret:token}
+  as me
+let org
+let home {me.currentWorkspace.slug}
+let workspace {me.currentWorkspace.name}
+when set.workspace
+  each me.workspaces
+    when name = {set.workspace} || slug = {set.workspace}
+      set org {id}
+      set home {slug}
+      set workspace {name}
+    end
+  end
+end
+let days {set.days|or:30}
+fetch https://api.usenotra.com/v1/projects/{pid}/geo/agent-readiness
+  header Authorization: Bearer {secret:token}
+  header X-Notra-Organization-Id: {org}
+  as r
+page # {r.report.score|or:-} of 100
+page
+page {r.report.scoreLabel|or:Agent Readiness} · {r.report.targetUrl} · scanned {r.report.scannedAt|date}
+when r.report.errorMessage
+  page
+  page {r.report.errorMessage}
+end
+page
+page ## Fix First
+each r.report.issues
+  sort result
+  take 4
+  page
+  page **{name}** ({tier}, {result}): {recommendation, details|or:}
+end
+when r.report.scoreBreakdown.essential.total
+  page
+  page ## Score Breakdown
+  page
+  page Essential: {r.report.scoreBreakdown.essential.passing} of {r.report.scoreBreakdown.essential.total} passing, {r.report.scoreBreakdown.essential.earned}/{r.report.scoreBreakdown.essential.available} points
+  page
+  page Recommended: {r.report.scoreBreakdown.recommended.passing} of {r.report.scoreBreakdown.recommended.total} passing, {r.report.scoreBreakdown.recommended.earned}/{r.report.scoreBreakdown.recommended.available} points
+  page
+  page Bonus: {r.report.scoreBreakdown.bonus.positiveSignals} positive signals, +{r.report.scoreBreakdown.bonus.points} points
+end
+when r.report.reportUrl
+  open {r.report.reportUrl|raw}
+  label Open Full Report
+end
+
+[geo issue]
+let pid {value|word:1}
+let key {value|word:2}
+fetch https://api.usenotra.com/v1/me/workspaces
+  header Authorization: Bearer {secret:token}
+  as me
+let org
+let home {me.currentWorkspace.slug}
+let workspace {me.currentWorkspace.name}
+when set.workspace
+  each me.workspaces
+    when name = {set.workspace} || slug = {set.workspace}
+      set org {id}
+      set home {slug}
+      set workspace {name}
+    end
+  end
+end
+let days {set.days|or:30}
+fetch https://api.usenotra.com/v1/projects/{pid}/geo/agent-readiness
+  header Authorization: Bearer {secret:token}
+  header X-Notra-Organization-Id: {org}
+  as r
+each r.report.issues
+  when id = {key}
+    page ## {name}
+    page
+    page {tier} · {result}
+    page
+    page {details|or:This check needs attention.}
+    when recommendation
+      page
+      page ### Recommendation
+      page
+      page {recommendation}
+    end
+    copy {recommendation, details, name}
+    label Copy Recommendation
+  end
+end
+
+[geo config]
+let pid {value|word:1}
+let key {value|word:2}
+fetch https://api.usenotra.com/v1/me/workspaces
+  header Authorization: Bearer {secret:token}
+  as me
+let org
+let home {me.currentWorkspace.slug}
+let workspace {me.currentWorkspace.name}
+when set.workspace
+  each me.workspaces
+    when name = {set.workspace} || slug = {set.workspace}
+      set org {id}
+      set home {slug}
+      set workspace {name}
+    end
+  end
+end
+let days {set.days|or:30}
+fetch https://api.usenotra.com/v1/projects/{pid}/geo/settings
+  header Authorization: Bearer {secret:token}
+  header X-Notra-Organization-Id: {org}
+  as r
+page # {r.settings.companyName}
+page
+page {r.settings.enabled|map:true=Live,*=Paused} · every {r.settings.scanIntervalHours} hours · zero data retention {r.settings.enforceZdr|map:true=required,*=optional} · last scan {r.settings.lastScanAt|date|or:never}
+when r.settings.engines.0
+  page
+  page ## Engines
+  each r.settings.engines
+    page
+    page - {.|last:/|replace:gpt-=GPT@|replace:glm-=GLM@|replace:deepseek=DeepSeek|replace:-= |replace:@=-|capital:words}
+  end
+end
+when r.settings.languages.0
+  page
+  page ## Languages
+  each r.settings.languages
+    page
+    page - {.}
+  end
+end
+when r.settings.aliases.0
+  page
+  page ## Brand Aliases
+  each r.settings.aliases
+    page
+    page - {.}
+  end
+end
+when r.settings.nonZdrApprovedEngines.0
+  page
+  page ## Approved Non-ZDR Engines
+  each r.settings.nonZdrApprovedEngines
+    page
+    page - {.|last:/|replace:gpt-=GPT@|replace:glm-=GLM@|replace:deepseek=DeepSeek|replace:-= |replace:@=-|capital:words}
+  end
+end

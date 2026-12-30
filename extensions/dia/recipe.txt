@@ -1,0 +1,366 @@
+[part flat]
+# Tabs and line breaks in a title would break the columns.
+let flat on flat(v)\nif v is missing value then return ""\nset AppleScript's text item delimiters to {return, linefeed, tab}\nset p to text items of (v as text)\nset AppleScript's text item delimiters to " "\nset v to p as text\nset AppleScript's text item delimiters to ""\nreturn v\nend flat
+
+[part read-tabs]
+use flat
+script {flat|raw}\nset o to ""\nset d to character id 9\nif application "Dia" is not running then return o\ntell application "Dia"\nrepeat with w in every window\nrepeat with p in every profile of w\nset s to name of p\nrepeat with t in every tab of p\ntry\nset o to o & (id of w) & d & (id of t) & d & (isPinned of t) & d & my flat(s) & d & my flat(title of t) & d & my flat(URL of t) & linefeed\nend try\nend repeat\nend repeat\nend repeat\nend tell\nreturn o
+  failed * go on
+
+[part tab-row]
+let page {5|or:{6}|or:New Tab}
+row {page}
+beside {6|replace:https://=|replace:http://=}
+words {6} {4}
+note {4}
+when pinned = true
+  icon pin
+else
+  icon M2.5 3.5h11v9h-11zM2.5 6.5h11
+end
+when set.first = new
+  do open {6}
+  label Open in New Tab
+  do focus {1}~{2}
+  label Go to Tab
+else
+  do focus {1}~{2}
+  label Go to Tab
+  do open {6}
+  label Open in New Tab
+end
+when 6
+  copy {6}
+  label Copy Address
+  copy {page}
+  label Copy Title
+  copy [{page}]({6})
+  label Copy as Markdown
+  open {6}
+  label Open in Default Browser
+end
+do close {1}~{2}
+label Close Tab
+
+[part tabs]
+each lines
+  once {2}
+  match {4} {5} {6}
+  let pinned {3}
+  when pinned = true && filter != tabs
+    section Pinned Tabs
+    use tab-row
+  end
+end
+each lines
+  once {2}
+  match {4} {5} {6}
+  let pinned {3}
+  when pinned != true && filter != pinned
+    section Open Tabs
+    use tab-row
+  end
+end
+
+[part page-row]
+# A bookmark or a visited page: {title} and {url}.
+row {title|or:{url}}
+beside {url|replace:https://=|replace:http://=}
+words {url}
+open {url} with Dia
+label Open in Dia
+copy {url}
+label Copy Address
+copy {title}
+label Copy Title
+copy [{title}]({url})
+label Copy as Markdown
+open {url}
+label Open in Default Browser
+
+[part root]
+let root {home|replace:'=''}/Library/Application Support/Dia/User Data
+
+[part sql-marks]
+# Every profile has its own file. One that is not there gives no rows.
+let found SELECT json_group_array(json_object('title',t,'url',u,'path',w)) FROM (WITH RECURSIVE f(p) AS (VALUES {dirs}), n(node,w) AS (SELECT r.value, CASE r.key WHEN 'bookmark_bar' THEN 'Bookmarks Bar' WHEN 'other' THEN 'Other Bookmarks' WHEN 'synced' THEN 'Mobile Bookmarks' ELSE r.key END FROM f, json_each(ifnull(CAST(readfile('{root}/'||p||'/Bookmarks') AS TEXT),'[]'),'$.roots') r WHERE r.type='object' UNION ALL SELECT c.value, CASE WHEN json_extract(c.value,'$.type')='folder' THEN n.w||' › '||ifnull(json_extract(c.value,'$.name'),'') ELSE n.w END FROM n, json_each(n.node,'$.children') c) SELECT json_extract(node,'$.name') t, json_extract(node,'$.url') u, w FROM n WHERE json_extract(node,'$.type')='url' AND
+
+[part sql-words]
+# Each typed word has to be in the title, the address or the folder.
+let cond 1
+each words {typed}
+  let w {.|replace:'=''}
+  set cond {cond} AND instr(lower(ifnull({cols},'')),lower('{w}'))
+end
+
+[part sql-history]
+use root
+let cols title||' '||url
+use sql-words
+let sql CREATE TEMP TABLE h(url,title,at);\n
+each prof.dirs
+  set sql {sql}ATTACH 'file:{root}/{dir|replace:'=''}/History?immutable=1' AS a;\nINSERT INTO h SELECT url,title,last_visit_time FROM a.urls WHERE hidden=0 AND {cond} ORDER BY last_visit_time DESC LIMIT {most};\nDETACH a;\n
+end
+
+[part history-row]
+use page-row
+note {at|ago}
+icon clock
+
+[part mark-row]
+use page-row
+note {path}
+icon M4 2.5h8v11l-4-3-4 3z
+
+[part web]
+let engine {set.engine|map:kagi=https://kagi.com/search?q=,duck=https://duckduckgo.com/?q=,brave=https://search.brave.com/search?q=,bing=https://www.bing.com/search?q=,*=https://www.google.com/search?q=|or:https://www.google.com/search?q=}
+let engine_name {set.engine|map:kagi=Kagi,duck=DuckDuckGo,brave=Brave Search,bing=Bing,*=Google|or:Google}
+
+[part address]
+# What looks like an address is opened as one.
+let address {none}
+let second {typed|word:2}
+when !second
+  when typed has . || typed has :// || typed has localhost
+    set address https://{typed}
+    when typed has ://
+      set address {typed}
+    end
+  end
+end
+
+[part web-row]
+row {word}
+icon search
+open {engine|raw}{word} with Dia
+label Search {engine_name}
+copy {word}
+label Copy Query
+
+[part dbfiles]
+run sqlite3
+  with -batch
+  with :memory:
+
+[part profiles]
+# Dia lists its profiles here. Only their files are opened.
+use root
+use dbfiles
+  input SELECT json_object('dirs',json_group_array(json_object('dir',key,'name',ifnull(json_extract(value,'$.name'),key)))) FROM json_each(ifnull(CAST(readfile('{root}/Local State') AS TEXT),'[]'),'$.profile.info_cache');
+  as prof
+  failed * go on
+let dirs {none}
+each prof.dirs
+  set dirs {dirs},('{dir|replace:'=''}')
+end
+set dirs {dirs|from:1|or:('Default')}
+
+[search]
+use web
+use address
+when address
+  section Open
+  row {address}
+  icon M8 2.5a5.5 5.5 0 1 0 0 11a5.5 5.5 0 1 0 0-11M2.5 8h11
+  open {address} with Dia
+  label Open in Dia
+  copy {address}
+  label Copy Address
+end
+let filter {filter|or:all}
+let want_tabs yes
+when filter = bookmarks || filter = history || filter = web
+  set want_tabs {none}
+end
+when want_tabs
+  use read-tabs
+  use tabs
+end
+when filter = all || filter = bookmarks || filter = history
+  let most 40
+  use profiles
+  use sql-history
+  use sql-marks
+  let cols t||' '||u||' '||w
+  use sql-words
+  let marks {found|raw} {cond} LIMIT 40)
+  when !typed
+    when filter = all
+      set marks SELECT '[]'
+    end
+  end
+  when filter = history
+    set marks SELECT '[]'
+  end
+  when filter = bookmarks
+    set sql CREATE TEMP TABLE h(url,title,at);\n
+  end
+  run sqlite3
+    with -batch
+    with :memory:
+    input {sql|raw}SELECT json_object('marks',json(({marks|raw})),'history',(SELECT json_group_array(json_object('title',title,'url',url,'at',at)) FROM (SELECT url,title,max(at)/1000000-11644473600 AS at FROM h GROUP BY url ORDER BY at DESC LIMIT {most})));
+    as files
+    failed * go on
+  section Bookmarks
+  each files.marks
+    use mark-row
+  end
+  section History
+  each files.history
+    use history-row
+  end
+end
+when typed
+  when filter = all || filter = web
+    let google {engine_name}
+    when set.suggest != no && google = Google
+      fetch https://suggestqueries.google.com/complete/search?client=firefox&q={typed}
+        as said
+        failed * go on
+      section Google Suggestions
+      each said.1
+        take 6
+        let word {.}
+        use web-row
+      end
+    end
+    section Search the Web
+    let word {typed}
+    use web-row
+  end
+end
+when filter = history
+  nothing Nothing in the history. Full Disk Access lets Bloodcast read it
+else
+  nothing Nothing found. Open Dia, and allow Bloodcast to control it in System Settings
+end
+
+[tabs]
+let filter all
+use read-tabs
+use tabs
+nothing No open tabs. Open Dia, and allow Bloodcast to control it in System Settings
+
+[bookmarks]
+use profiles
+use sql-marks
+let cols t||' '||u||' '||w
+use sql-words
+use dbfiles
+  input SELECT json_object('marks',json(({found|raw} {cond} LIMIT 200))));
+each marks
+  use mark-row
+end
+nothing No bookmark found
+
+[history]
+let most 80
+use profiles
+use sql-history
+use dbfiles
+  input {sql|raw}SELECT json_object('history',(SELECT json_group_array(json_object('title',title,'url',url,'at',at)) FROM (SELECT url,title,max(at)/1000000-11644473600 AS at FROM h GROUP BY url ORDER BY at DESC LIMIT {most})));
+each history
+  use history-row
+end
+nothing Nothing in the history. Full Disk Access lets Bloodcast read it
+
+[extensions]
+use profiles
+use dbfiles
+  input WITH f(p) AS (VALUES {dirs}), prefs(p,j) AS (SELECT p, CAST(readfile('{root}/'||p||'/'||n) AS TEXT) FROM f, (SELECT 'Preferences' n UNION ALL SELECT 'Secure Preferences')), x AS (SELECT p, e.key id, e.value s, json_extract(j,'$.extensions.pinned_extensions') pins FROM prefs, json_each(ifnull(j,'[]'),'$.extensions.settings') e WHERE json_extract(e.value,'$.path') IS NOT NULL), y AS (SELECT p,id,s,pins, CASE WHEN substr(json_extract(s,'$.path'),1,1)='/' THEN json_extract(s,'$.path') ELSE '{root}/'||p||'/Extensions/'||json_extract(s,'$.path') END dir FROM x), m AS (SELECT p,id,s,pins,dir, ifnull(json_extract(s,'$.manifest'), CAST(readfile(dir||'/manifest.json') AS TEXT)) mf FROM y), l AS (SELECT *, CAST(readfile(dir||'/_locales/'||ifnull(json_extract(mf,'$.default_locale'),'en')||'/messages.json') AS TEXT) msgs FROM m WHERE mf IS NOT NULL AND json_type(mf,'$.theme') IS NULL), z AS (SELECT p,id,s,pins,dir,mf, ifnull((SELECT json_extract(value,'$.message') FROM json_each(msgs) WHERE '__msg_'||lower(key)||'__'=lower(json_extract(mf,'$.name'))), json_extract(mf,'$.name')) name, ifnull((SELECT json_extract(value,'$.message') FROM json_each(msgs) WHERE '__msg_'||lower(key)||'__'=lower(json_extract(mf,'$.description'))), json_extract(mf,'$.description')) about FROM l) SELECT json_object('rows',json_group_array(json_object('id',id,'name',name,'about',about,'dir',dir,'profile',ifnull(json_extract(CAST(readfile('{root}/Local State') AS TEXT),'$.profile.info_cache."'||p||'".name'),p),'builtin',iif(ifnull(json_extract(s,'$.location'),-1) IN (5,10),'yes',''),'off',iif(ifnull(json_extract(s,'$.state'),1)=0,'Off',''),'pin',iif(instr(ifnull(pins,''),id),'Pinned',''),'popup',ifnull(ltrim(ifnull(json_extract(mf,'$.action.default_popup'),json_extract(mf,'$.browser_action.default_popup')),'/'),'')))) FROM (SELECT * FROM z ORDER BY p, lower(name));
+each rows
+  once {profile} {id}
+  when !builtin || set.builtin = yes
+    section {profile}
+    row {name}
+    beside {about}
+    note {off|or:{pin}}
+    icon box
+    do ext {name}
+    label Open Extension
+    when popup
+      do open chrome-extension://{id}/{popup}
+      label Open Popup in New Tab
+    end
+    do open chrome://extensions/?id={id}
+    label Show in Extension Settings
+    copy {id}
+    label Copy Extension ID
+    show {dir}
+    label Open Folder
+  end
+end
+nothing No extensions found. Open Dia once, so it has a profile
+
+[do extensions ext]
+# Clicks it in Dia's own Extensions menu, which opens it as its button would.
+script tell application "Dia" to activate\ndelay 0.3\ntell application "System Events" to tell process "Dia"\nset m to menu bar item "Extensions" of menu bar 1\nclick m\ndelay 0.2\nrepeat with i in menu items of menu 1 of m\nif name of i is "{value}" then\nclick i\nreturn "yes"\nend if\nend repeat\nkey code 53\nend tell\nerror "no menu item"
+  failed * Dia has no menu item for it. Open Popup in New Tab does it too
+say Opened
+
+[do extensions open]
+use new-tab-at
+
+[part new-tab-at]
+script tell application "Dia"\nif (count of windows) is 0 then error "no window"\nset t to make new tab at end of tabs of window 1\nset URL of t to "{value}"\nactivate\nend tell
+  failed * Open a Dia window first
+say Opened
+
+[do search open]
+use new-tab-at
+
+[do tabs open]
+use new-tab-at
+
+[part focus-tab]
+script tell application "Dia"\nrepeat with w in every window\nif (id of w as text) is "{value|before:~}" then\nrepeat with p in every profile of w\nrepeat with t in every tab of p\nif (id of t as text) is "{value|after:~}" then\nactivate\nfocus p\nfocus t\nreturn\nend if\nend repeat\nend repeat\nend if\nend repeat\nend tell\nerror "gone"
+  failed * That tab is closed
+say Switched
+
+[part close-tab]
+script tell application "Dia"\nrepeat with w in every window\nif (id of w as text) is "{value|before:~}" then\nrepeat with p in every profile of w\nrepeat with t in every tab of p\nif (id of t as text) is "{value|after:~}" then\nclose t\nreturn\nend if\nend repeat\nend repeat\nend if\nend repeat\nend tell\nerror "gone"
+  failed * That tab is closed
+say Closed
+
+[do search focus]
+use focus-tab
+
+[do tabs focus]
+use focus-tab
+
+[do search close]
+use close-tab
+
+[do tabs close]
+use close-tab
+
+[do tab]
+script tell application "Dia"\nif (count of windows) is 0 then\nreopen\ndelay 0.5\nend if\nactivate\nmake new tab at end of tabs of front window\nend tell
+  failed * Dia did not open a tab
+say New tab
+
+[window]
+use flat
+script {flat|raw}\nif application "Dia" is not running then return ""\nset o to ""\ntell application "Dia"\nif (count of windows) is 0 then return ""\nrepeat with p in every profile of window 1\nset o to o & my flat(name of p) & linefeed\nend repeat\nend tell\nreturn o
+  failed * go on
+row New Window
+icon plus
+do window plain
+label Open Window
+section A Space's Window
+each lines
+  row {.}
+  icon plus
+  do window {.}
+  label Open Window
+end
+
+[do window window]
+script tell application "Dia" to activate\ntell application "System Events"\nif "{value}" is "plain" then\nkeystroke "n" using command down\nelse\ntell process "Dia"\ntell menu bar item "File" of menu bar 1\nclick\ntell menu item "New Window" of menu "File"\nif (count of menus) is 0 then\nkey code 53\nkeystroke "n" using command down\nelse\nclick\ndelay 0.1\nclick menu item "New {value} Window" of menu 1\nend if\nend tell\nend tell\nend tell\nend if\nend tell
+  failed * Allow Bloodcast to control Dia in System Settings
+say New window
+
+[do incognito]
+script tell application "Dia" to activate\ntell application "System Events" to keystroke "n" using {command down, shift down}
+  failed * Allow Bloodcast to control Dia in System Settings
+say New incognito window

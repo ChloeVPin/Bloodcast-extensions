@@ -1,0 +1,2234 @@
+[contests]
+fetch https://eurovisionapi.runasp.net/api/senior/contests
+each .
+  match {year} {city} {country|look:names} {slogan} {arena}
+  sort year down
+  row Eurovision {year}
+  beside {city}, {country|look:names}
+  note {slogan}
+  icon star
+  picture {logoUrl}
+  go contest {year}
+  label View Contest
+  go entries {year}
+  label View Entries
+  go results {year}
+  label View Results
+  open https://en.wikipedia.org/wiki/Eurovision_Song_Contest_{year}
+  label Open Wikipedia
+end
+nothing No contest is called that
+
+[* contest]
+fetch https://eurovisionapi.runasp.net/api/senior/contests/{value}
+let year {value}
+let win
+each rounds
+  when name = final
+    each performances
+      when place = 1
+        set win {contestantId}
+      end
+    end
+  end
+end
+page # Eurovision {year}
+page {city|then:- **Host city:** }{city}, {country|look:names}
+page {slogan|then:- **Slogan:** }{slogan}
+page {arena|then:- **Arena:** }{arena}
+page {presenters|list|then:- **Presenters:** }{presenters|list}
+page {broadcasters|list|then:- **Broadcaster:** }{broadcasters|list}
+each rounds
+  sort date
+  page - {name|map:final=**Final:**,semifinal1=**First semi-final:**,semifinal2=**Second semi-final:**,*=**Semi-final:**} {date} {time|cut:0,5}
+end
+page
+let countries
+let comma
+each contestants
+  set countries {countries}{comma}{country|look:names}
+  set comma , 
+end
+page {countries|then:**Taking part:** }{countries}
+page
+let won
+each contestants
+  when id = {win}
+    page **Winning song:** {artist}, “{song}” for {country|look:names}
+    set won yes
+  end
+end
+when won
+  go entry {year}-{win}
+  label View Winning Song
+end
+go results {year}
+label View Results
+go entries {year}
+label View Entries
+open https://en.wikipedia.org/wiki/Eurovision_Song_Contest_{year}
+label Open Wikipedia
+
+[part entries]
+fetch https://eurovisionapi.runasp.net/api/senior/contests/{year}
+each contestants
+  match {artist} {song} {country|look:names}
+  let cid {id}
+  let place
+  each rounds
+    when name = final
+      each performances
+        when contestantId = {cid}
+          set place {place}
+        end
+      end
+    end
+  end
+  row {artist}, “{song}”
+  beside {country|look:names}
+  note {place|then:placed }{place}
+  icon {place|map:1=trophy,2=star,3=star,*=note}
+  go entry {year}-{cid}
+  label View Entry
+  go results {year}
+  label View Results
+  go votes {year}-{cid}
+  label View Detailed Voting Results
+end
+nothing There are no entries for that
+
+[entries]
+let year {filter|or:2026}
+use entries
+
+[* entries]
+let year {value}
+use entries
+
+[* results]
+fetch https://eurovisionapi.runasp.net/api/senior/contests/{value}
+let year {value}
+each rounds
+  reverse
+  let round {name|map:final=Final,semifinal1=First Semi-final,semifinal2=Second Semi-final,*=Semi-final}
+  each performances
+    sort place
+    section {round}
+    let cid {contestantId}
+    let points
+    each scores
+      when name = total
+        set points {points}
+      end
+    end
+    let place {place}
+    each contestants
+      when id = {cid}
+        row {place}{place|then:. }{country|look:names}
+        beside {artist}, “{song}”
+        note {points}{points|then: {points|map:1=point,*=points}}
+        icon {place|map:1=trophy,2=star,3=star,*=note}
+        go entry {year}-{cid}
+        label View Entry
+        go votes {year}-{cid}
+        label View Detailed Voting Results
+      end
+    end
+  end
+end
+nothing There are no results for {value}
+
+[* entry]
+let year {value|before:-}
+let cid {value|after:-}
+fetch https://eurovisionapi.runasp.net/api/senior/contests/{year}/contestants/{cid}
+as one
+also https://eurovisionapi.runasp.net/api/senior/contests/{year}
+page # {one.artist}, “{one.song}”
+page {one.country|look:names} · Eurovision {year}
+page
+each rounds
+  reverse
+  let round {name|map:final=the final,semifinal1=the first semi-final,semifinal2=the second semi-final,*=the semi-final}
+  each performances
+    when contestantId = {cid}
+      let points
+      each scores
+        when name = total
+          set points {points}
+        end
+      end
+      page - Placed {place} in {round}{points|then: with }{points}{points|then: {points|map:1=point,*=points}}, performed {running}
+    end
+  end
+end
+page
+page {one.writers|list|then:- **Music and lyrics:** }{one.writers|list}
+page {one.composers|list|then:- **Music:** }{one.composers|list}
+page {one.lyricists|list|then:- **Lyrics:** }{one.lyricists|list}
+page {one.backings|list|then:- **Backing:** }{one.backings|list}
+page {one.stageDirector|then:- **Staging:** }{one.stageDirector}
+page {one.tone|then:- **Key:** }{one.tone}{one.bpm|then:, }{one.bpm}{one.bpm|then: BPM}
+page
+page {one.lyrics.0.content|replace:\n=\n\n}
+let video {one.videoUrls.0|after:embed/}
+when video
+  open https://www.youtube.com/watch?v={video}
+  label Watch the Performance
+end
+go contest {year}
+label View {year} Contest
+go votes {year}-{cid}
+label View Detailed Voting Results
+copy {one.artist}, “{one.song}”
+label Copy Artist and Song
+
+[* votes]
+let year {value|before:-}
+let cid {value|after:-}
+fetch https://eurovisionapi.runasp.net/api/senior/contests/{year}
+each rounds
+  reverse
+  let round {name|map:final=Final,semifinal1=First Semi-final,semifinal2=Second Semi-final,*=Semi-final}
+  each performances
+    when contestantId = {cid}
+      each scores
+        let kind {name|map:total=All,jury=Jury,public=Public,televote=Public}
+        each pairs votes
+          sort is down
+          section {round}, {kind} {points} {points|map:1=point,*=points}
+          row {key|look:names|or:{key}}
+          note {is} {is|map:1=point,*=points}
+          icon flag
+        end
+      end
+    end
+  end
+end
+nothing No detailed votes from {year} were made public
+
+[countries]
+data countries
+each lines
+  match {2}
+  row {2}
+  beside {3|plural:appearance/appearances}
+  when 4 != 0
+    note {4|plural:win/wins}
+  end
+  words {1}
+  go country {1}
+  label View Appearances
+  go winners {1}
+  label View Wins
+end
+nothing No country is called that
+
+[* country]
+data entries
+let code {value}
+each lines
+  when 2 = {code}
+    row {1}
+    beside {3}, “{4}”
+    note {6|then:placed }{6}
+    icon {6|map:1=trophy,2=star,3=star,*=note}
+    go entry {1}-{5}
+    label View Entry Details
+    go contest {1}
+    label View {1} Contest
+    go entries {1}
+    label View {1} Entries
+  end
+end
+
+[wins]
+when filter = year
+  data entries
+  each lines
+    match {1} {3} {4} {2|look:names}
+    when 6 = 1
+      row {1} · {2|look:names}
+      beside {3}, “{4}”
+      note {7}{7|then: {7|map:1=point,*=points}}
+      icon trophy
+      go entry {1}-{5}
+      label View Entry Details
+      go contest {1}
+      label View {1} Contest
+    end
+  end
+else
+  data countries
+  each lines
+    match {2}
+    sort 4 down
+    when 4 != 0
+      row {2}
+      beside {4|plural:win/wins}
+      note {3|plural:appearance/appearances}
+      words {1}
+      go winners {1}
+      label View Winning Entries
+    end
+  end
+end
+nothing Nothing matches that
+
+[* winners]
+data entries
+let code {value}
+each lines
+  when 2 = {code}
+    when 6 = 1
+      row {1}
+      beside {3}, “{4}”
+      note {7}{7|then: {7|map:1=point,*=points}}
+      icon trophy
+      go entry {1}-{5}
+      label View Entry Details
+      go contest {1}
+      label View {1} Contest
+    end
+  end
+end
+nothing {code|look:names} has not won yet
+
+[data names]
+AD	🇦🇩 Andorra
+AL	🇦🇱 Albania
+AM	🇦🇲 Armenia
+AT	🇦🇹 Austria
+AU	🇦🇺 Australia
+AZ	🇦🇿 Azerbaijan
+BA	🇧🇦 Bosnia and Herzegovina
+BE	🇧🇪 Belgium
+BG	🇧🇬 Bulgaria
+BY	🇧🇾 Belarus
+CH	🇨🇭 Switzerland
+CS	Serbia and Montenegro
+CY	🇨🇾 Cyprus
+CZ	🇨🇿 Czechia
+DE	🇩🇪 Germany
+DK	🇩🇰 Denmark
+EE	🇪🇪 Estonia
+ES	🇪🇸 Spain
+FI	🇫🇮 Finland
+FR	🇫🇷 France
+GB	🇬🇧 United Kingdom
+GE	🇬🇪 Georgia
+GR	🇬🇷 Greece
+HR	🇭🇷 Croatia
+HU	🇭🇺 Hungary
+IE	🇮🇪 Ireland
+IL	🇮🇱 Israel
+IS	🇮🇸 Iceland
+IT	🇮🇹 Italy
+LT	🇱🇹 Lithuania
+LU	🇱🇺 Luxembourg
+LV	🇱🇻 Latvia
+MA	🇲🇦 Morocco
+MC	🇲🇨 Monaco
+MD	🇲🇩 Moldova
+ME	🇲🇪 Montenegro
+MK	🇲🇰 North Macedonia
+MT	🇲🇹 Malta
+NL	🇳🇱 Netherlands
+NO	🇳🇴 Norway
+PL	🇵🇱 Poland
+PT	🇵🇹 Portugal
+RO	🇷🇴 Romania
+RS	🇷🇸 Serbia
+RU	🇷🇺 Russia
+SE	🇸🇪 Sweden
+SI	🇸🇮 Slovenia
+SK	🇸🇰 Slovakia
+SM	🇸🇲 San Marino
+TR	🇹🇷 Türkiye
+UA	🇺🇦 Ukraine
+YU	Yugoslavia
+WLD	Rest of the World
+[data countries]
+AL	🇦🇱 Albania	23	0
+AD	🇦🇩 Andorra	6	0
+AM	🇦🇲 Armenia	19	0
+AU	🇦🇺 Australia	12	0
+AT	🇦🇹 Austria	59	3
+AZ	🇦🇿 Azerbaijan	19	1
+BY	🇧🇾 Belarus	17	0
+BE	🇧🇪 Belgium	69	1
+BA	🇧🇦 Bosnia and Herzegovina	19	0
+BG	🇧🇬 Bulgaria	16	1
+HR	🇭🇷 Croatia	32	0
+CY	🇨🇾 Cyprus	43	0
+CZ	🇨🇿 Czechia	15	0
+DK	🇩🇰 Denmark	55	3
+EE	🇪🇪 Estonia	32	1
+FI	🇫🇮 Finland	60	1
+FR	🇫🇷 France	70	5
+GE	🇬🇪 Georgia	19	0
+DE	🇩🇪 Germany	71	2
+GR	🇬🇷 Greece	47	1
+HU	🇭🇺 Hungary	17	0
+IS	🇮🇸 Iceland	38	0
+IE	🇮🇪 Ireland	59	7
+IL	🇮🇱 Israel	49	4
+IT	🇮🇹 Italy	53	3
+LV	🇱🇻 Latvia	27	1
+LT	🇱🇹 Lithuania	27	0
+LU	🇱🇺 Luxembourg	41	5
+MT	🇲🇹 Malta	39	0
+MD	🇲🇩 Moldova	21	0
+MC	🇲🇨 Monaco	24	1
+ME	🇲🇪 Montenegro	14	0
+MA	🇲🇦 Morocco	1	0
+NL	🇳🇱 Netherlands	67	5
+MK	🇲🇰 North Macedonia	22	0
+NO	🇳🇴 Norway	65	3
+PL	🇵🇱 Poland	29	0
+PT	🇵🇹 Portugal	58	1
+RO	🇷🇴 Romania	25	0
+RU	🇷🇺 Russia	24	1
+SM	🇸🇲 San Marino	17	0
+RS	🇷🇸 Serbia	19	1
+SK	🇸🇰 Slovakia	7	0
+SI	🇸🇮 Slovenia	31	0
+ES	🇪🇸 Spain	65	2
+SE	🇸🇪 Sweden	66	7
+CH	🇨🇭 Switzerland	68	3
+TR	🇹🇷 Türkiye	34	1
+UA	🇺🇦 Ukraine	22	3
+GB	🇬🇧 United Kingdom	69	5
+YU	Yugoslavia	27	1
+CS	Serbia and Montenegro	2	0
+[data entries]
+2026	BG	Dara	Bangaranga	0	1	516
+2026	IL	Noam Bettan	Michelle	1	2	343
+2026	RO	Alexandra Căpitănescu	Choke Me	2	3	296
+2026	AU	Delta Goodrem	Eclipse	3	4	287
+2026	IT	Sal Da Vinci	Per sempre sì	4	5	281
+2026	FI	Linda Lampenius & Pete Parkkonen	Liekinheitin	5	6	279
+2026	DK	Søren Torpegaard Lund	Før vi går hjem	6	7	243
+2026	MD	Satoshi	Viva, Moldova	7	8	226
+2026	UA	Leléka	Ridnym	8	9	221
+2026	GR	Akylas	Ferto	9	10	220
+2026	FR	Monroe	Regarde	10	11	158
+2026	PL	Alicja	Pray	11	12	150
+2026	AL	Alis	Nân	12	13	145
+2026	NO	Jonas Lovv	Ya ya ya	13	14	134
+2026	HR	Lelek	Andromeda	14	15	124
+2026	CZ	Daniel Žižka	Crossroads	15	16	113
+2026	RS	Lavina	Kraj mene	16	17	90
+2026	MT	Aidan	Bella	17	18	89
+2026	CY	Antigoni	Jalla	18	19	75
+2026	SE	Felicia	My System	19	20	51
+2026	BE	Essyla	Dancing on the Ice	20	21	36
+2026	LT	Lion Ceccah	Sólo quiero más	21	22	22
+2026	DE	Sarah Engels	Fire	22	23	12
+2026	AT	Cosmó	Tanzschein	23	24	6
+2026	GB	Look Mum No Computer	Eins, Zwei, Drei	24	25	1
+2026	CH	Veronica Fusaro	Alice	25		
+2026	EE	Vanilla Ninja	Too Epic To Be True	26		
+2026	PT	Bandidos do Cante	Rosa	27		
+2026	ME	Tamara Živković	Nova zora	28		
+2026	LU	Eva Marija	Mother Nature	29		
+2026	LV	Atvara	Ēnā	30		
+2026	AM	Simón	Paloma Rumba	31		
+2026	SM	Senhit	Superstar	32		
+2026	GE	Bzikebi	On Replay	33		
+2026	AZ	Jiva	Just Go	34		
+2025	AT	JJ	Wasted Love	0	1	436
+2025	IL	Yuval Raphael	New Day Will Rise	1	2	357
+2025	EE	Tommy Cash	Espresso macchiato	2	3	356
+2025	SE	KAJ	Bara bada bastu	3	4	321
+2025	IT	Lucio Corsi	Volevo essere un duro	4	5	256
+2025	GR	Klavdia	Asteromáta	5	6	231
+2025	FR	Louane	Maman	6	7	230
+2025	AL	Shkodra Elektronike	Zjerm	7	8	218
+2025	UA	Ziferblat	Bird of Pray	8	9	218
+2025	CH	Zoë Më	Voyage	9	10	214
+2025	FI	Erika Vikman	Ich komme	10	11	196
+2025	NL	Claude	C'est La Vie	11	12	175
+2025	LV	Tautumeitas	Bur man laimi	12	13	158
+2025	PL	Justyna Steczkowska	Gaja	13	14	156
+2025	DE	Abor & Tynna	Baller	14	15	151
+2025	LT	Katarsis	Tavo akys	15	16	96
+2025	MT	Miriana Conte	Serving	16	17	91
+2025	NO	Kyle Alessandro	Lighter	17	18	89
+2025	GB	Remember Monday	What The Hell Just Happened?	18	19	88
+2025	AM	Parg	Survivor	19	20	72
+2025	PT	Napa	Deslocado	20	21	50
+2025	LU	Laura Thorn	La poupée monte le son	21	22	47
+2025	DK	Sissal	Hallucination	22	23	47
+2025	ES	Melody	Esa diva	23	24	37
+2025	IS	Væb	Róa	24	25	33
+2025	SM	Gabry Ponte	Tutta l'Italia	25	26	27
+2025	CY	Theo Evan	Shh	26		
+2025	AU	Go-Jo	Milkshake Man	27		
+2025	HR	Marko Bošnjak	Poison Cake	28		
+2025	CZ	Adonxs	Kiss Kiss Goodbye	29		
+2025	IE	Emmy	Laika Party	30		
+2025	RS	Princ	Mila	31		
+2025	GE	Mariam Shengelia	Freedom	32		
+2025	SI	Klemen	How Much Time Do We Have Left	33		
+2025	BE	Red Sebastian	Strobe Lights	34		
+2025	ME	Nina Žižić	Dobrodošli	35		
+2025	AZ	Mamagama	Run With U	36		
+2024	CH	Nemo	The Code	0	1	591
+2024	HR	Baby Lasagna	Rim Tim Tagi Dim	1	2	547
+2024	UA	alyona alyona & Jerry Heil	Teresa & Maria	2	3	453
+2024	FR	Slimane	Mon amour	3	4	445
+2024	IL	Eden Golan	Hurricane	4	5	375
+2024	IE	Bambie Thug	Doomsday Blue	5	6	278
+2024	IT	Angelina Mango	La noia	6	7	268
+2024	AM	Ladaniva	Jako	7	8	183
+2024	SE	Marcus & Martinus	Unforgettable	8	9	174
+2024	PT	Iolanda	Grito	9	10	152
+2024	GR	Marina Satti	Zari	10	11	126
+2024	DE	Isaak	Always on the Run	11	12	117
+2024	LU	Tali	Fighter	12	13	103
+2024	LT	Silvester Belt	Luktelk	13	14	90
+2024	CY	Silia Kapsis	Liar	14	15	78
+2024	LV	Dons	Hollow	15	16	64
+2024	RS	Teya Dora	Ramonda	16	17	54
+2024	GB	Olly Alexander	Dizzy	17	18	46
+2024	FI	Windows95man	No Rules!	18	19	38
+2024	EE	5miinust & Puuluup	(nendest) narkootikumidest ei tea me (küll) midagi	19	20	37
+2024	GE	Nutsa Buzaladze	Firefighter	20	21	34
+2024	ES	Nebulossa	Zorra	21	22	30
+2024	SI	Raiven	Veronika	22	23	27
+2024	AT	Kaleen	We Will Rave	23	24	24
+2024	NO	Gåte	Ulveham	24	25	16
+2024	AU	Electric Fields	One Milkali (One Blood)	25		
+2024	CZ	Aiko	Pedestal	26		
+2024	PL	Luna	The Tower	27		
+2024	DK	Saba	Sand	28		
+2024	MD	Natalia Barbu	In the Middle	29		
+2024	BE	Mustii	Before the Party's Over	30		
+2024	SM	Megara	11:11	31		
+2024	AL	Besa	Titan	32		
+2024	MT	Sarah Bonnici	Loop	33		
+2024	AZ	Fahree feat. Ilkin Dovlatov	Özünlə apar	34		
+2024	IS	Hera Björk	Scared of Heights	35		
+2024	NL	Joost Klein	Europapa	36		
+2023	SE	Loreen	Tattoo	0	1	583
+2023	FI	Käärijä	Cha Cha Cha	1	2	526
+2023	IL	Noa Kirel	Unicorn	2	3	362
+2023	IT	Marco Mengoni	Due vite	3	4	350
+2023	NO	Alessandra	Queen of Kings	4	5	268
+2023	UA	Tvorchi	Heart of Steel	5	6	243
+2023	BE	Gustaph	Because of You	6	7	182
+2023	EE	Alika	Bridges	7	8	168
+2023	AU	Voyager	Promise	8	9	151
+2023	CZ	Vesna	My Sister's Crown	9	10	129
+2023	LT	Monika Linkytė	Stay	10	11	127
+2023	CY	Andrew Lambrou	Break a Broken Heart	11	12	126
+2023	HR	Let 3	Mama ŠČ!	12	13	123
+2023	AM	Brunette	Future Lover	13	14	122
+2023	AT	Teya & Salena	Who The Hell Is Edgar?	14	15	120
+2023	FR	La Zarra	Évidemment	15	16	104
+2023	ES	Blanca Paloma	Eaea	16	17	100
+2023	MD	Pasha Parfeni	Soarele și Luna	17	18	96
+2023	PL	Blanka	Solo	18	19	93
+2023	CH	Remo Forrer	Watergun	19	20	92
+2023	SI	Joker Out	Carpe Diem	20	21	78
+2023	AL	Albina & Familja Kelmendi	Duje	21	22	76
+2023	PT	Mimicat	Ai coração	22	23	59
+2023	RS	Luke Black	Samo mi se spava	23	24	30
+2023	GB	Mae Muller	I Wrote A Song	24	25	24
+2023	DE	Lord Of The Lost	Blood & Glitter	25	26	18
+2023	IS	Diljá	Power	26		
+2023	LV	Sudden Lights	Aijā	27		
+2023	GE	Iru	Echo	28		
+2023	GR	Victor Vernicos	What They Say	29		
+2023	IE	Wild Youth	We Are One	30		
+2023	NL	Mia Nicolai & Dion Cooper	Burning Daylight	31		
+2023	DK	Reiley	Breaking My Heart	32		
+2023	AZ	TuralTuranX	Tell Me More	33		
+2023	MT	The Busker	Dance (Our Own Party)	34		
+2023	RO	Theodor Andrei	D.G.T. (Off and On)	35		
+2023	SM	Piqued Jacks	Like An Animal	36		
+2022	UA	Kalush Orchestra	Stefania	0	1	631
+2022	GB	Sam Ryder	Space Man	1	2	466
+2022	ES	Chanel	SloMo	2	3	459
+2022	SE	Cornelia Jakobs	Hold Me Closer	3	4	438
+2022	RS	Konstrakta	In corpore sano	4	5	312
+2022	IT	Mahmood & Blanco	Brividi	5	6	268
+2022	MD	Zdob și Zdub & Advahov Brothers	Trenulețul	6	7	253
+2022	GR	Amanda Georgiadi Tenfjord	Die Together	7	8	215
+2022	PT	Maro	Saudade, saudade	8	9	207
+2022	NO	Subwoolfer	Give That Wolf a Banana	9	10	182
+2022	NL	S10	De diepte	10	11	171
+2022	PL	Ochman	River	11	12	151
+2022	EE	Stefan	Hope	12	13	141
+2022	LT	Monika Liu	Sentimentai	13	14	128
+2022	AU	Sheldon Riley	Not The Same	14	15	125
+2022	AZ	Nadir Rustamli	Fade To Black	15	16	106
+2022	CH	Marius Bear	Boys Do Cry	16	17	78
+2022	RO	WRS	Llámame	17	18	65
+2022	BE	Jérémie Makiese	Miss You	18	19	64
+2022	AM	Rosa Linn	Snap	19	20	61
+2022	FI	The Rasmus	Jezebel	20	21	38
+2022	CZ	We Are Domi	Lights Off	21	22	38
+2022	IS	Systur	Með hækkandi sól	22	23	20
+2022	FR	Alvan & Ahez	Fulenn	23	24	17
+2022	DE	Malik Harris	Rockstars	24	25	6
+2022	HR	Mia Dimšić	Guilty Pleasure	25		
+2022	MK	Andrea	Circles	26		
+2022	AL	Ronela Hajati	Sekret	27		
+2022	CY	Andromache	Ela	28		
+2022	IL	Michael Ben David	I.M	29		
+2022	DK	Reddi	The Show	30		
+2022	LV	Citi Zēni	Eat Your Salad	31		
+2022	SM	Achille Lauro	Stripper	32		
+2022	IE	Brooke	That's Rich	33		
+2022	MT	Emma Muscat	I Am What I Am	34		
+2022	AT	LUM!X & Pia Maria	Halo	35		
+2022	ME	Vladana	Breathe	36		
+2022	BG	Intelligent Music Project	Intention	37		
+2022	GE	Circus Mircus	Lock Me In	38		
+2022	SI	LPS	Disko	39		
+2021	IT	Måneskin	Zitti e buoni	0	1	524
+2021	FR	Barbara Pravi	Voilà	1	2	499
+2021	CH	Gjon's Tears	Tout l'univers	2	3	432
+2021	IS	Daði & Gagnamagnið	10 Years	3	4	378
+2021	UA	Go_A	Shum	4	5	364
+2021	FI	Blind Channel	Dark Side	5	6	301
+2021	MT	Destiny	Je me casse	6	7	255
+2021	LT	The Roop	Discoteque	7	8	220
+2021	RU	Manizha	Russian Woman	8	9	204
+2021	GR	Stefania	Last Dance	9	10	170
+2021	BG	Victoria	Growing Up Is Getting Old	10	11	170
+2021	PT	The Black Mamba	Love Is On My Side	11	12	153
+2021	MD	Natalia Gordienko	Sugar	12	13	115
+2021	SE	Tusse	Voices	13	14	109
+2021	RS	Hurricane	Loco Loco	14	15	102
+2021	CY	Elena Tsagrinou	El Diablo	15	16	94
+2021	IL	Eden Alene	Set Me Free	16	17	93
+2021	NO	TIX	Fallen Angel	17	18	75
+2021	BE	Hooverphonic	The Wrong Place	18	19	74
+2021	AZ	Efendi	Mata Hari	19	20	65
+2021	AL	Anxhela Peristeri	Karma	20	21	57
+2021	SM	Senhit feat. Flo Rida	Adrenalina	21	22	50
+2021	NL	Jeangu Macrooy	Birth Of A New Age	22	23	11
+2021	ES	Blas Cantó	Voy a quedarme	23	24	6
+2021	DE	Jendrik	I Don't Feel Hate	24	25	3
+2021	GB	James Newman	Embers	25	26	0
+2021	HR	Albina	Tick-Tock	26		
+2021	RO	Roxen	Amnesia	27		
+2021	DK	Fyr og Flamme	Øve os på hinanden	28		
+2021	AT	Vincent Bueno	Amen	29		
+2021	EE	Uku Suviste	The Lucky One	30		
+2021	SI	Ana Soklič	Amen	31		
+2021	PL	Rafał	The Ride	32		
+2021	AU	Montaigne	Technicolour	33		
+2021	MK	Vasil	Here I Stand	34		
+2021	CZ	Benny Cristo	Omaga	35		
+2021	IE	Lesley Roy	Maps	36		
+2021	GE	Tornike Kipiani	You	37		
+2021	LV	Samanta Tīna	The Moon Is Rising	38		
+2020	AL	Arilena Ara	Fall From The Sky	0		
+2020	AM	Athena Manoukian	Chains On You	1		
+2020	AU	Montaigne	Don't Break Me	2		
+2020	AT	Vincent Bueno	Alive	3		
+2020	AZ	Efendi	Cleopatra	4		
+2020	BY	VAL	Da vidna	5		
+2020	BE	Hooverphonic	Release Me	6		
+2020	BG	Victoria	Tears Getting Sober	7		
+2020	HR	Damir Kedžo	Divlji vjetre	8		
+2020	CY	Sandro	Running	9		
+2020	CZ	Benny Cristo	Kemama	10		
+2020	DK	Ben & Tan	Yes	11		
+2020	EE	Uku Suviste	What Love Is	12		
+2020	FI	Aksel	Looking Back	13		
+2020	FR	Tom Leeb	The Best in Me	14		
+2020	GE	Tornike Kipiani	Take Me As I Am	15		
+2020	DE	Ben Dolic	Violent Thing	16		
+2020	GR	Stefania	Superg!rl​	17		
+2020	IS	Daði & Gagnamagnið	Think About Things	18		
+2020	IE	Lesley Roy	Story Of My Life	19		
+2020	IL	Eden Alene	Feker Libi	20		
+2020	IT	Diodato	Fai rumore	21		
+2020	LV	Samanta Tīna	Still Breathing	22		
+2020	LT	The Roop	On Fire	23		
+2020	MT	Destiny	All of My Love	24		
+2020	MD	Natalia Gordienko	Prison	25		
+2020	NL	Jeangu Macrooy	Grow	26		
+2020	MK	Vasil	You	27		
+2020	NO	Ulrikke	Attention	28		
+2020	PL	Alicja	Empires	29		
+2020	PT	Elisa	Medo de sentir	30		
+2020	RO	Roxen	Alcohol You	31		
+2020	RU	Little Big	Uno	32		
+2020	SM	Senhit	Freaky!	33		
+2020	RS	Hurricane	Hasta la vista	34		
+2020	SI	Ana Soklič	Voda	35		
+2020	ES	Blas Cantó	Universo	36		
+2020	SE	The Mamas	Move	37		
+2020	CH	Gjon's Tears	Répondez-moi	38		
+2020	UA	Go_A	Solovey	39		
+2020	GB	James Newman	My Last Breath	40		
+2019	NL	Duncan Laurence	Arcade	0	1	498
+2019	IT	Mahmood	Soldi	1	2	472
+2019	RU	Sergey Lazarev	Scream	2	3	370
+2019	CH	Luca Hänni	She Got Me	3	4	364
+2019	SE	John Lundvik	Too Late for Love	4	5	334
+2019	NO	KEiiNO	Spirit In The Sky	5	6	331
+2019	MK	Tamara Todevska	Proud	6	7	305
+2019	AZ	Chingiz	Truth	7	8	302
+2019	AU	Kate Miller-Heidke	Zero Gravity	8	9	284
+2019	IS	Hatari	Hatrið mun sigra	9	10	232
+2019	CZ	Lake Malawi	Friend of a Friend	10	11	157
+2019	DK	Leonora	Love is Forever	11	12	120
+2019	CY	Tamta	Replay	12	13	109
+2019	MT	Michela	Chameleon	13	14	107
+2019	SI	Zala Kralj & Gašper Šantl	Sebi	14	15	105
+2019	FR	Bilal Hassani	Roi	15	16	105
+2019	AL	Jonida Maliqi	Ktheju tokës	16	17	90
+2019	RS	Nevena Božović	Kruna	17	18	89
+2019	SM	Serhat	Say Na Na Na	18	19	77
+2019	EE	Victor Crone	Storm	19	20	76
+2019	GR	Katerine Duska	Better Love	20	21	74
+2019	ES	Miki	La venda	21	22	54
+2019	IL	Kobi Marimi	Home	22	23	35
+2019	BY	Zena	Like It	23	24	31
+2019	DE	S!sters	Sister	24	25	24
+2019	GB	Michael Rice	Bigger Than Us	25	26	11
+2019	PL	Tulia	Pali się	26		
+2019	HU	Joci Pápai	Az én apám	27		
+2019	LT	Jurij Veklenko	Run with the Lions	28		
+2019	MD	Anna Odobescu	Stay	29		
+2019	BE	Eliot	Wake Up	30		
+2019	RO	Ester Peony	On a Sunday	31		
+2019	GE	Oto Nemsadze	Keep on Going	32		
+2019	HR	Roko	The Dream	33		
+2019	PT	Conan Osíris	Telemóveis	34		
+2019	LV	Carousel	That Night	35		
+2019	AM	Srbuk	Walking Out	36		
+2019	ME	D mol	Heaven	37		
+2019	FI	Darude feat. Sebastian Rejman	Look Away	38		
+2019	AT	Pænda	Limits	39		
+2019	IE	Sarah McTernan	22	40		
+2018	IL	Netta	Toy	0	1	529
+2018	CY	Eleni Foureira	Fuego	1	2	436
+2018	AT	Cesár Sampson	Nobody But You	2	3	342
+2018	DE	Michael Schulte	You Let Me Walk Alone	3	4	340
+2018	IT	Ermal Meta & Fabrizio Moro	Non mi avete fatto niente	4	5	308
+2018	CZ	Mikolas Josef	Lie To Me	5	6	281
+2018	SE	Benjamin Ingrosso	Dance You Off	6	7	274
+2018	EE	Elina Nechayeva	La forza	7	8	245
+2018	DK	Rasmussen	Higher Ground	8	9	226
+2018	MD	DoReDos	My Lucky Day	9	10	209
+2018	AL	Eugent Bushpepa	Mall	10	11	184
+2018	LT	Ieva Zasimauskaitė	When We're Old	11	12	181
+2018	FR	Madame Monsieur	Mercy	12	13	173
+2018	BG	Equinox	Bones	13	14	166
+2018	NO	Alexander Rybak	That's How You Write a Song	14	15	144
+2018	IE	Ryan O'Shaughnessy	Together	15	16	136
+2018	UA	Mélovin	Under The Ladder	16	17	130
+2018	NL	Waylon	Outlaw In 'Em	17	18	121
+2018	RS	Sanja Ilić & Balkanika	Nova deca	18	19	113
+2018	AU	Jessica Mauboy	We Got Love	19	20	99
+2018	HU	AWS	Viszlát nyár	20	21	93
+2018	SI	Lea Sirk	Hvala, ne!	21	22	64
+2018	ES	Amaia & Alfred	Tu canción	22	23	61
+2018	GB	SuRie	Storm	23	24	48
+2018	FI	Saara Aalto	Monsters	24	25	46
+2018	PT	Cláudia Pascoal	O jardim	25	26	39
+2018	RO	The Humans	Goodbye	26		
+2018	LV	Laura Rizzotto	Funny Girl	27		
+2018	MT	Christabelle	Taboo	28		
+2018	AZ	Aisel	X My Heart	29		
+2018	BE	Sennek	A Matter of Time	30		
+2018	CH	Zibbz	Stones	31		
+2018	PL	Gromee feat. Lukas Meijer	Light Me Up	32		
+2018	GR	Yianna Terzi	Oniro mou	33		
+2018	AM	Sevak Khanagyan	Qami	34		
+2018	RU	Julia Samoylova	I Won't Break	35		
+2018	BY	Alekseev	Forever	36		
+2018	HR	Franka	Crazy	37		
+2018	ME	Vanja Radovanović	Inje	38		
+2018	SM	Jessika feat. Jenifer Brening	Who We Are	39		
+2018	GE	Ethno-Jazz Band Iriao	For You	40		
+2018	MK	Eye Cue	Lost And Found	41		
+2018	IS	Ari Ólafsson	Our Choice	42		
+2017	PT	Salvador Sobral	Amar pelos dois	0	1	758
+2017	BG	Kristian Kostov	Beautiful Mess	1	2	615
+2017	MD	Sunstroke Project	Hey Mamma	2	3	374
+2017	BE	Blanche	City Lights	3	4	363
+2017	SE	Robin Bengtsson	I Can't Go On	4	5	344
+2017	IT	Francesco Gabbani	Occidentali's Karma	5	6	334
+2017	RO	Ilinca feat. Alex Florea	Yodel It!	6	7	282
+2017	HU	Joci Pápai	Origo	7	8	200
+2017	AU	Isaiah	Don't Come Easy	8	9	173
+2017	NO	Jowst	Grab the Moment	9	10	158
+2017	NL	OG3NE	Lights And Shadows	10	11	150
+2017	FR	Alma	Requiem	11	12	135
+2017	HR	Jacques Houdek	My Friend	12	13	128
+2017	AZ	Dihaj	Skeletons	13	14	120
+2017	GB	Lucie Jones	Never Give Up on You	14	15	111
+2017	AT	Nathan Trent	Running On Air	15	16	93
+2017	BY	Naviband	Historyja majho žyccia	16	17	83
+2017	AM	Artsvik	Fly With Me	17	18	79
+2017	GR	Demy	This is Love	18	19	77
+2017	DK	Anja	Where I Am	19	20	77
+2017	CY	Hovig	Gravity	20	21	68
+2017	PL	Kasia Moś	Flashlight	21	22	64
+2017	IL	Imri Ziv	I Feel Alive	22	23	39
+2017	UA	O.Torvald	Time	23	24	36
+2017	DE	Levina	Perfect Life	24	25	6
+2017	ES	Manel Navarro	Do It for Your Lover	25	26	5
+2017	GE	Tamara Gachechiladze	Keep The Faith	26		
+2017	RS	Tijana Bogićević	In Too Deep	27		
+2017	CH	Timebelle	Apollo	28		
+2017	FI	Norma John	Blackbird	29		
+2017	IE	Brendan Murray	Dying To Try	30		
+2017	EE	Koit Toome & Laura	Verona	31		
+2017	CZ	Martina Bárta	My Turn	32		
+2017	AL	Lindita	World	33		
+2017	MK	Jana Burčeska	Dance Alone	34		
+2017	IS	Svala	Paper	35		
+2017	ME	Slavko Kalezić	Space	36		
+2017	MT	Claudia Faniello	Breathlessly	37		
+2017	LT	Fusedmarc	Rain Of Revolution	38		
+2017	SI	Omar Naber	On My Way	39		
+2017	LV	Triana Park	Line	40		
+2017	SM	Valentina Monetta & Jimmie Wilson	Spirit Of The Night	41		
+2016	UA	Jamala	1944	0	1	534
+2016	AU	Dami Im	Sound of Silence	1	2	511
+2016	RU	Sergey Lazarev	You Are the Only One	2	3	491
+2016	BG	Poli Genova	If Love Was a Crime	3	4	307
+2016	SE	Frans	If I Were Sorry	4	5	261
+2016	FR	Amir	J'ai cherché	5	6	257
+2016	AM	Iveta Mukuchyan	LoveWave	6	7	249
+2016	PL	Michał Szpak	Color of Your Life	7	8	229
+2016	LT	Donny Montell	I've Been Waiting for This Night	8	9	200
+2016	BE	Laura Tesoro	What's the Pressure	9	10	181
+2016	NL	Douwe Bob	Slow Down	10	11	153
+2016	MT	Ira Losco	Walk on Water	11	12	153
+2016	AT	Zoë	Loin d'ici	12	13	151
+2016	IL	Hovi Star	Made of Stars	13	14	135
+2016	LV	Justs	Heartbeat	14	15	132
+2016	IT	Francesca Michielin	No Degree of Separation	15	16	124
+2016	AZ	Samra	Miracle	16	17	117
+2016	RS	Sanja Vučić ZAA	Goodbye (Shelter)	17	18	115
+2016	HU	Freddie	Pioneer	18	19	108
+2016	GE	Nika Kocharov & Young Georgian Lolitaz	Midnight Gold	19	20	104
+2016	CY	Minus One	Alter Ego	20	21	96
+2016	ES	Barei	Say Yay!	21	22	77
+2016	HR	Nina Kraljić	Lighthouse	22	23	73
+2016	GB	Joe & Jake	You're Not Alone	23	24	62
+2016	CZ	Gabriela Gunčíková	I Stand	24	25	41
+2016	DE	Jamie-Lee	Ghost	25	26	11
+2016	BA	Dalal & Deen feat. Ana Rucner & Jala	Ljubav je	26		
+2016	MK	Kaliopi	Dona	27		
+2016	BY	Ivan	Help You Fly	28		
+2016	SM	Serhat	I Didn't Know	29		
+2016	NO	Agnete	Icebreaker	30		
+2016	ME	Highway	The Real Thing	31		
+2016	SI	ManuElla	Blue and Red	32		
+2016	IS	Greta Salóme	Hear Them Calling	33		
+2016	FI	Sandhja	Sing It Away	34		
+2016	IE	Nicky Byrne	Sunlight	35		
+2016	AL	Eneda Tarifa	Fairytale	36		
+2016	GR	Argo	Utopian Land	37		
+2016	DK	Lighthouse X	Soldiers of Love	38		
+2016	MD	Lidia Isac	Falling Stars	39		
+2016	CH	Rykka	The Last of Our Kind	40		
+2016	EE	Jüri Pootsmann	Play	41		
+2015	SE	Måns Zelmerlöw	Heroes	0	1	365
+2015	RU	Polina Gagarina	A Million Voices	1	2	303
+2015	IT	Il Volo	Grande amore	2	3	292
+2015	BE	Loïc Nottet	Rhythm Inside	3	4	217
+2015	AU	Guy Sebastian	Tonight Again	4	5	196
+2015	LV	Aminata	Love Injected	5	6	186
+2015	EE	Elina Born & Stig Rästa	Goodbye to Yesterday	6	7	106
+2015	NO	Mørland & Debrah Scarlett	A Monster Like Me	7	8	102
+2015	IL	Nadav Guedj	Golden Boy	8	9	97
+2015	RS	Bojana Stamenov	Beauty Never Lies	9	10	53
+2015	GE	Nina Sublatti	Warrior	10	11	51
+2015	AZ	Elnur Hüseynov	Hour Of The Wolf	11	12	49
+2015	ME	Knez	Adio	12	13	44
+2015	SI	Maraaya	Here for You	13	14	39
+2015	RO	Voltaj	De la capăt / All Over Again	14	15	35
+2015	AM	Genealogy	Face The Shadow	15	16	34
+2015	AL	Elhaida Dani	I'm Alive	16	17	34
+2015	LT	Monika & Vaidas	This Time	17	18	30
+2015	GR	Maria Elena Kyriakou	One Last Breath	18	19	23
+2015	HU	Boggie	Wars For Nothing	19	20	19
+2015	ES	Edurne	Amanecer	20	21	15
+2015	CY	John Karayiannis	One Thing I Should Have Done	21	22	11
+2015	PL	Monika Kuszyńska	In The Name Of Love	22	23	10
+2015	GB	Electro Velvet	Still in Love with You	23	24	5
+2015	FR	Lisa Angell	N’oubliez pas	24	25	4
+2015	AT	The Makemakes	I Am Yours	25	26	0
+2015	DE	Ann Sophie	Black Smoke	26	27	0
+2015	MD	Eduard Romanyuta	I Want Your Love	27		
+2015	MT	Amber	Warrior	28		
+2015	BY	Uzari & Maimuna	Time	29		
+2015	IE	Molly Sterling	Playing With Numbers	30		
+2015	DK	Anti Social Media	The Way You Are	31		
+2015	NL	Trijntje Oosterhuis	Walk Along	32		
+2015	CZ	Marta Jandová & Václav Noid Bárta	Hope Never Dies	33		
+2015	MK	Daniel Kajmakoski	Autumn Leaves	34		
+2015	PT	Leonor Andrade	Há um mar que nos separa	35		
+2015	IS	María Ólafsdóttir	Unbroken	36		
+2015	FI	Pertti Kurikan Nimipäivät	Aina mun pitää	37		
+2015	SM	Michele Perniola & Anita Simoncini	Chain Of Lights	38		
+2015	CH	Mélanie René	Time To Shine	39		
+2014	AT	Conchita Wurst	Rise Like a Phoenix	0	1	290
+2014	NL	The Common Linnets	Calm After The Storm	1	2	238
+2014	SE	Sanna Nielsen	Undo	2	3	218
+2014	AM	Aram MP3	Not Alone	3	4	174
+2014	HU	András Kállay-Saunders	Running	4	5	143
+2014	UA	Mariya Yaremchuk	Tick - Tock	5	6	113
+2014	RU	Tolmachevy Sisters	Shine	6	7	89
+2014	NO	Carl Espen	Silent Storm	7	8	88
+2014	DK	Basim	Cliche Love Song	8	9	74
+2014	ES	Ruth Lorenzo	Dancing in the rain	9	10	74
+2014	FI	Softengine	Something Better	10	11	72
+2014	RO	Paula Seling & OVI	Miracle	11	12	72
+2014	CH	Sebalter	Hunter Of Stars	12	13	64
+2014	PL	Donatan & Cleo	My Słowianie - We Are Slavic	13	14	62
+2014	IS	Pollapönk	No Prejudice	14	15	58
+2014	BY	Teo	Cheesecake	15	16	43
+2014	GB	Molly	Children of the Universe	16	17	40
+2014	DE	Elaiza	Is It Right	17	18	39
+2014	ME	Sergej Ćetković	Moj Svijet	18	19	37
+2014	GR	Freaky Fortune feat. RiskyKidd	Rise Up	19	20	35
+2014	IT	Emma	La Mia Città	20	21	33
+2014	AZ	Dilara Kazimova	Start A Fire	21	22	33
+2014	MT	Firelight	Coming Home	22	23	32
+2014	SM	Valentina Monetta	Maybe (Forse)	23	24	14
+2014	SI	Tinkara Kovač	Round and Round	24	25	9
+2014	FR	Twin Twin	Moustache	25	26	2
+2014	PT	Suzy	Quero Ser Tua	26		
+2014	LT	Vilija Matačiūnaitė	Attention	27		
+2014	IE	Can-Linn feat. Kasey Smith	Heartbeat	28		
+2014	EE	Tanja	Amazing	29		
+2014	MK	Tijana	To the Sky	30		
+2014	LV	Aarzemnieki	Cake To Bake	31		
+2014	BE	Axel Hirsoux	Mother	32		
+2014	AL	Hersi	One Night's Anger	33		
+2014	IL	Mei Finegold	Same Heart	34		
+2014	GE	The Shin and Mariko	Three Minutes To Earth	35		
+2014	MD	Cristina Scarlat	Wild Soul	36		
+2013	DK	Emmelie de Forest	Only Teardrops	0	1	281
+2013	AZ	Farid Mammadov	Hold Me	1	2	234
+2013	UA	Zlata Ognevich	Gravity	2	3	214
+2013	NO	Margaret Berger	I Feed You My Love	3	4	191
+2013	RU	Dina Garipova	What If	4	5	174
+2013	GR	Koza Mostra feat. Agathon Iakovidis	Alcohol Is Free	5	6	152
+2013	IT	Marco Mengoni	L'essenziale	6	7	126
+2013	MT	Gianluca	Tomorrow	7	8	120
+2013	NL	Anouk	Birds	8	9	114
+2013	HU	ByeAlex	Kedvesem	9	10	84
+2013	MD	Aliona Moon	O mie	10	11	71
+2013	BE	Roberto Bellarosa	Love Kills	11	12	71
+2013	RO	Cezar	It's My Life	12	13	65
+2013	SE	Robin Stjernberg	You	13	14	62
+2013	GE	Nodi Tatishvili & Sophie Gelovani	Waterfall	14	15	50
+2013	BY	Alyona Lanskaya	Solayoh	15	16	48
+2013	IS	Eythor Ingi	Ég á líf	16	17	47
+2013	AM	Dorians	Lonely Planet	17	18	41
+2013	GB	Bonnie Tyler	Believe In Me	18	19	23
+2013	EE	Birgit	Et uus saaks alguse	19	20	19
+2013	DE	Cascada	Glorious	20	21	18
+2013	LT	Andrius Pojavis	Something	21	22	17
+2013	FR	Amandine Bourgeois	L'enfer et moi	22	23	14
+2013	FI	Krista Siegfrids	Marry Me	23	24	13
+2013	ES	ESDM	Contigo hasta el final	24	25	8
+2013	IE	Ryan Dolan	Only Love Survives	25	26	5
+2013	RS	Moje 3	Ljubav je svuda	26		
+2013	SM	Valentina Monetta	Crisalide (Vola)	27		
+2013	BG	Elitsa Todorova & Stoyan Yankulov	Samo Shampioni	28		
+2013	ME	Who See	Igranka	29		
+2013	CH	Takasa	You And Me	30		
+2013	HR	Klapa s mora	Mižerja	31		
+2013	IL	Moran Mazor	Rak Bishvilo	32		
+2013	AL	Adrian Lulgjuraj & Bledar Sejko	Identitet	33		
+2013	AT	Natália Kelly	Shine	34		
+2013	MK	Esma & Lozano	Pred Da Se Razdeni	35		
+2013	LV	PeR	Here We Go	36		
+2013	CY	Despina Olympiou	An Me Thimasai	37		
+2013	SI	Hannah	Straight Into Love	38		
+2012	SE	Loreen	Euphoria	0	1	372
+2012	RU	Buranovskiye Babushki	Party For Everybody	1	2	259
+2012	RS	Željko Joksimović	Nije ljubav stvar	2	3	214
+2012	AZ	Sabina Babayeva	When The Music Dies	3	4	150
+2012	AL	Rona Nishliu	Suus	4	5	146
+2012	EE	Ott Lepland	Kuula	5	6	120
+2012	TR	Can Bonomo	Love Me Back	6	7	112
+2012	DE	Roman Lob	Standing Still	7	8	110
+2012	IT	Nina Zilli	L'Amore È Femmina (Out Of Love)	8	9	101
+2012	ES	Pastora Soler	Quédate conmigo	9	10	97
+2012	MD	Pasha Parfeny	Lăutar	10	11	81
+2012	RO	Mandinga	Zaleilah	11	12	71
+2012	MK	Kaliopi	Crno I Belo	12	13	71
+2012	LT	Donny Montell	Love Is Blind	13	14	70
+2012	UA	Gaitana	Be My Guest	14	15	65
+2012	CY	Ivi Adamou	La La Love	15	16	65
+2012	GR	Eleftheria Eleftheriou	Aphrodisiac	16	17	64
+2012	BA	Maya Sar	Korake ti znam	17	18	55
+2012	IE	Jedward	Waterline	18	19	46
+2012	IS	Greta Salóme & Jónsi	Never Forget	19	20	46
+2012	MT	Kurt Calleja	This Is The Night	20	21	41
+2012	FR	Anggun	Écho (You and I)	21	22	21
+2012	DK	Soluna Samay	Should've Known Better	22	23	21
+2012	HU	Compact Disco	Sound Of Our Hearts	23	24	19
+2012	GB	Engelbert Humperdinck	Love Will Set You Free	24	25	12
+2012	NO	Tooji	Stay	25	26	7
+2012	BG	Sofi Marinova	Love Unlimited	26		
+2012	CH	Sinplus	Unbreakable	27		
+2012	HR	Nina Badrić	Nebo	28		
+2012	FI	Pernilla	När jag blundar	29		
+2012	PT	Filipa Sousa	Vida minha	30		
+2012	GE	Anri Jokhadze	I'm a Joker	31		
+2012	NL	Joan Franka	You And Me	32		
+2012	BY	Litesound	We Are The Heroes	33		
+2012	IL	Izabo	Time	34		
+2012	SM	Valentina Monetta	The Social Network Song (Oh Oh – Uh - Oh Oh)	35		
+2012	SI	Eva Boto	Verjamem	36		
+2012	SK	Max Jason Mai	Don't Close Your Eyes	37		
+2012	ME	Rambo Amadeus	Euro Neuro	38		
+2012	LV	Anmary	Beautiful Song	39		
+2012	BE	Iris	Would You?	40		
+2012	AT	Trackshittaz	Woki mit deim Popo	41		
+2011	AZ	Ell/Nikki	Running Scared	0	1	221
+2011	IT	Raphael Gualazzi	Madness Of Love	1	2	189
+2011	SE	Eric Saade	Popular	2	3	185
+2011	UA	Mika Newton	Angel	3	4	159
+2011	DK	A Friend In London	New Tomorrow	4	5	134
+2011	BA	Dino Merlin	Love In Rewind	5	6	125
+2011	GR	Loucas Yiorkas feat. Stereo Mike	Watch My Dance	6	7	120
+2011	IE	Jedward	Lipstick	7	8	119
+2011	GE	Eldrine	One More Day	8	9	110
+2011	DE	Lena	Taken By A Stranger	9	10	107
+2011	GB	Blue	I Can	10	11	100
+2011	MD	Zdob și Zdub	So Lucky	11	12	97
+2011	SI	Maja Keuc	No One	12	13	96
+2011	RS	Nina	Čaroban	13	14	85
+2011	FR	Amaury Vassili	Sognu	14	15	82
+2011	RU	Alexej Vorobjov	Get You	15	16	77
+2011	RO	Hotel FM	Change	16	17	77
+2011	AT	Nadine Beiler	The Secret Is Love	17	18	64
+2011	LT	Evelina Sašenko	C'est ma vie	18	19	63
+2011	IS	Sjonni's Friends	Coming Home	19	20	61
+2011	FI	Paradise Oskar	Da da dam	20	21	57
+2011	HU	Kati Wolf	What About My Dreams?	21	22	53
+2011	ES	Lucía Pérez	Que Me Quiten Lo Bailao	22	23	50
+2011	EE	Getter Jaani	Rockefeller Street	23	24	44
+2011	CH	Anna Rossinelli	In Love For A While	24	25	19
+2011	MT	Glen Vella	One Life	25		
+2011	AM	Emmy	Boom Boom	26		
+2011	BE	Witloof Bay	With Love Baby	27		
+2011	TR	Yüksek Sadakat	Live It Up	28		
+2011	AL	Aurela Gaçe	Feel The Passion	29		
+2011	BG	Poli Genova	Na Inat	30		
+2011	SK	TWiiNS	I'm Still Alive	31		
+2011	BY	Anastasiya Vinnikova	I Love Belarus	32		
+2011	HR	Daria	Celebrate	33		
+2011	IL	Dana International	Ding Dong	34		
+2011	MK	Vlatko Ilievski	Rusinka	35		
+2011	SM	Senit	Stand By	36		
+2011	NO	Stella Mwangi	Haba haba	37		
+2011	LV	Musiqq	Angel In Disguise	38		
+2011	PT	Homens da Luta	A luta é alegria	39		
+2011	PL	Magdalena Tul	Jestem	40		
+2011	CY	Christos Mylordos	San Aggelos S'agapisa	41		
+2011	NL	3JS	Never Alone	42		
+2010	DE	Lena	Satellite	0	1	246
+2010	TR	maNga	We Could Be The Same	1	2	170
+2010	RO	Paula Seling & Ovi	Playing With Fire	2	3	162
+2010	DK	Chanée & N'evergreen	In a Moment like This	3	4	149
+2010	AZ	Safura	Drip drop	4	5	145
+2010	BE	Tom Dice	Me And My Guitar	5	6	143
+2010	AM	Eva Rivas	Apricot Stone	6	7	141
+2010	GR	Giorgos Alkaios & Friends	Opa	7	8	140
+2010	GE	Sofia Nizharadze	Shine	8	9	136
+2010	UA	Alyosha	Sweet People	9	10	108
+2010	RU	Peter Nalitch & Friends	Lost And Forgotten	10	11	90
+2010	FR	Jessy Matador	Allez olla olé	11	12	82
+2010	RS	Milan Stanković	Ovo Je Balkan	12	13	72
+2010	IL	Harel Skaat	Milim	13	14	71
+2010	ES	Daniel Diges	Algo pequeñito	14	15	68
+2010	AL	Juliana Pasha	It's All About You	15	16	62
+2010	BA	Vukašin Brajić	Thunder and Lightning	16	17	51
+2010	PT	Filipa Azevedo	Há dias assim	17	18	43
+2010	IS	Hera Björk	Je ne sais quoi	18	19	41
+2010	NO	Didrik Solli-Tangen	My Heart Is Yours	19	20	35
+2010	CY	Jon Lilygreen & The Islanders	Life Looks Better In Spring	20	21	27
+2010	MD	Sunstroke Project & Olia Tira	Run Away	21	22	27
+2010	IE	Niamh Kavanagh	It's For You	22	23	25
+2010	BY	3+2	Butterflies	23	24	18
+2010	GB	Josh	That Sounds Good To Me	24	25	10
+2010	SE	Anna Bergendahl	This Is My Life	25		
+2010	FI	Kuunkuiskaajat	Työlki ellää	26		
+2010	LT	InCulto	Eastern European Funk	27		
+2010	MT	Thea Garrett	My Dream	28		
+2010	PL	Marcin Mroziński	Legenda	29		
+2010	EE	Malcolm Lincoln	Siren	30		
+2010	MK	Gjoko Taneski	Jas Ja Imam Silata	31		
+2010	HR	Feminnem	Lako je sve	32		
+2010	NL	Sieneke	Ik Ben Verliefd (Sha-la-lie)	33		
+2010	SK	Kristina Pelakova	Horehronie	34		
+2010	BG	Miro	Angel Si Ti	35		
+2010	LV	Aisha	What For?	36		
+2010	SI	Ansambel Žlindra & Kalamari	Narodnozabavni rock	37		
+2010	CH	Michael von der Heide	Il pleut de l'or	38		
+2009	NO	Alexander Rybak	Fairytale	0	1	387
+2009	IS	Yohanna	Is It True?	1	2	218
+2009	AZ	AySel & Arash	Always	2	3	207
+2009	TR	Hadise	Düm Tek Tek	3	4	177
+2009	GB	Jade Ewen	It's My Time	4	5	173
+2009	EE	Urban Symphony	Rändajad	5	6	129
+2009	GR	Sakis Rouvas	This Is Our Night	6	7	120
+2009	FR	Patricia Kaas	Et s'il fallait le faire	7	8	107
+2009	BA	Regina	Bistra voda	8	9	106
+2009	AM	Inga & Anush	Jan Jan	9	10	92
+2009	RU	Anastasia Prikhodko	Mamo	10	11	91
+2009	UA	Svetlana Loboda	Be my Valentine! (Anti-crisis Girl)	11	12	76
+2009	DK	Brinck	Believe Again	12	13	74
+2009	MD	Nelly Ciobanu	Hora din Moldova	13	14	69
+2009	PT	Flor-de-lis	Todas As Ruas Do Amor	14	15	57
+2009	IL	Noa & Mira Awad	There Must Be Another Way	15	16	53
+2009	AL	Kejsi Tola	Carry Me In Your Dreams	16	17	48
+2009	HR	Igor Cukrov feat. Andrea	Lijepa Tena	17	18	45
+2009	RO	Elena	The Balkan Girls	18	19	40
+2009	DE	Alex Swings Oscar Sings!	Miss Kiss Kiss Bang	19	20	35
+2009	SE	Malena Ernman	La Voix	20	21	33
+2009	MT	Chiara	What If We	21	22	31
+2009	LT	Sasha Son	Love	22	23	23
+2009	ES	Soraya	La noche es para mí	23	24	23
+2009	FI	Waldo's People	Lose Control	24	25	22
+2009	RS	Marko Kon & Milaan	Cipela	25		
+2009	IE	Sinéad Mulvey & Black Daisy	Et Cetera	26		
+2009	MK	Next Time	Neshto Shto Ke Ostane	27		
+2009	ME	Andrea Demirović	Just Get Out of My Life	28		
+2009	PL	Lidia Kopania	I Don't Wanna Leave	29		
+2009	CY	Christina Metaxa	Firefly	30		
+2009	BY	Petr Elfimov	Eyes That Never Lie	31		
+2009	CH	Lovebugs	The Highest Heights	32		
+2009	HU	Zoli Ádok	Dance With Me	33		
+2009	SI	Quartissimo feat. Martina	Love Symphony	34		
+2009	NL	The Toppers	Shine	35		
+2009	AD	Susanne Georgi	La teva decisió (Get A Life)	36		
+2009	SK	Kamil Mikulčík & Nela Pocisková	Leť tmou	37		
+2009	BG	Krassimir Avramov	Illusion	38		
+2009	LV	Intars Busulis	Probka	39		
+2009	BE	Copycat	Copycat	40		
+2009	CZ	Gipsy.cz	Aven Romale	41		
+2008	RU	Dima Bilan	Believe	0	1	272
+2008	UA	Ani Lorak	Shady Lady	1	2	230
+2008	GR	Kalomira	Secret Combination	2	3	218
+2008	AM	Sirusho	Qele, Qele	3	4	199
+2008	NO	Maria	Hold On Be Strong	4	5	182
+2008	RS	Jelena Tomašević feat. Bora Dugic	Oro	5	6	160
+2008	TR	Mor ve Ötesi	Deli	6	7	138
+2008	AZ	Elnur & Samir	Day After Day	7	8	132
+2008	IL	Boaz	The Fire In Your Eyes	8	9	124
+2008	BA	Laka	Pokušaj	9	10	110
+2008	GE	Diana Gurtskaya	Peace Will Come	10	11	83
+2008	LV	Pirates Of The Sea	Wolves Of The Sea	11	12	83
+2008	PT	Vânia Fernandes	Senhora Do Mar (Negras Águas)	12	13	69
+2008	IS	Euroband	This Is My Life	13	14	64
+2008	DK	Simon Mathew	All Night Long	14	15	60
+2008	ES	Rodolfo Chikilicuatre	Baila el Chiki Chiki	15	16	55
+2008	AL	Olta Boka	Zemrën e lamë peng	16	17	55
+2008	SE	Charlotte Perrelli	Hero	17	18	47
+2008	FR	Sébastien Tellier	Divine	18	19	47
+2008	RO	Nico & Vlad	Pe-o margine de lume	19	20	45
+2008	HR	Kraljevi Ulice & 75 Cents	Romanca	20	21	44
+2008	FI	Teräsbetoni	Missä miehet ratsastaa	21	22	35
+2008	DE	No Angels	Disappear	22	23	14
+2008	PL	Isis Gee	For Life	23	24	14
+2008	GB	Andy Abraham	Even If	24	25	14
+2008	MK	Tamara, Vrčak & Adrijan	Let Me Love You	25		
+2008	BG	Deep Zone & Balthazar	DJ, Take Me Away	26		
+2008	CH	Paolo Meneguzzi	Era stupendo	27		
+2008	MT	Morena	Vodka	28		
+2008	SI	Rebeka Dremelj	Vrag Naj Vzame	29		
+2008	MD	Geta Burlacu	A Century Of Love	30		
+2008	CY	Evdokia Kadi	Femme Fatale	31		
+2008	LT	Jeronimas Milius	Nomads In The Night	32		
+2008	NL	Hind	Your Heart Belongs To Me	33		
+2008	BY	Ruslan Alehno	Hasta la vista	34		
+2008	ME	Stefan Filipović	Zauvijek volim te	35		
+2008	IE	Dustin the Turkey	Irelande douze pointe	36		
+2008	AD	Gisela	Casanova	37		
+2008	BE	Ishtar	O Julissi	38		
+2008	CZ	Tereza Kerndlová	Have Some Fun	39		
+2008	EE	Kreisiraadio	Leto svet	40		
+2008	HU	Csézy	Candlelight	41		
+2008	SM	Miodio	Complice	42		
+2007	RS	Marija Šerifović	Molitva	0	1	268
+2007	UA	Verka Serduchka	Dancing Lasha Tumbai	1	2	235
+2007	RU	Serebro	Song # 1	2	3	207
+2007	TR	Kenan Doğulu	Shake It Up Şekerim	3	4	163
+2007	BG	Elitsa Todorova & Stoyan Yankulov	Water	4	5	157
+2007	BY	Dmitry Koldun	Work Your Magic	5	6	145
+2007	GR	Sarbel	Yassou Maria	6	7	139
+2007	AM	Hayko	Anytime You Need	7	8	138
+2007	HU	Magdi Rúzsa	Unsubstantial Blues	8	9	128
+2007	MD	Natalia Barbu	Fight	9	10	109
+2007	BA	Marija Sestic	Rijeka bez imena	10	11	106
+2007	GE	Sopho	Visionary Dream	11	12	97
+2007	RO	Todomondo	Liubi, Liubi, I Love You	12	13	84
+2007	MK	Karolina	Mojot Svet	13	14	73
+2007	SI	Alenka Gotar	Cvet Z Juga	14	15	66
+2007	LV	Bonaparti.lv	Questa notte	15	16	54
+2007	FI	Hanna Pakarinen	Leave Me Alone	16	17	53
+2007	SE	The Ark	The Worrying Kind	17	18	51
+2007	DE	Roger Cicero	Frauen regier'n die Welt	18	19	49
+2007	ES	D'Nash	I Love You Mi Vida	19	20	43
+2007	LT	4Fun	Love Or Leave	20	21	28
+2007	FR	Les Fatals Picards	L'amour à la française	21	22	19
+2007	GB	Scooch	Flying The Flag (for You)	22	22	19
+2007	IE	Dervish	They Can't Stop The Spring	23	24	5
+2007	PT	Sabrina	Dança Comigo (Vem Ser Feliz)	24		
+2007	AD	Anonymous	Salvem el món	25		
+2007	IS	Eiríkur Hauksson	Valentine Lost	26		
+2007	PL	The Jet Set	Time To Party	27		
+2007	CY	Evridiki	Comme Ci, Comme ça	28		
+2007	HR	Dragonfly feat. Dado Topic	Vjerujem u ljubav	29		
+2007	AL	Aida & Frederik Ndoci	Hear My Plea	30		
+2007	NO	Guri Schanke	Ven A Bailar Conmigo	31		
+2007	DK	DQ	Drama Queen	32		
+2007	CH	DJ BoBo	Vampires Are Alive	33		
+2007	NL	Edsilia Rombley	On Top Of The World	34		
+2007	ME	Stevan Faddy	'Ajde kroči	35		
+2007	EE	Gerli Padar	Partners In Crime	36		
+2007	IL	Teapacks	Push The Button	37		
+2007	MT	Olivia Lewis	Vertigo	38		
+2007	BE	The KMG's	Love Power	39		
+2007	AT	Eric Papilaya	Get A Life - Get Alive	40		
+2007	CZ	Kabát	Malá dáma	41		
+2006	FI	Lordi	Hard Rock Hallelujah	0	1	292
+2006	RU	Dima Bilan	Never Let You Go	1	2	248
+2006	BA	Hari Mata Hari	Lejla	2	3	229
+2006	RO	Mihai Traistariu	Tornerò	3	4	172
+2006	SE	Carola	Invincible	4	5	170
+2006	LT	LT United	We Are The Winners	5	6	162
+2006	UA	Tina Karol	Show Me Your Love	6	7	145
+2006	AM	André	Without Your Love	7	8	129
+2006	GR	Anna Vissi	Everything	8	9	128
+2006	IE	Brian Kennedy	Every Song Is A Cry For Love	9	10	93
+2006	TR	Sibel Tüzün	Superstar	10	11	91
+2006	MK	Elena Risteska	Ninanajna	11	12	56
+2006	HR	Severina	Moja štikla	12	12	56
+2006	NO	Christine Guldbrandsen	Alvedansen	13	14	36
+2006	DE	Texas Lightning	No, No, Never	14	14	36
+2006	CH	Six4One	If We All Give A Little	15	16	30
+2006	LV	Cosmos	I Hear Your Heart	16	16	30
+2006	DK	Sidsel Ben Semmane	Twist Of Love	17	18	26
+2006	GB	Daz Sampson	Teenage Life	18	19	25
+2006	MD	Arsenium & Natalia Gordienko	Loca	19	20	22
+2006	ES	Las Ketchup	Bloody Mary	20	21	18
+2006	FR	Virginie Pouchin	Il était temps	21	22	5
+2006	IL	Eddie Butler	Ze Hazman	22	23	4
+2006	MT	Fabrizio Faniello	I Do	23	24	1
+2006	PL	Ich Troje	Follow My Heart	24		
+2006	BE	Kate Ryan	Je t'adore	25		
+2006	IS	Silvia Night	Congratulations	26		
+2006	AL	Luiz Ejlli	Zjarr e ftohtë	27		
+2006	CY	Annet Artani	Why Angels Cry	28		
+2006	SI	Anžej Dežan	Mr. Nobody	29		
+2006	BG	Mariana Popova	Let Me Cry	30		
+2006	EE	Sandra	Through My Window	31		
+2006	PT	Nonstop	Coisas De Nada	32		
+2006	NL	Treble	Amambanda	33		
+2006	MC	Séverine Ferrer	La coco-dance	34		
+2006	BY	Polina Smolova	Mum	35		
+2006	AD	Jennifer	Sense Tu	36		
+2005	GR	Helena Paparizou	My Number One	0	1	230
+2005	MT	Chiara	Angel	1	2	192
+2005	RO	Luminita Anghel & Sistem	Let Me Try	2	3	158
+2005	IL	Shiri Maymon	Hasheket shenish'ar	3	4	154
+2005	LV	Walters & Kazha	The War Is Not Over	4	5	153
+2005	MD	Zdob și Zdub	Boonika Bate Doba	5	6	148
+2005	CS	No Name	Zauvijek Moja	6	7	137
+2005	CH	Vanilla Ninja	Cool Vibes	7	8	128
+2005	NO	Wig Wam	In My Dreams	8	9	125
+2005	DK	Jakob Sveistrup	Talking To You	9	9	125
+2005	HR	Boris Novkovic feat. Lado members	Vukovi umiru sami	10	11	115
+2005	HU	NOX	Forogj világ	11	12	97
+2005	TR	Gülseren	Rimi Rimi Ley	12	13	92
+2005	BA	Feminnem	Call Me	13	14	79
+2005	RU	Natalia Podolskaya	Nobody Hurt No One	14	15	57
+2005	AL	Ledina Celo	Tomorrow I Go	15	16	53
+2005	MK	Martin Vučić	Make My Day	16	17	52
+2005	CY	Constantinos Christoforou	Ela ela	17	18	46
+2005	SE	Martin Stenmarck	Las Vegas	18	19	30
+2005	UA	Greenjolly	Razom Nas Bahato	19	19	30
+2005	ES	Son de sol	Brujería	20	21	28
+2005	GB	Javine	Touch My Fire	21	22	18
+2005	FR	Ortal	Chacun pense à soi	22	23	11
+2005	DE	Gracia	Run & Hide	23	24	4
+2005	PL	Ivan & Delfin	Czarna Dziewczyna	24		
+2005	SI	Omar Naber	Stop	25		
+2005	BY	Angelica Agurbash	Love Me Tonight	26		
+2005	NL	Glennis Grace	My Impossible Dream	27		
+2005	IE	Donna & Joseph McCaul	Love?	28		
+2005	IS	Selma	If I Had Your Love	29		
+2005	PT	2B	Amar	30		
+2005	FI	Geir Rönning	Why	31		
+2005	BG	Kaffe	Lorraine	32		
+2005	EE	Suntribe	Let's Get Loud	33		
+2005	AT	Global.Kryner	Y así	34		
+2005	BE	Nuno Resende	Le grand soir	35		
+2005	AD	Marian van de Wal	La mirada interior	36		
+2005	MC	Lise Darly	Tout de moi	37		
+2005	LT	Laura and the Lovers	Little By Little	38		
+2004	UA	Ruslana	Wild Dances	0	1	280
+2004	CS	Željko Joksimović	Lane moje	1	2	263
+2004	GR	Sakis Rouvas	Shake It	2	3	252
+2004	TR	Athena	For Real	3	4	195
+2004	CY	Lisa Andreas	Stronger Every Minute	4	5	170
+2004	SE	Lena Philipsson	It Hurts	5	5	170
+2004	AL	Anjeza Shahini	The Image Of You	6	7	106
+2004	DE	Max	Can't Wait Until Tonight	7	8	93
+2004	BA	Deen	In The Disco	8	9	91
+2004	ES	Ramón	Para llenarme de ti	9	10	87
+2004	RU	Julia Savicheva	Believe Me	10	11	67
+2004	MT	Julie & Ludwig	On again... off again	11	12	50
+2004	HR	Ivan Mikulic	You Are The Only One	12	12	50
+2004	MK	Toše Proeski	Life	13	14	47
+2004	FR	Jonatan Cerrada	A Chaque Pas	14	15	40
+2004	GB	James Fox	Hold On To Our Love	15	16	29
+2004	PL	Blue Cafe	Love Song	16	17	27
+2004	RO	Sanda Ladosi	I Admit	17	18	18
+2004	IS	Jónsi	Heaven	18	19	16
+2004	NL	Re-union	Without You	19	20	11
+2004	AT	Tie Break	Du Bist	20	21	9
+2004	BE	Xandee	1 Life	21	22	7
+2004	IE	Chris Doran	If My World Stopped Turning	22	22	7
+2004	NO	Knut Anders Sørum	High	23	24	3
+2004	EE	Neiokõsõ	Tii	24		
+2004	IL	David D'or	Le'ha'amin	25		
+2004	DK	Tomas Thordarson	Shame On You	26		
+2004	FI	Jari Sillanpää	Takes 2 To Tango	27		
+2004	PT	Sofia Vitória	Foi magia	28		
+2004	LT	Linas ir Simona	What's Happened To Your Love	29		
+2004	LV	Fomins & Kleins	Dziesma par laimi	30		
+2004	AD	Marta Roure	Jugarem A Estimar-nos	31		
+2004	BY	Aleksandra & Konstantin	My Galileo	32		
+2004	MC	Maryon	Notre Planète	33		
+2004	SI	Platin	Stay Forever	34		
+2004	CH	Piero Esteriore & the MusicStars	Celebrate	35		
+2003	TR	Sertab Erener	Everyway That I Can	0	1	167
+2003	BE	Urban Trad	Sanomi	1	2	165
+2003	RU	t.A.T.u.	Ne Ver', Ne Boisia	2	3	164
+2003	NO	Jostein Hasselgård	I'm Not Afraid To Move On	3	4	123
+2003	SE	Fame	Give Me Your Love	4	5	107
+2003	AT	Alf Poier	Weil der Mensch zählt	5	6	101
+2003	PL	Ich Troje	Keine Grenzen - Żadnych granic	6	7	90
+2003	IS	Birgitta	Open Your Heart	7	8	81
+2003	ES	Beth	Dime	8	8	81
+2003	RO	Nicola	Don't Break My Heart	9	10	73
+2003	IE	Mickey Harte	We've Got The World	10	11	53
+2003	DE	Lou	Let's Get Happy	11	11	53
+2003	NL	Esther Hart	One More Night	12	13	45
+2003	UA	Olexandr	Hasta la vista	13	14	30
+2003	HR	Claudia Beni	Više nisam tvoja	14	15	29
+2003	BA	Mija Martina	Ne Brini	15	16	27
+2003	GR	Mando	Never Let You Go	16	17	25
+2003	FR	Louisa Baileche	Monts Et Merveilles	17	18	19
+2003	IL	Lior Narkis	Words For Love	18	19	17
+2003	CY	Stelios Constantas	Feeling Alive	19	20	15
+2003	EE	Ruffus	Eighties Coming Back	20	21	14
+2003	PT	Rita Guerra	Deixa-me sonhar	21	22	13
+2003	SI	Karmen	Nanana	22	23	7
+2003	LV	F.L.Y.	Hello From Mars	23	24	5
+2003	MT	Lynn Chircop	To Dream Again	24	25	4
+2003	GB	Jemini	Cry Baby	25	26	0
+2002	LV	Marie N	I Wanna	0	1	176
+2002	MT	Ira Losco	7th Wonder	1	2	164
+2002	GB	Jessica Garlick	Come Back	2	3	111
+2002	EE	Sahléne	Runaway	3	3	111
+2002	FR	Sandrine François	Il Faut Du Temps	4	5	104
+2002	CY	One	Gimme	5	6	85
+2002	ES	Rosa	Europe's Living A Celebration	6	7	81
+2002	SE	Afro-dite	Never Let It Go	7	8	72
+2002	RO	Monica Anghel & Marcel Pavel	Tell Me Why	8	9	71
+2002	RU	Prime minister	Northern Girl	9	10	55
+2002	HR	Vesna Pisarović	Everything I Want	10	11	44
+2002	IL	Sarit Hadad	Light A Candle	11	12	37
+2002	BA	Maja	Na jastuku za dvoje	12	13	33
+2002	BE	Sergio & the Ladies	Sister	13	13	33
+2002	SI	Sestre	Samo ljubezen	14	13	33
+2002	TR	Buket Bengisu & Safir	Leylaklar soldu kalbinde	15	16	29
+2002	GR	Michalis Rakintzis	S.A.G.A.P.O.	16	17	27
+2002	AT	Manuel Ortega	Say A Word	17	18	26
+2002	MK	Karolina	Od Nas Zavisi	18	19	25
+2002	FI	Laura	Addicted to You	19	20	24
+2002	DE	Corinna May	I Can't Live Without Music	20	21	17
+2002	CH	Francine Jordi	Dans le jardin de mon âme	21	22	15
+2002	LT	Aivaras	Happy You	22	23	12
+2002	DK	Malene	Tell Me Who You Are	23	24	7
+2001	EE	Tanel Padar, Dave Benton & 2XL	Everybody	0	1	198
+2001	DK	Rollo & King	Never Ever Let You Go	1	2	177
+2001	GR	Antique	Die For You	2	3	147
+2001	FR	Natasha Saint-Pier	Je n'ai que mon âme	3	4	142
+2001	SE	Friends	Listen To Your Heartbeat	4	5	100
+2001	ES	David Civera	Dile que la quiero	5	6	76
+2001	SI	Nuša Derenda	Energy	6	7	70
+2001	DE	Michelle	Wer Liebe lebt	7	8	66
+2001	MT	Fabrizio Faniello	Another Summer Night	8	9	48
+2001	HR	Vanna	Strings Of My Heart	9	10	42
+2001	TR	Sedat Yüce	Sevgiliye son	10	11	41
+2001	RU	Mumiy troll	Lady Alpine Blue	11	12	37
+2001	LT	Skamp	You Got Style	12	13	35
+2001	BA	Nino	Hano	13	14	29
+2001	GB	Lindsay D.	No Dream Impossible	14	15	28
+2001	IL	Tal Sondak	Ein Davar	15	16	25
+2001	PT	MTM	Só sei ser feliz assim	16	17	18
+2001	NL	Michelle	Out On My Own	17	18	16
+2001	LV	Arnis Mednis	Too Much	18	18	16
+2001	PL	Piasek	2 Long	19	20	11
+2001	IE	Gary O'Shaughnessy	Without Your Love	20	21	6
+2001	IS	TwoTricky	Angel	21	22	3
+2001	NO	Haldor Lægreid	On My Own	22	22	3
+2000	DK	Olsen Brothers	Fly On The Wings Of Love	0	1	195
+2000	RU	Alsou	Solo	1	2	155
+2000	LV	BrainStorm	My Star	2	3	136
+2000	EE	Ines	Once In A Lifetime	3	4	98
+2000	DE	Stefan Raab	Wadde hadde dudde da?	4	5	96
+2000	IE	Eamonn Toal	Millennium Of Love	5	6	92
+2000	SE	Roger Pontare	When Spirits Are Calling My Name	6	7	88
+2000	MT	Claudette Pace	Desire	7	8	73
+2000	HR	Goran Karan	Kad zaspu anđeli	8	9	70
+2000	TR	Pınar & The S.O.S.	Yorgunum Anla	9	10	59
+2000	NO	Charmed	My Heart Goes Boom	10	11	57
+2000	IS	August & Telma	Tell Me!	11	12	45
+2000	NL	Linda Wagenmakers	No Goodbyes	12	13	40
+2000	AT	The Rounder Girls	All To You	13	14	34
+2000	MK	XXL	100% Te Ljubam	14	15	29
+2000	GB	Nicki French	Don't Play That Song Again	15	16	28
+2000	RO	Taxi	The Moon	16	17	25
+2000	ES	Serafín Zubiri	Colgado de un sueño	17	18	18
+2000	FI	Nina Åström	A Little Bit	18	18	18
+2000	CH	Jane Bogaert	La vita cos'è?	19	20	14
+2000	CY	Voice	Nomiza	20	21	8
+2000	IL	Ping Pong	Sa'me'akh	21	22	7
+2000	FR	Sofia Mestari	On aura le ciel	22	23	5
+2000	BE	Nathalie Sorce	Envie de vivre	23	24	2
+1999	SE	Charlotte Nilsson	Take Me To Your Heaven	0	1	163
+1999	IS	Selma Björnsdóttir	All out of luck	1	2	146
+1999	DE	Sürpriz	Reise nach Jerusalem – Kudüs'e seyahat	2	3	140
+1999	HR	Doris Dragović	Marija Magdalena	3	4	118
+1999	IL	Eden	Yom Huledeth	4	5	93
+1999	EE	Evelin Samuel & Camille	Diamond Of Night	5	6	90
+1999	BA	Dino & Beatrice	Putnici	6	7	86
+1999	DK	Trine Jepsen & Michael Teschl	This Time (I Mean It)	7	8	71
+1999	NL	Marlayne	One Good Reason	8	8	71
+1999	AT	Bobbie Singer	Reflection	9	10	65
+1999	SI	Darja Švajger	For A Thousand Years	10	11	50
+1999	BE	Venessa Chinitor	Like The Wind	11	12	38
+1999	GB	Precious	Say It Again	12	12	38
+1999	NO	Stig André Van Eijk	Living My Life Without You	13	14	35
+1999	MT	Times 3	Believe 'n Peace	14	15	32
+1999	TR	Tuba Önal & Mystik	Dön artık	15	16	21
+1999	IE	The Mullan's	When You Need Me	16	17	18
+1999	PL	Mietek Szczesniak	Przytul mnie mocno	17	18	17
+1999	FR	Nayah	Je veux donner ma voix	18	19	14
+1999	LT	Aiste Smilgeviciute	Strazdas	19	20	13
+1999	PT	Rui Bandeira	Como tudo começou	20	21	12
+1999	CY	Marlain Angelidou	Tha'nai erotas	21	22	2
+1999	ES	Lydia	No quiero escuchar	22	23	1
+1998	IL	Dana International	Diva	0	1	172
+1998	GB	Imaani	Where Are You?	1	2	166
+1998	MT	Chiara	The One That I Love	2	3	165
+1998	NL	Edsilia Rombley	Hemel en aarde	3	4	150
+1998	HR	Danijela	Neka mi ne svane	4	5	131
+1998	BE	Mélanie Cohl	Dis oui	5	6	122
+1998	DE	Guildo Horn	Guildo hat euch lieb	6	7	86
+1998	NO	Lars A. Fredriksen	Alltid sommer	7	8	79
+1998	IE	Dawn	Is Always Over Now?	8	9	64
+1998	SE	Jill Johnson	Kärleken är	9	10	53
+1998	CY	Michael Hajiyanni	Genesis	10	11	37
+1998	PT	Alma Lusa	Se eu te pudesse abraçar	11	12	36
+1998	EE	Koit Toome	Mere lapsed	12	12	36
+1998	TR	Tüzmen	Unutamazsın	13	14	25
+1998	FI	Edea	Aava	14	15	22
+1998	ES	Mikel Herzog	¿Qué voy a hacer sin ti?	15	16	21
+1998	PL	Sixteen	To takie proste	16	17	19
+1998	SI	Vili Resnik	Naj bogovi slišijo	17	18	17
+1998	MK	Vlado Janevski	Ne Zori, Zoro	18	19	16
+1998	GR	Thalassa	Mia krifi evesthisia	19	20	12
+1998	SK	Katarína Hasprová	Modlitba	20	21	8
+1998	RO	Mălina Olinescu	Eu cred	21	22	6
+1998	HU	Charlie	A holnap már nem lesz szomorú	22	23	4
+1998	FR	Marie-Line	Où aller	23	24	3
+1998	CH	Gunvor	Lass ihn	24	25	0
+1997	GB	Katrina and The Waves	Love Shine A Light	0	1	227
+1997	IE	Marc Roberts	Mysterious Woman	1	2	157
+1997	TR	Şebnem Paker & Etnic	Dinle	2	3	121
+1997	IT	Jalisse	Fiumi di parole	3	4	114
+1997	CY	Chara and Andreas Konstantinou	Mana mou	4	5	98
+1997	ES	Marcos Llunas	Sin rencor	5	6	96
+1997	FR	Fanny	Sentiments songes	6	7	95
+1997	EE	Maarja-Liis Ilus	Keelatud maa	7	8	82
+1997	MT	Debbie Scerri	Let Me Fly	8	9	66
+1997	SI	Tanja Ribič	Zbudi se	9	10	60
+1997	PL	Anna Maria Jopek	Ale jestem	10	11	54
+1997	GR	Marianna Zorba	Horepse	11	12	39
+1997	HU	VIP	Miért kell, hogy elmenj?	12	12	39
+1997	SE	Blond	Bara hon älskar mig	13	14	36
+1997	RU	Alla Pugachova	Primadonna	14	15	33
+1997	DK	Kølig Kaj	Stemmen i mit liv	15	16	25
+1997	HR	ENI	Probudi me	16	17	24
+1997	DE	Bianca Shomburg	Zeit	17	18	22
+1997	BA	Alma Čardžić	Goodbye	18	18	22
+1997	IS	Paul Oscar	Minn hinsti dans	19	20	18
+1997	AT	Bettina Soriat	One Step	20	21	12
+1997	CH	Barbara Berta	Dentro di me	21	22	5
+1997	NL	Mrs. Einstein	Niemand heeft nog tijd	22	22	5
+1997	NO	Tor Endresen	San Francisco	23	24	0
+1997	PT	Célia Lawson	Antes do adeus	24	24	0
+1996	IE	Eimear Quinn	The Voice	0	1	162
+1996	NO	Elisabeth Andreasson	I evighet	1	2	114
+1996	SE	One More Time	Den vilda	2	3	100
+1996	HR	Maja Blagdan	Sveta ljubav	3	4	98
+1996	EE	Ivo Linna & Maarja-Liis Ilus	Kaelakee Hääl	4	5	94
+1996	PT	Lúcia Moniz	O meu coração não tem cor	5	6	92
+1996	NL	Maxine & Franklin Brown	De eerste keer	6	7	78
+1996	GB	Gina G	Ooh...Aah...Just A Little Bit	7	8	77
+1996	CY	Constantinos	Mono Gia Mas	8	9	72
+1996	MT	Miriam Christine	In A Woman's Heart	9	10	68
+1996	AT	George Nußbaumer	Weil's dr guat got	10	10	68
+1996	TR	Şebnem Paker	Beşinci mevsim	11	12	57
+1996	IS	Anna Mjöll	Sjúbídú	12	13	51
+1996	GR	Marianna Efstratiou	Emis forame to himona anixiatika	13	14	36
+1996	PL	Kasia Kowalska	Chcę znać swój grzech	14	15	31
+1996	CH	Cathy Leander	Mon cœur l'aime	15	16	22
+1996	BE	Lisa del Bo	Liefde is een kaartspel	16	16	22
+1996	SK	Marcel Palonder	Kým nás máš	17	18	19
+1996	FR	Dan Ar Braz et l'Héritage des Celtes	Diwanit bugale	18	19	18
+1996	ES	Antonio Carbonell	¡Ay, Qué Deseo!	19	20	17
+1996	SI	Regina	Dan najlepših sanj	20	21	16
+1996	BA	Amila Glamočak	Za Našu Ljubav	21	22	13
+1996	FI	Jasmine	Niin kaunis on taivas	22	23	9
+1995	NO	Secret Garden	Nocturne	0	1	148
+1995	ES	Anabel Conde	Vuelve conmigo	1	2	119
+1995	SE	Jan Johansen	Se på mig	2	3	100
+1995	FR	Nathalie Santamaria	Il me donne rendez-vous	3	4	94
+1995	DK	Aud Wilken	Fra Mols til Skagen	4	5	92
+1995	HR	Magazin & Lidija	Nostalgija	5	6	91
+1995	SI	Darja Švajger	Prisluhni mi	6	7	84
+1995	IL	Liora	Amen	7	8	81
+1995	CY	Alexandros Panayi	Sti Fotia	8	9	79
+1995	GB	Love City Groove	Love City Groove	9	10	76
+1995	MT	Mike Spiteri	Keep Me In Mind	10	10	76
+1995	GR	Elina Constantopoulou	Pia prosefhi	11	12	68
+1995	AT	Stella Jones	Die Welt dreht sich verkehrt	12	13	67
+1995	IE	Eddie Friel	Dreamin'	13	14	44
+1995	IS	Bó Halldórsson	Núna	14	15	31
+1995	TR	Arzu Ece	Sev!	15	16	21
+1995	RU	Philipp Kirkorov	Kolybelnaya Dlya Vulkana	16	17	17
+1995	PL	Justyna	Sama	17	18	15
+1995	BA	Davor Popović	Dvadeset i prvi vijek	18	19	14
+1995	BE	Frédéric Etherlinck	La voix est libre	19	20	8
+1995	PT	Tó Cruz	Baunilha e chocolate	20	21	5
+1995	HU	Csaba Szigeti	Új név egy régi ház falán	21	22	3
+1995	DE	Stone and Stone	Verliebt in Dich	22	23	1
+1994	IE	Paul Harrington & Charlie McGettigan	Rock 'n' Roll Kids	0	1	226
+1994	PL	Edyta Górniak	To nie ja	1	2	166
+1994	DE	MeKaDo	Wir geben 'ne Party	2	3	128
+1994	HU	Friderika Bayer	Kinek mondjam el vétkeimet	3	4	122
+1994	MT	Moira Stafrace & Christopher Scicluna	More Than Love	4	5	97
+1994	NO	Elisabeth Andreasson & Jan Werner Danielsen	Duett	5	6	76
+1994	FR	Nina Morato	Je suis un vrai garçon	6	7	74
+1994	PT	Sara Tavares	Chamar a música	7	8	73
+1994	RU	Youddiph	Vechni stranik	8	9	70
+1994	GB	Frances Ruffelle	We Will Be Free (Lonely Symphony)	9	10	63
+1994	CY	Evridiki	Ime Anthropos Ke Ego	10	11	51
+1994	IS	Sigga	Nætur	11	12	49
+1994	SE	Marie Bergman & Roger Pontare	Stjärnorna	12	13	48
+1994	GR	Costas Bigalis and the Sea Lovers	To Trehantiri	13	14	44
+1994	BA	Alma & Dejan	Ostani kraj mene	14	15	39
+1994	HR	Tony Cetinski	Nek' ti bude ljubav sva	15	16	27
+1994	AT	Petra Frey	Für den Frieden der Welt	16	17	19
+1994	ES	Alejandro Abad	Ella no es ella	17	18	17
+1994	CH	Duilio	Sto pregando	18	19	15
+1994	SK	Martin Ďurinda & Tublatanka	Nekonečná pieseň	19	19	15
+1994	RO	Dan Bittman	Dincolo de nori	20	21	14
+1994	FI	CatCat	Bye Bye Baby	21	22	11
+1994	NL	Willeke Alberti	Waar is de zon?	22	23	4
+1994	EE	Silvi Vrait	Nagu Merelaine	23	24	2
+1994	LT	Ovidijus Vyšniauskas	Lopšinė mylimai	24	25	0
+1993	IE	Niamh Kavanagh	In Your Eyes	0	1	187
+1993	GB	Sonia	Better The Devil You Know	1	2	164
+1993	CH	Annie Cotton	Moi, tout simplement	2	3	148
+1993	FR	Patrick Fiori	Mama Corsica	3	4	121
+1993	NO	Silje Vige	Alle mine tankar	4	5	120
+1993	NL	Ruth Jacott	Vrede	5	6	92
+1993	SE	Arvingarna	Eloise	6	7	89
+1993	MT	William Mangion	This Time	7	8	69
+1993	GR	Kaiti Garbi	Ellada, hora tu fotos	8	9	64
+1993	PT	Anabela	A cidade até ser dia	9	10	60
+1993	ES	Eva Santamaria	Hombres	10	11	58
+1993	IT	Enrico Ruggeri	Sole d'Europa	11	12	45
+1993	IS	Inga	Þá veistu svarið	12	13	42
+1993	AT	Tony Wegas	Maria Magdalena	13	14	32
+1993	HR	Put	Don't Ever Cry	14	15	31
+1993	BA	Fazla	Sva bol svijeta	15	16	27
+1993	FI	Katri-Helena	Tule luo	16	17	20
+1993	DE	Münchener Freiheit	Viel zu weit	17	18	18
+1993	CY	Kyriakos Zymboulakis & Demos Van Beke	Mi stamatas	18	19	17
+1993	LU	Modern Times	Donne-moi une chance	19	20	11
+1993	TR	Burak Aydos, Baybora & Serter Öztürk	Esmer yarim	20	21	10
+1993	DK	Tommy Seebach Band	Under stjernerne på himlen	21	22	9
+1993	SI	1X Band	Tih deževen dan	22	22	9
+1993	IL	Lakahat Shiru	Shiru	23	24	4
+1993	BE	Barbara Dex	Iemand als jij	24	25	3
+1992	IE	Linda Martin	Why Me?	0	1	155
+1992	GB	Michael Ball	One Step Out Of Time	1	2	139
+1992	MT	Mary Spiteri	Little Child	2	3	123
+1992	IT	Mia Martini	Rapsodia	3	4	111
+1992	GR	Cleopatra	Olou Tou Kosmou tin Elpida	4	5	94
+1992	IL	Dafna	Ze Rak Sport	5	6	85
+1992	IS	Heart 2 Heart	Nei eða já	6	7	80
+1992	FR	Kali	Monté la riviè	7	8	73
+1992	NL	Humphrey Campbell	Wijs me de weg	8	9	67
+1992	AT	Tony Wegas	Zusammen geh'n	9	10	63
+1992	CY	Evridiki	Teriazoume	10	11	57
+1992	DK	Kenny & Lotte	Alt det som ingen ser	11	12	47
+1992	YU	Extra Nena	Ljubim Te Pesmama	12	13	44
+1992	ES	Serafin	Todo esto es la música	13	14	37
+1992	CH	Daisy Auvray	Mister Music Man	14	15	32
+1992	DE	Wind	Träume sind für alle da	15	16	27
+1992	PT	Dina	Amor d'água fresca	16	17	26
+1992	NO	Merethe Trøan	Visjoner	17	18	23
+1992	TR	Aylin Vatankoş	Yaz bitti	18	19	17
+1992	BE	Morgane	Nous, on veut des violons	19	20	11
+1992	LU	Marion Welter and Kontinent	Sou fräi	20	21	10
+1992	SE	Christer Björkman	I morgon är en annan dag	21	22	9
+1992	FI	Pave	Yamma yamma	22	23	4
+1991	SE	Carola	Fångad av en stormvind	0	1	146
+1991	FR	Amina	C'est le dernier qui a parlé qui a raison	1	2	146
+1991	IL	Duo Datz	Kan	2	3	139
+1991	ES	Sergio Dalma	Bailar Pegados	3	4	119
+1991	CH	Sandra Simó	Canzone per te	4	5	118
+1991	MT	Paul Giordimaina & Georgina	Could It Be	5	6	106
+1991	IT	Peppino di Capri	Comme è ddoce 'o mare	6	7	89
+1991	PT	Dulce	Lusitana Paixão	7	8	62
+1991	CY	Elena Patroclou	S.O.S.	8	9	60
+1991	IE	Kim Jackson	Could It Be That I'm In Love	9	10	47
+1991	GB	Samantha Janus	A Message To Your Heart	10	10	47
+1991	TR	İzel Çeliköz, Reyhan Karaca & Can Uğurluer	Iki dakika	11	12	44
+1991	GR	Sofia Vossou	I Anixi	12	13	36
+1991	LU	Sarah Bray	Un baiser volé	13	14	29
+1991	IS	Stefán & Eyfi	Nina	14	15	26
+1991	BE	Clouseau	Geef Het Op	15	16	23
+1991	NO	Just 4 Fun	Mrs. Thompson	16	17	14
+1991	DE	Atlantis 2000	Dieser Traum darf niemals sterben	17	18	10
+1991	DK	Anders Frandsen	Lige der hvor hjertet slår	18	19	8
+1991	FI	Kaija	Hullu yö	19	20	6
+1991	YU	Baby Doll	Brazil	20	21	1
+1991	AT	Thomas Forstner	Venedig im Regen	21	22	0
+1990	IT	Toto Cutugno	Insieme: 1992	0	1	149
+1990	FR	Joelle Ursull	White and Black Blues	1	2	132
+1990	IE	Liam Reilly	Somewhere In Europe	2	2	132
+1990	IS	Stjórnin	Eitt lag enn	3	4	124
+1990	ES	Azúcar Moreno	Bandido	4	5	96
+1990	GB	Emma	Give A Little Love Back To The World	5	6	87
+1990	YU	Tajči	Hajde da ludujemo	6	7	81
+1990	DK	Lonnie Devantier	Hallo, hallo	7	8	64
+1990	DE	Chris Kempers & Daniel Kovac	Frei zu leben	8	9	60
+1990	AT	Simone	Keine Mauern mehr	9	10	58
+1990	CH	Egon Egemann	Musik klingt in die Welt hinaus	10	11	51
+1990	BE	Philippe Lafontaine	Macédomienne	11	12	46
+1990	LU	Céline Carzo	Quand je te rêve	12	13	38
+1990	CY	Haris Anastasiou	Milas Poli	13	14	36
+1990	NL	Maywood	Ik wil alles met je delen	14	15	25
+1990	SE	Edin-Ådahl	Som en vind	15	16	24
+1990	TR	Kayahan	Gözlerinin Hapsindeyim	16	17	21
+1990	IL	Rita	Shara Barechovot	17	18	16
+1990	GR	Christos Callow & Wave	Horis skopo	18	19	11
+1990	PT	Nucha	Há sempre alguém	19	20	9
+1990	NO	Ketil Stokkan	Brandenburger Tor	20	21	8
+1990	FI	Beat	Fri?	21	21	8
+1989	YU	Riva	Rock Me	0	1	137
+1989	GB	Live Report	Why Do I Always Get it Wrong?	1	2	130
+1989	DK	Birthe Kjær	Vi maler byen rød	2	3	111
+1989	SE	Tommy Nilsson	En dag	3	4	110
+1989	AT	Thomas Forstner	Nur ein Lied	4	5	97
+1989	ES	Nina	Nacida para amar	5	6	88
+1989	FI	Anneli Saaristo	La dolce vita	6	7	76
+1989	FR	Nathalie Pâque	J'ai volé la vie	7	8	60
+1989	IT	Anna Oxa & Fausto Leali	Avrei voluto	8	9	56
+1989	GR	Marianna	To thiko sou asteri	9	9	56
+1989	CY	Fanny Polymeri and Yiannis Savvidakis	Apopse as vrethoume	10	11	51
+1989	IL	Gili & Galit	Derech Ha'melech	11	12	50
+1989	CH	Furbaz	Viver senza tei	12	13	47
+1989	DE	Nino de Angelo	Flieger	13	14	46
+1989	NL	Justine Pelmelay	Blijf zoals je bent	14	15	45
+1989	PT	Da Vinci	Conquistador	15	16	39
+1989	NO	Britt Synnøve Johansen	Venners nærhet	16	17	30
+1989	IE	Kiev Connolly and the Missing Passengers	The Real Me	17	18	21
+1989	BE	Ingeborg	Door de wind	18	19	13
+1989	LU	Park Café	Monsieur	19	20	8
+1989	TR	Pan	Bana bana	20	21	5
+1989	IS	Daníel Augúst Haraldsson	Það sem enginn sér	21	22	0
+1988	CH	Céline Dion	Ne partez pas sans moi	0	1	137
+1988	GB	Scott Fitzgerald	Go	1	2	136
+1988	DK	Kirsten & Søren	Ka' du se hva' jeg sa'?	2	3	92
+1988	LU	Lara Fabian	Croire	3	4	90
+1988	NO	Karoline Krüger	For vår jord	4	5	88
+1988	YU	Srebrna Krila	Mangup	5	6	87
+1988	IL	Yardena Arazi	Ben Adam	6	7	85
+1988	IE	Jump the Gun	Take Him Home	7	8	79
+1988	NL	Gerard Joling	Shangri-La	8	9	70
+1988	FR	Gérard Lenorman	Chanteur de charme	9	10	64
+1988	ES	La Década	La chica que yo quiero (Made in Spain)	10	11	58
+1988	SE	Tommy Körberg	Stad i ljus	11	12	52
+1988	IT	Luca Barbarossa	Ti scrivo	12	12	52
+1988	DE	Maxi & Chris Garden	Lied für einen Freund	13	14	48
+1988	TR	MFÖ	Sufi	14	15	37
+1988	IS	Beathoven	Sókrates	15	16	20
+1988	GR	Aphroditi Fryda	Kloun	16	17	10
+1988	BE	Reynaert	Laissez briller le soleil	17	18	5
+1988	PT	Dora	Voltarei	18	18	5
+1988	FI	Boulevard	Nauravat silmät muistetaan	19	20	3
+1988	AT	Wilfried	Lisa, Mona Lisa	20	21	0
+1987	IE	Johnny Logan	Hold Me Now	0	1	172
+1987	DE	Wind	Laß die Sonne in dein Herz	1	2	141
+1987	IT	Umberto Tozzi and Raf	Gente di mare	2	3	103
+1987	YU	Novi Fosili	Ja sam za ples	3	4	92
+1987	NL	Marcha	Rechtop in de wind	4	5	83
+1987	DK	Anne-Cathrine Herdorf	En lille melodi	5	5	83
+1987	CY	Alexia	Aspro mavro	6	7	80
+1987	IL	Datner & Kushnir	Shir Habatlanim	7	8	73
+1987	NO	Kate Gulbrandsen	Mitt liv	8	9	65
+1987	GR	Bang	Stop!	9	10	64
+1987	BE	Liliane Saint-Pierre	Soldiers of Love	10	11	56
+1987	SE	Lotta Engberg	Boogaloo	11	12	50
+1987	GB	Rikki	Only the Light	12	13	47
+1987	FR	Christine Minier	Les mots d'amour n'ont pas de dimanche	13	14	44
+1987	FI	Vicky Rosti	Sata salamaa	14	15	32
+1987	IS	Halla Margarét	Hægt og hljótt	15	16	28
+1987	CH	Carole Rich	Moitié moitié	16	17	26
+1987	PT	Nevada	Neste barco à vela	17	18	15
+1987	ES	Patricia Kraus	No estás solo	18	19	10
+1987	AT	Gary Lux	Nur noch Gefühl	19	20	8
+1987	LU	Plastic Bertrand	Amour amour	20	21	4
+1987	TR	Seyyal Taner & Lokomotif	Şarkım Sevgi Üstüne	21	22	0
+1986	BE	Sandra Kim	J'aime la vie	0	1	176
+1986	CH	Daniela Simons	Pas pour moi	1	2	140
+1986	LU	Sherisse Laurence	L'amour de ma vie	2	3	117
+1986	IE	Luv Bug	You Can Count On Me	3	4	96
+1986	SE	Lasse Holm & Monica Törnell	E' de' det här du kallar kärlek?	4	5	78
+1986	DK	Lise Haavik & Trax	Du er fuld af løgn	5	6	77
+1986	GB	Ryder	Runner in the Night	6	7	72
+1986	DE	Ingrid Peters	Über die Brücke geh'n	7	8	62
+1986	TR	Klips ve Onlar	Halley	8	9	53
+1986	ES	Cadillac	Valentino	9	10	51
+1986	YU	Doris Dragović	Željo moja	10	11	49
+1986	NO	Ketil Stokkan	Romeo	11	12	44
+1986	NL	Frizzle Sizzle	Alles heeft ritme	12	13	40
+1986	PT	Dora	Não sejas mau para mim	13	14	28
+1986	FI	Kari Kuivalainen	Päivä kahden ihmisen	14	15	22
+1986	IS	Icy	Gleðibankinn	15	16	19
+1986	FR	Cocktail Chic	Européennes	16	17	13
+1986	AT	Timna Brauer	Die Zeit ist einsam	17	18	12
+1986	IL	Moti Galadi & Sarai Tzuriel	Yavoh Yom	18	19	7
+1986	CY	Elpida	Tora zo	19	20	4
+1985	NO	Bobbysocks	La det swinge	0	1	123
+1985	DE	Wind	Für alle	1	2	105
+1985	SE	Kikki Danielsson	Bra vibrationer	2	3	103
+1985	GB	Vikki	Love Is...	3	4	100
+1985	IL	Izhar Cohen	Olé, Olé	4	5	93
+1985	IE	Maria Christian	Wait Until the Weekend Comes	5	6	91
+1985	IT	Al Bano and Romina Power	Magic, oh magic	6	7	78
+1985	AT	Gary Lux	Kinder dieser Welt	7	8	60
+1985	FI	Sonja Lumme	Eläköön elämä	8	9	58
+1985	FR	Roger Bens	Femme dans ses rêves aussi	9	10	56
+1985	DK	Hot Eyes	Sku' du spørg' fra no'en	10	11	41
+1985	CH	Mariella Farré & Pino Gasparini	Piano, piano	11	12	39
+1985	LU	Margo, Franck, Diane, Ireen, Malcolm & Chris	Children, Kinder, Enfants	12	13	37
+1985	ES	Paloma San Basilio	La fiesta terminó	13	14	36
+1985	TR	MFÖ	Didai didai dai	14	14	36
+1985	CY	Lia Vishy	To katalava arga	15	16	15
+1985	GR	Takis Biniaris	Miazoume	16	16	15
+1985	PT	Adelaide	Penso em ti, eu sei	17	18	9
+1985	BE	Linda Lepomme	Laat me nu gaan	18	19	7
+1984	SE	Herrey's	Diggi-loo Diggy-ley	0	1	145
+1984	IE	Linda Martin	Terminal 3	1	2	137
+1984	ES	Bravo	Lady, Lady	2	3	106
+1984	DK	Hot Eyes	Det' lige det	3	4	101
+1984	BE	Jacques Zegers	Avanti la vie	4	5	70
+1984	IT	Alice & Battiato	I treni di Tozeur	5	5	70
+1984	GB	Belle and the Devotions	Love Games	6	7	63
+1984	FR	Annick Thoumazeau	Autant d'amoureux que d'étoiles	7	8	61
+1984	FI	Kirka	Hengaillaan	8	9	46
+1984	LU	Sophie Carle	100% d'amour	9	10	39
+1984	PT	Maria Guinot	Silêncio e tanta gente	10	11	38
+1984	TR	Beş Yıl Önce, On Yıl Sonra	Halay	11	12	37
+1984	NL	Maribelle	Ik hou van jou	12	13	34
+1984	DE	Mary Roos	Aufrecht geh'n	13	13	34
+1984	CY	Andy Paul	Anna Maria Lena	14	15	31
+1984	CH	Rainy Day	Welche Farbe hat der Sonnenschein?	15	16	30
+1984	NO	Dollie de Luxe	Lenge leve livet	16	17	29
+1984	YU	Vlado & Isolda	Ciao amore	17	18	26
+1984	AT	Anita	Einfach weg	18	19	5
+1983	LU	Corinne Hermès	Si la vie est cadeau	0	1	142
+1983	IL	Ofra Haza	Hi	1	2	136
+1983	SE	Carola Häggkvist	Främling	2	3	126
+1983	YU	Danijel	Džuli	3	4	125
+1983	DE	Hoffmann und Hoffmann	Rücksicht	4	5	94
+1983	GB	Sweet Dreams	I'm Never Giving Up	5	6	79
+1983	NL	Bernadette	Sing Me a Song	6	7	66
+1983	FR	Guy Bonnet	Vivre	7	8	56
+1983	NO	Jahn Teigen	Do re mi	8	9	53
+1983	AT	Westend	Hurricane	9	9	53
+1983	IT	Riccardo Fogli	Per Lucia	10	11	41
+1983	FI	Ami Aspelund	Fantasiaa	11	11	41
+1983	PT	Armando Gama	Esta balada que te dou	12	13	33
+1983	GR	Christie Stassinopoulou	Mou les	13	14	32
+1983	CH	Mariella Farré	Io così non ci sto	14	15	28
+1983	CY	Stavros & Constantina	I agapi akoma zi	15	16	26
+1983	DK	Gry Johansen	Kloden drejer	16	17	16
+1983	BE	Pas de Deux	Rendez-vous	17	18	13
+1983	TR	Çetin Alp and the Short Wave	Opera	18	19	0
+1983	ES	Remedios Amaya	¿Quién maneja mi barca?	19	19	0
+1982	DE	Nicole	Ein bißchen Frieden	0	1	161
+1982	IL	Avi Toledano	Hora	1	2	100
+1982	CH	Arlette Zola	Amour on t'aime	2	3	97
+1982	BE	Stella	Si tu aimes ma musique	3	4	96
+1982	CY	Anna Vissi	Mono i agapi	4	5	85
+1982	LU	Svetlana	Cours après le temps	5	6	78
+1982	GB	Bardo	One Step Further	6	7	76
+1982	SE	Chips	Dag efter dag	7	8	67
+1982	AT	Mess	Sonntag	8	9	57
+1982	ES	Lucía	Él	9	10	52
+1982	IE	The Duskeys	Here Today, Gone Tomorrow	10	11	49
+1982	NO	Jahn Teigen & Anita Skorgan	Adieu	11	12	40
+1982	PT	Doce	Bem bom	12	13	32
+1982	YU	Aska	Halo, halo	13	14	21
+1982	TR	Neco	Hani?	14	15	20
+1982	NL	Bill van Dijk	Jij en ik	15	16	8
+1982	DK	Brixx	Video video	16	17	5
+1982	FI	Kojo	Nuku pommiin	17	18	0
+1981	GB	Bucks Fizz	Making Your Mind Up	0	1	136
+1981	DE	Lena Valaitis	Johnny Blue	1	2	132
+1981	FR	Jean Gabilou	Humanahum	2	3	125
+1981	CH	Peter, Sue & Marc	Io senza te	3	4	121
+1981	IE	Sheeba	Horoscopes	4	5	105
+1981	CY	Island	Monika	5	6	69
+1981	IL	Habibi	Halaylah	6	7	56
+1981	GR	Yiannis Dimitras	Feggari kalokerino	7	8	55
+1981	NL	Linda Williams	Het is een wonder	8	9	51
+1981	SE	Björn Skifs	Fångad i en dröm	9	10	50
+1981	LU	Jean-Claude Pascal	C'est peut-être pas l'Amérique	10	11	41
+1981	DK	Debbie Cameron & Tommy Seebach	Krøller eller ej	11	11	41
+1981	BE	Emly Starr	Samson	12	13	40
+1981	ES	Bacchelli	Y sólo tú	13	14	38
+1981	YU	Seid-Memić Vajta	Lejla	14	15	35
+1981	FI	Riki Sorsa	Reggae O.K.	15	16	27
+1981	AT	Marty Brem	Wenn du da bist	16	17	20
+1981	TR	Modern Folk Trio & Ayşegül	Dönme Dolap	17	18	9
+1981	PT	Carlos Paião	Play-back	18	18	9
+1981	NO	Finn Kalvik	Aldri i livet	19	20	0
+1980	IE	Johnny Logan	What's Another Year	0	1	143
+1980	DE	Katja Ebstein	Theater	1	2	128
+1980	GB	Prima Donna	Love Enough for Two	2	3	106
+1980	CH	Paola	Cinéma	3	4	104
+1980	NL	Maggie MacNeal	Amsterdam	4	5	93
+1980	IT	Alan Sorrenti	Non so che darei	5	6	87
+1980	PT	José Cid	Um grande, grande amor	6	7	71
+1980	AT	Blue Danube	Du bist Musik	7	8	64
+1980	LU	Sophie & Magaly	Papa Pingouin	8	9	56
+1980	SE	Tomas Ledin	Just nu!	9	10	47
+1980	FR	Profil	Hé, hé m'sieurs dames	10	11	45
+1980	ES	Trigo Limpio	Quédate esta noche	11	12	38
+1980	GR	Anna Vissi and the Epikouri	Autostop	12	13	30
+1980	DK	Bamses Venner	Tænker altid på dig	13	14	25
+1980	TR	Ajda Pekkan	Petr'oil	14	15	23
+1980	NO	Sverre Kjellsberg & Mattis Hætta	Sámiid ædnan	15	16	15
+1980	BE	Telex	Euro-vision	16	17	14
+1980	MA	Samira Bensaïd	Bitakat Hob	17	18	7
+1980	FI	Vesa-Matti Loiri	Huilumies	18	19	6
+1979	IL	Milk and Honey	Hallelujah	0	1	125
+1979	ES	Betty Missiego	Su canción	1	2	116
+1979	FR	Anne-Marie David	Je suis l'enfant-soleil	2	3	106
+1979	DE	Dschinghis Khan	Dschinghis Khan	3	4	86
+1979	IE	Cathal Dunne	Happy Man	4	5	80
+1979	DK	Tommy Seebach	Disco tango	5	6	76
+1979	GB	Black Lace	Mary Ann	6	7	73
+1979	GR	Elpida	Socrati	7	8	69
+1979	PT	Manuela Bravo	Sobe, sobe, balão sobe	8	9	64
+1979	CH	Peter, Sue & Marc and Pfuri, Gorps & Kniri	Trödler & Co	9	10	60
+1979	NO	Anita Skorgan	Oliver	10	11	57
+1979	NL	Xandra	Colorado	11	12	51
+1979	LU	Jeane Manson	J'ai déjà vu ça dans tes yeux	12	13	44
+1979	FI	Katri Helena	Katson sineen taivaan	13	14	38
+1979	IT	Matia Bazar	Raggio di luna	14	15	27
+1979	MC	Laurent Vaguener	Notre vie c'est la musique	15	16	12
+1979	SE	Ted Gärdestad	Satellit	16	17	8
+1979	BE	Micha Marah	Hey Nana	17	18	5
+1979	AT	Christina Simon	Heute in Jerusalem	18	18	5
+1978	IL	Izhar Cohen and the Alphabeta	A-Ba-Ni-Bi	0	1	157
+1978	BE	Jean Vallée	L'amour ça fait chanter la vie	1	2	125
+1978	FR	Joël Prévost	Il y aura toujours des violons	2	3	119
+1978	MC	Caline and Olivier Toussaint	Les jardins de Monaco	3	4	107
+1978	IE	Colm T. Wilkinson	Born to Sing	4	5	86
+1978	DE	Ireen Sheer	Feuer	5	6	84
+1978	LU	Baccara	Parlez-vous français ?	6	7	73
+1978	GR	Tania Tsanaklidou	Charlie Chaplin	7	8	66
+1978	ES	José Vélez	Bailemos un vals	8	9	65
+1978	CH	Carole Vinci	Vivre	9	9	65
+1978	GB	Co-Co	The Bad Old Days	10	11	61
+1978	IT	Ricchi e Poveri	Questo amore	11	12	53
+1978	NL	Harmony	't Is OK	12	13	37
+1978	SE	Björn Skifs	Det blir alltid värre framåt natten	13	14	26
+1978	AT	Springtime	Mrs. Caroline Robinson	14	15	14
+1978	DK	Mabel	Boom Boom	15	16	13
+1978	PT	Gemini	Dai-li-dou	16	17	5
+1978	FI	Seija Simola	Anna rakkaudelle tilaisuus	17	18	2
+1978	TR	Nazar	Sevince	18	18	2
+1978	NO	Jahn Teigen	Mil etter mil	19	20	0
+1977	FR	Marie Myriam	L'Oiseau et l'Enfant	0	1	136
+1977	GB	Lynsey de Paul & Mike Moran	Rock Bottom	1	2	121
+1977	IE	The Swarbriggs Plus Two	It's Nice to Be in Love Again	2	3	119
+1977	MC	Michèle Torr	Une petite Française	3	4	96
+1977	GR	Pascalis, Marianna, Robert & Bessy	Mathima solfez	4	5	92
+1977	CH	Pepe Lienhard Band	Swiss Lady	5	6	71
+1977	BE	Dream Express	A Million in One, Two, Three	6	7	69
+1977	DE	Silver Convention	Telegram	7	8	55
+1977	ES	Micky	Enséñame a cantar	8	9	52
+1977	FI	Monica Aspelund	Lapponia	9	10	50
+1977	IL	Ilanit	Ah-haa-vah Hee Shir Lish-naa-yim	10	11	49
+1977	NL	Heddy Lester	De mallemolen	11	12	35
+1977	IT	Mia Martini	Libera	12	13	33
+1977	NO	Anita Skorgan	Casanova	13	14	18
+1977	PT	Os Amigos	Portugal no coração	14	14	18
+1977	LU	Anne Marie B.	Frère Jacques	15	16	17
+1977	AT	Schmetterlinge	Boom Boom Boomerang	16	17	11
+1977	SE	Forbes	Beatles	17	18	2
+1976	GB	Brotherhood of Man	Save Your Kisses for Me	0	1	164
+1976	FR	Catherine Ferry	Un, deux, trois	1	2	147
+1976	MC	Mary Christy	Toi, la musique et moi	2	3	93
+1976	CH	Peter, Sue & Marc	Djambo, Djambo	3	4	91
+1976	AT	Waterloo & Robinson	My Little World	4	5	80
+1976	IL	Chocolate, Menta, Mastik	Emor Shalom	5	6	77
+1976	IT	Romina & Al Bano	We'll Live It All Again	6	7	69
+1976	BE	Pierre Rapsat	Judy et Cie	7	8	68
+1976	NL	Sandra Reemer	The Party's Over Now	8	9	56
+1976	IE	Red Hurley	When	9	10	54
+1976	FI	Fredi and The Friends	Pump-Pump	10	11	44
+1976	PT	Carlos do Carmo	Uma flor de verde pinho	11	12	24
+1976	GR	Mariza Koch	Panaghia mou, panaghia mou	12	13	20
+1976	LU	Jürgen Marcus	Chansons pour ceux qui s'aiment	13	14	17
+1976	DE	Les Humphries Singers	Sing, Sang, Song	14	15	12
+1976	ES	Braulio	Sobran las palabras	15	16	11
+1976	YU	Ambasadori	Ne mogu skriti svoj bol	16	17	10
+1976	NO	Anne-Karine Ström	Mata Hari	17	18	7
+1975	NL	Teach-In	Ding-a-dong	0	1	152
+1975	GB	The Shadows	Let Me Be the One	1	2	138
+1975	IT	Wess & Dori Ghezzi	Era	2	3	115
+1975	FR	Nicole Rieu	Et bonjour à toi l'artiste	3	4	91
+1975	LU	Géraldine	Toi	4	5	84
+1975	CH	Simone Drexel	Mikado	5	6	77
+1975	FI	Pihasoittajat	Old Man Fiddle	6	7	74
+1975	SE	Lars Berghagen and the Dolls	Jennie, Jennie	7	8	72
+1975	IE	The Swarbriggs	That's What Friends Are For	8	9	68
+1975	ES	Sergio & Estíbaliz	Tú volverás	9	10	53
+1975	IL	Shlomo Artzi	At Va'Ani	10	11	40
+1975	MT	Renato	Singing This Song	11	12	32
+1975	YU	Pepel In Kri	Dan ljubezni	12	13	22
+1975	MC	Sophie	Une chanson c'est une lettre	13	13	22
+1975	BE	Ann Christy	Gelukkig zijn	14	15	17
+1975	PT	Duarte Mendes	Madrugada	15	16	16
+1975	DE	Joy Fleming	Ein Lied kann eine Brücke sein	16	17	15
+1975	NO	Ellen Nikolaysen	Touch My Life with Summer	17	18	11
+1975	TR	Semiha Yankı	Seninle bir dakika	18	19	3
+1974	SE	ABBA	Waterloo	0	1	24
+1974	IT	Gigliola Cinquetti	Sì	1	2	18
+1974	NL	Mouth & MacNeal	I See a Star	2	3	15
+1974	GB	Olivia Newton-John	Long Live Love	3	4	14
+1974	LU	Ireen Sheer	Bye Bye I Love You	4	4	14
+1974	MC	Romuald	Celui qui reste et celui qui s'en va	5	4	14
+1974	IL	Kaveret (Poogy)	Natati La Khayay	6	7	11
+1974	IE	Tina	Cross Your Heart	7	7	11
+1974	ES	Peret	Canta y sé feliz	8	9	10
+1974	BE	Jacques Hustin	Fleur de liberté	9	9	10
+1974	GR	Marinella	Krassi, thalassa ke t' agori mou	10	11	7
+1974	YU	Korni	Generacija '42	11	12	6
+1974	FI	Carita	Älä mene pois (Keep Me Warm)	12	13	4
+1974	NO	Anne-Karine Ström and the Bendik Singers	The First Day of Love	13	14	3
+1974	DE	Cindy & Bert	Die Sommermelodie	14	14	3
+1974	CH	Piera Martell	Mein Ruf nach dir	15	14	3
+1974	PT	Paulo de Carvalho	E depois do adeus	16	14	3
+1973	LU	Anne-Marie David	Tu te reconnaîtras	0	1	129
+1973	ES	Mocedades	Eres tú	1	2	125
+1973	GB	Cliff Richard	Power to All Our Friends	2	3	123
+1973	IL	Ilanit	Ey Sham	3	4	97
+1973	SE	The Nova and The Dolls	You're Summer	4	5	94
+1973	FI	Marion Rung	Tom Tom Tom	5	6	93
+1973	NO	Bendik Singers	It's Just a Game	6	7	89
+1973	DE	Gitte	Junger Tag	7	8	85
+1973	MC	Marie	Un train qui part	8	8	85
+1973	PT	Fernando Tordo	Tourada	9	10	80
+1973	IE	Maxi	Do I Dream	10	10	80
+1973	CH	Patrick Juvet	Je vais me marier, Marie	11	12	79
+1973	IT	Massimo Ranieri	Chi sarà con te	12	13	74
+1973	NL	Ben Cramer	De oude muzikant	13	14	69
+1973	YU	Zdravko Čolić	Gori vatra	14	15	65
+1973	FR	Martine Clémenceau	Sans toi	15	15	65
+1973	BE	Nicole and Hugo	Baby, Baby	16	17	58
+1972	LU	Vicky Leandros	Après toi	0	1	128
+1972	GB	The New Seekers	Beg, Steal or Borrow	1	2	114
+1972	DE	Mary Roos	Nur die Liebe läßt uns leben	2	3	107
+1972	NL	Sandra & Andres	Als het om de liefde gaat	3	4	106
+1972	AT	The Milestones	Falter im Wind	4	5	100
+1972	IT	Nicola di Bari	I giorni dell'arcobaleno	5	6	92
+1972	PT	Carlos Mendes	A festa da vida	6	7	90
+1972	CH	Véronique Müller	C'est la chanson de mon amour	7	8	88
+1972	YU	Tereza	Muzika i ti	8	9	87
+1972	ES	Jaime Morey	Amanece	9	10	83
+1972	FR	Betty Mars	Comé-comédie	10	11	81
+1972	FI	Päivi Paunu and Kim Floor	Muistathan	11	12	78
+1972	SE	Family Four	Härliga sommardag	12	13	75
+1972	NO	Grethe Kausland & Benny Borg	Småting	13	14	73
+1972	IE	Sandie Jones	Ceol an Ghrá	14	15	72
+1972	MC	Anne-Marie Godart and Peter MacLane	Comme on s'aime	15	16	65
+1972	BE	Serge and Christine Ghisoland	À la folie ou pas du tout	16	17	55
+1972	MT	Helen & Joseph	L-imħabba	17	18	48
+1971	MC	Séverine	Un banc, un arbre, une rue	0	1	128
+1971	ES	Karina	En un mundo nuevo	1	2	116
+1971	DE	Katja Ebstein	Diese Welt	2	3	100
+1971	GB	Clodagh Rodgers	Jack in the Box	3	4	98
+1971	IT	Massimo Ranieri	L'amore è un attimo	4	5	91
+1971	SE	Family Four	Vita vidder	5	6	85
+1971	NL	Saskia & Serge	Tijd	6	6	85
+1971	FI	Markku Aro and Koivisto Sisters	Tie uuteen päivään	7	8	84
+1971	PT	Tonicha	Menina do alto da serra	8	9	83
+1971	FR	Serge Lama	Un jardin sur la terre	9	10	82
+1971	IE	Angela Farrell	One Day Love	10	11	79
+1971	CH	Peter, Sue and Marc	Les illusions de nos vingt ans	11	12	78
+1971	LU	Monique Melsen	Pomme, pomme, pomme	12	13	70
+1971	BE	Lily Castel & Jacques Raymond	Goeie morgen, morgen	13	14	68
+1971	YU	Krunoslav Slabinac	Tvoj dječak je tužan	14	14	68
+1971	AT	Marianne Mendt	Musik	15	16	66
+1971	NO	Hanne Krogh	Lykken er...	16	17	65
+1971	MT	Joe Grech	Marija l-Maltija	17	18	52
+1970	IE	Dana	All Kinds of Everything	0	1	32
+1970	GB	Mary Hopkin	Knock, Knock (Who's There?)	1	2	26
+1970	DE	Katja Ebstein	Wunder gibt es immer wieder	2	3	12
+1970	CH	Henri Dès	Retour	3	4	8
+1970	FR	Guy Bonnet	Marie-Blanche	4	4	8
+1970	ES	Julio Iglesias	Gwendolyne	5	4	8
+1970	NL	Patricia & Hearts of Soul	Waterman	6	7	7
+1970	IT	Gianni Morandi	Occhi di ragazza	7	8	5
+1970	BE	Jean Vallée	Viens l'oublier	8	8	5
+1970	MC	Dominique Dussault	Marlène	9	8	5
+1970	YU	Eva Sršen	Pridi, dala ti bom cvet	10	11	4
+1970	LU	David-Alexandre Winter	Je suis tombé du ciel	11	12	0
+1969	ES	Salomé	Vivo cantando	0	1	18
+1969	GB	Lulu	Boom Bang-a-Bang	1	1	18
+1969	NL	Lenny Kuhr	De troubadour	2	1	18
+1969	FR	Frida Boccara	Un jour, un enfant	3	1	18
+1969	CH	Paola del Medico	Bonjour, Bonjour	4	5	13
+1969	MC	Jean-Jacques	Maman, Maman	5	6	11
+1969	IE	Muriel Day and the Lindsays	The Wages of Love	6	7	10
+1969	BE	Louis Neefs	Jennifer Jennings	7	7	10
+1969	SE	Tommy Körberg	Judy, min vän	8	9	8
+1969	DE	Siw Malmkvist	Primaballerina	9	9	8
+1969	LU	Romuald	Catherine	10	11	7
+1969	FI	Jarkko & Laura	Kuin silloin ennen	11	12	6
+1969	YU	Ivan & M's	Pozdrav svijetu	12	13	5
+1969	IT	Iva Zanicchi	Due grosse lacrime bianche	13	13	5
+1969	PT	Simone de Oliveira	Desfolhada portuguesa	14	15	4
+1969	NO	Kirsti Sparboe	Oj, oj, oj, så glad jeg skal bli	15	16	1
+1968	ES	Massiel	La, la, la	0	1	29
+1968	GB	Cliff Richard	Congratulations	1	2	28
+1968	FR	Isabelle Aubret	La Source	2	3	20
+1968	IE	Pat McGeegan	Chance of a Lifetime	3	4	18
+1968	SE	Claes-Göran Hederström	Det börjar verka kärlek, banne mej	4	5	15
+1968	DE	Wencke Myhre	Ein Hoch der Liebe	5	6	11
+1968	BE	Claude Lombard	Quand tu reviendras	6	7	8
+1968	MC	Line & Willy	À chacun sa chanson	7	7	8
+1968	YU	Lući Kapurso & Hamo Hajdarhodžić	Jedan dan	8	7	8
+1968	IT	Sergio Endrigo	Marianne	9	10	7
+1968	PT	Carlos Mendes	Verão	10	11	5
+1968	LU	Chris Baldo & Sophie Garel	Nous vivrons d'amour	11	11	5
+1968	AT	Karel Gott	Tausend Fenster	12	13	2
+1968	CH	Gianni Mascolo	Guardando il sole	13	13	2
+1968	NO	Odd Børre	Stress	14	13	2
+1968	NL	Ronnie Tober	Morgen	15	16	1
+1968	FI	Kristina Hautala	Kun kello käy	16	16	1
+1967	GB	Sandie Shaw	Puppet on a String	0	1	47
+1967	IE	Sean Dunphy	If I Could Choose	1	2	22
+1967	FR	Noëlle Cordier	Il doit faire beau là-bas	2	3	20
+1967	LU	Vicky	L'amour est bleu	3	4	17
+1967	MC	Minouche Barelli	Boum-badaboum	4	5	10
+1967	ES	Raphael	Hablemos del amor	5	6	9
+1967	BE	Louis Neefs	Ik heb zorgen	6	7	8
+1967	SE	Östen Warnerbring	Som en dröm	7	8	7
+1967	DE	Inge Brück	Anouschka	8	8	7
+1967	YU	Lado Leskovar	Vse rože sveta	9	8	7
+1967	IT	Claudio Villa	Non andare più lontano	10	11	4
+1967	PT	Eduardo Nascimento	O vento mudou	11	12	3
+1967	FI	Fredi	Varjoon-suojaan	12	12	3
+1967	NL	Thérèse Steinmetz	Ring-dinge	13	14	2
+1967	AT	Peter Horten	Warum es hunderttausend Sterne gibt	14	14	2
+1967	NO	Kirsti Sparboe	Dukkemann	15	14	2
+1967	CH	Géraldine	Quel cœur vas-tu briser ?	16	17	0
+1966	AT	Udo Jürgens	Merci Chérie	0	1	31
+1966	SE	Lill Lindfors & Svante Thuresson	Nygammal vals	1	2	16
+1966	NO	Åse Kleveland	Intet er nytt under solen	2	3	15
+1966	BE	Tonia	Un peu de poivre, un peu de sel	3	4	14
+1966	IE	Dickie Rock	Come Back to Stay	4	4	14
+1966	CH	Madeleine Pascal	Ne vois-tu pas ?	5	6	12
+1966	YU	Berta Ambrož	Brez besed	6	7	9
+1966	ES	Raphael	Yo soy aquél	7	7	9
+1966	GB	Kenneth McKellar	A Man Without Love	8	9	8
+1966	DE	Margot Eskens	Die Zeiger der Uhr	9	10	7
+1966	LU	Michèle Torr	Ce soir je t'attendais	10	10	7
+1966	FI	Ann-Christine Nyström	Playboy	11	10	7
+1966	PT	Madalena Iglésias	Ele e ela	12	13	6
+1966	DK	Ulla Pia	Stop, mens legen er go'	13	14	4
+1966	NL	Milly Scott	Fernando en Philippo	14	15	2
+1966	FR	Dominique Walter	Chez nous	15	16	1
+1966	MC	Tereza	Bien plus fort	16	17	0
+1966	IT	Domenico Modugno	Dio, come ti amo	17	17	0
+1965	LU	France Gall	Poupée de cire, poupée de son	0	1	32
+1965	GB	Kathy Kirby	I Belong	1	2	26
+1965	FR	Guy Mardel	N'avoue jamais	2	3	22
+1965	AT	Udo Jürgens	Sag ihr, ich lass sie grüßen	3	4	16
+1965	IT	Bobby Solo	Se piangi, se ridi	4	5	15
+1965	IE	Butch Moore	I'm Walking the Streets in the Rain	5	6	11
+1965	DK	Birgit Brüel	For din skyld	6	7	10
+1965	CH	Yovanna	Non, à jamais sans toi	7	8	8
+1965	MC	Marjorie Noël	Va dire à l'amour	8	9	7
+1965	SE	Ingvar Wixell	Absent Friend	9	10	6
+1965	NL	Conny Van den bos	Het is genoeg	10	11	5
+1965	YU	Vice Vukov	Čežnja	11	12	2
+1965	NO	Kirsti Sparboe	Karusell	12	13	1
+1965	PT	Simone de Oliveira	Sol de inverno	13	13	1
+1965	ES	Conchita Bautista	Qué bueno, qué bueno	14	15	0
+1965	DE	Ulla Wiesner	Paradies, wo bist du	15	15	0
+1965	BE	Lize Marke	Als het weer lente is	16	15	0
+1965	FI	Viktor Klimenko	Aurinko laskee länteen	17	15	0
+1964	IT	Gigliola Cinquetti	Non ho l'età	0	1	49
+1964	GB	Matt Monro	I Love the Little Things	1	2	17
+1964	MC	Romuald	Où sont-elles passées?	2	3	15
+1964	LU	Hugues Aufray	Dès que le printemps revient	3	4	14
+1964	FR	Rachel	Le Chant de Mallory	4	4	14
+1964	AT	Udo Jürgens	Warum nur, warum?	5	6	11
+1964	FI	Lasse Mårtenson	Laiskotellen	6	7	9
+1964	NO	Arne Bendiksen	Spiral	7	8	6
+1964	DK	Bjørn Tidmand	Sangen om dig	8	9	4
+1964	NL	Anneke Grönloh	Jij bent mijn leven	9	10	2
+1964	BE	Robert Cogoi	Près de ma rivière	10	10	2
+1964	ES	Tim, Nelly and Tony	Caracola	11	12	1
+1964	DE	Nora Nova	Man gewöhnt sich so schnell an das Schöne	12	13	0
+1964	PT	António Calvário	Oração	13	13	0
+1964	YU	Sabahudin Kurt	Život je sklopio krug	14	13	0
+1964	CH	Anita Traversi	I miei pensieri	15	13	0
+1963	DK	Grethe & Jørgen Ingmann	Dansevise	0	1	42
+1963	CH	Esther Ofarim	T'en vas pas	1	2	40
+1963	IT	Emilio Pericoli	Uno per tutte	2	3	37
+1963	GB	Ronnie Carroll	Say Wonderful Things	3	4	28
+1963	FR	Alain Barrière	Elle était si jolie	4	5	25
+1963	MC	Françoise Hardy	L'amour s'en va	5	5	25
+1963	AT	Carmela Corren	Vielleicht geschieht ein Wunder	6	7	16
+1963	LU	Nana Mouskouri	À force de prier	7	8	13
+1963	DE	Heidi Brühl	Marcel	8	9	5
+1963	BE	Jacques Raymond	Waarom?	9	10	4
+1963	YU	Vice Vukov	Brodovi	10	11	3
+1963	ES	José Guardiola	Algo prodigioso	11	12	2
+1963	NL	Annie Palmen	Een speeldoos	12	13	0
+1963	NO	Anita Thallaug	Solhverv	13	13	0
+1963	FI	Laila Halme	Muistojeni laulu	14	13	0
+1963	SE	Monica Zetterlund	En gång i Stockholm	15	13	0
+1962	FR	Isabelle Aubret	Un premier amour	0	1	26
+1962	MC	François Deguelt	Dis rien	1	2	13
+1962	LU	Camillo Felgen	Petit bonhomme	2	3	11
+1962	YU	Lola Novaković	Ne pali svetla u sumrak	3	4	10
+1962	GB	Ronnie Carroll	Ring-A-Ding Girl	4	4	10
+1962	DE	Conny Froboess	Zwei kleine Italiener	5	6	9
+1962	FI	Marion Rung	Tipi-tii	6	7	4
+1962	SE	Inger Berggren	Sol och vår	7	7	4
+1962	IT	Claudio Villa	Addio, addio	8	9	3
+1962	DK	Ellen Winther	Vuggevise	9	10	2
+1962	NO	Inger Jacobsen	Kom sol, kom regn	10	10	2
+1962	CH	Jean Philippe	Le Retour	11	10	2
+1962	BE	Fud Leclerc	Ton nom	12	13	0
+1962	ES	Victor Balaguer	Llámame	13	13	0
+1962	AT	Eleonore Schwarz	Nur in der Wiener Luft	14	13	0
+1962	NL	De Spelbrekers	Katinka	15	13	0
+1961	LU	Jean-Claude Pascal	Nous les amoureux	0	1	31
+1961	GB	The Allisons	Are You Sure?	1	2	24
+1961	CH	Franca di Rienzo	Nous aurons demain	2	3	16
+1961	FR	Jean-Paul Mauric	Printemps, avril carillonne	3	4	13
+1961	DK	Dario Campeotto	Angelique	4	5	12
+1961	IT	Betty Curtis	Al di là	5	5	12
+1961	NO	Nora Brockstedt	Sommer i Palma	6	7	10
+1961	YU	Ljiljana Petrović	Neke davne zvezde	7	8	9
+1961	ES	Conchita Bautista	Estando contigo	8	9	8
+1961	MC	Colette Deréal	Allons, allons les enfants	9	10	6
+1961	FI	Laila Kinnunen	Valoa ikkunassa	10	10	6
+1961	NL	Greetje Kauffeld	Wat een dag	11	10	6
+1961	DE	Lale Andersen	Einmal sehen wir uns wieder	12	13	3
+1961	SE	Lill-Babs	April, april	13	14	2
+1961	AT	Jimmy Makulis	Sehnsucht	14	15	1
+1961	BE	Bob Benny	September, gouden roos	15	15	1
+1960	FR	Jacqueline Boyer	Tom Pillibi	0	1	32
+1960	GB	Bryan Johnson	Looking High, High, High	1	2	25
+1960	MC	François Deguelt	Ce soir-là	2	3	15
+1960	NO	Nora Brockstedt	Voi-voi	3	4	11
+1960	DE	Wyn Hoop	Bonne nuit ma chérie	4	4	11
+1960	BE	Fud Leclerc	Mon amour pour toi	5	6	9
+1960	AT	Harry Winter	Du hast mich so fasziniert	6	7	6
+1960	CH	Anita Traversi	Cielo e terra	7	8	5
+1960	IT	Renato Rascel	Romantica	8	8	5
+1960	SE	Siw Malmkvist	Alla andra får varann	9	10	4
+1960	DK	Katy Bødtger	Det var en yndig tid	10	10	4
+1960	NL	Rudi Carrell	Wat een geluk	11	12	2
+1960	LU	Camillo Felgen	So laang we's du do bast	12	13	1
+1959	NL	Teddy Scholten	Een beetje	0	1	21
+1959	GB	Pearl Carr & Teddy Johnson	Sing Little Birdie	1	2	16
+1959	FR	Jean Philippe	Oui, oui, oui, oui	2	3	15
+1959	CH	Christa Williams	Irgendwoher	3	4	14
+1959	DK	Birthe Wilke	Uh, jeg ville ønske jeg var dig	4	5	12
+1959	IT	Domenico Modugno	Piove	5	6	9
+1959	BE	Bob Benny	Hou toch van mij	6	6	9
+1959	DE	Alice and Ellen Kessler	Heut' woll'n wir tanzen geh'n	7	8	5
+1959	SE	Brita Borg	Augustin	8	9	4
+1959	AT	Ferry Graf	Der K. und K. Kalypso aus Wien	9	9	4
+1959	MC	Jacques Pills	Mon ami Pierrot	10	11	1
+1958	FR	André Claveau	Dors mon amour	0	1	27
+1958	CH	Lys Assia	Giorgio	1	2	24
+1958	IT	Domenico Modugno	Nel blu, dipinto di blu	2	3	13
+1958	SE	Alice Babs	Lilla stjärna	3	4	10
+1958	BE	Fud Leclerc	Ma petite chatte	4	5	8
+1958	AT	Liane Augustin	Die ganze Welt braucht Liebe	5	5	8
+1958	DE	Margot Hielscher	Für zwei Groschen Musik	6	7	5
+1958	DK	Raquel Rastenni	Jeg rev et blad ud af min dagbog	7	8	3
+1958	NL	Corry Brokken	Heel de wereld	8	9	1
+1958	LU	Solange Berry	Un grand amour	9	9	1
+1957	NL	Corry Brokken	Net als toen	0	1	31
+1957	FR	Paule Desjardins	La Belle Amour	1	2	17
+1957	DK	Birthe Wilke & Gustav Winckler	Skibet skal sejle i nat	2	3	10
+1957	LU	Danièle Dupré	Tant de peine	3	4	8
+1957	DE	Margot Hielscher	Telefon, Telefon	4	4	8
+1957	IT	Nunzio Gallo	Corde della mia chitarra	5	6	7
+1957	GB	Patricia Bredin	All	6	7	6
+1957	BE	Bobbejaan Schoepen	Straatdeuntje	7	8	5
+1957	CH	Lys Assia	L'Enfant que j'étais	8	8	5
+1957	AT	Bob Martin	Wohin, kleines Pony?	9	10	3
+1956	CH	Lys Assia	Refrain	0	1	
+1956	NL	Jetty Paerl	De vogels van Holland	1		
+1956	CH	Lys Assia	Das alte Karussell	2		
+1956	BE	Fud Leclerc	Messieurs les noyés de la Seine	3		
+1956	DE	Walter Andreas Schwarz	Im Wartesaal zum großen Glück	4		
+1956	FR	Mathé Altéry	Le Temps perdu	5		
+1956	LU	Michèle Arnaud	Ne crois pas	6		
+1956	IT	Franca Raimondi	Aprite le finestre	7		
+1956	NL	Corry Brokken	Voorgoed voorbij	8		
+1956	BE	Mony Marc	Le Plus Beau Jour de ma vie	9		
+1956	DE	Freddy Quinn	So geht das jede Nacht	10		
+1956	FR	Dany Dauberson	Il est là	11		
+1956	LU	Michèle Arnaud	Les Amants de minuit	12		
+1956	IT	Tonina Torielli	Amami se vuoi	13		

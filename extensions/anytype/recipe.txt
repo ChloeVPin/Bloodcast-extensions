@@ -1,0 +1,1492 @@
+[part asked]
+let dir desc
+when set.sort = name
+  set dir asc
+end
+let body {"query":{typed|json},"types":[{kinds|raw}],"sort":{"property_key":"{set.sort|or:last_modified_date}","direction":"{dir}"}}
+
+# One object. {sid} is its channel, unless the object says so itself.
+
+[part object-row]
+let oid {id}
+let osid {space_id|or:{sid}}
+let oname {name|or:{snippet|line|or:Untitled}}
+let tname {type.name}
+let stamp
+let done
+each properties
+  when key = last_modified_date && set.sort != created_date && set.sort != last_opened_date
+    set stamp {date}
+  end
+  when key = created_date && set.sort = created_date
+    set stamp {date}
+  end
+  when key = last_opened_date && set.sort = last_opened_date
+    set stamp {date}
+  end
+  when key = done && checkbox = true
+    set done yes
+  end
+end
+let link anytype://object?spaceId={osid|encode|raw}&objectId={oid|encode|raw}
+row {oname}
+beside {snippet|line}
+words {tname}
+note {tname} · {stamp|ago}
+when layout = action
+  when done
+    icon check #30a46c
+  else
+    icon dot
+  end
+else
+  when layout = set || layout = collection
+    icon list
+  else
+    when layout = bookmark
+      icon bookmark
+    else
+      when layout = participant || layout = profile
+        icon user
+      else
+        icon file-text
+      end
+    end
+  end
+end
+when set.primary = open
+  open {link|raw}
+  label Open in Anytype
+  go view {osid}~{oid}
+  label Show Details
+else
+  go view {osid}~{oid}
+  label Show Details
+  open {link|raw}
+  label Open in Anytype
+end
+when layout = set || layout = collection
+  go list {osid}~{oid}
+  label Show List
+end
+copy {link|raw}
+label Copy Link
+do markdown {osid}~{oid}
+label Copy Markdown
+do pin {osid}~{oid}~{oname|replace:~=-}~{tname|replace:~=-}
+label Pin
+ask delete-object {osid}~{oid}
+label Delete Object
+
+[part paging]
+when pagination.has_more = true
+  more {=offset + limit}
+end
+
+[part pins]
+when !typed && !more
+  kept pins
+  section Pinned
+  each lines
+    row {3}
+    note {4}
+    icon pin
+    go view {1}~{2}
+    label Show Details
+    open anytype://object?spaceId={1|encode|raw}&objectId={2|encode|raw}
+    label Open in Anytype
+    do pin {1}~{2}~{3}~{4}
+    label Move to Top
+    do unpin {1}~{2}
+    label Unpin
+  end
+end
+
+[search]
+use pins
+let kinds
+when filter = tasks
+  set kinds "task"
+end
+when filter = lists
+  set kinds "set","collection"
+end
+when filter = bookmarks
+  set kinds "bookmark"
+end
+use asked
+let limit {set.limit|or:50}
+let offset {more|or:0}
+fetch {set.url|site}/v1/search?offset={offset}&limit={limit}
+method POST
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+body {body|raw}
+let sid
+section Objects
+each data
+  when filter != pages
+    use object-row
+  else
+    when layout != action && layout != set && layout != collection && layout != bookmark && layout != participant
+      use object-row
+    end
+  end
+end
+use paging
+nothing No object found
+
+[spaces]
+fetch {set.url|site}/v1/spaces?limit=100
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+each data
+  match {name} {description}
+  let kind Space
+  when object = anytype.chatspace || object = anytype.onetoone
+    set kind Chat
+  end
+  let wanted yes
+  when filter = chat && kind != Chat
+    set wanted
+  end
+  when filter = space && kind != Space
+    set wanted
+  end
+  when wanted
+    row {name|or:Untitled}
+    beside {description}
+    note {kind}
+    icon box
+    go space {id}
+    label Browse
+    open anytype://main/object/_blank_/spaceId/{id}
+    label Open in Anytype
+    copy anytype://main/object/_blank_/spaceId/{id}
+    label Copy Link
+    do edit-space {id}
+    label Edit Channel
+    question name Name
+      when name
+        start {name}
+      end
+    question description Description
+      when description
+        start {description}
+      end
+  end
+end
+row Create Channel
+icon plus
+do new-space x
+label Create Channel
+question name Name
+question description Description
+
+[spaces space]
+row Objects
+icon file-text
+go objects {value}
+row Types
+icon box
+go types {value}
+row Properties
+icon sliders
+go properties {value}
+row Members
+icon users
+go members {value}
+
+[spaces objects]
+let sid {value}
+let kinds
+use asked
+let limit {set.limit|or:50}
+let offset {more|or:0}
+fetch {set.url|site}/v1/spaces/{sid}/search?offset={offset}&limit={limit}
+method POST
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+body {body|raw}
+each data
+  use object-row
+end
+use paging
+nothing No object found
+
+[spaces types]
+let sid {value}
+fetch {set.url|site}/v1/spaces/{sid}/types?limit=1000
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+each data
+  match {name} {plural_name}
+  row {name}
+  beside {plural_name}
+  note {layout|capital}
+  icon box
+  go bytype {sid}~{key}
+  label Show Objects
+  do edit-type {sid}~{id}
+  label Edit Type
+  question name Name
+    when name
+      start {name}
+    end
+  question plural Plural Name
+    when plural_name
+      start {plural_name}
+    end
+  copy anytype://object?spaceId={sid|encode|raw}&objectId={id|encode|raw}
+  label Copy Link
+  ask delete-type {sid}~{id}
+  label Delete Type
+end
+nothing No type found
+
+[spaces bytype]
+let sid {value|before:~}
+let kinds "{value|after:~}"
+use asked
+let limit {set.limit|or:50}
+let offset {more|or:0}
+fetch {set.url|site}/v1/spaces/{sid}/search?offset={offset}&limit={limit}
+method POST
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+body {body|raw}
+each data
+  use object-row
+end
+use paging
+nothing No object of this type
+
+[spaces properties]
+let sid {value}
+fetch {set.url|site}/v1/spaces/{sid}/properties?limit=1000
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+each data
+  match {name}
+  row {name}
+  note {format|replace:_= }
+  icon sliders
+  when format = select || format = multi_select
+    go tags {sid}~{id}
+    label Show Tags
+  end
+  do edit-property {sid}~{id}
+  label Edit Property
+  question name Name
+    when name
+      start {name}
+    end
+  copy {key}
+  label Copy Key
+  ask delete-property {sid}~{id}
+  label Delete Property
+end
+row Create Property
+icon plus
+do new-property {sid}
+label Create Property
+question name Name
+question format Format
+  kind choice
+  choice text Text
+  choice number Number
+  choice select Select
+  choice multi_select Multi Select
+  choice date Date
+  choice files Files
+  choice checkbox Checkbox
+  choice url URL
+  choice email Email
+  choice phone Phone
+  choice objects Objects
+
+[spaces tags]
+let sid {value|before:~}
+let pid {value|after:~}
+fetch {set.url|site}/v1/spaces/{sid}/properties/{pid}/tags?limit=1000
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+each data
+  match {name}
+  row {name}
+  note {color}
+  icon tag
+  copy {name}
+  label Copy Name
+  do edit-tag {sid}~{pid}~{id}
+  label Edit Tag
+  question name Name
+    when name
+      start {name}
+    end
+  question color Color
+    kind choice
+    use colors
+    when color
+      start {color}
+    end
+  ask delete-tag {sid}~{pid}~{id}
+  label Delete Tag
+end
+row Create Tag
+icon plus
+do new-tag {sid}~{pid}
+label Create Tag
+question name Name
+question color Color
+  kind choice
+  use colors
+
+[part colors]
+choice grey Grey
+choice yellow Yellow
+choice orange Orange
+choice red Red
+choice pink Pink
+choice purple Purple
+choice blue Blue
+choice ice Ice
+choice teal Teal
+choice lime Lime
+
+[spaces members]
+fetch {set.url|site}/v1/spaces/{value}/members?limit=1000
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+each data
+  match {name} {global_name}
+  row {name|or:Unnamed}
+  beside {global_name}
+  note {role} · {status|map:active=,*=*}
+  icon user
+  copy {global_name|or:{identity}}
+  label Copy Identity
+end
+nothing No member found
+
+[search view]
+let sid {value|before:~}
+let oid {value|after:~}
+fetch {set.url|site}/v1/spaces/{sid}/objects/{oid}?format=md
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+let oname {object.name|or:{object.snippet|line|or:Untitled}}
+let link anytype://object?spaceId={sid|encode|raw}&objectId={oid|encode|raw}
+page # {oname}
+page
+page **{object.type.name}**
+each object.properties
+  let shown {text|or:{date|date}}
+  set shown {shown|or:{select.name}}
+  set shown {shown|or:{url}}
+  set shown {shown|or:{email}}
+  set shown {shown|or:{phone}}
+  set shown {shown|or:{number}}
+  each multi_select
+    set shown {shown|then:{shown}, }{name}
+  end
+  when format = checkbox
+    set shown {checkbox|map:true=Yes,*=No}
+  end
+  when format = objects
+    set shown {objects|count|plural:object/objects}
+  end
+  when shown && key != last_modified_date && key != last_opened_date && key != creator && key != last_modified_by
+    page - {name}: {shown}
+  end
+end
+page
+page {object.markdown}
+open {link|raw}
+label Open in Anytype
+each object.properties
+  when key = source && url
+    open {url|raw}
+    label Open Bookmark in Browser
+  end
+end
+copy {link|raw}
+label Copy Link
+copy {object.markdown}
+label Copy Markdown
+do edit {sid}~{oid}
+label Edit Object
+question name Name
+  when object.name
+    start {object.name}
+  end
+question description Description
+  about Empty leaves it as it is
+each object.properties
+  when key = done
+    do done {sid}~{oid}~{checkbox|map:true=false,*=true}
+    label {checkbox|map:true=Mark Not Done,*=Mark Done}
+  end
+  when format = select || format = multi_select
+    go choose {sid}~{oid}~{id}~{key}~{format}
+    label Set {name}
+  end
+end
+go addto {sid}~{oid}
+label Add to List
+ask delete-object {sid}~{oid}
+label Delete Object
+
+# The tags of one property, to put on an object.
+
+[spaces view]
+let sid {value|before:~}
+let oid {value|after:~}
+fetch {set.url|site}/v1/spaces/{sid}/objects/{oid}?format=md
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+let oname {object.name|or:{object.snippet|line|or:Untitled}}
+let link anytype://object?spaceId={sid|encode|raw}&objectId={oid|encode|raw}
+page # {oname}
+page
+page **{object.type.name}**
+each object.properties
+  let shown {text|or:{date|date}}
+  set shown {shown|or:{select.name}}
+  set shown {shown|or:{url}}
+  set shown {shown|or:{email}}
+  set shown {shown|or:{phone}}
+  set shown {shown|or:{number}}
+  each multi_select
+    set shown {shown|then:{shown}, }{name}
+  end
+  when format = checkbox
+    set shown {checkbox|map:true=Yes,*=No}
+  end
+  when format = objects
+    set shown {objects|count|plural:object/objects}
+  end
+  when shown && key != last_modified_date && key != last_opened_date && key != creator && key != last_modified_by
+    page - {name}: {shown}
+  end
+end
+page
+page {object.markdown}
+open {link|raw}
+label Open in Anytype
+each object.properties
+  when key = source && url
+    open {url|raw}
+    label Open Bookmark in Browser
+  end
+end
+copy {link|raw}
+label Copy Link
+copy {object.markdown}
+label Copy Markdown
+do edit {sid}~{oid}
+label Edit Object
+question name Name
+  when object.name
+    start {object.name}
+  end
+question description Description
+  about Empty leaves it as it is
+each object.properties
+  when key = done
+    do done {sid}~{oid}~{checkbox|map:true=false,*=true}
+    label {checkbox|map:true=Mark Not Done,*=Mark Done}
+  end
+  when format = select || format = multi_select
+    go choose {sid}~{oid}~{id}~{key}~{format}
+    label Set {name}
+  end
+end
+go addto {sid}~{oid}
+label Add to List
+ask delete-object {sid}~{oid}
+label Delete Object
+
+# The tags of one property, to put on an object.
+
+[search choose]
+let sid {value|before:~}
+let rest {value|after:~}
+let oid {rest|before:~}
+let tail {rest|after:~}
+let pid {tail|before:~}
+let pkey {tail|after:~|before:~}
+let format {tail|last:~}
+fetch {set.url|site}/v1/spaces/{sid}/objects/{oid}
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+  as current
+also {set.url|site}/v1/spaces/{sid}/properties/{pid}/tags?limit=1000
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+let have
+each current.object.properties
+  when key = {pkey}
+    when select.id
+      set have {select.id},
+    end
+    each multi_select
+      set have {have}{id},
+    end
+  end
+end
+each data
+  match {name}
+  row {name}
+  note {color}
+  let tag {id},
+  when have has {tag}
+    icon check #30a46c
+    do settag {sid}~{oid}~{pkey}~{format}~{have|replace:{tag}=}
+    label Remove Tag
+  else
+    icon tag
+    when format = multi_select
+      do settag {sid}~{oid}~{pkey}~{format}~{have}{tag}
+    else
+      do settag {sid}~{oid}~{pkey}~{format}~{tag}
+    end
+    label Add Tag
+  end
+end
+row Create Tag
+icon plus
+do newtag {sid}~{pid}
+label Create Tag
+question name Name
+question color Color
+  kind choice
+  use colors
+
+[spaces choose]
+let sid {value|before:~}
+let rest {value|after:~}
+let oid {rest|before:~}
+let tail {rest|after:~}
+let pid {tail|before:~}
+let pkey {tail|after:~|before:~}
+let format {tail|last:~}
+fetch {set.url|site}/v1/spaces/{sid}/objects/{oid}
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+  as current
+also {set.url|site}/v1/spaces/{sid}/properties/{pid}/tags?limit=1000
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+let have
+each current.object.properties
+  when key = {pkey}
+    when select.id
+      set have {select.id},
+    end
+    each multi_select
+      set have {have}{id},
+    end
+  end
+end
+each data
+  match {name}
+  row {name}
+  note {color}
+  let tag {id},
+  when have has {tag}
+    icon check #30a46c
+    do settag {sid}~{oid}~{pkey}~{format}~{have|replace:{tag}=}
+    label Remove Tag
+  else
+    icon tag
+    when format = multi_select
+      do settag {sid}~{oid}~{pkey}~{format}~{have}{tag}
+    else
+      do settag {sid}~{oid}~{pkey}~{format}~{tag}
+    end
+    label Add Tag
+  end
+end
+row Create Tag
+icon plus
+do newtag {sid}~{pid}
+label Create Tag
+question name Name
+question color Color
+  kind choice
+  use colors
+
+[search list]
+let sid {value|before:~}
+let lid {value|after:~}
+fetch {set.url|site}/v1/spaces/{sid}/lists/{lid}/views?limit=100
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+each data
+  row {name}
+  note {layout|capital}
+  icon list
+  go listview {sid}~{lid}~{id}
+end
+nothing This list has no view
+
+[spaces list]
+let sid {value|before:~}
+let lid {value|after:~}
+fetch {set.url|site}/v1/spaces/{sid}/lists/{lid}/views?limit=100
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+each data
+  row {name}
+  note {layout|capital}
+  icon list
+  go listview {sid}~{lid}~{id}
+end
+nothing This list has no view
+
+[search listview]
+let sid {value|before:~}
+let lid {value|after:~|before:~}
+let vid {value|last:~}
+let limit {set.limit|or:50}
+let offset {more|or:0}
+fetch {set.url|site}/v1/spaces/{sid}/lists/{lid}/views/{vid}/objects?offset={offset}&limit={limit}
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+each data
+  match {name} {snippet}
+  use object-row
+  ask unlist {sid}~{lid}~{oid}
+  label Remove from List
+end
+use paging
+nothing Nothing in this list
+
+[spaces listview]
+let sid {value|before:~}
+let lid {value|after:~|before:~}
+let vid {value|last:~}
+let limit {set.limit|or:50}
+let offset {more|or:0}
+fetch {set.url|site}/v1/spaces/{sid}/lists/{lid}/views/{vid}/objects?offset={offset}&limit={limit}
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+each data
+  match {name} {snippet}
+  use object-row
+  ask unlist {sid}~{lid}~{oid}
+  label Remove from List
+end
+use paging
+nothing Nothing in this list
+
+[create]
+fetch {set.url|site}/v1/spaces?limit=100
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+each data
+  match {name}
+  row {name|or:Untitled}
+  icon box
+  go types {id}
+end
+
+[create types]
+let sid {value}
+fetch {set.url|site}/v1/spaces/{sid}/types?limit=1000
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+each data
+  match {name}
+  when archived != true && layout != set && layout != collection && key != chat && key != participant && key != file && key != image && key != audio && key != video && key != object_type && key != template
+    row {name}
+    note {plural_name}
+    icon box
+    go new {sid}~{id}~{key}
+  end
+end
+
+[create new]
+let sid {value|before:~}
+let tid {value|after:~|before:~}
+let tkey {value|last:~}
+fetch {set.url|site}/v1/spaces/{sid}/types/{tid}
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+  as typed_type
+also {set.url|site}/v1/spaces/{sid}/types/{tid}/templates?limit=100
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+  as templates
+also {set.url|site}/v1/spaces/{sid}/search?limit=100
+method POST
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+body {"query":"","types":["collection"]}
+  as lists
+row Create {typed_type.type.name}
+icon plus
+do make {sid}~{tid}~{tkey}
+label Create
+question name Name
+question icon Icon
+  about One emoji, or nothing
+when tkey = bookmark
+  question source URL
+end
+when tkey != bookmark && tkey != note
+  question description Description
+end
+question body Body
+  kind long
+  about Markdown
+question template Template
+  kind choice
+  choice none No Template
+  each templates.data
+    choice {id} {name|or:Untitled}
+  end
+question list Collection
+  kind choice
+  choice none No Collection
+  each lists.data
+    choice {id} {name|or:Untitled}
+  end
+each typed_type.type.properties
+  when key != description && key != source && key != type && key != added_date && key != created_date && key != creator && key != last_modified_date && key != last_modified_by && key != last_opened_date && key != links && key != backlinks
+    when format = text || format = number || format = url || format = email || format = phone
+      question p_{key} {name}
+    end
+    when format = date
+      question p_{key} {name}
+        about Such as 2027-01-31
+    end
+    when format = checkbox
+      question p_{key} {name}
+        kind choice
+        choice false No
+        choice true Yes
+    end
+  end
+end
+
+[do create make]
+let sid {value|before:~}
+let tid {value|after:~|before:~}
+let tkey {value|last:~}
+fetch {set.url|site}/v1/spaces/{sid}/types/{tid}
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+  as typed_type
+let props
+let sep
+when answer.description
+  set props {"key":"description","text":{answer.description|json}}
+  set sep ,
+end
+when answer.source
+  set props {props}{sep}{"key":"source","url":{answer.source|json}}
+  set sep ,
+end
+each typed_type.type.properties
+  let got {answer.p_{key}}
+  let one
+  when got && key != description && key != source
+    when format = text || format = url || format = email || format = phone
+      set one {"key":"{key}","{format}":{got|json}}
+    end
+    when format = number
+      set one {"key":"{key}","number":{=got * 1}}
+    end
+    when format = date
+      set one {"key":"{key}","date":"{got|unix|iso}"}
+    end
+    when format = checkbox && got = true
+      set one {"key":"{key}","checkbox":true}
+    end
+  end
+  when one
+    set props {props}{sep}{one}
+    set sep ,
+  end
+end
+let extra
+when answer.icon
+  set extra ,"icon":{"format":"emoji","emoji":{answer.icon|json}}
+end
+when answer.template != none
+  set extra {extra},"template_id":{answer.template|json}
+end
+fetch {set.url|site}/v1/spaces/{sid}/objects
+method POST
+header Content-Type: application/json
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+body {"name":{answer.name|json},"type_key":{tkey|json},"body":{answer.body|json},"properties":[{props|raw}]{extra|raw}}
+  as made
+let newid {made.object.id}
+when answer.list != none && newid
+  fetch {set.url|site}/v1/spaces/{sid}/lists/{answer.list}/objects
+  method POST
+  header Authorization: Bearer {secret:key}
+  header Anytype-Version: 2025-11-08
+  failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+  failed 403 {refusal|or:Anytype does not allow this}
+  failed * Anytype did not answer. Is it running? {refusal}
+  # What is searched for, in what order: the body of a search.
+  body {"objects":["{newid}"]}
+end
+when newid
+  say Created {answer.name|or:the object}
+  then open anytype://object?spaceId={sid|encode|raw}&objectId={newid|encode|raw}
+end
+
+[add]
+fetch {set.url|site}/v1/spaces?limit=100
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+each data
+  match {name}
+  row {name|or:Untitled}
+  icon box
+  go lists {id}
+end
+
+[add lists]
+let sid {value}
+fetch {set.url|site}/v1/spaces/{sid}/search?limit=100
+method POST
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+body {"query":{typed|json},"types":["collection"]}
+each data
+  row {name|or:Untitled}
+  icon list
+  go members {sid}~{id}
+end
+nothing No collection in this channel
+
+[add members]
+let sid {value|before:~}
+let lid {value|after:~}
+fetch {set.url|site}/v1/spaces/{sid}/search?limit=50
+method POST
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+body {"query":{typed|json},"types":[]}
+each data
+  match {name} {snippet}
+  row {name|or:Untitled}
+  beside {type.name}
+  icon file-text
+  do put {sid}~{lid}~{id}
+  label Add to List
+end
+nothing No object found
+
+[search addto]
+let sid {value|before:~}
+let oid {value|after:~}
+fetch {set.url|site}/v1/spaces/{sid}/search?limit=100
+method POST
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+body {"query":"","types":["collection"]}
+each data
+  row {name|or:Untitled}
+  icon list
+  do put {sid}~{id}~{oid}
+  label Add to This List
+end
+nothing No collection in this channel
+
+[spaces addto]
+let sid {value|before:~}
+let oid {value|after:~}
+fetch {set.url|site}/v1/spaces/{sid}/search?limit=100
+method POST
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+body {"query":"","types":["collection"]}
+each data
+  row {name|or:Untitled}
+  icon list
+  do put {sid}~{id}~{oid}
+  label Add to This List
+end
+nothing No collection in this channel
+
+[do add put]
+use put
+
+[do search put]
+use put
+
+[do spaces put]
+use put
+
+[part put]
+let sid {value|before:~}
+let lid {value|after:~|before:~}
+let oid {value|last:~}
+fetch {set.url|site}/v1/spaces/{sid}/lists/{lid}/objects
+method POST
+header Content-Type: application/json
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+body {"objects":["{oid}"]}
+say Added to the list
+
+[do search unlist]
+let sid {value|before:~}
+let lid {value|after:~|before:~}
+let oid {value|last:~}
+fetch {set.url|site}/v1/spaces/{sid}/lists/{lid}/objects/{oid}
+method DELETE
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+say Removed from the list
+
+[do spaces unlist]
+let sid {value|before:~}
+let lid {value|after:~|before:~}
+let oid {value|last:~}
+fetch {set.url|site}/v1/spaces/{sid}/lists/{lid}/objects/{oid}
+method DELETE
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+say Removed from the list
+
+[do search markdown]
+let sid {value|before:~}
+let oid {value|after:~}
+fetch {set.url|site}/v1/spaces/{sid}/objects/{oid}?format=md
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+when object.markdown
+  copy {object.markdown}
+  say Copied
+else
+  say This object has no text
+end
+
+[do spaces markdown]
+let sid {value|before:~}
+let oid {value|after:~}
+fetch {set.url|site}/v1/spaces/{sid}/objects/{oid}?format=md
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+when object.markdown
+  copy {object.markdown}
+  say Copied
+else
+  say This object has no text
+end
+
+[do search pin]
+let line {value|replace:~=\t}
+keep pins {line|raw}
+say Pinned
+
+[do spaces pin]
+let line {value|replace:~=\t}
+keep pins {line|raw}
+say Pinned
+
+[do search unpin]
+forget pins {value|before:~}\t{value|after:~}
+say Unpinned
+
+[do spaces unpin]
+forget pins {value|before:~}\t{value|after:~}
+say Unpinned
+
+[do search delete-object]
+let sid {value|before:~}
+let oid {value|after:~}
+fetch {set.url|site}/v1/spaces/{sid}/objects/{oid}
+method DELETE
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+say Deleted
+
+[do spaces delete-object]
+let sid {value|before:~}
+let oid {value|after:~}
+fetch {set.url|site}/v1/spaces/{sid}/objects/{oid}
+method DELETE
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+say Deleted
+
+[do search edit]
+let sid {value|before:~}
+let oid {value|after:~}
+let extra
+when answer.description
+  set extra ,"properties":[{"key":"description","text":{answer.description|json}}]
+end
+fetch {set.url|site}/v1/spaces/{sid}/objects/{oid}
+method PATCH
+header Content-Type: application/json
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+body {"name":{answer.name|json}{extra|raw}}
+say Saved
+
+[do spaces edit]
+let sid {value|before:~}
+let oid {value|after:~}
+let extra
+when answer.description
+  set extra ,"properties":[{"key":"description","text":{answer.description|json}}]
+end
+fetch {set.url|site}/v1/spaces/{sid}/objects/{oid}
+method PATCH
+header Content-Type: application/json
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+body {"name":{answer.name|json}{extra|raw}}
+say Saved
+
+[do search done]
+let sid {value|before:~}
+let oid {value|after:~|before:~}
+fetch {set.url|site}/v1/spaces/{sid}/objects/{oid}
+method PATCH
+header Content-Type: application/json
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+body {"properties":[{"key":"done","checkbox":{value|last:~}}]}
+say Saved
+
+[do spaces done]
+let sid {value|before:~}
+let oid {value|after:~|before:~}
+fetch {set.url|site}/v1/spaces/{sid}/objects/{oid}
+method PATCH
+header Content-Type: application/json
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+body {"properties":[{"key":"done","checkbox":{value|last:~}}]}
+say Saved
+
+[do search settag]
+let sid {value|before:~}
+let rest {value|after:~}
+let oid {rest|before:~}
+let tail {rest|after:~}
+let pkey {tail|before:~}
+let format {tail|after:~|before:~}
+let ids {tail|last:~}
+let val null
+when format = multi_select
+  set val []
+end
+when ids has ,
+  let list ^{ids}^
+  set val "{ids|before:,}"
+  when format = multi_select
+    set list {list|replace:,^=|replace:^=}
+    set val ["{list|replace:,=","}"]
+  end
+end
+fetch {set.url|site}/v1/spaces/{sid}/objects/{oid}
+method PATCH
+header Content-Type: application/json
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+body {"properties":[{"key":"{pkey}","{format}":{val|raw}}]}
+say Saved
+
+[do search newtag]
+fetch {set.url|site}/v1/spaces/{value|before:~}/properties/{value|after:~}/tags
+method POST
+header Content-Type: application/json
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+body {"name":{answer.name|json},"color":{answer.color|json}}
+say Created {answer.name}
+
+[do spaces settag]
+let sid {value|before:~}
+let rest {value|after:~}
+let oid {rest|before:~}
+let tail {rest|after:~}
+let pkey {tail|before:~}
+let format {tail|after:~|before:~}
+let ids {tail|last:~}
+let val null
+when format = multi_select
+  set val []
+end
+when ids has ,
+  let list ^{ids}^
+  set val "{ids|before:,}"
+  when format = multi_select
+    set list {list|replace:,^=|replace:^=}
+    set val ["{list|replace:,=","}"]
+  end
+end
+fetch {set.url|site}/v1/spaces/{sid}/objects/{oid}
+method PATCH
+header Content-Type: application/json
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+body {"properties":[{"key":"{pkey}","{format}":{val|raw}}]}
+say Saved
+
+[do spaces newtag]
+fetch {set.url|site}/v1/spaces/{value|before:~}/properties/{value|after:~}/tags
+method POST
+header Content-Type: application/json
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+body {"name":{answer.name|json},"color":{answer.color|json}}
+say Created {answer.name}
+
+[do spaces edit-space]
+fetch {set.url|site}/v1/spaces/{value}
+method PATCH
+header Content-Type: application/json
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+body {"name":{answer.name|json},"description":{answer.description|json}}
+say Saved
+
+[do spaces new-space]
+fetch {set.url|site}/v1/spaces
+method POST
+header Content-Type: application/json
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+body {"name":{answer.name|json},"description":{answer.description|json}}
+say Created {answer.name}
+
+[do spaces edit-type]
+let sid {value|before:~}
+fetch {set.url|site}/v1/spaces/{sid}/types/{value|after:~}
+method PATCH
+header Content-Type: application/json
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+body {"name":{answer.name|json},"plural_name":{answer.plural|json}}
+say Saved
+
+[do spaces delete-type]
+fetch {set.url|site}/v1/spaces/{value|before:~}/types/{value|after:~}
+method DELETE
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+say Deleted
+
+[do spaces new-property]
+fetch {set.url|site}/v1/spaces/{value}/properties
+method POST
+header Content-Type: application/json
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+body {"name":{answer.name|json},"format":{answer.format|json}}
+say Created {answer.name}
+
+[do spaces edit-property]
+fetch {set.url|site}/v1/spaces/{value|before:~}/properties/{value|after:~}
+method PATCH
+header Content-Type: application/json
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+body {"name":{answer.name|json}}
+say Saved
+
+[do spaces delete-property]
+fetch {set.url|site}/v1/spaces/{value|before:~}/properties/{value|after:~}
+method DELETE
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+say Deleted
+
+[do spaces new-tag]
+fetch {set.url|site}/v1/spaces/{value|before:~}/properties/{value|after:~}/tags
+method POST
+header Content-Type: application/json
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+body {"name":{answer.name|json},"color":{answer.color|json}}
+say Created {answer.name}
+
+[do spaces edit-tag]
+let sid {value|before:~}
+let pid {value|after:~|before:~}
+fetch {set.url|site}/v1/spaces/{sid}/properties/{pid}/tags/{value|last:~}
+method PATCH
+header Content-Type: application/json
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+body {"name":{answer.name|json},"color":{answer.color|json}}
+say Saved
+
+[do spaces delete-tag]
+let sid {value|before:~}
+let pid {value|after:~|before:~}
+fetch {set.url|site}/v1/spaces/{sid}/properties/{pid}/tags/{value|last:~}
+method DELETE
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+say Deleted
+
+[newtype]
+fetch {set.url|site}/v1/spaces?limit=100
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+each data
+  match {name}
+  row Create a Type in {name|or:Untitled}
+  icon box
+  do make {id}
+  label Create Type
+  question name Name
+  question plural Plural Name
+  question iconname Icon
+    about The name of an icon in Anytype, such as document, airplane or book
+    start document
+  question color Icon Color
+    kind choice
+    use colors
+  question layout Layout
+    kind choice
+    choice basic Basic
+    choice profile Profile
+    choice action Action
+    choice note Note
+end
+
+[do newtype make]
+fetch {set.url|site}/v1/spaces/{value}/types
+method POST
+header Content-Type: application/json
+header Authorization: Bearer {secret:key}
+header Anytype-Version: 2025-11-08
+failed 401 The API key was refused. Make a new one in Anytype's settings and put it here
+failed 403 {refusal|or:Anytype does not allow this}
+failed * Anytype did not answer. Is it running? {refusal}
+# What is searched for, in what order: the body of a search.
+body {"name":{answer.name|json},"plural_name":{answer.plural|json},"icon":{"format":"icon","name":{answer.iconname|or:document|json},"color":{answer.color|json}},"layout":{answer.layout|json},"properties":[]}
+say Created {answer.name}
+

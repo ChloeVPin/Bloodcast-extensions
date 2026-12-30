@@ -1,0 +1,873 @@
+[part active]
+let active
+let lists
+kept lists
+each lines
+  set lists {lists}<{1|lower}>
+  when !active
+    set active {1}
+  end
+end
+
+[part watched]
+let arr
+kept feeds
+each lines
+  reverse
+  when 2 = {list}
+    set arr {arr}{arr|then:,}{"id":{3},"s":{4|json}}
+  end
+end
+when !lists && list = Majors
+  set arr {"id":1,"s":"Crypto.BTC/USD"},{"id":2,"s":"Crypto.ETH/USD"}
+end
+
+[part quotes]
+let ids
+let q
+each feeds
+  set ids {ids}{ids|then:,}{id}
+  set q {q}&ids={id}
+end
+let start {=now - 60}000000
+let end_ {now}000000
+when ids
+  fetch https://pyth-lazer-0.dourolabs.app/v1/latest_price
+  method POST
+  header Content-Type: application/json
+  body {"channel":"fixed_rate@1000ms","formats":[],"ignoreInvalidFeeds":true,"parsed":true,"priceFeedIds":[{ids|raw}],"properties":["price","exponent","feedUpdateTimestamp","marketSession"]}
+  header Authorization: Bearer {secret:key}
+  failed 401 Pyth refused the key. Check your Pyth Pro API key in the settings
+  failed 403 Pyth Prices needs a Premium, Elite, Starter or Pro plan, or this key has no access to these feeds
+  failed 429 Request limit reached. Try again in a minute
+  failed * Could not load from Pyth. Check your connection and try again. {refusal}
+  as latest
+  also https://pyth.dourolabs.app/v1/fixed_rate@1000ms/price/range?start_timestamp={start}&end_timestamp={end_}&limit=1000{q|raw}
+  header Authorization: Bearer {secret:key}
+  failed 401 Pyth refused the key. Check your Pyth Pro API key in the settings
+  failed 403 Pyth Prices needs a Premium, Elite, Starter or Pro plan, or this key has no access to these feeds
+  failed 429 Request limit reached. Try again in a minute
+  failed * Could not load from Pyth. Check your connection and try again. {refusal}
+  as hist
+  each feeds
+    let id_ {id}
+    let price_
+    let time_
+    let base
+    let chg
+    each latest.parsed.priceFeeds
+      when priceFeedId = {id_}
+        set price_ {=price * 10 ^ exponent}
+        when =abs(price_) >= 1
+          set price_ {price_|fixed:2}
+        end
+        when feedUpdateTimestamp
+          set time_ {=floor(feedUpdateTimestamp / 1000000)}
+        end
+      end
+    end
+    when price_
+      each hist.data
+        sort publish_time
+        when price_feed_id = {id_} && !base
+          set base {=price * 10 ^ exponent}
+        end
+      end
+    end
+    when base && price_
+      set chg {=round((price_ - base) / base * 100, 3)}
+    end
+    let shown
+    when chg && =chg > 0
+      set shown +{chg}%
+    end
+    when chg && =chg <= 0
+      set shown {chg}%
+    end
+    let sym {s|replace:~=-}
+    let name_ {sym|after:.}
+    row {name_|or:s}
+    beside {price_|or:—}
+    note {shown}{shown|then: in 1 min} · {time_|clock}
+    when !price_
+      note No price for this key
+    end
+    icon bar-chart
+    when chg && =chg > 0
+      icon dot #30a46c
+    end
+    when chg && =chg < 0
+      icon dot #e5484d
+    end
+    go feed {id}~{sym}
+    label Show Details
+    open https://app.pyth.com/explore/{s|encode|raw}
+    label Open in Pyth Terminal
+    copy {price_}
+    label Copy Price
+    when mode = list
+      do remove {id}~{list}
+      label Remove from {list}
+    end
+    when mode = search
+      do add {id}~{sym}
+      label Add to {active}
+      do add {id}~{sym}
+      label Add to Another List
+      question list List Name
+      about An existing watchlist, or the name of a new one
+      start {active}
+    end
+  end
+end
+
+[prices]
+use active
+when typed
+  let mode search
+  when !active
+    set active Majors
+  end
+  fetch https://pyth.dourolabs.app/v1/symbols?entitled_only=true&query={typed}
+  header Authorization: Bearer {secret:key}
+  failed 401 Pyth refused the key. Check your Pyth Pro API key in the settings
+  failed 403 Pyth Prices needs a Premium, Elite, Starter or Pro plan, or this key has no access to these feeds
+  failed 429 Request limit reached. Try again in a minute
+  failed * Could not load from Pyth. Check your connection and try again. {refusal}
+  as found
+  read all {found|json|or:[]}
+  let needle {typed|trim|lower}
+  let picked
+  let n 0
+  each all
+    let base_ {symbol|lower|after:.|before:/}
+    let low {symbol|lower}
+    when asset_type != funding-rate && low has {needle} && base_ = {needle} && n < 12
+      set picked {picked}{picked|then:,}{"id":{pyth_lazer_id},"s":{symbol|json}}
+      set n {=n + 1}
+    end
+  end
+  each all
+    let base_ {symbol|lower|after:.|before:/}
+    let low {symbol|lower}
+    when asset_type != funding-rate && low has {needle} && base_ != {needle} && n < 12
+      set picked {picked}{picked|then:,}{"id":{pyth_lazer_id},"s":{symbol|json}}
+      set n {=n + 1}
+    end
+  end
+  read feeds [{picked}]
+  when picked
+    section Search Results
+  use quotes
+  end
+  nothing No matching feeds. Try another symbol
+else
+  let mode list
+  let list {active|or:Majors}
+  use watched
+  read feeds [{arr}]
+  section {list}
+  use quotes
+  nothing This watchlist is empty. Type a symbol to add one
+  section Commands
+  row Manage Watchlists
+  icon list
+  go lists -
+  row Open Pyth Plans
+  note Prices need a paid plan
+  icon external-link
+  open https://app.pyth.com/products
+end
+
+[prices feed]
+let id_ {value|before:~}
+let sym {value|after:~}
+let start {=now - 60}000000
+let end_ {now}000000
+let d1 {=now - 86400}
+let d7 {=now - 604800}
+let d30 {=now - 2592000}
+fetch https://pyth-lazer-0.dourolabs.app/v1/latest_price
+method POST
+header Content-Type: application/json
+body {"channel":"fixed_rate@1000ms","formats":[],"ignoreInvalidFeeds":true,"parsed":true,"priceFeedIds":[{id_}],"properties":["price","exponent","feedUpdateTimestamp","marketSession"]}
+header Authorization: Bearer {secret:key}
+failed 401 Pyth refused the key. Check your Pyth Pro API key in the settings
+failed 403 Pyth Prices needs a Premium, Elite, Starter or Pro plan, or this key has no access to these feeds
+failed 429 Request limit reached. Try again in a minute
+failed * Could not load from Pyth. Check your connection and try again. {refusal}
+as latest
+also https://pyth.dourolabs.app/v1/fixed_rate@1000ms/price/range?ids={id_}&start_timestamp={start}&end_timestamp={end_}&limit=1000
+header Authorization: Bearer {secret:key}
+failed 401 Pyth refused the key. Check your Pyth Pro API key in the settings
+failed 403 Pyth Prices needs a Premium, Elite, Starter or Pro plan, or this key has no access to these feeds
+failed 429 Request limit reached. Try again in a minute
+failed * Could not load from Pyth. Check your connection and try again. {refusal}
+as hist
+also https://pyth.dourolabs.app/v1/fixed_rate@1000ms/history?symbol={sym}&from={d1}&to={now}&resolution=5&split_adjusted=true
+header Authorization: Bearer {secret:key}
+failed 401 Pyth refused the key. Check your Pyth Pro API key in the settings
+failed 403 Pyth Prices needs a Premium, Elite, Starter or Pro plan, or this key has no access to these feeds
+failed 429 Request limit reached. Try again in a minute
+failed * Could not load from Pyth. Check your connection and try again. {refusal}
+as day
+also https://pyth.dourolabs.app/v1/fixed_rate@1000ms/history?symbol={sym}&from={d7}&to={now}&resolution=60&split_adjusted=true
+header Authorization: Bearer {secret:key}
+failed 401 Pyth refused the key. Check your Pyth Pro API key in the settings
+failed 403 Pyth Prices needs a Premium, Elite, Starter or Pro plan, or this key has no access to these feeds
+failed 429 Request limit reached. Try again in a minute
+failed * Could not load from Pyth. Check your connection and try again. {refusal}
+as week
+also https://pyth.dourolabs.app/v1/fixed_rate@1000ms/history?symbol={sym}&from={d30}&to={now}&resolution=60&split_adjusted=true
+header Authorization: Bearer {secret:key}
+failed 401 Pyth refused the key. Check your Pyth Pro API key in the settings
+failed 403 Pyth Prices needs a Premium, Elite, Starter or Pro plan, or this key has no access to these feeds
+failed 429 Request limit reached. Try again in a minute
+failed * Could not load from Pyth. Check your connection and try again. {refusal}
+as month
+let price_
+let time_
+let exp
+each latest.parsed.priceFeeds
+  when priceFeedId = {id_}
+    set price_ {=price * 10 ^ exponent}
+    when feedUpdateTimestamp
+      set time_ {=floor(feedUpdateTimestamp / 1000000)}
+    end
+  end
+end
+let base
+let hi
+let lo
+each hist.data
+  sort publish_time
+  when price_feed_id = {id_}
+    let v {=price * 10 ^ exponent}
+    when !base
+      set base {v}
+      set hi {v}
+      set lo {v}
+    end
+    set hi {=max(hi, v)}
+    set lo {=min(lo, v)}
+  end
+end
+let day_hi {hi|or:0}
+let day_lo {lo}
+each day.h
+  set day_hi {=max(day_hi, {.})}
+end
+each day.l
+  when !day_lo
+    set day_lo {.}
+  end
+  set day_lo {=min(day_lo, {.})}
+end
+let day_text Unavailable
+when day_lo
+  set day_text {day_hi} / {day_lo}
+end
+let week_hi {hi|or:0}
+let week_lo {lo}
+each week.h
+  set week_hi {=max(week_hi, {.})}
+end
+each week.l
+  when !week_lo
+    set week_lo {.}
+  end
+  set week_lo {=min(week_lo, {.})}
+end
+let week_text Unavailable
+when week_lo
+  set week_text {week_hi} / {week_lo}
+end
+let month_hi {hi|or:0}
+let month_lo {lo}
+each month.h
+  set month_hi {=max(month_hi, {.})}
+end
+each month.l
+  when !month_lo
+    set month_lo {.}
+  end
+  set month_lo {=min(month_lo, {.})}
+end
+let month_text Unavailable
+when month_lo
+  set month_text {month_hi} / {month_lo}
+end
+let chg —
+when base && price_
+  set chg {=round((price_ - base) / base * 100, 3)}%
+end
+let range —
+when hi
+  set range {hi} / {lo}
+end
+page # {sym|after:.}\n\n**{price_|or:No price for this key}**\n\n- Symbol: {sym}\n- Updated: {time_|date} {time_|clock}\n- Change · 1m: {chg}\n- 1m · High / Low: {range}\n- 1d · High / Low: {day_text}\n- 7d · High / Low: {week_text}\n- 1M · High / Low: {month_text}\n- Channel: fixed_rate@1000ms, asked when opened\n- Feed ID: {id_}
+copy {price_}
+label Copy Price
+open https://app.pyth.com/explore/{sym|encode|raw}
+label Open in Pyth Terminal
+do add {id_}~{sym}
+label Add to Watchlist
+question list List Name
+about An existing watchlist, or the name of a new one
+start Majors
+
+[lists feed]
+let id_ {value|before:~}
+let sym {value|after:~}
+let start {=now - 60}000000
+let end_ {now}000000
+let d1 {=now - 86400}
+let d7 {=now - 604800}
+let d30 {=now - 2592000}
+fetch https://pyth-lazer-0.dourolabs.app/v1/latest_price
+method POST
+header Content-Type: application/json
+body {"channel":"fixed_rate@1000ms","formats":[],"ignoreInvalidFeeds":true,"parsed":true,"priceFeedIds":[{id_}],"properties":["price","exponent","feedUpdateTimestamp","marketSession"]}
+header Authorization: Bearer {secret:key}
+failed 401 Pyth refused the key. Check your Pyth Pro API key in the settings
+failed 403 Pyth Prices needs a Premium, Elite, Starter or Pro plan, or this key has no access to these feeds
+failed 429 Request limit reached. Try again in a minute
+failed * Could not load from Pyth. Check your connection and try again. {refusal}
+as latest
+also https://pyth.dourolabs.app/v1/fixed_rate@1000ms/price/range?ids={id_}&start_timestamp={start}&end_timestamp={end_}&limit=1000
+header Authorization: Bearer {secret:key}
+failed 401 Pyth refused the key. Check your Pyth Pro API key in the settings
+failed 403 Pyth Prices needs a Premium, Elite, Starter or Pro plan, or this key has no access to these feeds
+failed 429 Request limit reached. Try again in a minute
+failed * Could not load from Pyth. Check your connection and try again. {refusal}
+as hist
+also https://pyth.dourolabs.app/v1/fixed_rate@1000ms/history?symbol={sym}&from={d1}&to={now}&resolution=5&split_adjusted=true
+header Authorization: Bearer {secret:key}
+failed 401 Pyth refused the key. Check your Pyth Pro API key in the settings
+failed 403 Pyth Prices needs a Premium, Elite, Starter or Pro plan, or this key has no access to these feeds
+failed 429 Request limit reached. Try again in a minute
+failed * Could not load from Pyth. Check your connection and try again. {refusal}
+as day
+also https://pyth.dourolabs.app/v1/fixed_rate@1000ms/history?symbol={sym}&from={d7}&to={now}&resolution=60&split_adjusted=true
+header Authorization: Bearer {secret:key}
+failed 401 Pyth refused the key. Check your Pyth Pro API key in the settings
+failed 403 Pyth Prices needs a Premium, Elite, Starter or Pro plan, or this key has no access to these feeds
+failed 429 Request limit reached. Try again in a minute
+failed * Could not load from Pyth. Check your connection and try again. {refusal}
+as week
+also https://pyth.dourolabs.app/v1/fixed_rate@1000ms/history?symbol={sym}&from={d30}&to={now}&resolution=60&split_adjusted=true
+header Authorization: Bearer {secret:key}
+failed 401 Pyth refused the key. Check your Pyth Pro API key in the settings
+failed 403 Pyth Prices needs a Premium, Elite, Starter or Pro plan, or this key has no access to these feeds
+failed 429 Request limit reached. Try again in a minute
+failed * Could not load from Pyth. Check your connection and try again. {refusal}
+as month
+let price_
+let time_
+let exp
+each latest.parsed.priceFeeds
+  when priceFeedId = {id_}
+    set price_ {=price * 10 ^ exponent}
+    when feedUpdateTimestamp
+      set time_ {=floor(feedUpdateTimestamp / 1000000)}
+    end
+  end
+end
+let base
+let hi
+let lo
+each hist.data
+  sort publish_time
+  when price_feed_id = {id_}
+    let v {=price * 10 ^ exponent}
+    when !base
+      set base {v}
+      set hi {v}
+      set lo {v}
+    end
+    set hi {=max(hi, v)}
+    set lo {=min(lo, v)}
+  end
+end
+let day_hi {hi|or:0}
+let day_lo {lo}
+each day.h
+  set day_hi {=max(day_hi, {.})}
+end
+each day.l
+  when !day_lo
+    set day_lo {.}
+  end
+  set day_lo {=min(day_lo, {.})}
+end
+let day_text Unavailable
+when day_lo
+  set day_text {day_hi} / {day_lo}
+end
+let week_hi {hi|or:0}
+let week_lo {lo}
+each week.h
+  set week_hi {=max(week_hi, {.})}
+end
+each week.l
+  when !week_lo
+    set week_lo {.}
+  end
+  set week_lo {=min(week_lo, {.})}
+end
+let week_text Unavailable
+when week_lo
+  set week_text {week_hi} / {week_lo}
+end
+let month_hi {hi|or:0}
+let month_lo {lo}
+each month.h
+  set month_hi {=max(month_hi, {.})}
+end
+each month.l
+  when !month_lo
+    set month_lo {.}
+  end
+  set month_lo {=min(month_lo, {.})}
+end
+let month_text Unavailable
+when month_lo
+  set month_text {month_hi} / {month_lo}
+end
+let chg —
+when base && price_
+  set chg {=round((price_ - base) / base * 100, 3)}%
+end
+let range —
+when hi
+  set range {hi} / {lo}
+end
+page # {sym|after:.}\n\n**{price_|or:No price for this key}**\n\n- Symbol: {sym}\n- Updated: {time_|date} {time_|clock}\n- Change · 1m: {chg}\n- 1m · High / Low: {range}\n- 1d · High / Low: {day_text}\n- 7d · High / Low: {week_text}\n- 1M · High / Low: {month_text}\n- Channel: fixed_rate@1000ms, asked when opened\n- Feed ID: {id_}
+copy {price_}
+label Copy Price
+open https://app.pyth.com/explore/{sym|encode|raw}
+label Open in Pyth Terminal
+do add {id_}~{sym}
+label Add to Watchlist
+question list List Name
+about An existing watchlist, or the name of a new one
+start Majors
+
+[lists]
+use active
+when !active
+  row Majors
+  beside In View
+  note Crypto.BTC/USD · Crypto.ETH/USD
+  icon check
+  go list Majors
+  label Edit Watchlist
+end
+let names
+kept lists
+each lines
+  set names {names}{names|then:,}{1|json}
+end
+read all [{names}]
+each all
+  let name_ {.}
+  let syms
+  let c 0
+  kept feeds
+  each lines
+    reverse
+    when 2 = {name_}
+      set syms {syms}{syms|then: · }{4}
+      set c {=c + 1}
+    end
+  end
+  row {name_}
+  note {syms}
+  go list {name_}
+  label Edit Watchlist
+  when name_ = {active}
+    beside In View · {c|plural:feed/feeds}
+    icon check
+  else
+    beside {c|plural:feed/feeds}
+    icon list
+    do show {name_}
+    label Show in View
+  end
+  do rename {name_}
+  label Rename Watchlist
+  question name New Name
+  start {name_}
+  when lists has ><
+    ask delete {name_}
+    label Delete Watchlist
+  end
+end
+row New Watchlist
+icon plus
+do new -
+label New Watchlist
+question name Name
+about Such as Currencies. Add feeds by typing a symbol in Pyth Prices
+
+[prices lists]
+use active
+when !active
+  row Majors
+  beside In View
+  note Crypto.BTC/USD · Crypto.ETH/USD
+  icon check
+  go list Majors
+  label Edit Watchlist
+end
+let names
+kept lists
+each lines
+  set names {names}{names|then:,}{1|json}
+end
+read all [{names}]
+each all
+  let name_ {.}
+  let syms
+  let c 0
+  kept feeds
+  each lines
+    reverse
+    when 2 = {name_}
+      set syms {syms}{syms|then: · }{4}
+      set c {=c + 1}
+    end
+  end
+  row {name_}
+  note {syms}
+  go list {name_}
+  label Edit Watchlist
+  when name_ = {active}
+    beside In View · {c|plural:feed/feeds}
+    icon check
+  else
+    beside {c|plural:feed/feeds}
+    icon list
+    do show {name_}
+    label Show in View
+  end
+  do rename {name_}
+  label Rename Watchlist
+  question name New Name
+  start {name_}
+  when lists has ><
+    ask delete {name_}
+    label Delete Watchlist
+  end
+end
+row New Watchlist
+icon plus
+do new -
+label New Watchlist
+question name Name
+about Such as Currencies. Add feeds by typing a symbol in Pyth Prices
+
+[lists list]
+use active
+when !active
+  set active Majors
+end
+let list {value}
+use watched
+read feeds [{arr}]
+section {list}
+each feeds
+  row {s|after:.}
+  note {s}
+  icon bar-chart
+  go feed {id}~{s}
+  label Show Details
+  do remove {id}~{list}
+  label Remove from {list}
+  open https://app.pyth.com/explore/{s|encode|raw}
+  label Open in Pyth Terminal
+end
+nothing No feed yet. Type a symbol in Pyth Prices and use Add to Another List
+section Commands
+when list != {active}
+  row Show {list} in View
+  icon check
+  do show {list}
+end
+
+[prices list]
+use active
+when !active
+  set active Majors
+end
+let list {value}
+use watched
+read feeds [{arr}]
+section {list}
+each feeds
+  row {s|after:.}
+  note {s}
+  icon bar-chart
+  go feed {id}~{s}
+  label Show Details
+  do remove {id}~{list}
+  label Remove from {list}
+  open https://app.pyth.com/explore/{s|encode|raw}
+  label Open in Pyth Terminal
+end
+nothing No feed yet. Type a symbol in Pyth Prices and use Add to Another List
+section Commands
+when list != {active}
+  row Show {list} in View
+  icon check
+  do show {list}
+end
+
+[part seed]
+use active
+when !active
+  set active Majors
+  set lists <majors>
+  keep feeds Majors#1\tMajors\t1\tCrypto.BTC/USD
+  keep feeds Majors#2\tMajors\t2\tCrypto.ETH/USD
+  keep lists Majors
+  let seeded 1
+end
+
+[do prices add]
+use seed
+let id_ {value|before:~}
+let sym {value|after:~}
+let list {answer.list|trim|or:{active}}
+let have
+let c 0
+let there
+kept lists
+each lines
+  when 1 = {list}
+    set there 1
+  end
+  let low {1|lower}
+  when low = {list|lower}
+    set list {1}
+    set there 1
+  end
+end
+when seeded && list = Majors
+  set there 1
+  set have <1><2>
+  set c 2
+end
+kept feeds
+each lines
+  when 2 = {list}
+    set have {have}<{3}>
+    set c {=c + 1}
+  end
+end
+when have has <{id_}>
+  say {sym} is already in {list}
+else
+  when c >= 12
+    say Choose up to 12 feeds in a list
+  else
+    keep feeds {list}#{id_}\t{list}\t{id_}\t{sym}
+    when !there
+      keep lists {list}
+    end
+    say Added {sym} to {list}
+  end
+end
+
+[do lists add]
+use seed
+let id_ {value|before:~}
+let sym {value|after:~}
+let list {answer.list|trim|or:{active}}
+let have
+let c 0
+let there
+kept lists
+each lines
+  when 1 = {list}
+    set there 1
+  end
+  let low {1|lower}
+  when low = {list|lower}
+    set list {1}
+    set there 1
+  end
+end
+when seeded && list = Majors
+  set there 1
+  set have <1><2>
+  set c 2
+end
+kept feeds
+each lines
+  when 2 = {list}
+    set have {have}<{3}>
+    set c {=c + 1}
+  end
+end
+when have has <{id_}>
+  say {sym} is already in {list}
+else
+  when c >= 12
+    say Choose up to 12 feeds in a list
+  else
+    keep feeds {list}#{id_}\t{list}\t{id_}\t{sym}
+    when !there
+      keep lists {list}
+    end
+    say Added {sym} to {list}
+  end
+end
+
+[do prices remove]
+use seed
+let id_ {value|before:~}
+let list {value|after:~}
+forget feeds {list}#{id_}
+say Removed from {list}
+
+[do lists remove]
+use seed
+let id_ {value|before:~}
+let list {value|after:~}
+forget feeds {list}#{id_}
+say Removed from {list}
+
+[do prices show]
+use seed
+keep lists {value}
+say Showing {value} in Pyth Prices
+
+[do lists show]
+use seed
+keep lists {value}
+say Showing {value} in Pyth Prices
+
+[do lists new]
+use seed
+let new {answer.name|trim}
+when !new
+  say Enter a watchlist name
+else
+  when lists has <{new|lower}>
+    say A watchlist with this name already exists
+  else
+    keep lists {new}
+    say Showing {new}. Add feeds by typing a symbol
+  end
+end
+
+[do prices new]
+use seed
+let new {answer.name|trim}
+when !new
+  say Enter a watchlist name
+else
+  when lists has <{new|lower}>
+    say A watchlist with this name already exists
+  else
+    keep lists {new}
+    say Showing {new}. Add feeds by typing a symbol
+  end
+end
+
+[do lists rename]
+use seed
+let new {answer.name|trim}
+let old {value}
+when !new
+  say Enter a watchlist name
+else
+  when lists has <{new|lower}> && new != {old}
+    say A watchlist with this name already exists
+  else
+    kept feeds
+    each lines
+      reverse
+      when 2 = {old}
+        keep feeds {new}#{3}\t{new}\t{3}\t{4}
+        forget feeds {1}
+      end
+    end
+    when seeded && old = Majors
+      keep feeds {new}#1\t{new}\t1\tCrypto.BTC/USD
+      keep feeds {new}#2\t{new}\t2\tCrypto.ETH/USD
+      forget feeds Majors#1
+      forget feeds Majors#2
+    end
+    kept lists
+    each lines
+      reverse
+      let one {1}
+      when one = {old}
+        forget lists {old}
+        set one {new}
+      end
+      keep lists {one}
+    end
+    say Renamed to {new}
+  end
+end
+
+[do prices rename]
+use seed
+let new {answer.name|trim}
+let old {value}
+when !new
+  say Enter a watchlist name
+else
+  when lists has <{new|lower}> && new != {old}
+    say A watchlist with this name already exists
+  else
+    kept feeds
+    each lines
+      reverse
+      when 2 = {old}
+        keep feeds {new}#{3}\t{new}\t{3}\t{4}
+        forget feeds {1}
+      end
+    end
+    when seeded && old = Majors
+      keep feeds {new}#1\t{new}\t1\tCrypto.BTC/USD
+      keep feeds {new}#2\t{new}\t2\tCrypto.ETH/USD
+      forget feeds Majors#1
+      forget feeds Majors#2
+    end
+    kept lists
+    each lines
+      reverse
+      let one {1}
+      when one = {old}
+        forget lists {old}
+        set one {new}
+      end
+      keep lists {one}
+    end
+    say Renamed to {new}
+  end
+end
+
+[do lists delete]
+kept feeds
+each lines
+  when 2 = {value}
+    forget feeds {1}
+  end
+end
+forget lists {value}
+say Deleted {value}
+
+[do prices delete]
+kept feeds
+each lines
+  when 2 = {value}
+    forget feeds {1}
+  end
+end
+forget lists {value}
+say Deleted {value}

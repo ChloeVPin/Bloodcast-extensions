@@ -1,0 +1,101 @@
+# Search, names and texts from Sefaria.
+
+[part text]
+fetch https://www.sefaria.org/api/v3/texts/{ref}?version=english&version=source&return_format=text_only
+  failed * go on
+  as t
+when t.ref
+  page # {t.ref}
+  page {t.heRef}
+  let english {none}
+  let hebrew {none}
+  each t.versions
+    let said {text}
+    when text.0
+      set said {text|list}
+    end
+    when .language = en && !english
+      set english {said}
+    end
+    when .language = he && !hebrew
+      set hebrew {said}
+    end
+  end
+  when english
+    page
+    page {english}
+  end
+  when hebrew
+    page
+    page {hebrew}
+  end
+  open https://www.sefaria.org/{t.ref|replace: =_|replace:?=%3F|raw}
+  label Open on Sefaria
+  when english
+    copy {english}
+    label Copy English
+  end
+  when hebrew
+    copy {hebrew}
+    label Copy Hebrew
+  end
+  copy {t.ref}
+  label Copy Reference
+else
+  nothing No such reference
+end
+
+[search]
+when typed
+  let kind {none}
+  let field {none}
+  when filter && filter != all
+    set kind "{filter}"
+    set field "path"
+  end
+  fetch https://www.sefaria.org/api/name/{typed}
+    failed * go on
+    as n
+  also https://www.sefaria.org/api/search-wrapper
+    method POST
+    header Content-Type: application/json
+    body {"query":"{typed}","type":"text","field":"naive_lemmatizer","size":40,"slop":10,"sort_type":"score","source_proj":true,"filters":[{kind|raw}],"filter_fields":[{field|raw}]}
+    as r
+  nothing Nothing found
+  when n.is_ref
+    section Reference
+    row {n.ref}
+    icon M3 8H13M9 4L13 8L9 12
+    go text {n.ref}
+    label Read
+    open https://www.sefaria.org/{n.ref|replace: =_|replace:?=%3F|raw}
+    label Open on Sefaria
+  end
+  section Texts
+  each r.hits.hits
+    once {_source.ref}
+    row {_source.ref}
+    beside {_source.exact|plain|line}
+    icon M4 2H10L13 5V14H4ZM10 2V5H13
+    go text {_source.ref}
+    label Read
+    open https://www.sefaria.org/{_source.ref|replace: =_|replace:?=%3F|raw}
+    label Open on Sefaria
+    copy {_source.ref}
+    label Copy Reference
+  end
+else
+  nothing Type words or a reference
+end
+
+[search text]
+let ref {value}
+use text
+
+[source]
+when typed
+  let ref {typed}
+  use text
+else
+  nothing Type a reference, such as Exodus 17:15
+end

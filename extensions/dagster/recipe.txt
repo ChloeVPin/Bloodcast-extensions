@@ -1,0 +1,66 @@
+[search]
+fetch {set.server|site}/graphql
+method POST
+header Content-Type: application/json
+header Dagster-Cloud-Api-Token: {secret:token}
+body {"query": "query { runsOrError(limit: 50) { ... on Runs { results { id status jobName startTime endTime } } } }"}
+let want {filter|or:all}
+each data.runsOrError.results
+  match {jobName} {status}
+  let show yes
+  when want != all
+    set show 
+    when status = {want}
+      set show yes
+    end
+  end
+  when show
+  row {jobName}
+  beside {status|lower}
+  note {startTime|ago}
+  icon {status|map:SUCCESS=dot #30a46c,FAILURE=dot #e5484d,STARTED=dot #3b82f6,QUEUED=dot #f5a524,*=dot #8b8d98}
+  open {set.server|site}/runs/{id}
+  label Open
+  copy {id}
+  label Copy Run ID
+  end
+end
+nothing No run like that
+
+[jobs]
+fetch {set.server|site}/graphql
+method POST
+header Content-Type: application/json
+header Dagster-Cloud-Api-Token: {secret:token}
+body {"query": "query {{ repositoriesOrError {{ ... on RepositoryConnection {{ nodes {{ name location {{ name }} jobs {{ name }} }} }} }} }}"}
+each data.repositoriesOrError.nodes
+  let place {location.name}
+  each jobs
+    section {place}
+    row {name}
+    open {set.server|site}/locations/{place}/jobs/{name}
+    label Open
+    copy {name}
+    label Copy Name
+  end
+end
+nothing There is no job
+
+[assets]
+fetch {set.server|site}/graphql
+method POST
+header Content-Type: application/json
+header Dagster-Cloud-Api-Token: {secret:token}
+body {"query": "query {{ assetNodes {{ assetKey {{ path }} groupName description repository {{ location {{ name }} }} }} }}"}
+each data.assetNodes
+  match {assetKey.path|list} {groupName} {repository.location.name}
+  row {assetKey.path|list}
+  beside {groupName}
+  note {repository.location.name}
+  words {description|line}
+  open {set.server|site}/assets/{assetKey.path|list|replace:, =/}
+  label Open
+  copy {assetKey.path|list|replace:, =/}
+  label Copy Key
+end
+nothing There is no asset

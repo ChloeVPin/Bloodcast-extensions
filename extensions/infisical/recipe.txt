@@ -1,0 +1,275 @@
+[projects]
+fetch {set.site|or:app.infisical.com|site}/api/v1/auth/universal-auth/login
+  method POST
+  header Content-Type: application/json
+  body {"clientId":"{set.client}","clientSecret":"{secret:secret}"}
+  as auth
+  failed 401 Infisical does not take this client ID and secret
+  failed 400 Infisical does not take this client ID and secret
+fetch {set.site|or:app.infisical.com|site}/api/v2/organizations/{set.org}/workspaces
+  header Authorization: Bearer {auth.accessToken}
+  failed 403 This machine identity may not read that
+  failed 404 That is gone
+each workspaces
+  match {name} {slug}
+  row {name}
+  beside {slug}
+  note {environments|list:name}
+  icon folder
+  go envs {id}
+  label Show Secrets
+  go details {slug}
+  label Details
+  copy {slug}
+  label Copy Project Slug
+  copy {id}
+  label Copy Project ID
+  open {set.site|or:app.infisical.com|site}/projects/secret-management/{id}/overview
+  label Open in Infisical
+end
+nothing No projects yet
+
+[projects envs]
+let pid {value}
+fetch {set.site|or:app.infisical.com|site}/api/v1/auth/universal-auth/login
+  method POST
+  header Content-Type: application/json
+  body {"clientId":"{set.client}","clientSecret":"{secret:secret}"}
+  as auth
+  failed 401 Infisical does not take this client ID and secret
+  failed 400 Infisical does not take this client ID and secret
+fetch {set.site|or:app.infisical.com|site}/api/v2/organizations/{set.org}/workspaces
+  header Authorization: Bearer {auth.accessToken}
+  failed 403 This machine identity may not read that
+  failed 404 That is gone
+each workspaces
+  when id = {pid}
+    section {name}
+    each environments
+      row {name}
+      beside {slug}
+      icon key
+      go secrets {pid} {slug} /
+      label Show Secrets
+    end
+  end
+end
+nothing No environments
+
+[projects details]
+fetch {set.site|or:app.infisical.com|site}/api/v1/auth/universal-auth/login
+  method POST
+  header Content-Type: application/json
+  body {"clientId":"{set.client}","clientSecret":"{secret:secret}"}
+  as auth
+  failed 401 Infisical does not take this client ID and secret
+  failed 400 Infisical does not take this client ID and secret
+fetch {set.site|or:app.infisical.com|site}/api/v2/workspace/{value}
+  header Authorization: Bearer {auth.accessToken}
+  failed 403 This machine identity may not read that
+  failed 404 That is gone
+page # {name}
+page - Environments: {environments|list:name}
+page - Secret sharing: {secretSharing|map:true=Allowed,false=Off}
+page - Secret snapshots (legacy): {showSnapshotsLegacy|map:true=Shown,false=Hidden}
+page - Version retention: {pitVersionLimit}
+page {description}
+copy {slug}
+label Copy Project Slug
+copy {id}
+label Copy Project ID
+open {set.site|or:app.infisical.com|site}/projects/secret-management/{id}/overview
+label Open in Infisical
+
+[projects secrets]
+let pid {value|word:1}
+let env {value|word:2}
+let path {value|word:3}
+fetch {set.site|or:app.infisical.com|site}/api/v1/auth/universal-auth/login
+  method POST
+  header Content-Type: application/json
+  body {"clientId":"{set.client}","clientSecret":"{secret:secret}"}
+  as auth
+  failed 401 Infisical does not take this client ID and secret
+  failed 400 Infisical does not take this client ID and secret
+fetch {set.site|or:app.infisical.com|site}/api/v1/folders?workspaceId={pid}&environment={env}&path={path}
+  header Authorization: Bearer {auth.accessToken}
+  failed 403 This machine identity may not read that
+  failed 404 That is gone
+  as dirs
+fetch {set.site|or:app.infisical.com|site}/api/v3/secrets/raw?workspaceId={pid}&environment={env}&secretPath={path}
+  header Authorization: Bearer {auth.accessToken}
+  failed 403 This machine identity may not read that
+  failed 404 That is gone
+  as keys
+let all
+each keys.secrets
+  set all {all}{secretKey}={secretValue}¦¦
+end
+let base {path}
+when path = /
+  let base
+end
+section Folders
+each dirs.folders
+  match {name}
+  row {name}
+  icon folder
+  go secrets {pid} {env} {base}/{name}
+  label Open Folder
+  do add {pid} {env} {base}/{name}
+  label Add Secret Here
+  question name Key
+  question value Value
+  kind secret
+end
+section Secrets
+each keys.secrets
+  match {secretKey}
+  let has Hidden
+  when !secretValue
+    let has Empty
+  end
+  row {secretKey}
+  beside {has}
+  note {tags|list:slug}
+  icon key
+  copy-secret {secretValue}
+  label Copy Secret
+  go reveal {pid} {env} {path} {secretKey}
+  label Reveal Value
+  do edit {pid} {env} {path} {secretKey}
+  label Edit Secret
+  question name New Key
+  about Empty keeps {secretKey}
+  question value New Value
+  kind secret
+  about Empty keeps the old value
+  copy-secret {all|replace:¦¦=\n}
+  label Copy All as .env
+  ask delete {pid} {env} {path} {secretKey}
+  label Delete Secret
+  do add {pid} {env} {path}
+  label Add Secret
+  question name Key
+  question value Value
+  kind secret
+  open {set.site|or:app.infisical.com|site}/projects/secret-management/{pid}/overview
+  label Open in Infisical
+end
+row Add Secret
+icon plus
+do add {pid} {env} {path}
+label Add Secret
+question name Key
+question value Value
+kind secret
+nothing Nothing here yet
+
+[projects reveal]
+let pid {value|word:1}
+let env {value|word:2}
+let path {value|word:3}
+let name {value|word:4}
+fetch {set.site|or:app.infisical.com|site}/api/v1/auth/universal-auth/login
+  method POST
+  header Content-Type: application/json
+  body {"clientId":"{set.client}","clientSecret":"{secret:secret}"}
+  as auth
+  failed 401 Infisical does not take this client ID and secret
+  failed 400 Infisical does not take this client ID and secret
+fetch {set.site|or:app.infisical.com|site}/api/v3/secrets/raw/{name}?workspaceId={pid}&environment={env}&secretPath={path}
+  header Authorization: Bearer {auth.accessToken}
+  failed 403 This machine identity may not read that
+  failed 404 That is gone
+page # {secret.secretKey}
+page `{secret.secretValue|or:EMPTY}`
+page
+page {secret.secretComment}
+copy-secret {secret.secretValue}
+label Copy Secret
+
+[do * add]
+let pid {value|word:1}
+let env {value|word:2}
+let path {value|word:3}
+when answer.name
+  fetch {set.site|or:app.infisical.com|site}/api/v1/auth/universal-auth/login
+    method POST
+    header Content-Type: application/json
+    body {"clientId":"{set.client}","clientSecret":"{secret:secret}"}
+    as auth
+    failed 401 Infisical does not take this client ID and secret
+    failed 400 Infisical does not take this client ID and secret
+  fetch {set.site|or:app.infisical.com|site}/api/v3/secrets/raw/{answer.name}
+    method POST
+    header Authorization: Bearer {auth.accessToken}
+    header Content-Type: application/json
+    body {"workspaceId":"{pid}","environment":"{env}","secretPath":"{path}","secretValue":"{answer.value}","type":"shared"}
+    failed 400 Infisical did not accept it
+    failed 403 This machine identity may not change that
+  say Created {answer.name}
+end
+
+[do * edit]
+let pid {value|word:1}
+let env {value|word:2}
+let path {value|word:3}
+let name {value|word:4}
+let key {answer.name|or:{name}}
+when answer.value
+  fetch {set.site|or:app.infisical.com|site}/api/v1/auth/universal-auth/login
+    method POST
+    header Content-Type: application/json
+    body {"clientId":"{set.client}","clientSecret":"{secret:secret}"}
+    as auth
+    failed 401 Infisical does not take this client ID and secret
+    failed 400 Infisical does not take this client ID and secret
+  fetch {set.site|or:app.infisical.com|site}/api/v3/secrets/raw/{name}
+    method PATCH
+    header Authorization: Bearer {auth.accessToken}
+    header Content-Type: application/json
+    body {"workspaceId":"{pid}","environment":"{env}","secretPath":"{path}","secretValue":"{answer.value}","newSecretName":"{key}","type":"shared"}
+    failed 400 Infisical did not accept it
+    failed 403 This machine identity may not change that
+  say Edited {key}
+else
+  when answer.name
+    fetch {set.site|or:app.infisical.com|site}/api/v1/auth/universal-auth/login
+      method POST
+      header Content-Type: application/json
+      body {"clientId":"{set.client}","clientSecret":"{secret:secret}"}
+      as auth
+      failed 401 Infisical does not take this client ID and secret
+      failed 400 Infisical does not take this client ID and secret
+    fetch {set.site|or:app.infisical.com|site}/api/v3/secrets/raw/{name}
+      method PATCH
+      header Authorization: Bearer {auth.accessToken}
+      header Content-Type: application/json
+      body {"workspaceId":"{pid}","environment":"{env}","secretPath":"{path}","newSecretName":"{key}","type":"shared"}
+      failed 400 Infisical did not accept it
+      failed 403 This machine identity may not change that
+    say Renamed to {key}
+  end
+end
+
+[do * delete]
+let pid {value|word:1}
+let env {value|word:2}
+let path {value|word:3}
+let name {value|word:4}
+fetch {set.site|or:app.infisical.com|site}/api/v1/auth/universal-auth/login
+  method POST
+  header Content-Type: application/json
+  body {"clientId":"{set.client}","clientSecret":"{secret:secret}"}
+  as auth
+  failed 401 Infisical does not take this client ID and secret
+  failed 400 Infisical does not take this client ID and secret
+fetch {set.site|or:app.infisical.com|site}/api/v3/secrets/raw/{name}
+  method DELETE
+  header Authorization: Bearer {auth.accessToken}
+  header Content-Type: application/json
+  body {"workspaceId":"{pid}","environment":"{env}","secretPath":"{path}","type":"shared"}
+  failed 400 Infisical did not accept it
+  failed 403 This machine identity may not change that
+say Deleted {name}

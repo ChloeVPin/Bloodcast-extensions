@@ -1,0 +1,199 @@
+[search]
+let host {set.endpoint|or:eu.api.ovh.com}
+fetch https://{host}/1.0/domain
+method GET
+header X-Ovh-Application: {secret:app}
+header X-Ovh-Consumer: {secret:consumer}
+header X-Ovh-Timestamp: {now}
+header X-Ovh-Signature: $1${sha1:{secret:secret}+{secret:consumer}+GET+https://{host}/1.0/domain++{now}}
+each .
+  row {.}
+  go domain {.}
+  label Show
+  open https://www.ovh.com/manager/#/web/domain/{.}/information
+  label Manage
+  open https://www.ovh.com/manager/#/web/domain/{.}/zone
+  label Open DNS Records
+  open https://{.}
+  label Open Website
+  copy {.}
+  label Copy Domain
+end
+nothing No domains
+
+[search domain]
+let host {set.endpoint|or:eu.api.ovh.com}
+fetch https://{host}/1.0/domain/{value}
+method GET
+header X-Ovh-Application: {secret:app}
+header X-Ovh-Consumer: {secret:consumer}
+header X-Ovh-Timestamp: {now}
+header X-Ovh-Signature: $1${sha1:{secret:secret}+{secret:consumer}+GET+https://{host}/1.0/domain/{value}++{now}}
+row DNS Records
+beside {value}
+icon list
+go records {value}
+label Show
+row Transfer Lock
+beside {transferLockStatus|capital}
+icon lock
+row DNSSEC
+beside {dnssecState, secured|capital}
+icon shield
+row Set the Name Servers
+beside {value}
+icon server
+do servers {value}
+label Set
+question one First Name Server
+question two Second Name Server
+row Renewal
+beside Changed on OVH's page
+icon calendar
+open https://www.ovh.com/manager/#/web/domain/{value}/information
+label Open
+
+[search records]
+let host {set.endpoint|or:eu.api.ovh.com}
+fetch https://{host}/1.0/domain/zone/{value}/export
+method GET
+header X-Ovh-Application: {secret:app}
+header X-Ovh-Consumer: {secret:consumer}
+header X-Ovh-Timestamp: {now}
+header X-Ovh-Signature: $1${sha1:{secret:secret}+{secret:consumer}+GET+https://{host}/1.0/domain/zone/{value}/export++{now}}
+each lines
+  let line {.|replace:\t= }
+  when line has  IN 
+    let left {line|before: IN |trim}
+    let right {line|after: IN |trim}
+    let name {left|word:1}
+    let type {right|word:1}
+    let target {right|after: |trim}
+    row {name}
+    beside {type}
+    note {target}
+    copy {target}
+    label Copy Value
+    ask remove {value}~{type}~{name}
+    label Delete Record
+  end
+end
+row Add a Record
+beside {value}
+icon plus
+do add {value}
+label Add
+question type Type, such as A, CNAME, MX or TXT
+question sub Subdomain, empty for the domain itself
+question target Value
+
+[messages]
+let host {set.endpoint|or:eu.api.ovh.com}
+fetch https://{host}/v2/notification/history
+method GET
+header X-Ovh-Application: {secret:app}
+header X-Ovh-Consumer: {secret:consumer}
+header X-Ovh-Timestamp: {now}
+header X-Ovh-Signature: $1${sha1:{secret:secret}+{secret:consumer}+GET+https://{host}/v2/notification/history++{now}}
+each .
+  match {title}
+  row {title}
+  beside {priority|lower|capital}
+  note {createdAt|ago}
+  go message {id}
+  label Read
+end
+nothing No messages
+
+[messages message]
+let host {set.endpoint|or:eu.api.ovh.com}
+fetch https://{host}/v2/notification/history/{value}
+method GET
+header X-Ovh-Application: {secret:app}
+header X-Ovh-Consumer: {secret:consumer}
+header X-Ovh-Timestamp: {now}
+header X-Ovh-Signature: $1${sha1:{secret:secret}+{secret:consumer}+GET+https://{host}/v2/notification/history/{value}++{now}}
+page # {title}\n\n{text}
+copy {text}
+label Copy
+
+[contacts]
+let host {set.endpoint|or:eu.api.ovh.com}
+fetch https://{host}/v2/notification/contactMean
+method GET
+header X-Ovh-Application: {secret:app}
+header X-Ovh-Consumer: {secret:consumer}
+header X-Ovh-Timestamp: {now}
+header X-Ovh-Signature: $1${sha1:{secret:secret}+{secret:consumer}+GET+https://{host}/v2/notification/contactMean++{now}}
+each .
+  row {email}
+  beside {status|lower|capital}
+  note {default|map:true=Default,*=}
+  copy {email}
+  label Copy
+end
+nothing No contacts
+
+[do search servers]
+let host {set.endpoint|or:eu.api.ovh.com}
+fetch https://{host}/1.0/domain/{value}/nameServers/update
+method POST
+header X-Ovh-Application: {secret:app}
+header X-Ovh-Consumer: {secret:consumer}
+header X-Ovh-Timestamp: {now}
+header X-Ovh-Signature: $1${sha1:{secret:secret}+{secret:consumer}+POST+https://{host}/1.0/domain/{value}/nameServers/update+{"nameServers":[{"host":"{answer.one}"},{"host":"{answer.two}"}]}+{now}}
+header Content-Type: application/json
+body {"nameServers":[{"host":"{answer.one}"},{"host":"{answer.two}"}]}
+say Name servers set
+
+[do search add]
+let host {set.endpoint|or:eu.api.ovh.com}
+fetch https://{host}/1.0/domain/zone/{value}/record
+method POST
+header X-Ovh-Application: {secret:app}
+header X-Ovh-Consumer: {secret:consumer}
+header X-Ovh-Timestamp: {now}
+header X-Ovh-Signature: $1${sha1:{secret:secret}+{secret:consumer}+POST+https://{host}/1.0/domain/zone/{value}/record+{"fieldType":"{answer.type|upper}","subDomain":"{answer.sub}","target":"{answer.target}"}+{now}}
+header Content-Type: application/json
+body {"fieldType":"{answer.type|upper}","subDomain":"{answer.sub}","target":"{answer.target}"}
+fetch https://{host}/1.0/domain/zone/{value}/refresh
+method POST
+header X-Ovh-Application: {secret:app}
+header X-Ovh-Consumer: {secret:consumer}
+header X-Ovh-Timestamp: {now}
+header X-Ovh-Signature: $1${sha1:{secret:secret}+{secret:consumer}+POST+https://{host}/1.0/domain/zone/{value}/refresh++{now}}
+say Record added
+
+[do search remove]
+let host {set.endpoint|or:eu.api.ovh.com}
+let zone {value|before:~}
+let rest {value|after:~}
+let type {rest|before:~}
+let name {rest|after:~}
+when name = @
+  let name
+end
+fetch https://{host}/1.0/domain/zone/{zone}/record?fieldType={type}&subDomain={name|raw}
+method GET
+header X-Ovh-Application: {secret:app}
+header X-Ovh-Consumer: {secret:consumer}
+header X-Ovh-Timestamp: {now}
+header X-Ovh-Signature: $1${sha1:{secret:secret}+{secret:consumer}+GET+https://{host}/1.0/domain/zone/{zone}/record?fieldType={type}&subDomain={name|raw}++{now}}
+let first {0}
+when first
+  fetch https://{host}/1.0/domain/zone/{zone}/record/{first}
+  method DELETE
+  header X-Ovh-Application: {secret:app}
+  header X-Ovh-Consumer: {secret:consumer}
+  header X-Ovh-Timestamp: {now}
+  header X-Ovh-Signature: $1${sha1:{secret:secret}+{secret:consumer}+DELETE+https://{host}/1.0/domain/zone/{zone}/record/{first}++{now}}
+  fetch https://{host}/1.0/domain/zone/{zone}/refresh
+  method POST
+  header X-Ovh-Application: {secret:app}
+  header X-Ovh-Consumer: {secret:consumer}
+  header X-Ovh-Timestamp: {now}
+  header X-Ovh-Signature: $1${sha1:{secret:secret}+{secret:consumer}+POST+https://{host}/1.0/domain/zone/{zone}/refresh++{now}}
+  say Record deleted
+else
+  say The record was not found
+end

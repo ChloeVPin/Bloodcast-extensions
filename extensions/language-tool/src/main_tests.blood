@@ -1,0 +1,39 @@
+namespace languagetool
+
+priv const SAID: str = "{\"language\":{\"name\":\"English (US)\"},\"matches\":[{\"message\":\"Did you mean very?\",\"replacements\":[{\"value\":\"very\"}],\"offset\":12,\"length\":4,\"rule\":{\"id\":\"VARY\",\"description\":\"vary\",\"issueType\":\"misspelling\",\"category\":{\"id\":\"TYPOS\",\"name\":\"Typo\"}}},{\"message\":\"No such word\",\"replacements\":[{\"value\":\"the\"},{\"value\":\"ten\"}],\"offset\":3,\"length\":3,\"rule\":{\"id\":\"SPELL\",\"issueType\":\"misspelling\",\"category\":{\"id\":\"TYPOS\"}}},{\"message\":\"Inside another\",\"replacements\":[{\"value\":\"x\"}],\"offset\":4,\"length\":2,\"rule\":{\"id\":\"B\"}}]}"
+
+test "letters are counted as LanguageTool counts them" {
+    assert places("🎉 é→a", [0u64, 2u64, 3u64, 4u64, 5u64, 6u64, 99u64]) == [0u64, 4u64, 5u64, 7u64, 10u64, 11u64, 11u64]
+}
+
+test "what was found is put right, in order, and never twice" {
+    let text = "🎉 teh é is vary *good*"
+    let all = found(text, kit.json(SAID))
+    assert all.len() == 2u64 && all[0u64].old == "teh" && all[1u64].old == "vary"
+    let both = pieces(text, all, [.Some("the"), .Some("very")])
+    assert joined(both) == "🎉 the é is very *good*"
+    assert as_page(both) == "🎉 **the** é is **very** \\*good\\*"
+    assert joined(pieces(text, all, [.None, .Some("very")])) == "🎉 teh é is very *good*"
+}
+
+test "a choice, a word of one's own and a quiet rule" {
+    let all = found("🎉 teh é is vary", kit.json(SAID))
+    assert chosen(all, [], [], []) == [.Some("the"), .Some("very")]
+    assert chosen(all, ["0\tten", "1"], [], []) == [.Some("ten"), .None]
+    assert chosen(all, [], ["teh"], ["VARY\tvary"]) == [.None, .None]
+}
+
+test "what stood around a text stays" {
+    assert around("  a b\n\n", "A b") == "  A b\n\n" && around("a", "b") == "b"
+    assert mark_of("a") != mark_of("b") && mark_of("") == mark_of("")
+    assert seen("  ") == "␣␣" && seen("a\n") == "a↵"
+}
+
+fn said_at(from: u64, new: str, kind: str) -> str { "{\"message\":\"m\",\"replacements\":[{\"value\":\"$new\"}],\"offset\":$from,\"length\":4,\"rule\":{\"id\":\"R$from\",\"issueType\":\"$kind\"}}" }
+
+fn two_said(kind: str) -> kit.Json { kit.json("{\"matches\":[${said_at(0u64, "These", "grammar")},${said_at(5u64, "is", kind)}]}") }
+
+test "of two suggestions side by side that exclude each other only the first is applied" {
+    assert found("This arre a test", two_said("grammar")).len() == 1u64
+    assert found("This arre a test", two_said("misspelling")).len() == 2u64
+}

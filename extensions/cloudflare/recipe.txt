@@ -1,0 +1,447 @@
+[sites]
+fetch https://api.cloudflare.com/client/v4/zones?per_page=50
+header Authorization: Bearer {secret:token}
+each result
+  match {name}
+  row {name}
+  beside {plan.name}
+  note {status|map:active=}
+  go zone {id}/{name}
+  label Show
+  go dns {id}
+  label Show DNS Records
+  open https://dash.cloudflare.com/{account.id}/{name}
+  label Open in Cloudflare
+  ask purge {id}
+  label Purge the Cache
+end
+nothing There is no site in this account
+
+[sites zone]
+let id {value|before:/}
+let zone {value|after:/}
+row DNS Records
+beside View, copy, change and delete
+go dns {id}
+label Show
+row Add a DNS Record
+beside Type, name and value
+go add {id}
+label Show
+row Analytics
+beside Requests, bandwidth, cache, visitors and threats
+go stats {id}
+label Show
+row Settings
+beside SSL, protocols, security and caching
+go settings {id}
+label Show
+row Certificates
+beside Status, expiry and hosts
+go certs {id}
+label Show
+row Purge Some of the Cache
+beside A URL, host, tag or prefix
+go purgesome {id}
+label Show
+row Worker Routes
+beside Which Worker answers which address
+go routes {id}
+label Show
+row DNSSEC and Export
+beside Turn DNSSEC on or off, copy the zone file
+go toolkit {id}
+label Show
+row Purge the Whole Cache
+beside {zone}
+ask purge {id}
+label Purge
+
+[sites dns]
+fetch https://api.cloudflare.com/client/v4/zones/{value}/dns_records?per_page=200
+header Authorization: Bearer {secret:token}
+each result
+  sort name
+  row {name}
+  beside {content}
+  note {type}
+  words {type}
+  when proxied = true
+    icon dot #f38020
+  end
+  go record {value}/{id}
+  label Change
+  copy {content}
+  label Copy Value
+  copy {name}
+  label Copy Name
+end
+nothing No record yet
+
+[* record]
+let zone {value|before:/}
+let id {value|after:/}
+fetch https://api.cloudflare.com/client/v4/zones/{zone}/dns_records/{id}
+header Authorization: Bearer {secret:token}
+when typed
+  row Set the Value to {typed}
+  beside {result.name}
+  ask content {zone}/{id} {typed}
+  label Change
+else
+  row {result.content}
+  beside Current value · Type to change it
+  copy {result.content}
+  label Copy Current Value
+end
+row Proxy Through Cloudflare
+beside {result.proxied|map:true=On,*=Off}
+do proxy {zone}/{id}/{result.proxied|map:true=false,*=true}
+label Switch
+row TTL
+beside {result.ttl|map:1=Automatic}
+do ttl {zone}/{id}/1
+label Automatic
+do ttl {zone}/{id}/300
+label Five Minutes
+do ttl {zone}/{id}/3600
+label One Hour
+do ttl {zone}/{id}/86400
+label One Day
+row Delete This Record
+beside {result.type} {result.name}
+ask erase {zone}/{id}
+label Delete
+
+[sites add]
+let type {typed|word:1|upper}
+let name {typed|word:2}
+let to {typed|word:3}
+when to
+  row Add {type} {name}
+  beside {to}
+  ask create {value} {type} {name} {to}
+  label Add
+else
+  nothing Type a type, a name and a value, such as A www 192.0.2.1
+end
+
+[sites stats]
+let days {filter|or:7}
+let since {=now - days * 86400|iso|cut:0,10}
+fetch https://api.cloudflare.com/client/v4/graphql
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"query":"{ viewer { zones(filter: {zoneTag: \"{value}\"}) { httpRequests1dGroups(limit: 31, filter: {date_geq: \"{since}\"}) { sum { requests bytes cachedBytes cachedRequests threats pageViews } uniq { uniques } dimensions { date } } } } }"}
+each data.viewer.zones.0.httpRequests1dGroups
+  sort dimensions.date down
+  row {dimensions.date}
+  beside {sum.requests|thousands} requests · {sum.bytes|size} · {sum.cachedBytes|size} cached
+  note {uniq.uniques|thousands} visitors · {sum.threats|thousands} threats
+  copy {dimensions.date}: {sum.requests} requests, {sum.bytes|size}, {uniq.uniques} visitors, {sum.threats} threats
+end
+nothing No traffic in this time
+
+[sites settings]
+fetch https://api.cloudflare.com/client/v4/zones/{value}/settings/ssl
+header Authorization: Bearer {secret:token}
+failed * go on
+also https://api.cloudflare.com/client/v4/zones/{value}/settings/min_tls_version
+header Authorization: Bearer {secret:token}
+failed * go on
+as s1
+also https://api.cloudflare.com/client/v4/zones/{value}/settings/always_use_https
+header Authorization: Bearer {secret:token}
+failed * go on
+as s2
+also https://api.cloudflare.com/client/v4/zones/{value}/settings/security_level
+header Authorization: Bearer {secret:token}
+failed * go on
+as s3
+also https://api.cloudflare.com/client/v4/zones/{value}/settings/cache_level
+header Authorization: Bearer {secret:token}
+failed * go on
+as s4
+also https://api.cloudflare.com/client/v4/zones/{value}/settings/http3
+header Authorization: Bearer {secret:token}
+failed * go on
+as s5
+row SSL Mode
+beside {result.value}
+copy {result.value}
+row Lowest TLS Version
+beside {s1.result.value}
+copy {s1.result.value}
+row Always Use HTTPS
+beside {s2.result.value}
+copy {s2.result.value}
+row Security Level
+beside {s3.result.value}
+copy {s3.result.value}
+row Cache Level
+beside {s4.result.value}
+copy {s4.result.value}
+row HTTP/3
+beside {s5.result.value}
+copy {s5.result.value}
+
+[sites certs]
+fetch https://api.cloudflare.com/client/v4/zones/{value}/ssl/certificate_packs?status=all
+header Authorization: Bearer {secret:token}
+each result
+  row {hosts|list}
+  beside {type|replace:_= |capital} · {status|capital}
+  note {certificates.0.expires_on|date}
+  icon dot {status|map:active=#30a46c,*=#f5a524}
+  copy {hosts|list}
+  label Copy Hosts
+end
+nothing There is no certificate
+
+[sites purgesome]
+let kind tags
+when typed has .
+  let kind hosts
+end
+when typed has /
+  let kind prefixes
+end
+when typed has ://
+  let kind files
+end
+when typed
+  row Purge {typed}
+  beside {kind|map:files=This address,hosts=Everything of this host,prefixes=Everything below this prefix,tags=Everything with this tag}
+  ask some {value} {kind} {typed}
+  label Purge
+else
+  nothing Type a full address, a host, a prefix such as example.com/img or a cache tag
+end
+
+[sites routes]
+fetch https://api.cloudflare.com/client/v4/zones/{value}/workers/routes
+header Authorization: Bearer {secret:token}
+each result
+  row {pattern}
+  beside {script|or:No Worker}
+  copy {pattern}
+  label Copy Pattern
+end
+nothing This site has no route
+
+[sites toolkit]
+fetch https://api.cloudflare.com/client/v4/zones/{value}/dnssec
+header Authorization: Bearer {secret:token}
+row DNSSEC
+beside {result.status|capital}
+do dnssec {value}/{result.status|map:active=disabled,*=active}
+label Turn On or Off
+when result.ds
+  row DS Record
+  beside {result.ds}
+  copy {result.ds}
+end
+row Copy the Zone File
+beside All records as BIND writes them
+do export {value}
+label Copy
+
+[do sites purge]
+fetch https://api.cloudflare.com/client/v4/zones/{value}/purge_cache
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"purge_everything":true}
+say Cache purged
+
+[do sites some]
+let zone {value|word:1}
+let kind {value|word:2}
+fetch https://api.cloudflare.com/client/v4/zones/{zone}/purge_cache
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"{kind}":["{value|word:3}"]}
+say Purged
+
+[do sites content]
+let zone {value|before:/}
+let id {value|after:/|word:1}
+fetch https://api.cloudflare.com/client/v4/zones/{zone}/dns_records/{id}
+method PATCH
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"content":"{value|word:2}"}
+say Changed
+
+[do sites proxy]
+let zone {value|before:/}
+let rest {value|after:/}
+fetch https://api.cloudflare.com/client/v4/zones/{zone}/dns_records/{rest|before:/}
+method PATCH
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"proxied":{rest|after:/|raw}}
+say Switched
+
+[do sites ttl]
+let zone {value|before:/}
+let rest {value|after:/}
+fetch https://api.cloudflare.com/client/v4/zones/{zone}/dns_records/{rest|before:/}
+method PATCH
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"ttl":{rest|after:/|raw}}
+say TTL set
+
+[do sites erase]
+fetch https://api.cloudflare.com/client/v4/zones/{value|before:/}/dns_records/{value|after:/}
+method DELETE
+header Authorization: Bearer {secret:token}
+say Deleted
+
+[do sites create]
+let zone {value|word:1}
+fetch https://api.cloudflare.com/client/v4/zones/{zone}/dns_records
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"type":"{value|word:2}","name":"{value|word:3}","content":"{value|word:4}","ttl":1}
+say Added
+
+[do sites dnssec]
+fetch https://api.cloudflare.com/client/v4/zones/{value|before:/}/dnssec
+method PATCH
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"status":"{value|after:/}"}
+say DNSSEC changed
+
+[do sites export]
+fetch https://api.cloudflare.com/client/v4/zones/{value}/dns_records/export
+header Authorization: Bearer {secret:token}
+copy {.}
+
+[search]
+when typed
+  fetch https://api.cloudflare.com/client/v4/zones?per_page=50
+  header Authorization: Bearer {secret:token}
+  each result
+    let zone {id}
+    let site {name}
+    also https://api.cloudflare.com/client/v4/zones/{id}/dns_records?search={typed}&per_page=50
+    header Authorization: Bearer {secret:token}
+    each result
+      section {site}
+      row {name}
+      beside {content}
+      note {type}
+      go record {zone}/{id}
+      label Change
+      copy {content}
+      label Copy Value
+    end
+  end
+  nothing No record has that
+else
+  nothing Type a name or a value to search the records of every site
+end
+
+[workers]
+fetch https://api.cloudflare.com/client/v4/accounts
+header Authorization: Bearer {secret:token}
+each result
+  let account {id}
+  let team {name}
+  also https://api.cloudflare.com/client/v4/accounts/{id}/workers/scripts
+  header Authorization: Bearer {secret:token}
+  each result
+    section {team}
+    row {id}
+    note {modified_on|ago}
+    open https://dash.cloudflare.com/{account}/workers/services/view/{id}
+    copy {id}
+    label Copy Name
+  end
+end
+nothing There is no Worker yet
+
+[pages]
+fetch https://api.cloudflare.com/client/v4/accounts
+header Authorization: Bearer {secret:token}
+each result
+  let account {id}
+  let team {name}
+  also https://api.cloudflare.com/client/v4/accounts/{id}/pages/projects
+  header Authorization: Bearer {secret:token}
+  each result
+    section {team}
+    row {name}
+    beside {subdomain}
+    note {latest_deployment.latest_stage.status|capital}
+    open https://{subdomain}
+    label Open the Site
+    open https://dash.cloudflare.com/{account}/pages/view/{name}
+    label Open in Cloudflare
+    go deploys {account}/{name}
+    label Show Deployments
+  end
+end
+nothing There is no Pages project
+
+[pages deploys]
+fetch https://api.cloudflare.com/client/v4/accounts/{value|before:/}/pages/projects/{value|after:/}/deployments
+header Authorization: Bearer {secret:token}
+each result
+  row {deployment_trigger.metadata.commit_message|line|or:{short_id}}
+  beside {environment} · {deployment_trigger.metadata.branch}
+  note {created_on|ago}
+  icon dot {latest_stage.status|map:success=#30a46c,failure=#e5484d,*=#f5a524}
+  words {latest_stage.status}
+  open {url}
+  label Open
+  copy {url}
+  label Copy Link
+end
+nothing There is no deployment
+
+[members]
+fetch https://api.cloudflare.com/client/v4/accounts
+header Authorization: Bearer {secret:token}
+each result
+  let account {id}
+  let team {name}
+  also https://api.cloudflare.com/client/v4/accounts/{id}/members?per_page=50
+  header Authorization: Bearer {secret:token}
+  each result
+    section {team}
+    row {user.email}
+    beside {roles.0.name}
+    note {status|capital}
+    words {user.first_name} {user.last_name}
+    copy {user.email}
+    label Copy Email
+  end
+end
+nothing There is no member
+
+[audit]
+fetch https://api.cloudflare.com/client/v4/accounts
+header Authorization: Bearer {secret:token}
+each result
+  let account {id}
+  let team {name}
+  also https://api.cloudflare.com/client/v4/accounts/{id}/audit_logs?per_page=50
+  header Authorization: Bearer {secret:token}
+  each result
+    section {team}
+    row {action.type|replace:_= }
+    beside {actor.email}
+    note {when|ago}
+    words {resource.type}
+    copy {action.type} by {actor.email} at {when}
+    label Copy
+  end
+end
+nothing Nothing has happened

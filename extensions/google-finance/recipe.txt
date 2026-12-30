@@ -1,0 +1,91 @@
+[search]
+when typed
+  fetch https://stockanalysis.com/api/search?q={typed}
+  each data
+    take 20
+    # A share from outside the United States is written exchange/symbol
+    when s has /
+      let symbol {s|after:/|upper}
+      let exchange {s|before:/|upper|map:SHA=SHA,SHE=SHE,TSX=TSE,TSXV=CVE,NEO=NEOE,TYO=TYO,OTC=OTCMKTS,LON=LON,HKG=HKG,ETR=ETR,FRA=FRA,ASX=ASX}
+      let page quote/{s|lower}
+      let kind a
+      let key {id}
+      let type {st|map:e=ETF,*=Stock}
+      let google quote/{symbol}:{exchange}
+    else
+      let symbol {s|upper}
+      let page {t|map:e=etf,*=stocks}/{s|lower}
+      let kind {t|map:e=e,*=s}
+      let key {s|lower}
+      let type {t|map:e=ETF,*=Stock}
+      let google quote/{symbol}
+    end
+    row {n}
+    beside {s|upper}
+    note {type}
+    open https://stockanalysis.com/{page|raw}/
+    open https://www.google.com/finance/{google|raw}
+    label Open on Google Finance
+    copy {symbol}
+    label Copy Symbol
+    go quote {kind} {key} {n}
+    label Show Price
+    do save {kind} {key} {symbol} {n}
+    label Add to Favorites
+  end
+  nothing No stock is called that
+else
+  kept favorites
+  each lines
+    section Favorites
+    row {4}
+    beside {3}
+    icon star
+    go quote {2} {1} {4}
+    label Show Price
+    do forget {1}
+    label Remove from Favorites
+  end
+  nothing Type a company or a ticker, such as Apple or AAPL
+end
+
+[search quote]
+let kind {value|word:1}
+let key {value|word:2}
+fetch https://stockanalysis.com/api/quotes/{kind}/{key|upper}
+failed 404 No price is known for this one
+section Price
+row {data.p|fixed:2}
+beside {data.c|fixed:2} ({data.cp|fixed:2}%)
+note {data.u}
+when data.c < 0
+  icon dot #e5484d
+else
+  icon dot #30a46c
+end
+copy {data.p}
+label Copy Price
+when kind = a
+  open https://stockanalysis.com/quote/{key|lower|replace:-=/}/
+  label Open on Stock Analysis
+else
+  open https://www.google.com/finance/quote/{key|upper}:{data.ex}
+  label Open on Google Finance
+end
+row {data.l|fixed:2} to {data.h|fixed:2}
+beside Today
+copy {data.l|fixed:2} to {data.h|fixed:2}
+row {data.l52|fixed:2} to {data.h52|fixed:2}
+beside Last 52 Weeks
+copy {data.l52|fixed:2} to {data.h52|fixed:2}
+row {data.v|thousands}
+beside Volume
+copy {data.v}
+
+[do search save]
+keep favorites {value|word:2}\t{value|word:1}\t{value|word:3}\t{value|after: |after: |after: }
+say Added to Favorites
+
+[do search forget]
+forget favorites {value}
+say Removed from Favorites

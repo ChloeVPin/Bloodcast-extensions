@@ -1,0 +1,117 @@
+[search]
+fetch {set.supabase|site}/auth/v1/token?grant_type=password
+  method POST
+  header apikey: {secret:anon}
+  header Content-Type: application/json
+  body {"email":"{set.email}","password":"{secret:password}"}
+  failed * Sign-in failed, check the email, password and Supabase values
+  as auth
+fetch {set.supabase|site}/rest/v1/bookmarks?select=*&status=eq.active&order=created_at.desc&limit=1000
+  header apikey: {secret:anon}
+  header Authorization: Bearer {auth.access_token}
+  failed * The bookmarks could not be read
+  as got
+use items
+row Open Search in Otter
+icon globe
+open {set.instance|or:https://otter.zander.wtf}/search
+label Open Search in Otter
+nothing No bookmarks
+
+[recent]
+fetch {set.supabase|site}/auth/v1/token?grant_type=password
+  method POST
+  header apikey: {secret:anon}
+  header Content-Type: application/json
+  body {"email":"{set.email}","password":"{secret:password}"}
+  failed * Sign-in failed, check the email, password and Supabase values
+  as auth
+fetch {set.supabase|site}/rest/v1/bookmarks?select=*&status=eq.active&order=created_at.desc&limit=60
+  header apikey: {secret:anon}
+  header Authorization: Bearer {auth.access_token}
+  failed * The bookmarks could not be read
+  as got
+use items
+nothing No bookmarks
+
+[part items]
+each got
+  match {title} {url} {description} {note} {tags|list}
+  row {title, url}
+  beside {description|line}
+  note {tags|list} · {created_at|date}
+  icon globe
+  open {url}
+  label Open URL
+  open {set.instance|or:https://otter.zander.wtf}/bookmark/{id}
+  label Open Item in Otter
+  open {set.instance|or:https://otter.zander.wtf}/bookmark/{id}/edit
+  label Edit Item in Otter
+  copy {url}
+  label Copy URL
+  page # {title}\n\n{url}\n\n{description}\n\nTags: {tags|list|or:none}\n\nType: {type}\n\nAdded: {created_at|date}\n\nChanged: {modified_at|date}\n\nStarred: {star|map:true=yes,*=no|or:no} · Public: {public|map:true=yes,*=no|or:no}
+  when note
+    page
+    page ## Note\n\n{note}
+  end
+  label View Description
+end
+
+[tags]
+fetch {set.supabase|site}/auth/v1/token?grant_type=password
+  method POST
+  header apikey: {secret:anon}
+  header Content-Type: application/json
+  body {"email":"{set.email}","password":"{secret:password}"}
+  failed * Sign-in failed, check the email, password and Supabase values
+  as auth
+fetch {set.supabase|site}/rest/v1/tags_count?select=*
+  header apikey: {secret:anon}
+  header Authorization: Bearer {auth.access_token}
+  failed * The bookmarks could not be read
+  as got
+each got
+  match {tag}
+  row {tag}
+  beside {count|plural:bookmark/bookmarks}
+  icon globe
+  go tag {tag}
+  label Show the Bookmarks
+end
+nothing No tags
+
+[* tag]
+fetch {set.supabase|site}/auth/v1/token?grant_type=password
+  method POST
+  header apikey: {secret:anon}
+  header Content-Type: application/json
+  body {"email":"{set.email}","password":"{secret:password}"}
+  failed * Sign-in failed, check the email, password and Supabase values
+  as auth
+when value = Untagged
+  let cs eq.%7B%7D
+else
+  let cs cs.%7B{value|encode}%7D
+end
+fetch {set.supabase|site}/rest/v1/bookmarks?select=*&status=eq.active&order=created_at.desc&limit=200&tags={cs|raw}
+  header apikey: {secret:anon}
+  header Authorization: Bearer {auth.access_token}
+  failed * The bookmarks could not be read
+  as got
+use items
+nothing No bookmarks
+
+[add]
+let url {typed|or:{clipboard}|trim}
+when url has .
+  when url|cut:0,4 != http
+    set url https://{url}
+  end
+  row Add URL
+  beside {url}
+  icon globe
+  open {set.instance|or:https://otter.zander.wtf}/new/bookmark?bookmarklet=true&url={url}
+  label Add URL
+else
+  nothing Type or copy an address
+end

@@ -1,0 +1,188 @@
+[search]
+tiles
+when !typed
+  section Recently Used
+  kept recent
+  each lines
+    let key {1}
+    let title {2}
+    let setname {3}
+    use icon
+  end
+  nothing Type what you need, such as arrow left or calendar
+else
+  let len {typed|length}
+  when len < 2
+    nothing Type at least 2 letters
+  else
+    fetch https://api.iconbolt.com/search-config
+      as server
+    let q {typed}
+    let only
+    when filter
+      let only ,"filter":"style = \\"{filter}\\""
+    end
+    fetch {server.host}/multi-search
+      method POST
+      header Content-Type: application/json
+      header Authorization: Bearer {server.key}
+      body {"queries":[{"indexUid":"icons","q":"{q}","matchingStrategy":"all","attributesToRetrieve":["name","iconset"],"limit":96{only|raw}},{"indexUid":"icons","q":"{q}","matchingStrategy":"last","attributesToRetrieve":["name","iconset"],"limit":96{only|raw}}]}
+      failed * The search of Iconbolt is not answering
+    when results.0.hits.0.name
+      each results.0.hits
+        let s {iconset|slug}
+        let n {name|slug}
+        let key {s}/{n}
+        let title {name|replace:-= |replace:_= |capital}
+        let setname {iconset}
+        use icon
+      end
+    else
+      each results.1.hits
+        let s {iconset|slug}
+        let n {name|slug}
+        let key {s}/{n}
+        let title {name|replace:-= |replace:_= |capital}
+        let setname {iconset}
+        use icon
+      end
+    end
+    nothing No icons found, try another word or style
+  end
+end
+
+[sets]
+fetch https://api.iconbolt.com/iconsets
+section Featured
+each iconsets
+  match {name} {style.name}
+  when featured = true
+    use set
+  end
+end
+section Other Sets
+each iconsets
+  match {name} {style.name}
+  when !featured = true
+    use set
+  end
+end
+nothing No icon sets found
+
+[sets icons]
+tiles
+fetch https://api.iconbolt.com/iconsets/{value}
+each icons
+  match {name}
+  take 300
+  let s {value}
+  let key {s}/{slug}
+  let title {name|replace:-= |replace:_= |capital}
+  let setname
+  use icon
+end
+nothing No icons found
+
+[search license]
+use license
+[sets license]
+use license
+
+[do * copy]
+use keep
+fetch https://www.iconbolt.com/iconsets/{value|raw}.svg
+  as svg
+use comment
+copy {code}
+say Copied the SVG
+
+[do * paste]
+use keep
+fetch https://www.iconbolt.com/iconsets/{value|raw}.svg
+  as svg
+use comment
+paste {code}
+
+[do * uri]
+use keep
+fetch https://www.iconbolt.com/iconsets/{value|raw}.svg
+  as svg
+use comment
+copy data:image/svg+xml;base64,{base64:{code}}
+say Copied the data URI
+
+[do * credit]
+use keep
+fetch https://api.iconbolt.com/iconsets/{value|raw}
+  as info
+copy “{info.name|replace:-= |capital}” icon from {info.iconset.name} by {info.iconset.author.name} ({info.iconset.author.url}), license: {info.iconset.license.name} ({info.iconset.license.url})
+say Copied the attribution
+
+[part comment]
+let code {svg}
+when set.comment != off
+  fetch https://api.iconbolt.com/iconsets/{value|raw}
+    as info
+  let note <!-- {info.name} from {info.iconset.name} by {info.iconset.author.name}, {info.iconset.license.name} {info.iconset.license.url} -->
+  let head {svg|before:<svg}
+  let rest {svg|after:<svg}
+  set code {head}<svg{rest|before:>}>{note}{rest|after:>}
+end
+
+[part keep]
+let icon {value|after:/}
+let from {value|before:/}
+keep recent {value}\t{icon|replace:-= |capital}\t{from|replace:-= |capital}
+
+[part license]
+fetch https://api.iconbolt.com/iconsets/{value|raw}
+page # {name|replace:-= |capital}
+page - Set: {iconset.name}
+page - Author: [{iconset.author.name}]({iconset.author.url})
+page - License: [{iconset.license.name}]({iconset.license.url})
+open {iconset.license.url}
+label Open License
+open {iconset.author.url}
+label Open Author
+open https://www.iconbolt.com/iconsets/{value|raw}
+label Open on Iconbolt
+
+[part set]
+row {name}
+beside {style.name}
+note {icons_count|thousands} icons
+picture {preview.0}
+go icons {slug}
+label Show Icons
+open https://www.iconbolt.com/iconsets/{slug}
+label Open on Iconbolt
+
+[part icon]
+row {title}
+beside {setname}
+picture https://www.iconbolt.com/iconsets/{key|raw}.svg
+when set.primary = paste
+  do paste {key}
+  label Paste SVG
+  do copy {key}
+  label Copy SVG
+else
+  do copy {key}
+  label Copy SVG
+  do paste {key}
+  label Paste SVG
+end
+do uri {key}
+label Copy Data URI
+do credit {key}
+label Copy Attribution
+copy https://www.iconbolt.com/iconsets/{key|raw}.svg
+label Copy SVG URL
+go license {key}
+label Show License Details
+open https://www.iconbolt.com/iconsets/{key|raw}.svg
+label Open SVG File
+open https://api.iconbolt.com/iconsets/{key|raw|replace:/=/}/png/{set.png|or:256}
+label Open PNG
+open https://www.iconbolt.com/iconsets/{key|raw}
+label Open on Iconbolt

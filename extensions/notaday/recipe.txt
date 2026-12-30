@@ -1,0 +1,922 @@
+[entries]
+fetch https://api.notaday.com/entries?completed=false
+  header Authorization: Bearer {secret:token}
+  as es
+also https://api.notaday.com/workspaces
+  header Authorization: Bearer {secret:token}
+  as sp
+let space -
+each es
+sort backlog
+match {title} {description}
+  when type != journal && completed != true && timeClass != completed
+    set space Personal
+    each sp
+      when id = {workspaceId}
+        set space {name}
+      end
+    end
+    row {title}
+    beside {description|line}
+    note {space} · {estimatedDuration|then:⏱ }{estimatedDuration}{estimatedDuration|then: min} · {backlog|map:true=Backlog,*=} · {dueDate|date}
+    when type = routine
+      icon refresh
+    else
+      when timeClass = due
+        icon clock
+      else
+        icon check
+      end
+    end
+    go entry {id}
+    label Edit Entry
+    do done {id}
+    label Mark as Done
+    do backlog {id}
+    label {backlog|map:true=Move from Backlog,*=Move to Backlog}
+    copy {title}
+    label Copy Title
+    copy {description}
+    label Copy Description
+    copy {id}
+    label Copy Entry ID
+  end
+end
+nothing No open tasks or routines
+
+[do entries done]
+fetch https://api.notaday.com/entries/{value}/toggle-complete
+  method PATCH
+  header Authorization: Bearer {secret:token}
+  as r
+say Entry toggled
+
+[do entries backlog]
+fetch https://api.notaday.com/entries/{value}/toggle-backlog
+  method PATCH
+  header Authorization: Bearer {secret:token}
+  as r
+say Entry moved
+
+[entries entry]
+fetch https://api.notaday.com/entries/{value}
+  header Authorization: Bearer {secret:token}
+  as e
+also https://api.notaday.com/workspaces
+  header Authorization: Bearer {secret:token}
+  as sp
+also https://api.notaday.com/channels
+  header Authorization: Bearer {secret:token}
+  as ch
+also https://api.notaday.com/tags
+  header Authorization: Bearer {secret:token}
+  as tg
+let space Personal
+each sp
+  when id = {e.workspaceId}
+    set space {name}
+  end
+end
+let channel No Channel
+each ch
+  when id = {e.channelId}
+    set channel {name}
+  end
+end
+let who Nobody
+each sp
+  each members
+    when userId = {e.assigneeId}
+      set who {name}
+    end
+  end
+end
+let tags
+each e.tagIds
+  let tag {.}
+  each tg
+    when id = {tag}
+      set tags {tags} #{name}
+    end
+  end
+end
+section {e.title}
+row {e.title}
+beside Title
+icon note
+question title Title
+when e.title
+  start {e.title}
+end
+do title {e.id}
+label Change the Title
+row {e.description|line|or:No description}
+beside Description
+icon note
+question description Description
+kind long
+when e.description
+  start {e.description}
+end
+do description {e.id}
+label Change the Description
+row {e.type|capital}
+beside Type
+icon tag
+question type Type
+kind choice
+choice task Task
+choice routine Routine
+do type {e.id}
+label Change the Type
+row {e.dueDate|date|or:No due date}
+beside Due Date
+icon calendar
+question due Due date, as 2027-01-31
+when e.dueDate
+  start {e.dueDate|before:T}
+end
+do due {e.id}
+label Change the Due Date
+row {e.estimatedDuration|or:No}{e.estimatedDuration|then: min}
+beside Duration
+icon timer
+question minutes Minutes
+when e.estimatedDuration
+  start {e.estimatedDuration}
+end
+do duration {e.id}
+label Change the Duration
+when e.type = routine
+  row Every {e.intervalDays|or:1} days
+  beside Repeat Every
+  icon refresh
+  question days Days
+  when e.intervalDays
+    start {e.intervalDays}
+  end
+  do interval {e.id}
+  label Change the Interval
+end
+row {space}
+beside Space
+icon folder
+go move {e.id}
+label Change the Space
+row {who}
+beside Assignee
+icon user
+go assignee {e.id}
+label Change the Assignee
+row {channel}
+beside Channel
+icon list
+go channel {e.id}
+label Change the Channel
+row {tags|or:No tags}
+beside Tags
+icon tag
+go tags {e.id}
+label Change the Tags
+row {e.completed|map:true=Mark as Open,*=Mark as Done}
+icon check
+do done {e.id}
+label Toggle
+row {e.backlog|map:true=Move from Backlog,*=Move to Backlog}
+icon archive
+do backlog {e.id}
+label Move
+
+[do entries title]
+fetch https://api.notaday.com/entries/{value}
+  method PATCH
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"title":"{answer.title}"}
+  as r
+say Saved
+
+[do entries description]
+fetch https://api.notaday.com/entries/{value}
+  method PATCH
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"description":"{answer.description}"}
+  as r
+say Saved
+
+[do entries type]
+fetch https://api.notaday.com/entries/{value}
+  method PATCH
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"type":"{answer.type}"}
+  as r
+say Saved
+
+[do entries due]
+when answer.due
+  let at {answer.due} 12:00
+  fetch https://api.notaday.com/entries/{value}
+    method PATCH
+    header Authorization: Bearer {secret:token}
+    header Content-Type: application/json
+    body {"dueDate":"{=at|unix|iso}"}
+    as r
+else
+  fetch https://api.notaday.com/entries/{value}
+    method PATCH
+    header Authorization: Bearer {secret:token}
+    header Content-Type: application/json
+    body {"dueDate":null}
+    as r
+end
+say Saved
+
+[do entries duration]
+fetch https://api.notaday.com/entries/{value}
+  method PATCH
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"estimatedDuration":{answer.minutes|or:null|raw}}
+  as r
+say Saved
+
+[do entries interval]
+fetch https://api.notaday.com/entries/{value}
+  method PATCH
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"intervalDays":{answer.days|or:1|raw}}
+  as r
+say Saved
+
+[entries move]
+fetch https://api.notaday.com/workspaces
+  header Authorization: Bearer {secret:token}
+  as sp
+row Personal
+icon user
+do space {value} personal
+label Move Here
+each sp
+  row {name}
+  icon folder
+  do space {value} {id}
+  label Move Here
+end
+
+[do entries space]
+let id {value|word:1}
+let ws {value|word:2}
+when ws = personal
+  fetch https://api.notaday.com/entries/{id}
+    method PATCH
+    header Authorization: Bearer {secret:token}
+    header Content-Type: application/json
+    body {"workspaceId":null,"assigneeId":null}
+    as r
+else
+  fetch https://api.notaday.com/entries/{id}
+    method PATCH
+    header Authorization: Bearer {secret:token}
+    header Content-Type: application/json
+    body {"workspaceId":"{ws}","assigneeId":null}
+    as r
+end
+say Moved
+
+[entries assignee]
+fetch https://api.notaday.com/entries/{value}
+  header Authorization: Bearer {secret:token}
+  as e
+also https://api.notaday.com/workspaces
+  header Authorization: Bearer {secret:token}
+  as sp
+row Nobody
+icon user
+do assign {value} nobody
+label Assign
+each sp
+  when id = {e.workspaceId}
+    each members
+      row {name}
+      icon user
+      do assign {value} {userId}
+      label Assign
+    end
+  end
+end
+nothing Only entries in a space can be assigned
+
+[do entries assign]
+let id {value|word:1}
+let who {value|word:2}
+when who = nobody
+  fetch https://api.notaday.com/entries/{id}
+    method PATCH
+    header Authorization: Bearer {secret:token}
+    header Content-Type: application/json
+    body {"assigneeId":null}
+    as r
+else
+  fetch https://api.notaday.com/entries/{id}
+    method PATCH
+    header Authorization: Bearer {secret:token}
+    header Content-Type: application/json
+    body {"assigneeId":"{who}"}
+    as r
+end
+say Saved
+
+[entries channel]
+fetch https://api.notaday.com/entries/{value}
+  header Authorization: Bearer {secret:token}
+  as e
+also https://api.notaday.com/channels
+  header Authorization: Bearer {secret:token}
+  as ch
+row No Channel
+icon close
+do setchannel {value} none
+label Choose
+each ch
+  when archived != true && workspaceId = {e.workspaceId}
+    row {name}
+    beside {description}
+    icon list
+    do setchannel {value} {id}
+    label Choose
+  end
+end
+
+[do entries setchannel]
+let id {value|word:1}
+let channel {value|word:2}
+when channel = none
+  fetch https://api.notaday.com/entries/{id}
+    method PATCH
+    header Authorization: Bearer {secret:token}
+    header Content-Type: application/json
+    body {"channelId":null}
+    as r
+else
+  fetch https://api.notaday.com/entries/{id}
+    method PATCH
+    header Authorization: Bearer {secret:token}
+    header Content-Type: application/json
+    body {"channelId":"{channel}"}
+    as r
+end
+say Saved
+
+[entries tags]
+fetch https://api.notaday.com/entries/{value}
+  header Authorization: Bearer {secret:token}
+  as e
+also https://api.notaday.com/tags
+  header Authorization: Bearer {secret:token}
+  as tg
+let have {e.tagIds|list}
+each tg
+  when archived != true && workspaceId = {e.workspaceId}
+    row {name}
+    when have has {id}
+      beside Added
+      icon check
+      do tag {value} remove {id}
+      label Remove Tag
+    else
+      icon tag
+      do tag {value} add {id}
+      label Add Tag
+    end
+  end
+end
+nothing No tags in this space
+
+[do entries tag]
+let id {value|word:1}
+let way {value|word:2}
+let tag {value|word:3}
+fetch https://api.notaday.com/entries/{id}
+  header Authorization: Bearer {secret:token}
+  as e
+let ids
+each e.tagIds
+  when . != {tag}
+    set ids {ids},"{.}"
+  end
+end
+when way = add
+  set ids {ids},"{tag}"
+end
+fetch https://api.notaday.com/entries/{id}
+  method PATCH
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"tagIds":[{ids|from:2|raw}]}
+  as r
+say Tags saved
+
+[create]
+fetch https://api.notaday.com/workspaces
+  header Authorization: Bearer {secret:token}
+  as sp
+also https://api.notaday.com/channels
+  header Authorization: Bearer {secret:token}
+  as ch
+row New Entry in Personal
+beside Task or routine
+icon plus
+question title Title
+question description Description
+kind long
+question type Type
+kind choice
+choice task Task
+choice routine Routine
+question due Due date as 2027-01-31, or empty
+question minutes Duration in minutes, or empty
+question days For a routine: repeat every so many days
+start 1
+question channel Channel
+kind choice
+choice none No Channel
+each ch
+  when archived != true && !workspaceId
+    choice {id} {name}
+  end
+end
+do add personal
+label Create Entry
+each sp
+  row New Entry in {name}
+  beside Task or routine
+  icon plus
+  question title Title
+  question description Description
+  kind long
+  question type Type
+  kind choice
+  choice task Task
+  choice routine Routine
+  question due Due date as 2027-01-31, or empty
+  question minutes Duration in minutes, or empty
+  question days For a routine: repeat every so many days
+  start 1
+  question who Assignee
+  kind choice
+  choice nobody Nobody
+  each members
+    choice {userId} {name}
+  end
+  question channel Channel
+  kind choice
+  choice none No Channel
+  let ws {id}
+  each ch
+    when archived != true && workspaceId = {ws}
+      choice {id} {name}
+    end
+  end
+  do add {id}
+  label Create Entry
+end
+
+[do create add]
+let extra
+let kind {answer.type|or:task}
+when answer.description
+  set extra {extra},"description":"{answer.description|replace:\=\\|replace:"=\"|replace:\n=\\n}"
+end
+when value = personal
+  set extra {extra},"workspaceId":null
+else
+  set extra {extra},"workspaceId":"{value}"
+end
+when answer.who && answer.who != nobody
+  set extra {extra},"assigneeId":"{answer.who}"
+end
+when answer.channel && answer.channel != none
+  set extra {extra},"channelId":"{answer.channel}"
+end
+when answer.due
+  let at {answer.due} 12:00
+  set extra {extra},"dueDate":"{=at|unix|iso}"
+end
+when answer.minutes
+  set extra {extra},"estimatedDuration":{answer.minutes}
+end
+when kind = routine
+  set extra {extra},"intervalDays":{answer.days|or:1}
+end
+when !answer.title
+  say A title is needed
+else
+  fetch https://api.notaday.com/entries
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Content-Type: application/json
+    body {"title":"{answer.title|replace:\=\\|replace:"=\"|replace:\n=\\n}","type":"{kind}","tagIds":[]{extra|raw}}
+    as r
+  say Entry created
+end
+
+[tags]
+fetch https://api.notaday.com/tags
+  header Authorization: Bearer {secret:token}
+  as items
+also https://api.notaday.com/workspaces
+  header Authorization: Bearer {secret:token}
+  as sp
+let space Personal
+each items
+match {name}
+  set space Personal
+  each sp
+    when id = {workspaceId}
+      set space {name}
+    end
+  end
+  row {name}
+  beside {description|line}
+  note {space} · {archived|map:true=Archived,*=}
+  icon tag
+  question name Name
+  when name
+    start {name}
+  end
+  question color Color as #8fd3c7
+  when color
+    start {color}
+  end
+  question archived Archived
+  kind choice
+  choice {archived} As it is
+  choice false No
+  choice true Yes
+  do edit {id}
+  label Edit Tag
+  copy {name}
+  label Copy Name
+  question sure Delete {name}?
+  kind choice
+  choice no No, keep it
+  choice yes Delete the tag
+  do delete {id}
+  label Delete Tag
+end
+row New Tag
+icon plus
+question name Name
+question color Color as #8fd3c7
+start #8a8a8a
+question space Space
+kind choice
+choice personal Personal
+each sp
+  choice {id} {name}
+end
+do add
+label Create Tag
+
+[do tags add]
+let extra
+let space {answer.space}
+when space != personal
+  set extra {extra},"workspaceId":"{space}"
+else
+  set extra {extra},"workspaceId":null
+end
+when !answer.name
+  say A name is needed
+else
+  fetch https://api.notaday.com/tags
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Content-Type: application/json
+    body {"name":"{answer.name|replace:\=\\|replace:"=\"|replace:\n=\\n}","color":"{answer.color}","archived":false{extra|raw}}
+    as r
+  say Tag created
+end
+
+[do tags edit]
+let extra
+fetch https://api.notaday.com/tags/{value}
+  method PATCH
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"name":"{answer.name|replace:\=\\|replace:"=\"|replace:\n=\\n}","color":"{answer.color}","archived":{answer.archived|raw}{extra|raw}}
+  as r
+say Tag saved
+
+[do tags delete]
+when answer.sure = yes
+  fetch https://api.notaday.com/tags/{value}
+    method DELETE
+    header Authorization: Bearer {secret:token}
+    as r
+  say Tag deleted
+end
+
+[channels]
+fetch https://api.notaday.com/channels
+  header Authorization: Bearer {secret:token}
+  as items
+also https://api.notaday.com/workspaces
+  header Authorization: Bearer {secret:token}
+  as sp
+let space Personal
+each items
+match {name}
+  set space Personal
+  each sp
+    when id = {workspaceId}
+      set space {name}
+    end
+  end
+  row {name}
+  beside {description|line}
+  note {space} · {archived|map:true=Archived,*=}
+  icon tag
+  question name Name
+  when name
+    start {name}
+  end
+  question description Description
+  kind long
+  when description
+    start {description}
+  end
+  question color Color as #8fd3c7
+  when color
+    start {color}
+  end
+  question archived Archived
+  kind choice
+  choice {archived} As it is
+  choice false No
+  choice true Yes
+  do edit {id}
+  label Edit Channel
+  copy {name}
+  label Copy Name
+  question sure Delete {name}?
+  kind choice
+  choice no No, keep it
+  choice yes Delete the channel
+  do delete {id}
+  label Delete Channel
+end
+row New Channel
+icon plus
+question name Name
+question description Description
+kind long
+question color Color as #8fd3c7
+start #8fd3c7
+question space Space
+kind choice
+choice personal Personal
+each sp
+  choice {id} {name}
+end
+do add
+label Create Channel
+
+[do channels add]
+let extra
+let space {answer.space}
+when space != personal
+  set extra {extra},"workspaceId":"{space}"
+else
+  set extra {extra},"workspaceId":null
+end
+when answer.description
+  set extra {extra},"description":"{answer.description|replace:\=\\|replace:"=\"|replace:\n=\\n}"
+end
+when !answer.name
+  say A name is needed
+else
+  fetch https://api.notaday.com/channels
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Content-Type: application/json
+    body {"name":"{answer.name|replace:\=\\|replace:"=\"|replace:\n=\\n}","color":"{answer.color}","archived":false{extra|raw}}
+    as r
+  say Channel created
+end
+
+[do channels edit]
+let extra
+when answer.description
+  set extra {extra},"description":"{answer.description|replace:\=\\|replace:"=\"|replace:\n=\\n}"
+end
+fetch https://api.notaday.com/channels/{value}
+  method PATCH
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"name":"{answer.name|replace:\=\\|replace:"=\"|replace:\n=\\n}","color":"{answer.color}","archived":{answer.archived|raw}{extra|raw}}
+  as r
+say Channel saved
+
+[do channels delete]
+when answer.sure = yes
+  fetch https://api.notaday.com/channels/{value}
+    method DELETE
+    header Authorization: Bearer {secret:token}
+    as r
+  say Channel deleted
+end
+
+[spaces]
+fetch https://api.notaday.com/workspaces
+  header Authorization: Bearer {secret:token}
+  as sp
+also https://api.notaday.com/users/me
+  header Authorization: Bearer {secret:token}
+  as me
+row Create Space
+icon plus
+question name Name, such as Job
+question color Color as #8fd3c7
+start #8fd3c7
+do add
+label Create
+each sp
+match {name}
+  row {name}
+  beside {role|map:owner=Owner,*=Member}
+  note {memberCount} of {memberLimit} members
+  icon folder
+  go members {id}
+  label Show Members
+  when role = owner
+    question name Name
+    when name
+      start {name}
+    end
+    question color Color as #8fd3c7
+    when color
+      start {color}
+    end
+    do edit {id}
+    label Edit Space
+    question email Email
+    do invite {id}
+    label Invite by Email
+    do link {id}
+    label Copy Invite Link
+    question sure Delete {name} with everything in it?
+    kind choice
+    choice no No, keep it
+    choice yes Delete the space
+    do delete {id}
+    label Delete Space
+  else
+    question sure Leave {name}? You lose access to its entries, channels and tags
+    kind choice
+    choice no No, keep it
+    choice yes Leave the space
+    do leave {id} {me.id}
+    label Leave Space
+  end
+end
+
+[do spaces add]
+fetch https://api.notaday.com/workspaces
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"name":"{answer.name|replace:\=\\|replace:"=\"|replace:\n=\\n}","color":"{answer.color}"}
+  as r
+say Space created
+
+[do spaces edit]
+fetch https://api.notaday.com/workspaces/{value}
+  method PATCH
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"name":"{answer.name|replace:\=\\|replace:"=\"|replace:\n=\\n}","color":"{answer.color}"}
+  as r
+say Space saved
+
+[do spaces invite]
+fetch https://api.notaday.com/workspaces/{value}/invites
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"email":"{answer.email}"}
+  as r
+say Invite sent
+
+[do spaces link]
+fetch https://api.notaday.com/workspaces/{value}/invites
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {}
+  as i
+copy https://app.notaday.com/join/{i.token}
+say Invite link copied
+
+[do spaces delete]
+when answer.sure = yes
+  fetch https://api.notaday.com/workspaces/{value}
+    method DELETE
+    header Authorization: Bearer {secret:token}
+    as r
+  say Space deleted
+end
+
+[do spaces leave]
+let ws {value|word:1}
+let who {value|word:2}
+when answer.sure = yes
+  fetch https://api.notaday.com/workspaces/{ws}/members/{who}
+    method DELETE
+    header Authorization: Bearer {secret:token}
+    as r
+  say You left the space
+end
+
+[spaces members]
+fetch https://api.notaday.com/workspaces
+  header Authorization: Bearer {secret:token}
+  as sp
+also https://api.notaday.com/users/me
+  header Authorization: Bearer {secret:token}
+  as me
+also https://api.notaday.com/workspaces/{value}/invites
+  header Authorization: Bearer {secret:token}
+  failed * go on
+  as inv
+each sp
+  when id = {value}
+    section Members {memberCount} of {memberLimit}
+    let ws {id}
+    let mine {role}
+    each members
+      row {name}
+      beside {role|map:owner=Owner,*=Member}
+      icon user
+      copy {name}
+      label Copy Name
+      when mine = owner && role != owner
+        question sure Remove {name}?
+        kind choice
+        choice no No, keep it
+        choice yes Remove the member
+        do remove {ws} {userId}
+        label Remove Member
+      end
+      when mine != owner && userId = {me.id}
+        question sure Leave this space?
+        kind choice
+        choice no No, keep it
+        choice yes Leave the space
+        do leave {ws} {userId}
+        label Leave Space
+      end
+    end
+    section Open Invites
+    each inv
+      row {email|or:Invite link}
+      beside expires {expiresAt|date}
+      icon mail
+      when token
+        copy https://app.notaday.com/join/{token}
+        label Copy Invite Link
+      end
+      question sure Revoke this invite?
+      kind choice
+      choice no No, keep it
+      choice yes Revoke it
+      do revoke {ws} {id}
+      label Revoke Invite
+    end
+  end
+end
+
+[do spaces remove]
+let ws {value|word:1}
+let who {value|word:2}
+when answer.sure = yes
+  fetch https://api.notaday.com/workspaces/{ws}/members/{who}
+    method DELETE
+    header Authorization: Bearer {secret:token}
+    as r
+  say Member removed
+end
+
+[do spaces revoke]
+let ws {value|word:1}
+let inv {value|word:2}
+when answer.sure = yes
+  fetch https://api.notaday.com/workspaces/{ws}/invites/{inv}
+    method DELETE
+    header Authorization: Bearer {secret:token}
+    as r
+  say Invite revoked
+end

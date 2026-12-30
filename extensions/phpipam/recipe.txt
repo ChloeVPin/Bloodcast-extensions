@@ -1,0 +1,1032 @@
+[search]
+when !set.server || !set.app || !set.code && !set.password
+  nothing Add the address, app ID and your login
+  settings
+else
+  let base {set.server|site}
+  let api {base}/api/{set.app|trim|encode}
+  when !set.code
+    fetch {api}/user/
+      method POST
+      header Authorization: Basic {base64:{set.user}:{secret:password}}
+      failed 401 phpIPAM does not take this username and password
+      as login
+  end
+  when !typed
+    nothing Type an address, hostname, subnet or VLAN
+  else
+    when set.code
+      fetch {api}/vlans/
+        header token: {secret:code}
+        failed 404 phpIPAM found nothing there
+        failed * go on
+        as v
+    else
+      fetch {api}/vlans/
+        header token: {login.data.token}
+        header phpipam-token: {login.data.token}
+        failed * go on
+        as v
+    end
+    when set.code
+      fetch {api}/search/{typed|encode}/?subnets=1&addresses=1&vlan=1&vrf=1
+        header token: {secret:code}
+        failed 404 phpIPAM found nothing there
+        failed * go on
+        as d
+    else
+      fetch {api}/search/{typed|encode}/?subnets=1&addresses=1&vlan=1&vrf=1
+        header token: {login.data.token}
+        header phpipam-token: {login.data.token}
+        failed * go on
+        as d
+    end
+    section Subnets
+    each d.data.subnets.data
+      let label {subnet}/{mask}
+      when isFolder = 1
+        set label {description|or:Folder}
+      end
+      let used {usage.Used_percent}
+      let right
+      when used
+        set right {used|fixed:1}% used
+      end
+      when isFull = 1
+        set right full
+      end
+      let vid {vlanId}
+      let vlan
+      when vid
+        each v.data
+          when vlanId = {vid} || id = {vid}
+            set vlan VLAN {number}
+          end
+        end
+      end
+      row {label}
+      beside {description}
+      note {vlan} · {right}
+      icon globe
+      go subnet {id}
+      label Open Subnet
+      when isFolder != 1
+        do copyfree {id}
+        label Copy First Free Address
+      end
+      copy {label}
+      label Copy CIDR
+      open {base}/index.php?page=subnets&section={sectionId}&subnetId={id}
+      label Open in phpIPAM
+    end
+    section Addresses
+    each d.data.addresses.data
+      let addr {ip, ip_addr}
+      let tag
+      when state = 1 || tag = 1
+        set tag Offline
+      end
+      when state = 2 || tag = 2
+        set tag Used
+      end
+      when state = 3 || tag = 3
+        set tag Reserved
+      end
+      when state = 4 || tag = 4
+        set tag DHCP
+      end
+      row {addr}
+      beside {hostname, description}
+      note {tag} · {mac} · {owner}
+      icon dot #8b8d98
+      when tag = Offline
+        icon dot #e5484d
+      end
+      when tag = Used
+        icon dot #30a46c
+      end
+      when tag = Reserved
+        icon dot #0090ff
+      end
+      copy {addr}
+      label Copy IP Address
+      go subnet {subnetId}
+      label Show Subnet
+      open {base}/index.php?page=subnets&subnetId={subnetId}&sPage=address-details&ipaddrid={id}
+      label Open in phpIPAM
+      when hostname
+        copy {hostname}
+        label Copy Hostname
+      end
+      when mac
+        copy {mac}
+        label Copy MAC Address
+      end
+    end
+    section VLANs
+    each d.data.vlan.data
+      row VLAN {number}
+      beside {name}
+      note {description}
+      icon tag
+      copy {number}
+      label Copy VLAN
+      copy {name}
+      label Copy Name
+    end
+    section VRFs
+    each d.data.vrf.data
+      row {name}
+      beside {rd}
+      note {description}
+      icon globe
+      copy {rd}
+      label Copy Route Distinguisher
+      copy {name}
+      label Copy Name
+    end
+    nothing Nothing in phpIPAM matches that
+  end
+end
+
+[search subnet]
+when !set.server || !set.app || !set.code && !set.password
+  nothing Add the address, app ID and your login
+  settings
+else
+  let base {set.server|site}
+  let api {base}/api/{set.app|trim|encode}
+  when !set.code
+    fetch {api}/user/
+      method POST
+      header Authorization: Basic {base64:{set.user}:{secret:password}}
+      failed 401 phpIPAM does not take this username and password
+      as login
+  end
+  when set.code
+    fetch {api}/subnets/{value}/
+      header token: {secret:code}
+      failed 404 phpIPAM found nothing there
+      failed * go on
+      as s
+  else
+    fetch {api}/subnets/{value}/
+      header token: {login.data.token}
+      header phpipam-token: {login.data.token}
+      failed * go on
+      as s
+  end
+  when set.code
+    fetch {api}/subnets/{value}/usage/
+      header token: {secret:code}
+      failed 404 phpIPAM found nothing there
+      failed * go on
+      as u
+  else
+    fetch {api}/subnets/{value}/usage/
+      header token: {login.data.token}
+      header phpipam-token: {login.data.token}
+      failed * go on
+      as u
+  end
+  when set.code
+    fetch {api}/subnets/{value}/addresses/
+      header token: {secret:code}
+      failed 404 phpIPAM found nothing there
+      failed * go on
+      as d
+  else
+    fetch {api}/subnets/{value}/addresses/
+      header token: {login.data.token}
+      header phpipam-token: {login.data.token}
+      failed * go on
+      as d
+  end
+  let label {s.data.subnet}/{s.data.mask}
+  section Usage
+  when u.data.freehosts
+    row {u.data.freehosts|thousands} free
+    beside {u.data.Used|thousands} used of {u.data.maxhosts, u.data.max_hosts|thousands}
+    note {u.data.Used_percent|fixed:1}% used
+    icon info
+    copy {label}
+    label Copy CIDR
+    do copyfree {value}
+    label Copy First Free Address
+    open {base}/index.php?page=subnets&section={s.data.sectionId}&subnetId={value}
+    label Open in phpIPAM
+  end
+  section Addresses
+  each d.data
+    sort ip up
+    let addr {ip, ip_addr}
+    let tag
+    when state = 1 || tag = 1
+      set tag Offline
+    end
+    when state = 2 || tag = 2
+      set tag Used
+    end
+    when state = 3 || tag = 3
+      set tag Reserved
+    end
+    when state = 4 || tag = 4
+      set tag DHCP
+    end
+    row {addr}
+    beside {hostname, description}
+    note {tag} · {mac} · {owner}
+    icon dot #8b8d98
+    when tag = Offline
+      icon dot #e5484d
+    end
+    when tag = Used
+      icon dot #30a46c
+    end
+    when tag = Reserved
+      icon dot #0090ff
+    end
+    copy {addr}
+    label Copy IP Address
+    go subnet {subnetId}
+    label Show Subnet
+    open {base}/index.php?page=subnets&subnetId={subnetId}&sPage=address-details&ipaddrid={id}
+    label Open in phpIPAM
+    when hostname
+      copy {hostname}
+      label Copy Hostname
+    end
+    when mac
+      copy {mac}
+      label Copy MAC Address
+    end
+  end
+  nothing No addresses in this subnet
+end
+
+[do search copyfree]
+when !set.server || !set.app || !set.code && !set.password
+  nothing Add the address, app ID and your login
+  settings
+else
+  let base {set.server|site}
+  let api {base}/api/{set.app|trim|encode}
+  when !set.code
+    fetch {api}/user/
+      method POST
+      header Authorization: Basic {base64:{set.user}:{secret:password}}
+      failed 401 phpIPAM does not take this username and password
+      as login
+  end
+  when set.code
+    fetch {api}/subnets/{value}/first_free/
+      header token: {secret:code}
+      failed 404 phpIPAM found nothing there
+      failed * go on
+      as d
+  else
+    fetch {api}/subnets/{value}/first_free/
+      header token: {login.data.token}
+      header phpipam-token: {login.data.token}
+      failed * go on
+      as d
+  end
+  when d.data
+    copy {d.data}
+    say Copied {d.data}
+  else
+    say {d.message|or:No free address in this subnet}
+  end
+end
+
+[sections]
+when !set.server || !set.app || !set.code && !set.password
+  nothing Add the address, app ID and your login
+  settings
+else
+  let base {set.server|site}
+  let api {base}/api/{set.app|trim|encode}
+  when !set.code
+    fetch {api}/user/
+      method POST
+      header Authorization: Basic {base64:{set.user}:{secret:password}}
+      failed 401 phpIPAM does not take this username and password
+      as login
+  end
+  when set.code
+    fetch {api}/sections/
+      header token: {secret:code}
+      failed 404 phpIPAM found nothing there
+      failed * go on
+      as d
+  else
+    fetch {api}/sections/
+      header token: {login.data.token}
+      header phpipam-token: {login.data.token}
+      failed * go on
+      as d
+  end
+  each d.data
+    row {name}
+    beside {description}
+    icon folder
+    go section {id}
+    label Show Subnets
+    copy {name}
+    label Copy Name
+  end
+  nothing No sections
+end
+
+[sections section]
+when !set.server || !set.app || !set.code && !set.password
+  nothing Add the address, app ID and your login
+  settings
+else
+  let base {set.server|site}
+  let api {base}/api/{set.app|trim|encode}
+  when !set.code
+    fetch {api}/user/
+      method POST
+      header Authorization: Basic {base64:{set.user}:{secret:password}}
+      failed 401 phpIPAM does not take this username and password
+      as login
+  end
+  when set.code
+    fetch {api}/vlans/
+      header token: {secret:code}
+      failed 404 phpIPAM found nothing there
+      failed * go on
+      as v
+  else
+    fetch {api}/vlans/
+      header token: {login.data.token}
+      header phpipam-token: {login.data.token}
+      failed * go on
+      as v
+  end
+  when set.code
+    fetch {api}/sections/{value}/subnets/
+      header token: {secret:code}
+      failed 404 phpIPAM found nothing there
+      failed * go on
+      as d
+  else
+    fetch {api}/sections/{value}/subnets/
+      header token: {login.data.token}
+      header phpipam-token: {login.data.token}
+      failed * go on
+      as d
+  end
+  each d.data
+    sort subnet up
+    let label {subnet}/{mask}
+    when isFolder = 1
+      set label {description|or:Folder}
+    end
+    let used {usage.Used_percent}
+    let right
+    when used
+      set right {used|fixed:1}% used
+    end
+    when isFull = 1
+      set right full
+    end
+    let vid {vlanId}
+    let vlan
+    when vid
+      each v.data
+        when vlanId = {vid} || id = {vid}
+          set vlan VLAN {number}
+        end
+      end
+    end
+    row {label}
+    beside {description}
+    note {vlan} · {right}
+    icon globe
+    go subnet {id}
+    label Open Subnet
+    when isFolder != 1
+      do copyfree {id}
+      label Copy First Free Address
+    end
+    copy {label}
+    label Copy CIDR
+    open {base}/index.php?page=subnets&section={sectionId}&subnetId={id}
+    label Open in phpIPAM
+  end
+  nothing No subnets
+end
+
+[sections subnet]
+when !set.server || !set.app || !set.code && !set.password
+  nothing Add the address, app ID and your login
+  settings
+else
+  let base {set.server|site}
+  let api {base}/api/{set.app|trim|encode}
+  when !set.code
+    fetch {api}/user/
+      method POST
+      header Authorization: Basic {base64:{set.user}:{secret:password}}
+      failed 401 phpIPAM does not take this username and password
+      as login
+  end
+  when set.code
+    fetch {api}/subnets/{value}/
+      header token: {secret:code}
+      failed 404 phpIPAM found nothing there
+      failed * go on
+      as s
+  else
+    fetch {api}/subnets/{value}/
+      header token: {login.data.token}
+      header phpipam-token: {login.data.token}
+      failed * go on
+      as s
+  end
+  when set.code
+    fetch {api}/subnets/{value}/usage/
+      header token: {secret:code}
+      failed 404 phpIPAM found nothing there
+      failed * go on
+      as u
+  else
+    fetch {api}/subnets/{value}/usage/
+      header token: {login.data.token}
+      header phpipam-token: {login.data.token}
+      failed * go on
+      as u
+  end
+  when set.code
+    fetch {api}/subnets/{value}/addresses/
+      header token: {secret:code}
+      failed 404 phpIPAM found nothing there
+      failed * go on
+      as d
+  else
+    fetch {api}/subnets/{value}/addresses/
+      header token: {login.data.token}
+      header phpipam-token: {login.data.token}
+      failed * go on
+      as d
+  end
+  let label {s.data.subnet}/{s.data.mask}
+  section Usage
+  when u.data.freehosts
+    row {u.data.freehosts|thousands} free
+    beside {u.data.Used|thousands} used of {u.data.maxhosts, u.data.max_hosts|thousands}
+    note {u.data.Used_percent|fixed:1}% used
+    icon info
+    copy {label}
+    label Copy CIDR
+    do copyfree {value}
+    label Copy First Free Address
+    open {base}/index.php?page=subnets&section={s.data.sectionId}&subnetId={value}
+    label Open in phpIPAM
+  end
+  section Addresses
+  each d.data
+    sort ip up
+    let addr {ip, ip_addr}
+    let tag
+    when state = 1 || tag = 1
+      set tag Offline
+    end
+    when state = 2 || tag = 2
+      set tag Used
+    end
+    when state = 3 || tag = 3
+      set tag Reserved
+    end
+    when state = 4 || tag = 4
+      set tag DHCP
+    end
+    row {addr}
+    beside {hostname, description}
+    note {tag} · {mac} · {owner}
+    icon dot #8b8d98
+    when tag = Offline
+      icon dot #e5484d
+    end
+    when tag = Used
+      icon dot #30a46c
+    end
+    when tag = Reserved
+      icon dot #0090ff
+    end
+    copy {addr}
+    label Copy IP Address
+    go subnet {subnetId}
+    label Show Subnet
+    open {base}/index.php?page=subnets&subnetId={subnetId}&sPage=address-details&ipaddrid={id}
+    label Open in phpIPAM
+    when hostname
+      copy {hostname}
+      label Copy Hostname
+    end
+    when mac
+      copy {mac}
+      label Copy MAC Address
+    end
+  end
+  nothing No addresses in this subnet
+end
+
+[do sections copyfree]
+when !set.server || !set.app || !set.code && !set.password
+  nothing Add the address, app ID and your login
+  settings
+else
+  let base {set.server|site}
+  let api {base}/api/{set.app|trim|encode}
+  when !set.code
+    fetch {api}/user/
+      method POST
+      header Authorization: Basic {base64:{set.user}:{secret:password}}
+      failed 401 phpIPAM does not take this username and password
+      as login
+  end
+  when set.code
+    fetch {api}/subnets/{value}/first_free/
+      header token: {secret:code}
+      failed 404 phpIPAM found nothing there
+      failed * go on
+      as d
+  else
+    fetch {api}/subnets/{value}/first_free/
+      header token: {login.data.token}
+      header phpipam-token: {login.data.token}
+      failed * go on
+      as d
+  end
+  when d.data
+    copy {d.data}
+    say Copied {d.data}
+  else
+    say {d.message|or:No free address in this subnet}
+  end
+end
+
+[subnets]
+when !set.server || !set.app || !set.code && !set.password
+  nothing Add the address, app ID and your login
+  settings
+else
+  let base {set.server|site}
+  let api {base}/api/{set.app|trim|encode}
+  when !set.code
+    fetch {api}/user/
+      method POST
+      header Authorization: Basic {base64:{set.user}:{secret:password}}
+      failed 401 phpIPAM does not take this username and password
+      as login
+  end
+  when set.code
+    fetch {api}/vlans/
+      header token: {secret:code}
+      failed 404 phpIPAM found nothing there
+      failed * go on
+      as v
+  else
+    fetch {api}/vlans/
+      header token: {login.data.token}
+      header phpipam-token: {login.data.token}
+      failed * go on
+      as v
+  end
+  when set.code
+    fetch {api}/subnets/
+      header token: {secret:code}
+      failed 404 phpIPAM found nothing there
+      failed * go on
+      as d
+  else
+    fetch {api}/subnets/
+      header token: {login.data.token}
+      header phpipam-token: {login.data.token}
+      failed * go on
+      as d
+  end
+  each d.data
+    sort subnet up
+    let label {subnet}/{mask}
+    when isFolder = 1
+      set label {description|or:Folder}
+    end
+    let used {usage.Used_percent}
+    let right
+    when used
+      set right {used|fixed:1}% used
+    end
+    when isFull = 1
+      set right full
+    end
+    let vid {vlanId}
+    let vlan
+    when vid
+      each v.data
+        when vlanId = {vid} || id = {vid}
+          set vlan VLAN {number}
+        end
+      end
+    end
+    row {label}
+    beside {description}
+    note {vlan} · {right}
+    icon globe
+    go subnet {id}
+    label Open Subnet
+    when isFolder != 1
+      do copyfree {id}
+      label Copy First Free Address
+    end
+    copy {label}
+    label Copy CIDR
+    open {base}/index.php?page=subnets&section={sectionId}&subnetId={id}
+    label Open in phpIPAM
+  end
+  nothing No subnets
+end
+
+[subnets subnet]
+when !set.server || !set.app || !set.code && !set.password
+  nothing Add the address, app ID and your login
+  settings
+else
+  let base {set.server|site}
+  let api {base}/api/{set.app|trim|encode}
+  when !set.code
+    fetch {api}/user/
+      method POST
+      header Authorization: Basic {base64:{set.user}:{secret:password}}
+      failed 401 phpIPAM does not take this username and password
+      as login
+  end
+  when set.code
+    fetch {api}/subnets/{value}/
+      header token: {secret:code}
+      failed 404 phpIPAM found nothing there
+      failed * go on
+      as s
+  else
+    fetch {api}/subnets/{value}/
+      header token: {login.data.token}
+      header phpipam-token: {login.data.token}
+      failed * go on
+      as s
+  end
+  when set.code
+    fetch {api}/subnets/{value}/usage/
+      header token: {secret:code}
+      failed 404 phpIPAM found nothing there
+      failed * go on
+      as u
+  else
+    fetch {api}/subnets/{value}/usage/
+      header token: {login.data.token}
+      header phpipam-token: {login.data.token}
+      failed * go on
+      as u
+  end
+  when set.code
+    fetch {api}/subnets/{value}/addresses/
+      header token: {secret:code}
+      failed 404 phpIPAM found nothing there
+      failed * go on
+      as d
+  else
+    fetch {api}/subnets/{value}/addresses/
+      header token: {login.data.token}
+      header phpipam-token: {login.data.token}
+      failed * go on
+      as d
+  end
+  let label {s.data.subnet}/{s.data.mask}
+  section Usage
+  when u.data.freehosts
+    row {u.data.freehosts|thousands} free
+    beside {u.data.Used|thousands} used of {u.data.maxhosts, u.data.max_hosts|thousands}
+    note {u.data.Used_percent|fixed:1}% used
+    icon info
+    copy {label}
+    label Copy CIDR
+    do copyfree {value}
+    label Copy First Free Address
+    open {base}/index.php?page=subnets&section={s.data.sectionId}&subnetId={value}
+    label Open in phpIPAM
+  end
+  section Addresses
+  each d.data
+    sort ip up
+    let addr {ip, ip_addr}
+    let tag
+    when state = 1 || tag = 1
+      set tag Offline
+    end
+    when state = 2 || tag = 2
+      set tag Used
+    end
+    when state = 3 || tag = 3
+      set tag Reserved
+    end
+    when state = 4 || tag = 4
+      set tag DHCP
+    end
+    row {addr}
+    beside {hostname, description}
+    note {tag} · {mac} · {owner}
+    icon dot #8b8d98
+    when tag = Offline
+      icon dot #e5484d
+    end
+    when tag = Used
+      icon dot #30a46c
+    end
+    when tag = Reserved
+      icon dot #0090ff
+    end
+    copy {addr}
+    label Copy IP Address
+    go subnet {subnetId}
+    label Show Subnet
+    open {base}/index.php?page=subnets&subnetId={subnetId}&sPage=address-details&ipaddrid={id}
+    label Open in phpIPAM
+    when hostname
+      copy {hostname}
+      label Copy Hostname
+    end
+    when mac
+      copy {mac}
+      label Copy MAC Address
+    end
+  end
+  nothing No addresses in this subnet
+end
+
+[do subnets copyfree]
+when !set.server || !set.app || !set.code && !set.password
+  nothing Add the address, app ID and your login
+  settings
+else
+  let base {set.server|site}
+  let api {base}/api/{set.app|trim|encode}
+  when !set.code
+    fetch {api}/user/
+      method POST
+      header Authorization: Basic {base64:{set.user}:{secret:password}}
+      failed 401 phpIPAM does not take this username and password
+      as login
+  end
+  when set.code
+    fetch {api}/subnets/{value}/first_free/
+      header token: {secret:code}
+      failed 404 phpIPAM found nothing there
+      failed * go on
+      as d
+  else
+    fetch {api}/subnets/{value}/first_free/
+      header token: {login.data.token}
+      header phpipam-token: {login.data.token}
+      failed * go on
+      as d
+  end
+  when d.data
+    copy {d.data}
+    say Copied {d.data}
+  else
+    say {d.message|or:No free address in this subnet}
+  end
+end
+
+[free]
+when !set.server || !set.app || !set.code && !set.password
+  nothing Add the address, app ID and your login
+  settings
+else
+  let base {set.server|site}
+  let api {base}/api/{set.app|trim|encode}
+  when !set.code
+    fetch {api}/user/
+      method POST
+      header Authorization: Basic {base64:{set.user}:{secret:password}}
+      failed 401 phpIPAM does not take this username and password
+      as login
+  end
+  when set.code
+    fetch {api}/vlans/
+      header token: {secret:code}
+      failed 404 phpIPAM found nothing there
+      failed * go on
+      as v
+  else
+    fetch {api}/vlans/
+      header token: {login.data.token}
+      header phpipam-token: {login.data.token}
+      failed * go on
+      as v
+  end
+  when set.code
+    fetch {api}/subnets/
+      header token: {secret:code}
+      failed 404 phpIPAM found nothing there
+      failed * go on
+      as d
+  else
+    fetch {api}/subnets/
+      header token: {login.data.token}
+      header phpipam-token: {login.data.token}
+      failed * go on
+      as d
+  end
+  each d.data
+    sort subnet up
+    let label {subnet}/{mask}
+    when isFolder = 1
+      set label {description|or:Folder}
+    end
+    let used {usage.Used_percent}
+    let right
+    when used
+      set right {used|fixed:1}% used
+    end
+    when isFull = 1
+      set right full
+    end
+    let vid {vlanId}
+    let vlan
+    when vid
+      each v.data
+        when vlanId = {vid} || id = {vid}
+          set vlan VLAN {number}
+        end
+      end
+    end
+    row {label}
+    beside {description}
+    note {vlan} · {right}
+    icon globe
+    when isFolder != 1
+      do copyfree {id}
+      label Copy First Free Address
+    end
+    go subnet {id}
+    label Open Subnet
+    copy {label}
+    label Copy CIDR
+    open {base}/index.php?page=subnets&section={sectionId}&subnetId={id}
+    label Open in phpIPAM
+  end
+  nothing No subnets
+end
+
+[free subnet]
+when !set.server || !set.app || !set.code && !set.password
+  nothing Add the address, app ID and your login
+  settings
+else
+  let base {set.server|site}
+  let api {base}/api/{set.app|trim|encode}
+  when !set.code
+    fetch {api}/user/
+      method POST
+      header Authorization: Basic {base64:{set.user}:{secret:password}}
+      failed 401 phpIPAM does not take this username and password
+      as login
+  end
+  when set.code
+    fetch {api}/subnets/{value}/
+      header token: {secret:code}
+      failed 404 phpIPAM found nothing there
+      failed * go on
+      as s
+  else
+    fetch {api}/subnets/{value}/
+      header token: {login.data.token}
+      header phpipam-token: {login.data.token}
+      failed * go on
+      as s
+  end
+  when set.code
+    fetch {api}/subnets/{value}/usage/
+      header token: {secret:code}
+      failed 404 phpIPAM found nothing there
+      failed * go on
+      as u
+  else
+    fetch {api}/subnets/{value}/usage/
+      header token: {login.data.token}
+      header phpipam-token: {login.data.token}
+      failed * go on
+      as u
+  end
+  when set.code
+    fetch {api}/subnets/{value}/addresses/
+      header token: {secret:code}
+      failed 404 phpIPAM found nothing there
+      failed * go on
+      as d
+  else
+    fetch {api}/subnets/{value}/addresses/
+      header token: {login.data.token}
+      header phpipam-token: {login.data.token}
+      failed * go on
+      as d
+  end
+  let label {s.data.subnet}/{s.data.mask}
+  section Usage
+  when u.data.freehosts
+    row {u.data.freehosts|thousands} free
+    beside {u.data.Used|thousands} used of {u.data.maxhosts, u.data.max_hosts|thousands}
+    note {u.data.Used_percent|fixed:1}% used
+    icon info
+    copy {label}
+    label Copy CIDR
+    do copyfree {value}
+    label Copy First Free Address
+    open {base}/index.php?page=subnets&section={s.data.sectionId}&subnetId={value}
+    label Open in phpIPAM
+  end
+  section Addresses
+  each d.data
+    sort ip up
+    let addr {ip, ip_addr}
+    let tag
+    when state = 1 || tag = 1
+      set tag Offline
+    end
+    when state = 2 || tag = 2
+      set tag Used
+    end
+    when state = 3 || tag = 3
+      set tag Reserved
+    end
+    when state = 4 || tag = 4
+      set tag DHCP
+    end
+    row {addr}
+    beside {hostname, description}
+    note {tag} · {mac} · {owner}
+    icon dot #8b8d98
+    when tag = Offline
+      icon dot #e5484d
+    end
+    when tag = Used
+      icon dot #30a46c
+    end
+    when tag = Reserved
+      icon dot #0090ff
+    end
+    copy {addr}
+    label Copy IP Address
+    go subnet {subnetId}
+    label Show Subnet
+    open {base}/index.php?page=subnets&subnetId={subnetId}&sPage=address-details&ipaddrid={id}
+    label Open in phpIPAM
+    when hostname
+      copy {hostname}
+      label Copy Hostname
+    end
+    when mac
+      copy {mac}
+      label Copy MAC Address
+    end
+  end
+  nothing No addresses in this subnet
+end
+
+[do free copyfree]
+when !set.server || !set.app || !set.code && !set.password
+  nothing Add the address, app ID and your login
+  settings
+else
+  let base {set.server|site}
+  let api {base}/api/{set.app|trim|encode}
+  when !set.code
+    fetch {api}/user/
+      method POST
+      header Authorization: Basic {base64:{set.user}:{secret:password}}
+      failed 401 phpIPAM does not take this username and password
+      as login
+  end
+  when set.code
+    fetch {api}/subnets/{value}/first_free/
+      header token: {secret:code}
+      failed 404 phpIPAM found nothing there
+      failed * go on
+      as d
+  else
+    fetch {api}/subnets/{value}/first_free/
+      header token: {login.data.token}
+      header phpipam-token: {login.data.token}
+      failed * go on
+      as d
+  end
+  when d.data
+    copy {d.data}
+    say Copied {d.data}
+  else
+    say {d.message|or:No free address in this subnet}
+  end
+end

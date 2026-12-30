@@ -1,0 +1,637 @@
+[part name]
+let nm {tid|map:20765=Adana Demirspor,9078=Alanyaspor,132335=Amed SFK,3794=Antalyaspor,1895=Beşiktaş,22321=Bodrum FK,7656=Çaykur Rizespor,132334=Çorum FK,19267=Erzurumspor FK,20729=Eyüpspor,20736=Fatih Karagümrük,436=Fenerbahçe,432=Galatasaray,20070=Gaziantep FK,996=Gençlerbirliği,789=Göztepe,20737=Hatayspor,7914=İstanbul Başakşehir,6870=Kasımpaşa,3643=Kayserispor,995=Kocaelispor,7648=Konyaspor,11429=Samsunspor,3691=Sivasspor,997=Trabzonspor,*=}
+when !nm
+  set nm {raw}
+end
+
+[part match]
+let st {status.type.name}
+let state {status.type.state}
+let what
+when st has POSTPONED || st has DELAYED || st has SUSPENDED
+  set what Postponed
+end
+when st has CANCELED || st has ABANDONED || st has FORFEIT
+  set what Canceled
+end
+let hn
+let an
+let hid
+let aid
+let hs
+let as
+let hform
+let aform
+each competitions.0.competitors
+  let tid {team.id}
+  let raw {team.displayName}
+  use name
+  when homeAway = home
+    set hn {nm}
+    set hid {team.id}
+    set hs {score|or:0}
+    set hform {form}
+  else
+    set an {nm}
+    set aid {team.id}
+    set as {score|or:0}
+    set aform {form}
+  end
+end
+
+[part matchrow]
+let started
+when !what && state != pre
+  set started yes
+end
+when started
+  row {hn} {hs}–{as} {an}
+else
+  row {hn} vs {an}
+end
+beside {competitions.0.venue.fullName}
+words {hn} {an}
+words {competitions.0.venue.address.city}
+when what
+  note {what}
+  icon close #f5a524
+else
+  when state = in
+    note {status.displayClock|or:Live}
+    icon dot #e5484d
+  else
+    when state = post
+      note {date|date}
+      let res
+      when club != all && club = {hid}
+        when =hs > as
+          set res w
+        end
+        when =hs < as
+          set res l
+        end
+        when =hs == as
+          set res d
+        end
+      end
+      when club != all && club = {aid}
+        when =as > hs
+          set res w
+        end
+        when =as < hs
+          set res l
+        end
+        when =hs == as
+          set res d
+        end
+      end
+      when res = w
+        icon dot #30a46c
+      end
+      when res = d
+        icon dot #f5d90a
+      end
+      when res = l
+        icon dot #e5484d
+      end
+      when !res
+        icon check
+      end
+    else
+      when competitions.0.timeValid = false
+        note {date|date} · time TBC
+      else
+        note {date|date} · {date|clock}
+      end
+      icon calendar
+    end
+  end
+end
+go match {id}¤{date|cut:0,4}
+label Show Match
+open https://www.espn.com/soccer/match/_/gameId/{id}
+label Open Match Page
+
+[part upstep]
+use match
+let u {date|unix}
+when =prev != 0 && u - prev > 216000
+  set fresh yes
+end
+when seen has ;{hid}; || seen has ;{aid};
+  set fresh yes
+end
+when fresh
+  set seen ;
+  set newround yes
+  set fresh
+end
+set seen {seen}{hid};{aid};
+set prev {u}
+when club = all || club = {hid} || club = {aid}
+  when newround
+    use head
+    set newround
+  end
+  use matchrow
+end
+
+[part downstep]
+use match
+let u {date|unix}
+when =prev != 0 && prev - u > 216000
+  set fresh yes
+end
+when seen has ;{hid}; || seen has ;{aid};
+  set fresh yes
+end
+when fresh
+  set seen ;
+  set newround yes
+  set fresh
+end
+set seen {seen}{hid};{aid};
+set prev {u}
+when club = all || club = {hid} || club = {aid}
+  when newround
+    use head
+    set newround
+  end
+  use matchrow
+end
+
+[part games]
+fetch https://site.api.espn.com/apis/site/v2/sports/soccer/tur.1/scoreboard
+failed * ESPN could not be reached
+let yr {leagues.0.season.year}
+fetch https://site.api.espn.com/apis/site/v2/sports/soccer/tur.1/scoreboard?dates={yr}&limit=1000
+as first
+failed * ESPN could not be reached
+also https://site.api.espn.com/apis/site/v2/sports/soccer/tur.1/scoreboard?dates={=yr + 1}&limit=1000
+as second
+failed * go on
+nothing No matches. The fixtures of this season may not be out yet
+
+let prev 0
+let seen ;
+let fresh
+let newround yes
+let past
+let rounds 0
+
+each first.events
+  sort date
+  let pp {status.type.name}
+  let ok
+  when status.type.state != post && !(pp has POSTPONED) && !(pp has CANCELED)
+    set ok yes
+  end
+  when ok && season.year = {yr}
+    use upstep
+  end
+end
+
+each second.events
+  sort date
+  let pp {status.type.name}
+  let ok
+  when status.type.state != post && !(pp has POSTPONED) && !(pp has CANCELED)
+    set ok yes
+  end
+  when ok && season.year = {yr}
+    use upstep
+  end
+end
+
+set prev 0
+set seen ;
+set newround yes
+set past yes
+
+each second.events
+  sort date down
+  let pp {status.type.name}
+  let ok
+  when status.type.state = post && !(pp has POSTPONED) && !(pp has CANCELED) && !(pp has ABANDONED) && !(pp has SUSPENDED)
+    set ok yes
+  end
+  when ok && season.year = {yr}
+    use downstep
+  end
+end
+
+each first.events
+  sort date down
+  let pp {status.type.name}
+  let ok
+  when status.type.state = post && !(pp has POSTPONED) && !(pp has CANCELED) && !(pp has ABANDONED) && !(pp has SUSPENDED)
+    set ok yes
+  end
+  when ok && season.year = {yr}
+    use downstep
+  end
+end
+
+let off
+
+each first.events
+  sort date
+  let pp {status.type.name}
+  when season.year = {yr} && pp has POSTPONED || season.year = {yr} && pp has CANCELED
+    use match
+    when club = all || club = {hid} || club = {aid}
+      when !off
+        section Postponed and Canceled
+        set off yes
+      end
+      use matchrow
+    end
+  end
+end
+
+each second.events
+  sort date
+  let pp {status.type.name}
+  when season.year = {yr} && pp has POSTPONED || season.year = {yr} && pp has CANCELED
+    use match
+    when club = all || club = {hid} || club = {aid}
+      when !off
+        section Postponed and Canceled
+        set off yes
+      end
+      use matchrow
+    end
+  end
+end
+
+[part head]
+set rounds {=rounds + 1}
+when past
+  section Results · {date|date}
+else
+  when =rounds == 1
+    section This Round · {date|date}
+  else
+    section {date|date}
+  end
+end
+
+[part matchpage]
+let want {value|before:¤}
+let year {value|after:¤}
+fetch https://site.api.espn.com/apis/site/v2/sports/soccer/tur.1/scoreboard?dates={year}&limit=1000
+failed * ESPN could not be reached
+nothing This match is not there
+each events
+  when id = {want}
+    use match
+    let started
+    when !what && state != pre
+      set started yes
+    end
+    when started
+      page # {hn} {hs}–{as} {an}
+    else
+      page # {hn} vs {an}
+    end
+    page
+    when what
+      page **Status:** {what}
+    end
+    page
+    when !what && state = in
+      page **Status:** Live · {status.displayClock}
+    end
+    page
+    when !what && state = post
+      page **Status:** Full time
+    end
+    page
+    let kick {date|date} {date|clock}
+    when competitions.0.timeValid = false
+      set kick {date|date}, time to be confirmed
+    end
+    page **Kick-off:** {kick}
+    page
+    page **Stadium:** {competitions.0.venue.fullName}
+    page
+    page **City:** {competitions.0.venue.address.city}
+    page
+    when hform
+      page **{hn} form:** {hform}
+    end
+    page
+    when aform
+      page **{an} form:** {aform}
+    end
+    when started
+      let tid {hid}
+      page
+      page ### {hn}
+      use events
+      set tid {aid}
+      page
+      page ### {an}
+      use events
+    end
+    open https://www.espn.com/soccer/match/_/gameId/{id}
+    label Open Match Page
+  end
+end
+
+[part events]
+let any
+each competitions.0.details
+  when team.id = {tid} && shootout != true
+    let kind
+    when yellowCard = true
+      set kind 🟨
+    end
+    when redCard = true
+      set kind 🟥
+    end
+    when scoringPlay = true
+      set kind ⚽️
+      when penaltyKick = true
+        set kind ⚽️ (pen.)
+      end
+    end
+    when ownGoal = true
+      set kind ⚽️ (o.g.)
+    end
+    when kind
+      set any yes
+      page - {clock.displayValue} {kind} {athletesInvolved.0.displayName|or:Unknown player}
+    end
+  end
+end
+when !any
+  page _Nothing yet_
+end
+
+[part squad]
+fetch https://site.api.espn.com/apis/site/v2/sports/soccer/tur.1/teams/{value}/roster
+failed * ESPN could not be reached
+nothing No squad listed
+let club {value}
+let first yes
+each athletes
+  sort jersey
+  let g {position.abbreviation|cut:0,1|upper}
+  when g = G
+    when first
+      section Goalkeepers
+      set first
+    end
+    use player
+  end
+end
+let first yes
+each athletes
+  sort jersey
+  let g {position.abbreviation|cut:0,1|upper}
+  when g = D
+    when first
+      section Defenders
+      set first
+    end
+    use player
+  end
+end
+let first yes
+each athletes
+  sort jersey
+  let g {position.abbreviation|cut:0,1|upper}
+  when g = M
+    when first
+      section Midfielders
+      set first
+    end
+    use player
+  end
+end
+let first yes
+each athletes
+  sort jersey
+  let g {position.abbreviation|cut:0,1|upper}
+  when g = F
+    when first
+      section Forwards
+      set first
+    end
+    use player
+  end
+end
+let first yes
+each athletes
+  sort jersey
+  let g {position.abbreviation|cut:0,1|upper}
+  when g != G && g != D && g != M && g != F
+    when first
+      section Others
+      set first
+    end
+    use player
+  end
+end
+
+[part player]
+row {displayName}
+beside {position.displayName|or:Unknown}
+words {citizenship}
+words {jersey}
+let hurt {injuries|count|or:0}
+when hurt > 0
+  note #{jersey|or:–} · Injured
+  words injured
+else
+  note #{jersey|or:–} · {age} yrs
+end
+when flag.href
+  picture {flag.href|raw}
+else
+  icon user
+end
+open https://www.espn.com/soccer/player/_/id/{id}
+label Open Player Page
+open https://www.espn.com/soccer/club/_/id/{club}
+label Open Club Page
+copy {displayName}
+label Copy Name
+
+[standings]
+let fav {set.club|or:all}
+let season {filter|or:current}
+when season = current
+  fetch https://site.api.espn.com/apis/v2/sports/soccer/tur.1/standings
+  failed * ESPN could not be reached
+else
+  fetch https://site.api.espn.com/apis/v2/sports/soccer/tur.1/standings?season={season}
+  failed * ESPN could not be reached
+end
+nothing No table yet. The season has not started
+let first yes
+each children.0.standings.entries
+  use stats
+  let tid {team.id}
+  let raw {team.displayName}
+  use name
+  when first
+    section Süper Lig {children.0.standings.seasonDisplayName}
+    set first
+  end
+  when fav = {team.id}
+    row {rank}. {nm} ★
+  else
+    row {rank}. {nm}
+  end
+  picture {team.logos.0.href|raw}
+  beside {won}W {drawn}D {lost}L · {note.description}
+  note {points} pts · {diff}
+  words {nm} {raw}
+  words {note.description}
+  go team {team.id}¤{season}
+  label Show Details
+  when season = current
+    go squad {team.id}
+    label Show Squad
+    go games {team.id}
+    label Show Fixtures
+  end
+  open https://www.espn.com/soccer/club/_/id/{team.id}
+  label Open Club Page
+  copy {nm}
+  label Copy Name
+end
+
+[part stats]
+let rank
+let played
+let won
+let drawn
+let lost
+let gf
+let ga
+let diff
+let points
+let less
+each stats
+  when name = rank
+    set rank {displayValue}
+  end
+  when name = gamesPlayed
+    set played {displayValue}
+  end
+  when name = wins
+    set won {displayValue}
+  end
+  when name = ties
+    set drawn {displayValue}
+  end
+  when name = losses
+    set lost {displayValue}
+  end
+  when name = pointsFor
+    set gf {displayValue}
+  end
+  when name = pointsAgainst
+    set ga {displayValue}
+  end
+  when name = pointDifferential
+    set diff {displayValue}
+  end
+  when name = points
+    set points {displayValue}
+  end
+  when name = deductions
+    set less {displayValue|replace:-=}
+  end
+end
+
+[standings team]
+let want {value|before:¤}
+let season {value|after:¤}
+when season = current
+  fetch https://site.api.espn.com/apis/v2/sports/soccer/tur.1/standings
+  failed * ESPN could not be reached
+else
+  fetch https://site.api.espn.com/apis/v2/sports/soccer/tur.1/standings?season={season}
+  failed * ESPN could not be reached
+end
+nothing This club is not in the table
+each children.0.standings.entries
+  when team.id = {want}
+    use stats
+    let tid {team.id}
+    let raw {team.displayName}
+    use name
+    page # {nm}
+    page
+    page **Zone:** {note.description}
+    page
+    page **Position:** {rank}
+    page
+    page **Points:** {points}
+    page
+    when less && less != 0
+      page **Points deducted:** {less}
+    end
+    page
+    page **Played:** {played} · **Won:** {won} · **Drawn:** {drawn} · **Lost:** {lost}
+    page
+    page **Goals for:** {gf} · **Goals against:** {ga} · **Goal difference:** {diff}
+    open https://www.espn.com/soccer/club/_/id/{team.id}
+    label Open Club Page
+  end
+end
+
+[fixtures]
+let club {filter|or:all}
+use games
+
+[clubs]
+fetch https://site.api.espn.com/apis/site/v2/sports/soccer/tur.1/teams
+failed * ESPN could not be reached
+tiles
+nothing No clubs found
+each sports.0.leagues.0.teams
+  sort team.displayName
+  let tid {team.id}
+  let raw {team.displayName}
+  use name
+  row {nm}
+  picture {team.logos.0.href|raw}
+  words {raw}
+  words {team.abbreviation}
+  go squad {team.id}
+  label Show Squad
+  go games {team.id}
+  label Show Fixtures
+  open https://www.espn.com/soccer/club/_/id/{team.id}
+  label Open Club Page
+  copy {nm}
+  label Copy Name
+end
+
+[standings squad]
+use squad
+
+[standings games]
+let club {value}
+use games
+
+[clubs squad]
+use squad
+
+[clubs games]
+let club {value}
+use games
+
+[standings match]
+use matchpage
+
+[clubs match]
+use matchpage
+
+[fixtures match]
+use matchpage

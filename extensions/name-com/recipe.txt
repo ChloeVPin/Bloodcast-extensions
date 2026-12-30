@@ -1,0 +1,111 @@
+[search]
+fetch https://api{set.production|map:yes=,*=.dev|or:}.name.com/core/v1/domains
+  header Authorization: Basic {base64:{set.user}:{secret:token}}
+each domains
+  match {domainName}
+  row {domainName}
+  note {expireDate|date} · {autorenewEnabled|map:true=renews by itself,false=no renewal}
+  icon globe
+  go records {domainName}
+  label View DNS Records
+  go details {domainName}
+  label View Details
+  open https://www.name.com/account/domain/details/{domainName}
+  label Open in Browser
+  open https://www.name.com/domain/search/{domainName}
+  label Search on Name.com
+  copy {domainName}
+  label Copy
+end
+nothing No domain
+
+[balance]
+fetch https://api{set.production|map:yes=,*=.dev|or:}.name.com/core/v1/accountinfo/balance
+  header Authorization: Basic {base64:{set.user}:{secret:token}}
+row ${balance|fixed:2}
+note Account balance
+icon dollar
+copy {balance}
+label Copy
+
+[search details]
+fetch https://api{set.production|map:yes=,*=.dev|or:}.name.com/core/v1/domains/{value}
+  header Authorization: Basic {base64:{set.user}:{secret:token}}
+page # {domainName}
+page - Created: {createDate|date}
+page - Expires: {expireDate|date}
+page - Renewal price: ${renewalPrice}
+page - Locked: {locked}
+page - Renews by itself: {autorenewEnabled}
+page - Privacy: {privacyEnabled}
+each nameservers
+  page - Nameserver: {.}
+end
+
+[search records]
+fetch https://api{set.production|map:yes=,*=.dev|or:}.name.com/core/v1/domains/{value}/records
+  header Authorization: Basic {base64:{set.user}:{secret:token}}
+let domain {value}
+each records
+  match {host} {answer} {type}
+  row {fqdn|or:{host}}
+  beside {answer}
+  note {type} · TTL {ttl}
+  icon list
+  copy {answer}
+  label Copy
+  go create {domain}
+  label Create DNS Record
+  ask delete {domain} {id}
+  label Delete DNS Record
+end
+row Create DNS Record
+icon plus
+go create {domain}
+label Create DNS Record
+
+[search create]
+row Create a record on {value}
+icon plus
+do create {value}
+label Create
+question type Type
+kind choice
+start A
+choice A A
+choice AAAA AAAA
+choice ANAME ANAME
+choice CNAME CNAME
+choice MX MX
+choice NS NS
+choice SRV SRV
+choice TXT TXT
+question host Host
+about Empty for the domain itself
+start
+question answer Answer
+question ttl TTL
+kind choice
+start 300
+choice 300 5 minutes
+choice 600 10 minutes
+choice 1800 30 minutes
+choice 2700 45 minutes
+choice 3600 1 hour
+question priority Priority
+about Only for MX and SRV
+start 10
+
+[do search create]
+fetch https://api{set.production|map:yes=,*=.dev|or:}.name.com/core/v1/domains/{value}/records
+  method POST
+  header Authorization: Basic {base64:{set.user}:{secret:token}}
+  header Content-Type: application/json
+  body {"type":"{answer.type}","host":"{answer.host}","answer":"{answer.answer}","ttl":{answer.ttl},"priority":{answer.priority}}
+say Record created
+
+[do search delete]
+fetch https://api{set.production|map:yes=,*=.dev|or:}.name.com/core/v1/domains/{value|word:1}/records/{value|word:2}
+  method DELETE
+  header Authorization: Basic {base64:{set.user}:{secret:token}}
+say Record deleted

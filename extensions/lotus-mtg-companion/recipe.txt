@@ -1,0 +1,192 @@
+[search]
+tiles
+when typed
+  fetch https://api.scryfall.com/cards/search?q={typed}&order=edhrec
+    header Accept: application/json
+    failed 404 go on
+    failed 400 Scryfall does not understand that search
+  each data
+    take 60
+    row {name}
+    beside {set_name}
+    picture {image_uris.small, card_faces.0.image_uris.small}
+    go card {id}
+    label View Card Details
+    open {scryfall_uri}
+    label Open in Browser
+    do copy {id} {name}
+    label Copy Card Name
+    do slack {id} {name}
+    label Copy for Scryfall Slackbot
+    go set {set}
+    label View All Cards in Set
+  end
+  nothing No card matches that
+else
+  kept recent
+  each lines
+    section Recent Cards
+    row {2}
+    beside {3}
+    picture {4}
+    go card {1}
+    label View Card Details
+    copy {2}
+    label Copy Card Name
+    ask forget {1}
+    label Remove From Recent
+  end
+  nothing Type a card name, or a search such as t:dragon c:r
+end
+
+[random]
+fetch https://api.scryfall.com/cards/random
+  header Accept: application/json
+  as c
+fetch {c.rulings_uri}
+  header Accept: application/json
+  failed * go on
+  as r
+each part c
+  use card
+end
+use rulings
+each part c
+  use cardacts
+end
+go random
+label Another Card
+
+[* card]
+fetch https://api.scryfall.com/cards/{value}
+  header Accept: application/json
+  failed 404 Scryfall does not have that card
+  as c
+fetch {c.rulings_uri}
+  header Accept: application/json
+  failed * go on
+  as r
+each part c
+  use card
+end
+use rulings
+each part c
+  use cardacts
+end
+
+[part card]
+page # {name}
+page
+page **{type_line}**
+page
+page {oracle_text|replace:\n=\n\n}
+each card_faces
+  page
+  page **{name}** {mana_cost}
+  page
+  page {oracle_text|replace:\n=\n\n}
+  page
+end
+page
+page {flavor_text|then:*{flavor_text|replace:\n= }*}
+page
+page {mana_cost|then:- Mana: {mana_cost}}
+page {produced_mana|list|then:- Produces: {produced_mana|list}}
+page - Mana value: {cmc|decimal:0}
+page {power|then:- Power and toughness: {power}/{toughness}}
+page {keywords|list|then:- Keywords: {keywords|list}}
+page - Set: {set_name}
+page - Rarity: {rarity|capital}
+page - Collector number: {collector_number}
+page {prices.usd|then:- Price: ${prices.usd}}
+page {prices.usd_foil|then:- Foil: ${prices.usd_foil}}
+page {artist|then:- Artist: {artist}}
+[part cardacts]
+open {scryfall_uri}
+label Open in Browser
+open {image_uris.normal, card_faces.0.image_uris.normal}
+label View Card Image
+do copy {id} {name}
+label Copy Card Name
+do slack {id} {name}
+label Copy for Scryfall Slackbot
+go set {set}
+label View All Cards in Set
+
+[part rulings]
+when r.data.0.comment
+  page
+  page ## Rulings
+  page
+  each r.data
+    page - {published_at}: {comment}
+  end
+end
+
+[sets]
+fetch https://api.scryfall.com/sets
+  header Accept: application/json
+each data
+  match {name} {code} {released_at}
+  take 100
+  row {name}
+  beside {card_count|plural:card/cards}
+  note {code|upper} · {released_at|date}
+  picture {icon_svg_uri}
+  go set {code}
+  label View Cards in Set
+  open {scryfall_uri}
+  label Open in Browser
+  copy {code}
+  label Copy Set Code
+end
+nothing No set is called that
+
+[* set]
+tiles
+fetch https://api.scryfall.com/cards/search?q=set%3A{value}&unique=prints&order=set
+  header Accept: application/json
+  failed 404 Scryfall has no cards of that set yet
+each data
+  match {name} {type_line}
+  take 175
+  row {name}
+  beside {set_name}
+  picture {image_uris.small, card_faces.0.image_uris.small}
+  go card {id}
+  label View Card Details
+  open {scryfall_uri}
+  label Open in Browser
+  do copy {id} {name}
+  label Copy Card Name
+  do slack {id} {name}
+  label Copy for Scryfall Slackbot
+  go set {set}
+  label View All Cards in Set
+end
+when has_more
+  row All Cards of the Set
+  open https://scryfall.com/sets/{value}
+  label Open in Browser
+end
+nothing No card of this set is called that
+
+[do * copy]
+fetch https://api.scryfall.com/cards/{value|word:1}
+  header Accept: application/json
+  failed * go on
+keep recent {value|word:1}\t{value|after: }\t{set_name}\t{image_uris.small, card_faces.0.image_uris.small}
+copy {value|after: }
+say Copied {value|after: }
+
+[do * slack]
+fetch https://api.scryfall.com/cards/{value|word:1}
+  header Accept: application/json
+  failed * go on
+keep recent {value|word:1}\t{value|after: }\t{set_name}\t{image_uris.small, card_faces.0.image_uris.small}
+copy [[{value|after: }]]
+say Copied [[{value|after: }]]
+
+[do * forget]
+forget recent {value}
+say Removed

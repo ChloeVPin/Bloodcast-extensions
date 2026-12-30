@@ -1,0 +1,737 @@
+[part teams]
+# The setting holds IDs or whole addresses, with commas between them.
+let teams_ {set.team|replace:,= }
+
+[part team]
+let team {.|trim}
+when team has /team/
+  set team {team|after:/team/|before:/|before:?}
+end
+
+[part file-acts]
+do open {key}\t{name}
+label Open
+go file {key}\t{name}
+label Show Pages, Comments and Versions
+go pages {key}\t{name}
+label Show Its Pages
+go comments {key}\t{name}
+label Show Its Comments
+when key in starred
+  do unstar {key}
+  label Take Out of the Starred
+else
+  do star {key}\t{name}
+  label Star
+end
+open {link}
+label Open in the Browser
+copy {link}
+label Copy the Link
+copy [{name}]({link})
+label Copy as a Markdown Link
+copy {key}
+label Copy the File Key
+
+[search]
+kept starred
+each lines
+  let key {1}
+  let name {2}
+  let link https://www.figma.com/file/{1}
+  section Starred
+  row {2}
+  icon star #f5a524
+  use file-acts
+end
+let shown_ {none}
+kept lately
+each lines
+  take 8
+  when !1 in starred
+    set shown_ {shown_}|{1}|
+    let key {1}
+    let name {2}
+    let link https://www.figma.com/file/{1}
+    section Opened Lately
+    row {2}
+    note {3|ago}
+    icon history
+    use file-acts
+  end
+end
+let left_ 0
+kept queue
+each lines
+  set left_ {=left_ + 1}
+end
+when left_ > 0
+  section This List
+  row Go On Loading
+  beside {left_|plural:folder} left
+  icon download
+  do load-more
+  label Load
+end
+let any {none}
+kept files
+each lines
+  sort 4 down
+  set any yes
+  when !1 in starred && !shown_ has |{1}|
+    let key {1}
+    let name {2}
+    let link https://www.figma.com/file/{1}
+    section All Files
+    row {2}
+    beside {3}
+    note {4|ago}
+    icon file-text
+    use file-acts
+    go folder {5}\t{3}
+    label Show Its Folder
+  end
+end
+kept loaded
+each lines
+  section This List
+  row Load the Files Anew
+  beside {3|plural:file}
+  note {2|ago}
+  icon refresh
+  do load
+  label Load
+  do forget-lately
+  label Empty What Was Opened Lately
+end
+when !any
+  section Begin Here
+  row Load the Files of Your Teams
+  beside Then every file is found at once, whatever folder it is in
+  icon download
+  do load
+  label Load
+  row Look Through the Folders
+  icon folder
+  go folders
+  label Show
+end
+
+[part folder-row]
+let full_ {name}
+when path_
+  set full_ {path_} / {name}
+end
+row {name}
+icon folder
+go folder {id}\t{full_}
+label Show What Is in It
+open https://www.figma.com/files/project/{id}
+label Open in Figma
+copy https://www.figma.com/files/project/{id}
+label Copy the Link
+
+[folders]
+use teams
+let nth_ 0
+let free_ {none}
+each words {teams_}
+  use team
+  let turn_ {=nth_ % 3}
+  set nth_ {=nth_ + 1}
+  when turn_ = 0
+    set free_ {none}
+    each words yes
+      set free_ yes
+    end
+  end
+  when free_
+    also https://api.figma.com/v2/teams/{team}/folders
+      header X-Figma-Token: {secret:token}
+      as new_
+      failed 403 go on
+      failed 404 go on
+      failed * {refusal.err, refusal.message}
+    also https://api.figma.com/v1/teams/{team}/projects
+      header X-Figma-Token: {secret:token}
+      as old_
+      failed 403 go on
+      failed 404 go on
+      failed * {refusal.err, refusal.message}
+  end
+  let path_ {none}
+  each new_.folders
+    section {new_.name}
+    use folder-row
+  end
+  when !new_.name
+    each old_.projects
+      section {old_.name}
+      use folder-row
+    end
+  end
+end
+nothing No folder was found. Look at the team ID in the settings, and whether the access token may read folders
+
+[* folders]
+use teams
+let nth_ 0
+let free_ {none}
+each words {teams_}
+  use team
+  let turn_ {=nth_ % 3}
+  set nth_ {=nth_ + 1}
+  when turn_ = 0
+    set free_ {none}
+    each words yes
+      set free_ yes
+    end
+  end
+  when free_
+    also https://api.figma.com/v2/teams/{team}/folders
+      header X-Figma-Token: {secret:token}
+      as new_
+      failed 403 go on
+      failed 404 go on
+      failed * {refusal.err, refusal.message}
+    also https://api.figma.com/v1/teams/{team}/projects
+      header X-Figma-Token: {secret:token}
+      as old_
+      failed 403 go on
+      failed 404 go on
+      failed * {refusal.err, refusal.message}
+  end
+  let path_ {none}
+  each new_.folders
+    section {new_.name}
+    use folder-row
+  end
+  when !new_.name
+    each old_.projects
+      section {old_.name}
+      use folder-row
+    end
+  end
+end
+nothing No folder was found. Look at the team ID in the settings, and whether the access token may read folders
+
+[part tile]
+let link https://www.figma.com/file/{key}
+section Files
+row {name}
+beside {last_modified|ago}
+note {last_modified|ago}
+icon file-text
+picture {thumbnail_url}
+use file-acts
+each branches
+  open https://www.figma.com/file/{.key}
+  with {set.app}
+  label Open the Branch {.name}
+end
+
+[* folder]
+fetch https://api.figma.com/v2/folders/{value.1}/files?branch_data=true
+  header X-Figma-Token: {secret:token}
+  as new_
+  failed 403 go on
+  failed 404 go on
+  failed * {refusal.err, refusal.message}
+also https://api.figma.com/v2/folders/{value.1}/folders
+  header X-Figma-Token: {secret:token}
+  as subs_
+  failed * go on
+also https://api.figma.com/v1/projects/{value.1}/files?branch_data=true
+  header X-Figma-Token: {secret:token}
+  as old_
+  failed 403 go on
+  failed 404 go on
+  failed * {refusal.err, refusal.message}
+tiles 4
+let path_ {value.2}
+each subs_.folders
+  section Folders
+  use folder-row
+end
+each new_.files
+  sort last_modified down
+  use tile
+end
+when !new_.name
+  each old_.files
+    sort last_modified down
+    use tile
+  end
+end
+nothing This folder is empty
+
+[* file]
+fetch https://api.figma.com/v1/files/{value.1}/meta
+  header X-Figma-Token: {secret:token}
+  as about_
+  failed * go on
+also https://api.figma.com/v1/files/{value.1}?depth=1&branch_data=true
+  header X-Figma-Token: {secret:token}
+  as it
+  failed 403 Figma does not allow this access token to do that. It needs to read files
+  failed 404 Figma finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+also https://api.figma.com/v1/files/{value.1}/comments?as_md=true
+  header X-Figma-Token: {secret:token}
+  as talk_
+  failed * go on
+also https://api.figma.com/v1/files/{value.1}/versions?page_size=10
+  header X-Figma-Token: {secret:token}
+  as past_
+  failed * go on
+let key {value.1}
+let name {it.name}
+let link https://www.figma.com/file/{value.1}
+let main_ {it.name}
+section {about_.file.folder_name|or:File}
+row {name}
+beside {it.editorType|map:figma=Design,figjam=FigJam,slides=Slides,buzz=Buzz,sites=Site,make=Make}
+note {about_.file.last_touched_by.handle} · {it.lastModified|ago}
+icon file-text
+use file-acts
+each it.document.children
+  section Pages
+  use page-row
+end
+each it.branches
+  section Branches
+  row {.name}
+  note {last_modified|ago}
+  icon git-branch
+  open https://www.figma.com/file/{.key}
+  with {set.app}
+  label Open
+  copy https://www.figma.com/file/{.key}
+  label Copy the Link
+end
+each talk_.comments
+  when !resolved_at && !parent_id
+    section Open Comments
+    use comment-row
+  end
+end
+section New
+row Add a Comment
+icon plus
+do comment {value.1}
+label Add
+question text What do you want to say?
+kind long
+each past_.versions
+  section Versions
+  use version-row
+end
+
+[part page-row]
+let node_ {.id|replace::=-}
+row {.name}
+icon file-text
+go frames {key}\t{.id}\t{.name}
+label Show Its Frames
+open https://www.figma.com/file/{key}?node-id={node_}
+with {set.app}
+label Open
+copy https://www.figma.com/file/{key}?node-id={node_}
+label Copy the Link
+
+[* pages]
+fetch https://api.figma.com/v1/files/{value.1}?depth=1
+  header X-Figma-Token: {secret:token}
+  as it
+  failed 403 Figma does not allow this access token to do that. It needs to read files
+  failed 404 Figma finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+let key {value.1}
+section {it.name}
+each it.document.children
+  use page-row
+end
+nothing This file has no pages
+
+[* frames]
+fetch https://api.figma.com/v1/files/{value.1}?ids={value.2}&depth=2
+  header X-Figma-Token: {secret:token}
+  as it
+  failed 403 Figma does not allow this access token to do that. It needs to read files
+  failed 404 Figma finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+let ids {none}
+let some 0
+each it.document.children
+  when .id = {value.2}
+    each .children
+      take 60
+      let comma {ids|then:,}
+      set ids {ids}{comma}{.id}
+      set some {=some + 1}
+    end
+  end
+end
+when some > 0
+  fetch https://api.figma.com/v1/images/{value.1}?ids={ids}&format=png&scale=0.5
+    header X-Figma-Token: {secret:token}
+    as drawn
+    failed * go on
+end
+tiles 3
+each it.document.children
+  when .id = {value.2}
+    each .children
+      take 60
+      let node_ {.id|replace::=-}
+      let link https://www.figma.com/file/{value.1}?node-id={node_}
+      row {.name}
+      beside {type|lower|capital} · {=round(absoluteBoundingBox.width)} × {=round(absoluteBoundingBox.height)}
+      note {=round(absoluteBoundingBox.width)} × {=round(absoluteBoundingBox.height)}
+      icon image
+      picture {drawn.images.{.id}}
+      open {link}
+      with {set.app}
+      label Open
+      do picture {value.1}\t{.id}\t2
+      label Copy as a Picture
+      do export {value.1}\t{.id}\tpng
+      label Export as PNG, Twice as Large
+      do export {value.1}\t{.id}\tsvg
+      label Export as SVG
+      do export {value.1}\t{.id}\tpdf
+      label Export as PDF
+      copy {link}
+      label Copy the Link
+      copy {.name}
+      label Copy the Name
+      copy {.id}
+      label Copy the ID
+    end
+  end
+end
+nothing This page is empty
+
+[part comment-row]
+let answers_ 0
+let whole_ {message}
+let root_ {.id}
+each talk_.comments
+  when .parent_id = {root_}
+    set answers_ {=answers_ + 1}
+    set whole_ {whole_}\n\n**{user.handle}** · {created_at|ago}\n\n{message}
+  end
+end
+let more_ {none}
+when answers_ > 0
+  set more_ {answers_|plural:answer}
+end
+row {message|line}
+beside {user.handle}
+note {more_} · {created_at|ago}
+icon message-circle {resolved_at|then:#8b8d98|or:#3b82f6}
+page **{user.handle}** · {created_at|ago}
+page
+page {whole_}
+label Read
+do reply {value.1}\t{.id}
+label Answer
+question text What do you want to say?
+kind long
+open https://www.figma.com/file/{value.1}?#{.id}
+with {set.app}
+label Open in Figma
+copy {message}
+label Copy
+ask uncomment {value.1}\t{.id}
+label Delete
+
+[* comments]
+fetch https://api.figma.com/v1/files/{value.1}/comments?as_md=true
+  header X-Figma-Token: {secret:token}
+  as talk_
+  failed 403 Figma does not allow this access token to do that. It needs to read comments
+  failed 404 Figma finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+each words open solved
+  let side_ {.}
+  each talk_.comments
+    let is_ {resolved_at|then:solved|or:open}
+    when !parent_id && is_ = {side_}
+      section {side_|map:open=Open,*=Solved}
+      use comment-row
+    end
+  end
+end
+section New
+row Add a Comment
+beside {value.2}
+icon plus
+do comment {value.1}
+label Add
+question text What do you want to say?
+kind long
+
+[part version-row]
+row {label|or:{.created_at|date}}
+beside {description|line}
+note {user.handle} · {.created_at|ago}
+icon history {label|then:#3b82f6|or:#8b8d98}
+open https://www.figma.com/file/{value.1}?version-id={.id}
+with {set.app}
+label Open This Version
+copy https://www.figma.com/file/{value.1}?version-id={.id}
+label Copy the Link
+
+[new]
+row Design File
+icon plus
+open https://www.figma.com/design/new
+with {set.app}
+row FigJam Board
+icon plus
+open https://www.figma.com/board/new
+with {set.app}
+row Slides
+icon plus
+open https://www.figma.com/slides/new
+with {set.app}
+
+[do * open]
+keep lately {value.1}\t{value.2}\t{now}
+open https://www.figma.com/file/{value.1}
+with {set.app}
+
+[do * star]
+keep starred {value.1}\t{value.2}
+say Starred
+
+[do * unstar]
+forget starred {value.1}
+say It has no star any more
+
+[do * forget-lately]
+forget lately
+say Emptied
+
+[part level]
+let next_ {none}
+let nth_ 0
+let free_ {none}
+each words {level_}
+  let kind_ {.|before:›}
+  let id_ {.|after:›|before:›}
+  let path_ {.|after:›|after:›|replace:¦= }
+  when budget_ > 0
+    set budget_ {=budget_ - 1}
+    when kind_ = old
+      let turn_ {=nth_ % 3}
+      set nth_ {=nth_ + 1}
+      when turn_ = 0
+        set free_ {none}
+        each words yes
+          set free_ yes
+        end
+      end
+      when free_
+        also https://api.figma.com/v1/projects/{id_}/files
+          header X-Figma-Token: {secret:token}
+          as in_
+          failed * go on
+      end
+    else
+      let turn_ {=nth_ % 3}
+      set nth_ {=nth_ + 1}
+      when turn_ = 0
+        set free_ {none}
+        each words yes
+          set free_ yes
+        end
+      end
+      when free_
+        also https://api.figma.com/v2/folders/{id_}/files
+          header X-Figma-Token: {secret:token}
+          as in_
+          failed * go on
+        also https://api.figma.com/v2/folders/{id_}/folders
+          header X-Figma-Token: {secret:token}
+          as below_
+          failed * go on
+      end
+      each below_.folders
+        set next_ {next_} new›{.id}›{path_|replace: =¦}¦/¦{.name|replace: =¦}
+      end
+    end
+    each in_.files
+      set count_ {=count_ + 1}
+      keep files {key}\t{.name}\t{path_}\t{last_modified}\t{id_}
+    end
+  else
+    set rest_ {rest_} {.}
+  end
+end
+set level_ {next_}
+
+[part levels]
+# Bloodcast asks a site at most 48 things in one go: 15 folders with what is below them. The others wait for the next time.
+let budget_ 15
+let rest_ {none}
+use level
+use level
+use level
+let rest_ {rest_} {level_}
+let waiting_ 0
+forget queue
+each words {rest_}
+  set waiting_ {=waiting_ + 1}
+  keep queue {.}
+end
+
+[do * load]
+let count_ 0
+let level_ {none}
+use teams
+let nth_ 0
+let free_ {none}
+each words {teams_}
+  use team
+  let turn_ {=nth_ % 3}
+  set nth_ {=nth_ + 1}
+  when turn_ = 0
+    set free_ {none}
+    each words yes
+      set free_ yes
+    end
+  end
+  when free_
+    also https://api.figma.com/v2/teams/{team}/folders
+      header X-Figma-Token: {secret:token}
+      as new_
+      failed 403 go on
+      failed 404 go on
+      failed * {refusal.err, refusal.message}
+    also https://api.figma.com/v1/teams/{team}/projects
+      header X-Figma-Token: {secret:token}
+      as old_
+      failed 403 go on
+      failed 404 go on
+      failed * {refusal.err, refusal.message}
+  end
+  each new_.folders
+    set level_ {level_} new›{.id}›{.name|replace: =¦}
+  end
+  when !new_.name
+    each old_.projects
+      set level_ {level_} old›{.id}›{.name|replace: =¦}
+    end
+  end
+end
+when level_
+  forget files
+end
+use levels
+when count_ > 0
+  keep loaded at\t{now}\t{count_}
+  when waiting_ > 0
+    say {count_|plural:file} found, and {waiting_|plural:folder} left to load
+  else
+    say {count_|plural:file} found
+  end
+else
+  say No file was found. Look at the team ID in the settings, and whether the access token may read folders
+end
+
+[do * load-more]
+let count_ 0
+kept loaded
+each lines
+  set count_ {3}
+end
+let level_ {none}
+kept queue
+each lines
+  set level_ {1} {level_}
+end
+use levels
+when count_ > 0
+  keep loaded at\t{now}\t{count_}
+  when waiting_ > 0
+    say {count_|plural:file} found, and {waiting_|plural:folder} left to load
+  else
+    say {count_|plural:file} found
+  end
+else
+  say No file was found
+end
+
+[do * picture]
+fetch https://api.figma.com/v1/images/{value.1}?ids={value.2}&format=png&scale={value.3}
+  header X-Figma-Token: {secret:token}
+  as drawn
+  failed 403 Figma does not allow this access token to do that. It needs to read files
+  failed 404 Figma finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+fetch {drawn.images.{value.2}}
+  save frame.png
+copy-picture frame.png
+say The picture is copied
+
+[do * export]
+let scale_ {value.3|map:png=2,*=1}
+fetch https://api.figma.com/v1/images/{value.1}?ids={value.2}&format={value.3}&scale={scale_}
+  header X-Figma-Token: {secret:token}
+  as drawn
+  failed 403 Figma does not allow this access token to do that. It needs to read files
+  failed 404 Figma finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+open {drawn.images.{value.2}}
+say The browser has it now
+
+[do * comment]
+fetch https://api.figma.com/v1/files/{value.1}/comments
+  method POST
+  header X-Figma-Token: {secret:token}
+  header Content-Type: application/json
+  body {"message":"{answer.text}"}
+  failed 403 Figma does not allow this access token to do that. It needs to write comments
+  failed 404 Figma finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+say Said
+
+[do * reply]
+fetch https://api.figma.com/v1/files/{value.1}/comments
+  method POST
+  header X-Figma-Token: {secret:token}
+  header Content-Type: application/json
+  body {"message":"{answer.text}","comment_id":"{value.2}"}
+  failed 403 Figma does not allow this access token to do that. It needs to write comments
+  failed 404 Figma finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+say Answered
+
+[do * uncomment]
+fetch https://api.figma.com/v1/files/{value.1}/comments/{value.2}
+  method DELETE
+  header X-Figma-Token: {secret:token}
+  failed 403 Figma does not allow this access token to do that. It needs to write comments
+  failed 404 Figma finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+say Deleted
+
+[do clipboard]
+let link_ {clipboard|trim|line}
+let host_ {link_|after:://|before:/|replace:www.=}
+let kind_ {link_|after:://|after:/|before:/}
+when host_ = figma.com
+  when kind_ = design || kind_ = file || kind_ = proto || kind_ = board || kind_ = slides || kind_ = deck || kind_ = buzz || kind_ = site || kind_ = make
+    let key_ {link_|after:://|after:/|after:/|before:/|before:?}
+    let name_ {link_|after:://|after:/|after:/|after:/|before:/|before:?|replace:-= |replace:%20= }
+    keep lately {key_}\t{name_|or:{key_}}\t{now}
+    open {link_}
+    with {set.app}
+  else
+    say What was copied last is no link to a Figma file
+  end
+else
+  say What was copied last is no link to a Figma file
+end

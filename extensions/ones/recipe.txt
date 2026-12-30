@@ -1,0 +1,524 @@
+# ONES takes a login with email and password, which answers with a token. Each search signs in first.
+[part login]
+let base {set.url|or:https://ones.com|site}
+fetch {base|raw}/project/api/project/auth/login
+  method POST
+  header Content-Type: application/json
+  body {"email":"{set.email}","password":"{secret:password}"}
+  failed 401 ONES did not take the email and password. Check them in the settings.
+  failed 403 ONES did not take the email and password. Check them in the settings.
+  failed * Cannot sign in at {base}
+  as me
+let team {set.team|or:{me.teams.0.uuid}}
+let api {base}/project/api
+let web {base}/project/#/team/{team}
+let wiki {base}/wiki/#/team/{team}
+
+[part get]
+fetch {address|raw}
+  header Ones-User-ID: {me.user.uuid}
+  header Ones-Auth-Token: {me.user.token}
+
+[part ask]
+# A question in the query language of ONES, to the product that is named.
+fetch {api|raw}/{product}/team/{team}/items/graphql
+  method POST
+  header Content-Type: application/json
+  header Ones-User-ID: {me.user.uuid}
+  header Ones-Auth-Token: {me.user.token}
+  body {"query":"{gql}"}
+
+[part find]
+when typed
+  use login
+  let words {typed|encode}
+  let address {api}/{product}/team/{team}/search?q={words}&limit=200&start={more|or:0}&types={type}
+  use get
+    as got
+  when got.has_next
+    more {got.next_cursor}
+  end
+end
+
+[part ids]
+# Who and what the results point at, as the parts of lists for one question each.
+let users
+let projects
+let spaces
+let tasks
+each got.datas.project
+  set users {users}"{fields.owner}",
+end
+each got.datas.task
+  set users {users}"{fields.assign}",
+  set projects {projects}"{fields.project_uuid}",
+  set tasks {tasks}"{fields.uuid}",
+end
+each got.datas.page
+  set users {users}"{fields.owner_uuid}",
+  set spaces {spaces}"{fields.space_uuid}",
+end
+each got.datas.resource
+  set users {users}"{fields.owner_uuid}",
+  set projects {projects}"{fields.project_uuid}",
+end
+
+[part names]
+use ids
+when users
+  let gql { users ( filter: { uuid_in: [{users}] } ) { uuid name } }
+  use ask
+    as who
+end
+when tasks
+  let gql { tasks ( filter: { uuid_in: [{tasks}] } ) { uuid priority { value } } }
+  use ask
+    as prio
+end
+when projects
+  let gql { projects ( filter: { uuid_in: [{projects}] } ) { uuid name } }
+  use ask
+    as proj
+end
+
+[part person]
+let person
+each who.data.users
+  when uuid = {want}
+    set person {name}
+  end
+end
+
+[part project]
+let place
+each proj.data.projects
+  when uuid = {want}
+    set place {name}
+  end
+end
+
+[part link]
+open {url|raw}
+label Open in ONES
+copy {url}
+label Copy URL
+go fresh x
+label Refresh
+
+[part projects]
+each got.datas.project
+  let want {fields.owner}
+  use person
+  row {fields.name}
+  beside {person}
+  icon folder
+  let url {web}/project/{fields.uuid}
+  use link
+end
+
+[part tasks]
+each got.datas.task
+  let want {fields.project_uuid}
+  use project
+  set want {fields.assign}
+  use person
+  let weight
+  let id {fields.uuid}
+  each prio.data.tasks
+    when uuid = {id}
+      set weight {priority.value}
+    end
+  end
+  row #{fields.number} {fields.summary}
+  note {weight} · {person}
+  beside {place}
+  icon check
+  let url {web}/task/{fields.uuid}
+  open {url|raw}
+  label Open in ONES
+  go manhour {fields.uuid}
+  label Manage Manhour
+  copy {url}
+  label Copy URL
+  ask delete {fields.uuid}
+  label Delete Task
+  go fresh x
+  label Refresh
+end
+
+[part spaces]
+each got.datas.space
+  row {fields.title}
+  beside {fields.description}
+  icon book
+  let url {wiki}/space/{fields.uuid}
+  use link
+end
+
+[part pages]
+each got.datas.page
+  let id {fields.space_uuid}
+  let place
+  each sp.data.spaces
+    when uuid = {id}
+      set place {name}
+    end
+  end
+  let want {fields.owner_uuid}
+  use person
+  row {fields.title}
+  beside {place}
+  note {person}
+  icon note
+  let url {wiki}/page/{fields.page_uuid}
+  use link
+end
+
+[part resources]
+each got.datas.resource
+  let want {fields.project_uuid}
+  use project
+  set want {fields.owner_uuid}
+  use person
+  row {fields.name}
+  beside {beside|or:{place}}
+  note {person}
+  icon file-text
+  let url {web}/resource/{fields.uuid}
+  use link
+end
+
+[tasks]
+when typed
+  let product project
+  let type task
+  use find
+  set product project
+  use names
+  use tasks
+  nothing Nothing in ONES matches “{typed}”
+else
+  nothing Type to search tasks
+end
+
+[projects]
+when typed
+  let product project
+  let type project
+  use find
+  set product project
+  use names
+  use projects
+  nothing Nothing in ONES matches “{typed}”
+else
+  nothing Type to search projects
+end
+
+[resources]
+when typed
+  let product project
+  let type resource
+  use find
+  set product project
+  use names
+  use resources
+  nothing Nothing in ONES matches “{typed}”
+else
+  nothing Type to search project resources
+end
+
+[spaces]
+when typed
+  let product wiki
+  let type space
+  use find
+  set product project
+  use names
+  use spaces
+  nothing Nothing in ONES matches “{typed}”
+else
+  nothing Type to search spaces
+end
+
+[pages]
+when typed
+  let product wiki
+  let type page
+  use find
+  set product project
+  use names
+  when spaces
+    let product wiki
+    let gql { spaces ( filter: { uuid_in: [{spaces}] } ) { uuid name } }
+    use ask
+      as sp
+  end
+  use pages
+  nothing Nothing in ONES matches “{typed}”
+else
+  nothing Type to search pages
+end
+
+[wikifiles]
+when typed
+  let product wiki
+  let type resource
+  use find
+  set product project
+  use names
+  use resources
+  nothing Nothing in ONES matches “{typed}”
+else
+  nothing Type to search wiki resources
+end
+
+[sprints]
+when typed
+  use login
+  let words {typed|replace:"= |replace:\\= }
+  let gql { sprints ( filterGroup: [ { name_match: "{words}" }, { description_match: "{words}" }, { assign: { name_match: "{words}" } } ] limit: 200 ) { uuid name assign { name } project { uuid name } planStartTime planEndTime } }
+  let product project
+  use ask
+    as got
+  each got.data.sprints
+    let from ?
+    let to ?
+    when planStartTime
+      set from {planStartTime|iso|before:T}
+    end
+    when planEndTime
+      set to {planEndTime|iso|before:T}
+    end
+    row {name}
+    beside {assign.name}
+    note {project.name} · {from|date} to {to|date}
+    icon calendar
+    let url {web}/project/{project.uuid}/sprint/{uuid}
+    use link
+  end
+  nothing No sprint matches “{typed}”
+else
+  nothing Type to search sprints
+end
+
+[do tasks delete]
+use login
+fetch {api|raw}/project/team/{team}/task/{value}/delete
+  method POST
+  header Ones-User-ID: {me.user.uuid}
+  header Ones-Auth-Token: {me.user.token}
+say Task deleted
+
+[part days]
+# The manhours since a date, of one task or of one person. Those of a task are of everybody.
+use login
+let product project
+let days {set.days|or:7}
+let then {=now - days * 86400}
+let since {then|iso|before:T}
+when typed
+  set since {typed|trim}
+end
+let today {now|iso|before:T}
+let which
+let who
+when only
+  set which uuid_equal: "{only}"
+else
+  let whose {me.user.uuid}
+  when set.owner
+    let letters {set.owner|length}
+    when letters = 8
+      set whose {set.owner}
+    else
+      let name {set.owner|replace:"=}
+      let gql { users ( filter: { name_equal: "{name}" } ) { uuid } }
+      use ask
+        as found
+      set whose {found.data.users.0.uuid|or:nobody}
+    end
+  end
+  set who owner_equal: "{whose}"
+end
+let gql { manhours ( filter: { {who} startTime_range: { gte: "{since}" lte: "{today}" } task: { {which} } } ) { uuid hours startTime owner { uuid } task { uuid name number project { name } } description type } }
+use ask
+  as got
+let dates
+each got.data.manhours
+  set dates {dates}{startTime|iso|before:T}~{startTime};
+end
+let dates {dates|replace:;=\n|replace:~=\t}
+let for {only|or:{set.task}}
+each lines dates
+  sort 2 down
+  once {1}
+  let day {1}
+  let done {=0}
+  let planned {=0}
+  each got.data.manhours
+    let on {startTime|iso|before:T}
+    when on = {day}
+      let h {=hours / 100000}
+      when type = recorded
+        set done {=done + h}
+      else
+        set planned {=planned + h}
+      end
+    end
+  end
+  let noon {day|unix}
+  let weekday {=(floor((noon + 43200) / 86400) + 4) % 7|map:0=Sunday,1=Monday,2=Tuesday,3=Wednesday,4=Thursday,5=Friday,6=Saturday}
+  let sums
+  when done > 0
+    set sums · Recorded {done}h
+  end
+  when planned > 0
+    set sums {sums} · Estimated {planned}h
+  end
+  section {weekday} {day|date} {sums}
+  each got.data.manhours
+    sort startTime down
+    let on {startTime|iso|before:T}
+    when on = {day}
+      let h {=hours / 100000}
+      let said {description|replace:\n=↵|replace:\t= }
+      row #{task.number} {task.name} {h}h {type}
+      beside {task.project.name}
+      note {description|line}
+      icon clock
+      do edit {uuid}\t{task.uuid}\t{type}\t{startTime}\t{h}\t{owner.uuid}\t{said}
+      label Modify Manhour
+      question date Date
+      about YYYY-MM-DD
+      start {day}
+      question hours Hours
+      start {h}
+      question text Description
+      kind long
+      start {said|replace:↵=\n}
+      when for
+        do add {for}
+        label Add Manhour
+        question date Date
+        about YYYY-MM-DD, empty means today
+        question hours Hours
+        question text Description
+        kind long
+        question type Manhour Type
+        kind choice
+        choice recorded Record
+        choice estimated Estimate
+      end
+      ask remove {uuid}
+      label Delete Manhour
+      let url {web}/task/{task.uuid}
+      use link
+    end
+  end
+end
+when for
+  row Add Manhour
+  icon plus
+  do add {for}
+  label Add Manhour
+  question date Date
+  about YYYY-MM-DD, empty means today
+  question hours Hours
+  question text Description
+  kind long
+  question type Manhour Type
+  kind choice
+  choice recorded Record
+  choice estimated Estimate
+end
+when !for
+  nothing No manhours since {since}. Open a task to add one, or set “Manhour Task UUID”
+  settings task
+end
+
+[part hours]
+when typed
+  let at {typed|unix}
+  when at
+    use days
+  else
+    nothing Type the start date as YYYY-MM-DD
+  end
+else
+  use days
+end
+
+[manhour]
+let only
+use hours
+
+[* hours]
+let only {value}
+use hours
+
+[do * add]
+use login
+let hours {answer.hours|replace:,=.|trim}
+let at {answer.date|unix}
+when !answer.date
+  set at {now}
+end
+let amount {=round(hours * 100000)}
+when at && amount > 0
+  fetch {api|raw}/project/team/{team}/items/graphql
+    method POST
+    header Content-Type: application/json
+    header Ones-User-ID: {me.user.uuid}
+    header Ones-Auth-Token: {me.user.token}
+    body {"query":"mutation AddManhour { addManhour ( task: $task type: $type owner: $owner hours_format: $hours_format mode: $mode start_time: $start_time hours: $hours description: $description ) { uuid } }","variables":{"task":"{value}","type":"{answer.type}","owner":"{me.user.uuid}","hours_format":"sum","mode":"{set.mode|or:simple}","start_time":{at|fixed:0},"hours":{amount},"description":"{answer.text}"}}
+    as res
+  when res.errors
+    say Not added: {res.errors.0.message}
+  else
+    say Manhour added
+  end
+else
+  say Not added: give the hours as a number and the date as YYYY-MM-DD
+end
+
+[do * edit]
+use login
+let hours {answer.hours|replace:,=.|trim}
+# The time of day is kept when the date stays as it was.
+let was {value.4|iso|before:T}
+let at {value.4}
+when answer.date && answer.date != {was}
+  set at {answer.date|unix}
+end
+let amount {=floor(hours * 100000)}
+when at && amount > 0
+  fetch {api|raw}/project/team/{team}/items/graphql
+    method POST
+    header Content-Type: application/json
+    header Ones-User-ID: {me.user.uuid}
+    header Ones-Auth-Token: {me.user.token}
+    body {"query":"mutation UpdateManhour { updateManhour ( mode: $mode owner: $owner task: $task type: $type start_time: $start_time hours: $hours description: $description key: $key ) { key } }","variables":{"mode":"{set.mode|or:simple}","owner":"{value.6}","task":"{value.2}","type":"{value.3}","start_time":{at|fixed:0},"hours":{amount},"description":"{answer.text}","key":"manhour-{value.1}"}}
+    as res
+  when res.errors
+    say Not changed: {res.errors.0.message}
+  else
+    say Manhour changed
+  end
+else
+  say Not changed: give the hours as a number and the date as YYYY-MM-DD
+end
+
+[do * remove]
+use login
+fetch {api|raw}/project/team/{team}/items/graphql
+  method POST
+  header Content-Type: application/json
+  header Ones-User-ID: {me.user.uuid}
+  header Ones-Auth-Token: {me.user.token}
+  body {"query":"mutation DeleteManhour { deleteManhour ( key: $key mode: $mode ) { key } }","variables":{"key":"manhour-{value}","mode":"{set.mode|or:simple}"}}
+  as res
+when res.errors
+  say Not deleted: {res.errors.0.message}
+else
+  say Manhour deleted
+end

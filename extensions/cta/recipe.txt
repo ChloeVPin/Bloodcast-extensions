@@ -1,0 +1,86 @@
+[search]
+kept stations
+each lines
+  section Favorites
+  row {2}
+  go arrivals {1}
+  label Show Trains
+  do drop {1}
+  label Remove
+end
+fetch https://data.cityofchicago.org/resource/8pix-ypme.json?%24limit=400&%24order=station_descriptive_name
+let seen 
+each .
+  match {station_descriptive_name}
+  when map_id != {seen}
+    row {station_name}
+    beside {station_descriptive_name|after:(|before:)}
+    go arrivals {map_id}
+    label Show Trains
+    do fav {map_id}\t{station_name}
+    label Keep as Favorite
+  end
+  set seen {map_id}
+end
+nothing No station is called that
+
+[search arrivals]
+fetch https://lapi.transitchicago.com/api/1.0/ttarrivals.aspx?key={secret:key}&mapid={value}&outputType=JSON
+again 30
+each ctatt.eta
+  row {arrT|cut:11,5} to {destNm}
+  beside {stpDe}
+  note {isDly|map:1=delayed,*=}{isApp|map:1=due,*=}
+  copy {arrT|cut:11,5}
+  label Copy
+end
+nothing No train is announced
+
+[buses]
+fetch https://www.ctabustracker.com/bustime/api/v2/getroutes?key={secret:bus}&format=json
+each bustime-response.routes
+  match {rt} {rtnm}
+  row {rt} {rtnm}
+  icon dot {rtclr}
+  go way {rt}
+  label Choose Direction
+end
+nothing No route is called that
+
+[buses way]
+fetch https://www.ctabustracker.com/bustime/api/v2/getdirections?key={secret:bus}&format=json&rt={value}
+each bustime-response.directions
+  row {dir}
+  go stops {value}/{id}
+  label Show Stops
+end
+nothing This route has no direction
+
+[buses stops]
+fetch https://www.ctabustracker.com/bustime/api/v2/getstops?key={secret:bus}&format=json&rt={value|before:/}&dir={value|after:/}
+each bustime-response.stops
+  match {stpnm}
+  row {stpnm}
+  go due {stpid}
+  label Show Buses
+end
+nothing No stop is called that
+
+[buses due]
+fetch https://www.ctabustracker.com/bustime/api/v2/getpredictions?key={secret:bus}&format=json&stpid={value}
+again 30
+each bustime-response.prd
+  row {prdctdn} min · {rt} to {des}
+  beside {stpnm}
+  copy {rt} to {des}, {prdctdn} min
+  label Copy
+end
+nothing No bus is announced
+
+[do search fav]
+keep stations {value}
+say Kept
+
+[do search drop]
+forget stations {value}
+say Removed

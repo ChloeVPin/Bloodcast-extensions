@@ -1,0 +1,161 @@
+[search]
+let effort {filter|or:usual}
+let usual {set.model|or:openai/gpt-6-luna}
+when typed
+  row Ask: {typed}
+  beside {usual}
+  go answer {effort} {usual} {typed}
+  label Ask
+  go models {effort} {typed}
+  label Choose Model
+  row Compare Models
+  beside {set.pinned|or:openai/gpt-6-luna, anthropic/claude-haiku-5.5}
+  icon bar-chart
+  go compare {effort} {typed}
+  label Compare
+else
+  kept asked
+  section Saved questions
+  each lines
+    row {1}
+    icon clock
+    go answer {effort} {usual} {1}
+    label Ask Again
+    copy {1}
+    label Copy
+    do drop {1}
+    label Remove
+  end
+end
+fetch https://ai-gateway.vercel.sh/v1/models
+let pins {set.pinned}
+each data
+  match {id} {name}
+  when pins has {id}
+    section Pinned
+    row {id}
+    beside {name}
+    icon star
+    copy {id}
+    label Copy Model Name
+  end
+end
+each data
+  match {id} {name}
+  sort released down
+  take 40
+  when type = language
+    let show
+    when !set.pass
+      set show 1
+    end
+    when token_pass
+      set show 1
+    end
+    when show
+      section Models
+      row {id}
+      beside {name}
+      copy {id}
+      label Copy Model Name
+    end
+  end
+end
+nothing No model is called that
+
+[search models]
+let effort {value|word:1}
+let question {value|after: }
+fetch https://ai-gateway.vercel.sh/v1/models
+each data
+  match {id} {name}
+  sort released down
+  take 80
+  when type = language
+    row {id}
+    beside {name}
+    go answer {effort} {id} {question}
+    label Ask This One
+  end
+end
+nothing No model is called that
+
+[search answer]
+let effort {value|word:1}
+let model {value|word:2}
+let question {value|after: |after: }
+when effort = usual
+  fetch https://ai-gateway.vercel.sh/v1/chat/completions
+    method POST
+    header Authorization: Bearer {secret:key}
+    header Content-Type: application/json
+    body {"model":"{model}","messages":[{"role":"user","content":"{question}"}]}
+else
+  fetch https://ai-gateway.vercel.sh/v1/chat/completions
+    method POST
+    header Authorization: Bearer {secret:key}
+    header Content-Type: application/json
+    body {"model":"{model}","reasoning":{"effort":"{effort}"},"messages":[{"role":"user","content":"{question}"}]}
+end
+page **{model}**
+page
+page {choices.0.message.content}
+copy {choices.0.message.content}
+label Copy
+do keep {question}
+label Save Question
+
+[search compare]
+let effort {value|word:1}
+let question {value|after: }
+let pins {set.pinned|or:openai/gpt-6-luna,anthropic/claude-haiku-5.5|replace:, =,}
+let one {pins|before:,}
+let rest {pins|after:,}
+let two {rest|before:,}
+when effort = usual
+  fetch https://ai-gateway.vercel.sh/v1/chat/completions
+    as a
+    method POST
+    header Authorization: Bearer {secret:key}
+    header Content-Type: application/json
+    body {"model":"{one}","messages":[{"role":"user","content":"{question}"}]}
+else
+  fetch https://ai-gateway.vercel.sh/v1/chat/completions
+    as a
+    method POST
+    header Authorization: Bearer {secret:key}
+    header Content-Type: application/json
+    body {"model":"{one}","reasoning":{"effort":"{effort}"},"messages":[{"role":"user","content":"{question}"}]}
+end
+when effort = usual
+  also https://ai-gateway.vercel.sh/v1/chat/completions
+    as b
+    method POST
+    header Authorization: Bearer {secret:key}
+    header Content-Type: application/json
+    body {"model":"{two}","messages":[{"role":"user","content":"{question}"}]}
+else
+  also https://ai-gateway.vercel.sh/v1/chat/completions
+    as b
+    method POST
+    header Authorization: Bearer {secret:key}
+    header Content-Type: application/json
+    body {"model":"{two}","reasoning":{"effort":"{effort}"},"messages":[{"role":"user","content":"{question}"}]}
+end
+page # {question}
+page
+page ## {one}
+page {a.choices.0.message.content}
+page
+page ## {two}
+page {b.choices.0.message.content}
+copy {a.choices.0.message.content}
+label Copy the First
+
+[do search keep]
+keep asked {value}
+say Saved
+
+[do search drop]
+forget asked {value}
+say Removed

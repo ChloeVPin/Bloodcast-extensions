@@ -1,0 +1,90 @@
+[part list]
+fetch {set.address|site}/api/graphql
+  method POST
+  header Content-Type: application/json
+  body {"query": "query Players { players { id state { muted paused } streamData { title } driverData { tla firstName lastName teamName } } }"}
+  failed * MultiViewer does not answer: is it running?
+  as got
+
+[players]
+use list
+each got.data.players
+  row {driverData.firstName|then:{driverData.firstName} {driverData.lastName} - {driverData.teamName}|or:{streamData.title}|or:Unknown}
+  note {driverData.tla}
+  when state.muted = true
+    beside Muted
+    icon dot #8b8d98
+  else
+    when state.paused = true
+      beside Paused
+      icon dot #f76b15
+    else
+      beside Playing
+      icon dot #30a46c
+    end
+  end
+  when state.paused = true
+    do pause {id} false
+    label Play
+  else
+    do pause {id} true
+    label Pause
+  end
+  do mute {id}
+  when state.muted = true
+    label Unmute
+  else
+    label Mute
+  end
+  do sync {id}
+  label Sync to This Player
+end
+nothing No players
+
+# Any running one pauses all, else all play
+[part toggle]
+use list
+let any false
+each got.data.players
+  when state.paused != true
+    set any true
+  end
+end
+each got.data.players
+  also {set.address|site}/api/graphql
+    method POST
+    header Content-Type: application/json
+    body {"query": "mutation P($id: ID!, $paused: Boolean) { playerSetPaused(id: $id, paused: $paused) }", "variables": {"id": "{id}", "paused": {any}}}
+    failed * MultiViewer did not take it
+end
+say {any|map:true=Paused all players,*=Started all players}
+
+[do toggle]
+use toggle
+
+[do * toggle]
+use toggle
+
+[do * pause]
+fetch {set.address|site}/api/graphql
+  method POST
+  header Content-Type: application/json
+  body {"query": "mutation P($id: ID!, $paused: Boolean) { playerSetPaused(id: $id, paused: $paused) }", "variables": {"id": "{value|word:1}", "paused": {value|word:2}}}
+  failed * MultiViewer did not take it
+say Done
+
+[do * mute]
+fetch {set.address|site}/api/graphql
+  method POST
+  header Content-Type: application/json
+  body {"query": "mutation M($id: ID!) { playerSetMuted(id: $id) }", "variables": {"id": "{value}"}}
+  failed * MultiViewer did not take it
+say Done
+
+[do * sync]
+fetch {set.address|site}/api/graphql
+  method POST
+  header Content-Type: application/json
+  body {"query": "mutation S($id: ID!) { playerSync(id: $id) }", "variables": {"id": "{value}"}}
+  failed * MultiViewer did not take it
+say Synced

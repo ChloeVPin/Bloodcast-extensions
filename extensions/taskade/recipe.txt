@@ -1,0 +1,149 @@
+[tasks]
+fetch https://www.taskade.com/api/v1/me/projects?limit=100&page={more|or:1}
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+failed 401 Taskade did not accept the token: check it in the settings
+failed * {refusal.message|or:Taskade did not list the projects}
+each items
+  match {name}
+  once {id}
+  section Projects
+  row {name|or:Untitled}
+  icon list
+  go tasks of {id}
+  label Show Tasks
+  open https://www.taskade.com/d/{id}
+  label Open in Taskade
+end
+let page {more|or:1}
+when items.99
+  more {=page + 1}
+end
+nothing No projects: open a project in Taskade, then try again
+
+[tasks of]
+fetch https://www.taskade.com/api/v1/projects/{value}/tasks?limit=1000&after={more}
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+failed 401 Taskade did not accept the token: check it in the settings
+failed * {refusal.message|or:Taskade did not list the tasks}
+each items
+  match {text}
+  when parentId
+    when completed != true
+      when text
+        row {text|line}
+        icon dot
+        open https://www.taskade.com/d/{value}#node-{id}
+        label Open in Taskade
+        do complete {value} {id}
+        label Complete Task
+        copy https://www.taskade.com/d/{value}#node-{id}
+        label Copy Link
+      end
+    end
+  end
+end
+when hasMore
+  more {nextCursor}
+end
+nothing No open tasks in this project
+
+[do tasks complete]
+let project {value|word:1}
+let task {value|word:2}
+fetch https://www.taskade.com/api/v1/projects/{project}/tasks/{task}/complete
+method POST
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+failed * {refusal.message|or:Taskade could not complete the task}
+say Completed task
+
+[projects]
+fetch https://www.taskade.com/api/v1/me/projects?limit=100&page={more|or:1}
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+failed 401 Taskade did not accept the token: check it in the settings
+failed * {refusal.message|or:Taskade did not list the projects}
+each items
+  match {name}
+  once {id}
+  row {name|or:Untitled}
+  icon list
+  beside {completed|map:true=Completed,*=}
+  open https://www.taskade.com/d/{id}
+  label Open in Taskade
+  copy https://www.taskade.com/d/{id}
+  label Copy Link
+end
+let page {more|or:1}
+when items.99
+  more {=page + 1}
+end
+nothing No projects: open a project in Taskade, then try again
+
+[create]
+let asked {typed|trim}
+kept last
+let lastid
+each lines
+  take 1
+  set lastid {1}
+end
+fetch https://www.taskade.com/api/v1/me/projects?limit=100&page=1
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+failed 401 Taskade did not accept the token: check it in the settings
+failed * {refusal.message|or:Taskade did not list the projects}
+row Create Task
+beside {asked|line}
+icon plus
+do add
+label Create Task
+question project Project
+kind choice
+each items
+  once {id}
+  choice {id} {name|or:Untitled}
+end
+when lastid
+  start {lastid}
+end
+question content Task
+when asked
+  start {asked}
+end
+question note Note
+about Optional, one line
+
+[do create add]
+let content {answer.content|trim}
+let project {answer.project}
+let note {answer.note|trim}
+let long {content|length}
+when !content
+  say Enter the task
+else
+  when long > 2000
+    say Use 2,000 characters or fewer
+  else
+    fetch https://www.taskade.com/api/v1/projects/{project}/tasks/
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"tasks":[{"contentType":"text/plain","content":"{content}","placement":"beforeend"}]}
+    failed * {refusal.message|or:Taskade could not create the task}
+    let id {item.0.id}
+    keep last {project}
+    when note
+      fetch https://www.taskade.com/api/v1/projects/{project}/tasks/{id}/note
+      method PUT
+      header Authorization: Bearer {secret:token}
+      header Content-Type: application/json
+      body {"type":"text/plain","value":"{note}"}
+      failed * Created the task, but could not add the note
+    end
+    say Created task
+  end
+end

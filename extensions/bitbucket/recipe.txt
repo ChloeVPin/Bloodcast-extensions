@@ -1,0 +1,1034 @@
+[part who]
+# The workspace in the settings, or the one that was chosen, or the first. Once one is chosen, nothing has to be asked for it.
+let ws_ {set.workspace}
+let me_ {none}
+kept workspace
+each lines
+  take 1
+  when 3 = {set.email}
+    set ws_ {ws_, 1}
+    set me_ {2}
+  end
+end
+when !me_
+  fetch https://api.bitbucket.org/2.0/user?fields=uuid
+    header Authorization: Basic {base64:{set.email}:{secret:token}}
+    as who
+    failed 404 Bitbucket finds nothing here, or the token may not see it
+    failed 403 The token lacks a right for this
+    failed * Bitbucket says: {refusal.error.message, refusal}
+  when !ws_
+    also https://api.bitbucket.org/2.0/user/workspaces?pagelen=1
+      header Authorization: Basic {base64:{set.email}:{secret:token}}
+      as spaces
+      failed 404 Bitbucket finds nothing here, or the token may not see it
+      failed 403 The token lacks a right for this
+      failed * Bitbucket says: {refusal.error.message, refusal}
+  end
+  set me_ {who.uuid}
+  set ws_ {ws_, spaces.values.0.workspace.slug}
+end
+
+[part count]
+let yes_ 0
+let no_ 0
+let mine_ {none}
+each participants
+  when .state = approved
+    set yes_ {=yes_ + 1}
+  end
+  when .state = changes_requested
+    set no_ {=no_ + 1}
+  end
+  when user.uuid = {me_} && .state
+    set mine_ {.state}
+  end
+end
+let how_ {none}
+when yes_ > 0
+  set how_ {yes_|plural:approval/approvals}
+end
+when no_ > 0
+  set how_ Changes
+end
+when .draft = true
+  set how_ Draft
+end
+let by_ {author.display_name}
+when author.uuid = {me_}
+  set by_ {none}
+end
+
+[part pull]
+row {title}
+when bare_
+  beside {author.display_name}
+else
+  beside {destination.repository.name}{by_|then: · }{by_}
+end
+words #{id} {source.branch.name} {destination.branch.name} {author.display_name}
+when comment_count > 0
+  note {how_} · {comment_count|plural:comment/comments} · {updated_on|ago}
+else
+  note {how_} · {updated_on|ago}
+end
+icon git-pull-request
+when yes_ > 0
+  icon git-pull-request #30a46c
+end
+when no_ > 0
+  icon git-pull-request #f76b15
+end
+when .draft = true
+  icon git-pull-request #8b8d98
+end
+when .state = MERGED
+  icon check #8e4ec6
+end
+when .state = DECLINED
+  icon close #e5484d
+end
+
+[mine]
+use who
+let bare_ {none}
+let how_ OPEN
+when filter = merged
+  set how_ MERGED
+end
+fetch https://api.bitbucket.org/2.0/workspaces/{ws_}/pullrequests/{me_}?pagelen=50&state={how_}&fields=values.id,values.title,values.state,values.draft,values.comment_count,values.updated_on,values.author.display_name,values.author.uuid,values.source.branch.name,values.destination.branch.name,values.destination.repository.full_name,values.destination.repository.name,values.participants.role,values.participants.state,values.participants.user.uuid,values.participants.user.display_name,values.links.html.href
+  header Authorization: Basic {base64:{set.email}:{secret:token}}
+  as own_
+  failed 404 There is no workspace {ws_}
+  failed 403 The token lacks a right for this
+  failed * Bitbucket says: {refusal.error.message, refusal}
+when filter != merged && filter != own
+  also https://api.bitbucket.org/2.0/repositories/{ws_}?pagelen=18&sort=-updated_on&fields=values.full_name,values.name
+    header Authorization: Basic {base64:{set.email}:{secret:token}}
+    as all_
+    failed 404 Bitbucket finds nothing here, or the token may not see it
+    failed 403 The token lacks a right for this
+    failed * Bitbucket says: {refusal.error.message, refusal}
+  let later_ {none}
+  let want_ reviewers.uuid="{me_}" AND state="OPEN"
+  let nth_ 0
+  let free_ {none}
+  each all_.values
+    let turn_ {=nth_ % 6}
+    set nth_ {=nth_ + 1}
+    when turn_ = 0
+      set free_ {none}
+      each words yes
+        set free_ yes
+      end
+    end
+    when free_
+      also https://api.bitbucket.org/2.0/repositories/{full_name|raw}/pullrequests?pagelen=20&q={want_}&fields=values.id,values.title,values.state,values.draft,values.comment_count,values.updated_on,values.author.display_name,values.author.uuid,values.source.branch.name,values.destination.branch.name,values.destination.repository.full_name,values.destination.repository.name,values.participants.role,values.participants.state,values.participants.user.uuid,values.participants.user.display_name,values.links.html.href
+        header Authorization: Basic {base64:{set.email}:{secret:token}}
+        as in_
+        failed * go on
+    end
+    each in_.values
+      use count
+      when mine_
+        set later_ {later_}{later_|then:,}{.|json}
+      else
+        section Waiting for You
+        use pull
+        go pull {destination.repository.full_name}\t{id}
+        label Show Details
+
+        open {links.html.href}
+        label Open in Bitbucket
+        when .state = OPEN
+          when mine_ = approved
+            do unapprove {destination.repository.full_name}\t{id}
+            label Take Back Your Approval
+          else
+            do approve {destination.repository.full_name}\t{id}
+            label Approve
+          end
+          when mine_ = changes_requested
+            do unwant {destination.repository.full_name}\t{id}
+            label Take Back That You Want Changes
+          else
+            do want {destination.repository.full_name}\t{id}
+            label Ask for Changes
+            question text What Should Change
+            kind long
+          end
+          do comment {destination.repository.full_name}\t{id}
+          label Comment
+          question text Your Comment
+          kind long
+          ask merge {destination.repository.full_name}\t{id}\tmerge_commit
+          label Merge
+          ask merge {destination.repository.full_name}\t{id}\tsquash
+          label Squash and Merge
+          ask decline {destination.repository.full_name}\t{id}
+          label Decline
+        end
+        go files {destination.repository.full_name}\t{id}\t{links.html.href}
+        label Show the Changed Files
+        copy {links.html.href}
+        label Copy Link
+        copy {source.branch.name}
+        label Copy the Branch
+        copy git fetch origin {source.branch.name} && git checkout {source.branch.name}
+        label Copy the Commands to Try It
+      end
+    end
+  end
+  read done_ [{later_}]
+  each done_
+    section You Answered
+    use count
+    use pull
+    go pull {destination.repository.full_name}\t{id}
+    label Show Details
+
+    open {links.html.href}
+    label Open in Bitbucket
+    when .state = OPEN
+      when mine_ = approved
+        do unapprove {destination.repository.full_name}\t{id}
+        label Take Back Your Approval
+      else
+        do approve {destination.repository.full_name}\t{id}
+        label Approve
+      end
+      when mine_ = changes_requested
+        do unwant {destination.repository.full_name}\t{id}
+        label Take Back That You Want Changes
+      else
+        do want {destination.repository.full_name}\t{id}
+        label Ask for Changes
+        question text What Should Change
+        kind long
+      end
+      do comment {destination.repository.full_name}\t{id}
+      label Comment
+      question text Your Comment
+      kind long
+      ask merge {destination.repository.full_name}\t{id}\tmerge_commit
+      label Merge
+      ask merge {destination.repository.full_name}\t{id}\tsquash
+      label Squash and Merge
+      ask decline {destination.repository.full_name}\t{id}
+      label Decline
+    end
+    go files {destination.repository.full_name}\t{id}\t{links.html.href}
+    label Show the Changed Files
+    copy {links.html.href}
+    label Copy Link
+    copy {source.branch.name}
+    label Copy the Branch
+    copy git fetch origin {source.branch.name} && git checkout {source.branch.name}
+    label Copy the Commands to Try It
+  end
+end
+each own_.values
+  section {filter|or:all|map:merged=Merged Lately,*=Yours}
+  use count
+  use pull
+  go pull {destination.repository.full_name}\t{id}
+  label Show Details
+
+  open {links.html.href}
+  label Open in Bitbucket
+  when .state = OPEN
+    when mine_ = approved
+      do unapprove {destination.repository.full_name}\t{id}
+      label Take Back Your Approval
+    else
+      do approve {destination.repository.full_name}\t{id}
+      label Approve
+    end
+    when mine_ = changes_requested
+      do unwant {destination.repository.full_name}\t{id}
+      label Take Back That You Want Changes
+    else
+      do want {destination.repository.full_name}\t{id}
+      label Ask for Changes
+      question text What Should Change
+      kind long
+    end
+    do comment {destination.repository.full_name}\t{id}
+    label Comment
+    question text Your Comment
+    kind long
+    ask merge {destination.repository.full_name}\t{id}\tmerge_commit
+    label Merge
+    ask merge {destination.repository.full_name}\t{id}\tsquash
+    label Squash and Merge
+    ask decline {destination.repository.full_name}\t{id}
+    label Decline
+  end
+  go files {destination.repository.full_name}\t{id}\t{links.html.href}
+  label Show the Changed Files
+  copy {links.html.href}
+  label Copy Link
+  copy {source.branch.name}
+  label Copy the Branch
+  copy git fetch origin {source.branch.name} && git checkout {source.branch.name}
+  label Copy the Commands to Try It
+end
+nothing {filter|or:all|map:merged=None of yours was merged yet,own=You have no open pull request,*=Nothing waits for you}
+
+[pulls]
+use who
+fetch https://api.bitbucket.org/2.0/repositories/{ws_}?pagelen=18&sort=-updated_on&fields=values.full_name,values.name
+  header Authorization: Basic {base64:{set.email}:{secret:token}}
+  as all_
+  failed 404 There is no workspace {ws_}
+  failed 403 The token lacks a right for this
+  failed * Bitbucket says: {refusal.error.message, refusal}
+let bare_ yes
+let want_ state="OPEN"
+let nth_ 0
+let free_ {none}
+each all_.values
+  let turn_ {=nth_ % 6}
+  set nth_ {=nth_ + 1}
+  when turn_ = 0
+    set free_ {none}
+    each words yes
+      set free_ yes
+    end
+  end
+  when free_
+    also https://api.bitbucket.org/2.0/repositories/{full_name|raw}/pullrequests?pagelen=30&sort=-updated_on&q={want_}&fields=values.id,values.title,values.state,values.draft,values.comment_count,values.updated_on,values.author.display_name,values.author.uuid,values.source.branch.name,values.destination.branch.name,values.destination.repository.full_name,values.destination.repository.name,values.participants.role,values.participants.state,values.participants.user.uuid,values.participants.user.display_name,values.links.html.href
+      header Authorization: Basic {base64:{set.email}:{secret:token}}
+      as in_
+      failed * go on
+  end
+  each in_.values
+    section {destination.repository.name}
+    use count
+    use pull
+    go pull {destination.repository.full_name}\t{id}
+    label Show Details
+
+    open {links.html.href}
+    label Open in Bitbucket
+    when .state = OPEN
+      when mine_ = approved
+        do unapprove {destination.repository.full_name}\t{id}
+        label Take Back Your Approval
+      else
+        do approve {destination.repository.full_name}\t{id}
+        label Approve
+      end
+      when mine_ = changes_requested
+        do unwant {destination.repository.full_name}\t{id}
+        label Take Back That You Want Changes
+      else
+        do want {destination.repository.full_name}\t{id}
+        label Ask for Changes
+        question text What Should Change
+        kind long
+      end
+      do comment {destination.repository.full_name}\t{id}
+      label Comment
+      question text Your Comment
+      kind long
+      ask merge {destination.repository.full_name}\t{id}\tmerge_commit
+      label Merge
+      ask merge {destination.repository.full_name}\t{id}\tsquash
+      label Squash and Merge
+      ask decline {destination.repository.full_name}\t{id}
+      label Decline
+    end
+    go files {destination.repository.full_name}\t{id}\t{links.html.href}
+    label Show the Changed Files
+    copy {links.html.href}
+    label Copy Link
+    copy {source.branch.name}
+    label Copy the Branch
+    copy git fetch origin {source.branch.name} && git checkout {source.branch.name}
+    label Copy the Commands to Try It
+  end
+end
+nothing No pull request is open
+
+[* pull]
+fetch https://api.bitbucket.org/2.0/repositories/{value.1|raw}/pullrequests/{value.2}
+  header Authorization: Basic {base64:{set.email}:{secret:token}}
+  as it
+  failed 404 This pull request is gone, or the token may not see it
+  failed 403 The token lacks a right for this
+  failed * Bitbucket says: {refusal.error.message, refusal}
+also https://api.bitbucket.org/2.0/user?fields=uuid
+  header Authorization: Basic {base64:{set.email}:{secret:token}}
+  as who
+  failed * go on
+also https://api.bitbucket.org/2.0/repositories/{value.1|raw}/pullrequests/{value.2}/comments?pagelen=50&sort=-created_on
+  header Authorization: Basic {base64:{set.email}:{secret:token}}
+  as talk
+  failed * go on
+also https://api.bitbucket.org/2.0/repositories/{value.1|raw}/pullrequests/{value.2}/statuses?pagelen=30
+  header Authorization: Basic {base64:{set.email}:{secret:token}}
+  as checks
+  failed * go on
+also https://api.bitbucket.org/2.0/repositories/{value.1|raw}/pullrequests/{value.2}/diffstat?pagelen=100
+  header Authorization: Basic {base64:{set.email}:{secret:token}}
+  as diff
+  failed * go on
+also https://api.bitbucket.org/2.0/repositories/{value.1|raw}/pullrequests/{value.2}/tasks?pagelen=50
+  header Authorization: Basic {base64:{set.email}:{secret:token}}
+  as todo
+  failed * go on
+
+let mine_ {none}
+let yes_ {none}
+let no_ {none}
+let wait_ {none}
+each it.participants
+  when user.uuid = {who.uuid} && .state
+    set mine_ {.state}
+  end
+  when .state = approved
+    set yes_ {yes_}{yes_|then:, }{user.display_name}
+  end
+  when .state = changes_requested
+    set no_ {no_}{no_|then:, }{user.display_name}
+  end
+  when role = REVIEWER && !.state
+    set wait_ {wait_}{wait_|then:, }{user.display_name}
+  end
+end
+let state_ {it.state|map:OPEN=Open,MERGED=Merged,DECLINED=Declined,SUPERSEDED=Replaced,*=Open}
+when it.draft = true
+  set state_ Draft
+end
+page # {it.title}
+page **{state_}**, {it.source.branch.name} → {it.destination.branch.name} in {it.destination.repository.full_name}
+page
+page By {it.author.display_name}, {it.updated_on|ago}
+page
+page {it.reason}
+page
+page {it.summary.raw, it.description}
+let review_ {none}
+when yes_
+  set review_ {review_}\n- ✓ {yes_}
+end
+when no_
+  set review_ {review_}\n- ✗ {no_}, wants changes
+end
+when wait_
+  set review_ {review_}\n- ○ {wait_}
+end
+let runs_ {none}
+each checks.values
+  set runs_ {runs_}\n- {.state|map:SUCCESSFUL=✓,FAILED=✗,STOPPED=✗,*=○} {name, key}{description|then:, }{description}
+end
+let left_ {none}
+each todo.values
+  set left_ {left_}\n- {.state|map:RESOLVED=✓,*=○} {content.raw|line}
+end
+let files_ {none}
+each diff.values
+  set files_ {files_}\n- {new.path, old.path} +{lines_added} −{lines_removed}
+end
+let words_ {none}
+each talk.values
+  when deleted != true
+    let spot_ {none}
+    when inline.path
+      set spot_ , {inline.path}
+    end
+    set words_ {words_}\n\n**{user.display_name}**, {created_on|ago}{spot_}\n\n{content.raw}
+  end
+end
+when review_
+  page
+  page ## Review
+  page {review_}
+end
+when runs_
+  page
+  page ## Builds
+  page {runs_}
+end
+when left_
+  page
+  page ## Tasks
+  page {left_}
+end
+when words_
+  page
+  page ## Comments
+  page {words_}
+end
+when files_
+  page
+  page ## {diff.values|count|plural:File/Files}
+  page {files_}
+end
+
+open {it.links.html.href}
+label Open in Bitbucket
+when it.state = OPEN
+  when mine_ = approved
+    do unapprove {it.destination.repository.full_name}\t{it.id}
+    label Take Back Your Approval
+  else
+    do approve {it.destination.repository.full_name}\t{it.id}
+    label Approve
+  end
+  when mine_ = changes_requested
+    do unwant {it.destination.repository.full_name}\t{it.id}
+    label Take Back That You Want Changes
+  else
+    do want {it.destination.repository.full_name}\t{it.id}
+    label Ask for Changes
+    question text What Should Change
+    kind long
+  end
+  do comment {it.destination.repository.full_name}\t{it.id}
+  label Comment
+  question text Your Comment
+  kind long
+  ask merge {it.destination.repository.full_name}\t{it.id}\tmerge_commit
+  label Merge
+  ask merge {it.destination.repository.full_name}\t{it.id}\tsquash
+  label Squash and Merge
+  ask decline {it.destination.repository.full_name}\t{it.id}
+  label Decline
+end
+go files {it.destination.repository.full_name}\t{it.id}\t{it.links.html.href}
+label Show the Changed Files
+copy {it.links.html.href}
+label Copy Link
+copy {it.source.branch.name}
+label Copy the Branch
+copy git fetch origin {it.source.branch.name} && git checkout {it.source.branch.name}
+label Copy the Commands to Try It
+
+[* files]
+fetch https://api.bitbucket.org/2.0/repositories/{value.1|raw}/pullrequests/{value.2}/diffstat?pagelen=100
+  header Authorization: Basic {base64:{set.email}:{secret:token}}
+  failed 404 Bitbucket finds nothing here, or the token may not see it
+  failed 403 The token lacks a right for this
+  failed * Bitbucket says: {refusal.error.message, refusal}
+each values
+  section Changed Files
+  let path_ {new.path, old.path}
+  row {path_}
+  note +{lines_added} −{lines_removed}
+  icon file-text {status|map:added=#30a46c,removed=#e5484d,renamed=#0090ff,*=#ffb224}
+  open {value.3}/diff#chg-{path_}
+  label Open in Bitbucket
+  copy {path_}
+  label Copy the Path
+end
+nothing Nothing is changed in it
+
+[do * approve]
+fetch https://api.bitbucket.org/2.0/repositories/{value.1|raw}/pullrequests/{value.2}/approve
+  method POST
+  header Authorization: Basic {base64:{set.email}:{secret:token}}
+  as done_
+  failed 404 This pull request is gone, or the token may not change it
+  failed 403 The token lacks a right for this
+  failed * Bitbucket says: {refusal.error.message, refusal}
+say Approved
+
+[do * unapprove]
+fetch https://api.bitbucket.org/2.0/repositories/{value.1|raw}/pullrequests/{value.2}/approve
+  method DELETE
+  header Authorization: Basic {base64:{set.email}:{secret:token}}
+  as done_
+  failed 404 This pull request is gone, or the token may not change it
+  failed 403 The token lacks a right for this
+  failed * Bitbucket says: {refusal.error.message, refusal}
+say Your approval is taken back
+
+[do * unwant]
+fetch https://api.bitbucket.org/2.0/repositories/{value.1|raw}/pullrequests/{value.2}/request-changes
+  method DELETE
+  header Authorization: Basic {base64:{set.email}:{secret:token}}
+  as done_
+  failed 404 This pull request is gone, or the token may not change it
+  failed 403 The token lacks a right for this
+  failed * Bitbucket says: {refusal.error.message, refusal}
+say You want no changes any more
+
+[do * want]
+when answer.text
+  fetch https://api.bitbucket.org/2.0/repositories/{value.1|raw}/pullrequests/{value.2}/comments
+    method POST
+    header Authorization: Basic {base64:{set.email}:{secret:token}}
+    header Content-Type: application/json
+    body {"content":{"raw":"{answer.text}"}}
+    as said_
+    failed 404 This pull request is gone, or the token may not change it
+    failed 403 The token lacks a right for this
+    failed * Bitbucket says: {refusal.error.message, refusal}
+end
+fetch https://api.bitbucket.org/2.0/repositories/{value.1|raw}/pullrequests/{value.2}/request-changes
+  method POST
+  header Authorization: Basic {base64:{set.email}:{secret:token}}
+  as done_
+  failed 404 This pull request is gone, or the token may not change it
+  failed 403 The token lacks a right for this
+  failed * Bitbucket says: {refusal.error.message, refusal}
+say It says that you want changes
+
+[do * comment]
+when answer.text
+  fetch https://api.bitbucket.org/2.0/repositories/{value.1|raw}/pullrequests/{value.2}/comments
+    method POST
+    header Authorization: Basic {base64:{set.email}:{secret:token}}
+    header Content-Type: application/json
+    body {"content":{"raw":"{answer.text}"}}
+    as said_
+    failed 404 This pull request is gone, or the token may not change it
+    failed 403 The token lacks a right for this
+    failed * Bitbucket says: {refusal.error.message, refusal}
+  say Your comment is there
+else
+  say Nothing was typed
+end
+
+[do * merge]
+fetch https://api.bitbucket.org/2.0/repositories/{value.1|raw}/pullrequests/{value.2}/merge
+  method POST
+  header Authorization: Basic {base64:{set.email}:{secret:token}}
+  header Content-Type: application/json
+  body {"type":"pullrequest_merge_parameters","merge_strategy":"{value.3}"}
+  as done_
+  failed 404 This pull request is gone, or the token may not change it
+  failed 403 The token lacks a right for this
+  failed * Bitbucket says: {refusal.error.message, refusal}
+say {done_.state|or:x|map:MERGED=Merged,*=It is merged as soon as its turn comes}
+
+[do * decline]
+fetch https://api.bitbucket.org/2.0/repositories/{value.1|raw}/pullrequests/{value.2}/decline
+  method POST
+  header Authorization: Basic {base64:{set.email}:{secret:token}}
+  as done_
+  failed 404 This pull request is gone, or the token may not change it
+  failed 403 The token lacks a right for this
+  failed * Bitbucket says: {refusal.error.message, refusal}
+say Declined
+
+[repos]
+use who
+let want_ {typed|replace:"=}
+let look_ name ~ "{want_}" OR description ~ "{want_}"
+when !typed
+  set look_ {none}
+end
+fetch https://api.bitbucket.org/2.0/repositories/{ws_}?pagelen=60&sort=-updated_on&q={look_}&fields=values.name,values.full_name,values.description,values.is_private,values.updated_on,values.language,values.mainbranch.name,values.project.name,values.links.html.href,values.links.clone
+  header Authorization: Basic {base64:{set.email}:{secret:token}}
+  as found
+  failed 404 There is no workspace {ws_}
+  failed 403 The token lacks a right for this
+  failed * Bitbucket says: {refusal.error.message, refusal}
+each found.values
+  when full_name in stars
+    section On Top
+    row {name}
+    beside {description|line}
+    words {full_name} {project.name} {.language}
+    note {.language|map:javascript=JavaScript,typescript=TypeScript,php=PHP,css=CSS,html/xml=HTML,c#=C#,objective-c=Objective-C|capital} · {updated_on|ago}
+    icon {is_private|map:true=lock,*=code}
+    go pulls-in {full_name}
+    label Show Pull Requests
+    open {links.html.href}
+    label Open in Bitbucket
+    go runs {full_name}
+    label Show Pipelines
+    go branches {full_name}\t{mainbranch.name}
+    label Show Branches
+    go commits {full_name}
+    label Show Commits
+    when full_name in stars
+      do unstar {full_name}
+      label Take Off the Top
+    else
+      do star {full_name}\t{name}
+      label Keep on Top
+    end
+    each links.clone
+      copy git clone {href}
+      label Copy the Clone Command ({name|map:https=HTTPS,*=SSH})
+    end
+    copy {links.html.href}
+    label Copy Link
+    copy {full_name}
+    label Copy Its Full Name
+  end
+end
+each found.values
+  when !full_name in stars
+    section {typed|then:Repositories|or:Changed Last}
+    row {name}
+    beside {description|line}
+    words {full_name} {project.name} {.language}
+    note {.language|map:javascript=JavaScript,typescript=TypeScript,php=PHP,css=CSS,html/xml=HTML,c#=C#,objective-c=Objective-C|capital} · {updated_on|ago}
+    icon {is_private|map:true=lock,*=code}
+    go pulls-in {full_name}
+    label Show Pull Requests
+    open {links.html.href}
+    label Open in Bitbucket
+    go runs {full_name}
+    label Show Pipelines
+    go branches {full_name}\t{mainbranch.name}
+    label Show Branches
+    go commits {full_name}
+    label Show Commits
+    when full_name in stars
+      do unstar {full_name}
+      label Take Off the Top
+    else
+      do star {full_name}\t{name}
+      label Keep on Top
+    end
+    each links.clone
+      copy git clone {href}
+      label Copy the Clone Command ({name|map:https=HTTPS,*=SSH})
+    end
+    copy {links.html.href}
+    label Copy Link
+    copy {full_name}
+    label Copy Its Full Name
+  end
+end
+when !typed && !set.workspace
+  section Elsewhere
+  row Another Workspace
+  icon briefcase
+  go spaces
+  label Choose It
+end
+nothing {typed|then:No repository is called that|or:There is no repository yet}
+
+[do * star]
+keep stars {value.1}\t{value.2}
+say It stands on top now
+
+[do * unstar]
+forget stars {value}
+say It is back among the others
+
+[* spaces]
+use who
+fetch https://api.bitbucket.org/2.0/user/workspaces?pagelen=100
+  header Authorization: Basic {base64:{set.email}:{secret:token}}
+  failed 404 Bitbucket finds nothing here, or the token may not see it
+  failed 403 The token lacks a right for this
+  failed * Bitbucket says: {refusal.error.message, refusal}
+each values
+  section Workspaces
+  row {workspace.name, workspace.slug}
+  icon briefcase
+  when workspace.slug = {ws_}
+    icon check #30a46c
+    note Now
+  end
+  do use {workspace.slug}
+  label Take Everything from Here
+end
+nothing The token sees no workspace
+
+[do * use]
+fetch https://api.bitbucket.org/2.0/user?fields=uuid
+  header Authorization: Basic {base64:{set.email}:{secret:token}}
+  as who
+  failed 404 Bitbucket finds nothing here, or the token may not see it
+  failed 403 The token lacks a right for this
+  failed * Bitbucket says: {refusal.error.message, refusal}
+keep workspace {value}\t{who.uuid}\t{set.email}
+say Everything comes from {value} now
+
+[* pulls-in]
+use who
+let bare_ yes
+fetch https://api.bitbucket.org/2.0/repositories/{value|raw}/pullrequests?pagelen=50&state=OPEN&fields=values.id,values.title,values.state,values.draft,values.comment_count,values.updated_on,values.author.display_name,values.author.uuid,values.source.branch.name,values.destination.branch.name,values.destination.repository.full_name,values.destination.repository.name,values.participants.role,values.participants.state,values.participants.user.uuid,values.participants.user.display_name,values.links.html.href
+  header Authorization: Basic {base64:{set.email}:{secret:token}}
+  failed 404 Bitbucket finds nothing here, or the token may not see it
+  failed 403 The token lacks a right for this
+  failed * Bitbucket says: {refusal.error.message, refusal}
+each values
+  section Open in {value|after:/}
+  use count
+  use pull
+  go pull {destination.repository.full_name}\t{id}
+  label Show Details
+
+  open {links.html.href}
+  label Open in Bitbucket
+  when .state = OPEN
+    when mine_ = approved
+      do unapprove {destination.repository.full_name}\t{id}
+      label Take Back Your Approval
+    else
+      do approve {destination.repository.full_name}\t{id}
+      label Approve
+    end
+    when mine_ = changes_requested
+      do unwant {destination.repository.full_name}\t{id}
+      label Take Back That You Want Changes
+    else
+      do want {destination.repository.full_name}\t{id}
+      label Ask for Changes
+      question text What Should Change
+      kind long
+    end
+    do comment {destination.repository.full_name}\t{id}
+    label Comment
+    question text Your Comment
+    kind long
+    ask merge {destination.repository.full_name}\t{id}\tmerge_commit
+    label Merge
+    ask merge {destination.repository.full_name}\t{id}\tsquash
+    label Squash and Merge
+    ask decline {destination.repository.full_name}\t{id}
+    label Decline
+  end
+  go files {destination.repository.full_name}\t{id}\t{links.html.href}
+  label Show the Changed Files
+  copy {links.html.href}
+  label Copy Link
+  copy {source.branch.name}
+  label Copy the Branch
+  copy git fetch origin {source.branch.name} && git checkout {source.branch.name}
+  label Copy the Commands to Try It
+end
+nothing No pull request is open in {value|after:/}
+
+[* branches]
+fetch https://api.bitbucket.org/2.0/repositories/{value.1|raw}/refs/branches?pagelen=100&sort=-target.date&fields=values.name,values.target.date,values.target.message,values.target.author,values.links.html.href
+  header Authorization: Basic {base64:{set.email}:{secret:token}}
+  failed 404 Bitbucket finds nothing here, or the token may not see it
+  failed 403 The token lacks a right for this
+  failed * Bitbucket says: {refusal.error.message, refusal}
+each values
+  section Branches of {value.1|after:/}
+  let said_ {target.message|line}
+  row {name}
+  beside {said_}
+  note {target.author.user.display_name|word:1} · {target.date|ago}
+  icon git-branch
+  when name = {value.2}
+    icon star
+  end
+  open {links.html.href}
+  label Open in Bitbucket
+  when name != {value.2}
+    do create {value.1}\t{name}
+    label Create a Pull Request
+    question title Its Title
+    when said_
+      start {said_}
+    end
+    question text What It Does
+    kind long
+    start
+  end
+  do run {value.1}\t{name}
+  label Run Its Pipeline
+  copy {name}
+  label Copy Its Name
+  copy git checkout {name}
+  label Copy the Checkout Command
+end
+nothing There is no branch yet
+
+[do * create]
+fetch https://api.bitbucket.org/2.0/repositories/{value.1|raw}/pullrequests
+  method POST
+  header Authorization: Basic {base64:{set.email}:{secret:token}}
+  header Content-Type: application/json
+  body {"title":"{answer.title}","summary":{"raw":"{answer.text}"},"source":{"branch":{"name":"{value.2}"}}}
+  as new_
+  failed 404 Bitbucket finds nothing here, or the token may not see it
+  failed 403 The token lacks a right for this
+  failed * Bitbucket says: {refusal.error.message, refusal}
+say Pull request #{new_.id} is open
+
+[* commits]
+fetch https://api.bitbucket.org/2.0/repositories/{value|raw}/commits?pagelen=50&fields=values.hash,values.date,values.message,values.author,values.links.html.href
+  header Authorization: Basic {base64:{set.email}:{secret:token}}
+  failed 404 Bitbucket finds nothing here, or the token may not see it
+  failed 403 The token lacks a right for this
+  failed * Bitbucket says: {refusal.error.message, refusal}
+each values
+  section Commits of {value|after:/}
+  row {message|line}
+  beside {author.user.display_name, author.raw|before: <}
+  words {hash}
+  note {hash|cut:0,7} · {date|ago}
+  icon git-branch
+  open https://bitbucket.org/{value|raw}/commits/{hash}
+  label Open in Bitbucket
+  copy {hash}
+  label Copy the Commit
+  copy {message}
+  label Copy the Message
+end
+nothing There is no commit yet
+
+[part run]
+let how_ {.state.result.name, .state.stage.name, .state.name}
+let at_ {repository.full_name}
+let took_ {none}
+when duration_in_seconds > 0
+  set took_ {duration_in_seconds} s
+end
+when duration_in_seconds >= 60
+  set took_ {=round(duration_in_seconds / 60)} min
+end
+row {target.commit.message|line|or:Pipeline}
+beside {target.ref_name}
+words #{build_number} {creator.display_name} {how_} {repository.name}
+note {how_|or:x|map:SUCCESSFUL=,FAILED=Failed,ERROR=Failed,STOPPED=Stopped,EXPIRED=Expired,PAUSED=Waits for you,PENDING=Waits,HALTED=Halted,*=Runs} · {took_} · {created_on|ago}
+icon dot {how_|or:x|map:SUCCESSFUL=#30a46c,FAILED=#e5484d,ERROR=#e5484d,STOPPED=#8b8d98,EXPIRED=#8b8d98,HALTED=#8b8d98,PAUSED=#ffb224,*=#0090ff}
+go steps {at_}\t{uuid}\t{build_number}
+label Show Its Steps
+open https://bitbucket.org/{at_|raw}/pipelines/results/{build_number}
+label Open in Bitbucket
+when .state.name = COMPLETED
+  when target.ref_name && target.ref_type = branch
+    do run {at_}\t{target.ref_name}
+    label Run It Again
+  end
+else
+  ask stop {at_}\t{uuid}
+  label Stop It
+end
+copy https://bitbucket.org/{at_|raw}/pipelines/results/{build_number}
+label Copy Link
+copy #{build_number}
+label Copy Its Number
+
+[runs]
+use who
+fetch https://api.bitbucket.org/2.0/repositories/{ws_}?pagelen=12&sort=-updated_on&fields=values.full_name,values.name
+  header Authorization: Basic {base64:{set.email}:{secret:token}}
+  as all_
+  failed 404 There is no workspace {ws_}
+  failed 403 The token lacks a right for this
+  failed * Bitbucket says: {refusal.error.message, refusal}
+let nth_ 0
+let free_ {none}
+each all_.values
+  let turn_ {=nth_ % 6}
+  set nth_ {=nth_ + 1}
+  when turn_ = 0
+    set free_ {none}
+    each words yes
+      set free_ yes
+    end
+  end
+  when free_
+    also https://api.bitbucket.org/2.0/repositories/{full_name|raw}/pipelines?pagelen=8&sort=-created_on&fields=values.uuid,values.build_number,values.created_on,values.duration_in_seconds,values.state,values.creator.display_name,values.target.type,values.target.ref_type,values.target.ref_name,values.target.commit.message,values.repository.full_name,values.repository.name
+      header Authorization: Basic {base64:{set.email}:{secret:token}}
+      as in_
+      failed * go on
+  end
+  each in_.values
+    section {repository.name}
+    use run
+  end
+end
+nothing No pipeline has run
+
+[* runs]
+fetch https://api.bitbucket.org/2.0/repositories/{value|raw}/pipelines?pagelen=50&sort=-created_on&fields=values.uuid,values.build_number,values.created_on,values.duration_in_seconds,values.state,values.creator.display_name,values.target.type,values.target.ref_type,values.target.ref_name,values.target.commit.message,values.repository.full_name,values.repository.name
+  header Authorization: Basic {base64:{set.email}:{secret:token}}
+  failed 404 Bitbucket finds nothing here, or the token may not see it
+  failed 403 The token lacks a right for this
+  failed * Bitbucket says: {refusal.error.message, refusal}
+each values
+  section Pipelines of {value|after:/}
+  use run
+end
+nothing No pipeline has run
+
+[* steps]
+fetch https://api.bitbucket.org/2.0/repositories/{value.1|raw}/pipelines/{value.2}/steps?pagelen=50
+  header Authorization: Basic {base64:{set.email}:{secret:token}}
+  failed 404 Bitbucket finds nothing here, or the token may not see it
+  failed 403 The token lacks a right for this
+  failed * Bitbucket says: {refusal.error.message, refusal}
+let nth_ 0
+each values
+  set nth_ {=nth_ + 1}
+  let how_ {.state.result.name, .state.name}
+  section Steps of #{value.3}
+  let called_ Step {nth_}
+  row {name, called_}
+  let took_ {none}
+  when duration_in_seconds > 0
+    set took_ {duration_in_seconds} s
+  end
+  note {how_|or:x|map:SUCCESSFUL=Went well,FAILED=Failed,ERROR=Failed,STOPPED=Stopped,NOT_RUN=Not run,EXPIRED=Expired,PENDING=Waits,READY=Waits,*=Runs} · {took_} · {started_on|clock}
+  icon dot {how_|or:x|map:SUCCESSFUL=#30a46c,FAILED=#e5484d,ERROR=#e5484d,STOPPED=#8b8d98,NOT_RUN=#8b8d98,EXPIRED=#8b8d98,PENDING=#8b8d98,READY=#8b8d98,*=#0090ff}
+  open https://bitbucket.org/{value.1|raw}/pipelines/results/{value.3}/steps/{uuid}
+  label Open Its Log
+end
+nothing It has no steps
+
+[do * run]
+fetch https://api.bitbucket.org/2.0/repositories/{value.1|raw}/pipelines
+  method POST
+  header Authorization: Basic {base64:{set.email}:{secret:token}}
+  header Content-Type: application/json
+  body {"target":{"type":"pipeline_ref_target","ref_type":"branch","ref_name":"{value.2}"}}
+  as new_
+  failed 404 Bitbucket finds nothing here, or the token may not see it
+  failed 403 The token lacks a right for this
+  failed * Bitbucket says: {refusal.error.message, refusal}
+say Pipeline #{new_.build_number} runs
+
+[do * stop]
+fetch https://api.bitbucket.org/2.0/repositories/{value.1|raw}/pipelines/{value.2}/stopPipeline
+  method POST
+  header Authorization: Basic {base64:{set.email}:{secret:token}}
+  failed 404 Bitbucket finds nothing here, or the token may not see it
+  failed 403 The token lacks a right for this
+  failed * Bitbucket says: {refusal.error.message, refusal}
+say It is being stopped
+
+[code]
+when typed
+  use who
+  fetch https://api.bitbucket.org/2.0/workspaces/{ws_}/codesearch
+    method POST
+    header Authorization: Basic {base64:{set.email}:{secret:token}}
+    header Content-Type: application/json
+    body {"query":{"search_term":"{typed}"},"config":{"max_results":40}}
+    as found
+    failed 404 There is no workspace {ws_}
+    failed 403 The token lacks a right for this
+    failed * Bitbucket says: {refusal.error.message, refusal}
+  each found.matched_files
+    let first_ {matched_chunks.0.source_code|trim|line}
+    section Code
+    row {path}
+    beside {first_}
+    words {.language}
+    note {.url|after:bitbucket.org/|before:/src/|after:/}
+    icon file-text
+    page # {name}
+    page {path}
+    each matched_chunks
+      page
+      page Line {line_range.start}
+      page ```
+      page {source_code|replace: = }
+      page ```
+    end
+    open {.url}
+    label Open in Bitbucket
+    copy {path}
+    label Copy the Path
+    copy {.url}
+    label Copy Link
+  end
+end
+nothing {typed|then:No code says that|or:Type what the code says}

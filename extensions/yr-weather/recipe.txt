@@ -1,0 +1,515 @@
+[search]
+use units
+let place {none}
+let day {none}
+let want {typed|lower|last: |look:days}
+let asked {typed}
+when want
+  # "Oslo tomorrow" is a place and a day, a day alone is that day at the first place of one's own.
+  let end_ {typed|last: }
+  set asked {typed}§
+  set asked {asked|replace: {end_}§=}
+  when asked has §
+    set asked {none}
+  end
+end
+when asked
+  fetch https://geocoding-api.open-meteo.com/v1/search?count=8&language=en&name={asked}
+    as found
+  when !found.results.0.name
+    nothing No place is called that
+  else
+    set place {found.results.0.name}, {found.results.0.country, found.results.0.admin1}
+    let lat {found.results.0.latitude|decimal:4}
+    let lon {found.results.0.longitude|decimal:4}
+    use answer
+    each found.results
+      when nr > 1
+        section Others with That Name
+        row {name}
+        beside {admin1} · {country}
+        when population > 0
+          note {population|short} people
+        end
+        icon globe
+        go place {latitude|decimal:4} {longitude|decimal:4} {name}, {country, admin1}
+        label Show the Weather
+      end
+    end
+  end
+else
+  let lat {none}
+  let lon {none}
+  use mine
+  when !place
+    nothing Type a city, then choose Keep This Place in its menu. From then on it stands here
+  else
+    use answer
+    when !want
+      kept places
+      each lines
+        when nr > 1
+          when nr < 6
+            also https://api.met.no/weatherapi/locationforecast/2.0/compact?lat={2}&lon={3}
+              as one
+              failed * go on
+            section Your Places
+            row {1}
+            let now_ {one.properties.timeseries.0.data.instant.details.air_temperature}
+            let code {one.properties.timeseries.0.data.next_1_hours.summary.symbol_code|before:_}
+            beside {code|look:skies}
+            note {=floor(now_ * ft + fa + 0.5)}°
+            icon {code|look:signs|or:globe}
+            go place {2} {3} {1}
+            label Show the Weather
+            do keep {2} {3} {1}
+            label Put on Top of Your Places
+            do drop {1}
+            label Remove from Your Places
+          end
+        end
+      end
+    end
+  end
+end
+
+[hours]
+use units
+let place {none}
+let lat {none}
+let lon {none}
+use mine
+when !place
+  nothing Keep a place in Yr Forecast first
+else
+  use ask
+  let from_ {today}
+  let to_ {=today + 2}
+  use hourly
+end
+
+[* place]
+use units
+let place {value|after: |after: }
+let lat {value.1}
+let lon {value.2}
+let want {none}
+use answer
+
+[* day]
+use units
+let spot {value.2}
+let place {spot|after: |after: }
+let lat {spot|word:1}
+let lon {spot|word:2}
+use ask
+let from_ {=today + value.1}
+let to_ {from_}
+use hourly
+
+[* hours]
+use units
+let place {value|after: |after: }
+let lat {value.1}
+let lon {value.2}
+use ask
+let from_ {today}
+let to_ {=today + 2}
+use hourly
+
+# The first of the places that are kept.
+[part mine]
+kept places
+each lines
+  take 1
+  set place {1}
+  set lat {2}
+  set lon {3}
+end
+
+[part units]
+let ft {set.units|or:metric|map:us=1.8,*=1}
+let fa {set.units|or:metric|map:us=32,*=0}
+let wf {set.units|or:metric|map:us=2.236936,mph=2.236936,kmh=3.6,*=1}
+let wu {set.units|or:metric|map:us=mph,mph=mph,kmh=km/h,*=m/s}
+let rf {set.units|or:metric|map:us=0.0393701,*=1}
+let ru {set.units|or:metric|map:us=in,*=mm}
+
+# The weather comes from MET Norway, in the time of Greenwich. The other site knows which time it is there, and the sun.
+[part ask]
+let spot {lat} {lon} {place}
+let page_ https://www.yr.no/en/forecast/daily-table/{lat},{lon}
+fetch https://api.met.no/weatherapi/locationforecast/2.0/complete?lat={lat}&lon={lon}
+  as sky
+  failed * The weather is not reachable. Try again in a moment
+also https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&daily=sunrise,sunset&timezone=auto&forecast_days=11
+  as sun
+  failed * go on
+let off {sun.utc_offset_seconds|or:{=floor(lon / 15 + 0.5) * 3600}}
+let today {=floor((now + off) / 86400)}
+
+[part answer]
+use ask
+when want
+  let number_ {want}
+  when want > 9
+    # A weekday is the next one, so today's is in a week.
+    set number_ {=(want - 10 - (today + 4) % 7 + 13) % 7 + 1}
+  end
+  let from_ {=today + number_}
+  let to_ {from_}
+  use hourly
+else
+  use whole
+end
+
+[part whole]
+each sky.properties.timeseries
+  take 1
+  let code {data.next_1_hours.summary.symbol_code, data.next_6_hours.summary.symbol_code|before:_}
+  let words_ {code|look:skies}
+  let t_ {data.instant.details.air_temperature}
+  let feels_ {data.instant.details.apparent_air_temperature}
+  section {place}
+  row {=floor(t_ * ft + fa + 0.5)}° {words_}
+  beside Feels like {=floor(feels_ * ft + fa + 0.5)}° · wind {=round(data.instant.details.wind_speed * wf)} {wu} {=round(data.instant.details.wind_from_direction / 45)|map:0=from the north,1=from the northeast,2=from the east,3=from the southeast,4=from the south,5=from the southwest,6=from the west,7=from the northwest,8=from the north} · humidity {data.instant.details.relative_humidity|decimal:0} %
+  let night_ {data.next_1_hours.summary.symbol_code|after:_}
+  let sign {code|look:signs}
+  when night_ = night
+    set sign {sign|replace:sun #f5a524=moon}
+  end
+  icon {sign}
+  go hours {spot}
+  label Show Hour by Hour
+  when place in places
+    do keep {spot}
+    label Put on Top of Your Places
+    do drop {place}
+    label Remove from Your Places
+  else
+    do keep {spot}
+    label Keep This Place
+  end
+  copy {place}: {=floor(t_ * ft + fa + 0.5)}°, {words_|lower}
+  label Copy the Weather
+  open {page_}
+  label Open on Yr
+end
+use curve
+each sky.properties.timeseries
+  take 6
+  when nr > 1
+    use clock
+    section Next Hours
+    use hour
+    go hours {spot}
+    label Show More Hours
+  end
+end
+use days
+section Sun Today
+row Sunrise {sun.daily.sunrise.0|after:T}
+beside Sunset {sun.daily.sunset.0|after:T}
+icon sun
+
+# How the temperature goes, and the rain, as a line of small bars.
+[part curve]
+let low 999
+let high -999
+let all 0
+let most 0
+each sky.properties.timeseries
+  take 24
+  let t_ {data.instant.details.air_temperature}
+  let r_ {data.next_1_hours.details.precipitation_amount|or:0}
+  when t_ < {low}
+    set low {t_}
+  end
+  when t_ > {high}
+    set high {t_}
+  end
+  set all {=all + r_}
+  when r_ > {most}
+    set most {r_}
+  end
+end
+let warm {none}
+let rain {none}
+each sky.properties.timeseries
+  take 24
+  let t_ {data.instant.details.air_temperature}
+  let r_ {data.next_1_hours.details.precipitation_amount|or:0}
+  set warm {warm}{=floor((t_ - low) / max(high - low, 7) * 7 + 0.5)|map:0=▁,1=▂,2=▃,3=▄,4=▅,5=▆,6=▇,7=█}
+  set rain {rain}{=most > 0 ? ceil(r_ / most * 7) : 0|map:0=▁,1=▂,2=▃,3=▄,4=▅,5=▆,6=▇,7=█}
+end
+section Next 24 Hours
+row {warm}
+beside {=floor(low * ft + fa + 0.5)}° to {=floor(high * ft + fa + 0.5)}°
+icon thermometer
+go hours {spot}
+label Show Hour by Hour
+when all > 0
+  row {rain}
+  beside {=all * rf|decimal:1} {ru}
+  icon droplet #3b82f6
+  go hours {spot}
+  label Show Hour by Hour
+end
+
+# Day and hour of an entry, at the place itself.
+[part clock]
+let at_ {time|unix}
+let day_ {=floor((at_ + off) / 86400)}
+let hour_ {=floor((at_ + off) % 86400 / 3600)}
+
+[part hour]
+let code {data.next_1_hours.summary.symbol_code, data.next_6_hours.summary.symbol_code}
+let words_ {code|before:_|look:skies}
+let t_ {data.instant.details.air_temperature}
+row {hour_|pad:2}:00
+beside {words_} · wind {=round(data.instant.details.wind_speed * wf)} {wu} {=round(data.instant.details.wind_from_direction / 45)|map:0=from the north,1=from the northeast,2=from the east,3=from the southeast,4=from the south,5=from the southwest,6=from the west,7=from the northwest,8=from the north}
+let chance_ {data.next_1_hours.details.probability_of_precipitation, data.next_6_hours.details.probability_of_precipitation|decimal:0|map:0=}
+let wet_ {data.next_1_hours.details.precipitation_amount, data.next_6_hours.details.precipitation_amount}
+let wets_ {none}
+when =wet_ * rf >= 0.05
+  set wets_ {=wet_ * rf|decimal:1} {ru}
+end
+note {chance_|then:{chance_} %} · {wets_} · {=floor(t_ * ft + fa + 0.5)}°
+let sign {code|before:_|look:signs}
+when code has _night
+  set sign {sign|replace:sun #f5a524=moon}
+end
+icon {sign|or:cloud}
+
+[part name]
+let name_ {=(d_ + 4) % 7|map:0=Sunday,1=Monday,2=Tuesday,3=Wednesday,4=Thursday,5=Friday,6=Saturday}
+let nth_ {=d_ - today}
+let title_ {nth_|map:0=Today,1=Tomorrow,*=}
+set title_ {title_|or:{name_}}
+let date_ {=d_ * 86400|iso|before:T|date}
+
+[part hourly]
+let last_ {none}
+each sky.properties.timeseries
+  use clock
+  when =day_ >= from_
+    when =day_ <= to_
+      let any_ {data.next_6_hours.summary.symbol_code, data.next_1_hours.summary.symbol_code}
+      when any_
+        let d_ {day_}
+        use name
+        section {place}, {title_}, {date_}
+        use hour
+        copy {place}, {date_}, {hour_|pad:2}:00: {words_|lower}, {=floor(t_ * ft + fa + 0.5)}°
+        label Copy the Forecast
+        open {page_}
+        label Open on Yr
+      end
+    end
+  end
+end
+nothing The forecast does not reach that far
+
+# A row for each day, out of what is said about its hours.
+[part days]
+let d_ {none}
+let low {none}
+let high {none}
+let wet {none}
+let wind {none}
+let chance {none}
+let mid {none}
+let hours_ 0
+each sky.properties.timeseries
+  use clock
+  when day_ != {d_}
+    when d_
+      use day
+    end
+    set d_ {day_}
+    set low 999
+    set high -999
+    set wet 0
+    set wind 0
+    set chance 0
+    set mid {none}
+  end
+  set hours_ {hour_}
+  let t_ {data.instant.details.air_temperature}
+  set low {=min(low, t_)}
+  set high {=max(high, t_)}
+  set wind {=max(wind, data.instant.details.wind_speed)}
+  when data.next_1_hours.summary.symbol_code
+    set wet {=wet + data.next_1_hours.details.precipitation_amount}
+    set chance {=max(chance, data.next_1_hours.details.probability_of_precipitation)}
+  else
+    when data.next_6_hours.summary.symbol_code
+      set wet {=wet + data.next_6_hours.details.precipitation_amount}
+      set chance {=max(chance, data.next_6_hours.details.probability_of_precipitation)}
+      set low {=min(low, data.next_6_hours.details.air_temperature_min)}
+      set high {=max(high, data.next_6_hours.details.air_temperature_max)}
+    end
+  end
+  let code {data.next_6_hours.summary.symbol_code, data.next_1_hours.summary.symbol_code|before:_}
+  when !mid
+    set mid {code}
+  end
+  when hour_ > 7
+    when hour_ < 15
+      set mid {code|or:{mid}}
+    end
+  end
+end
+# The last day only counts when it reaches the afternoon.
+when hours_ > 14
+  use day
+end
+
+[part day]
+use name
+section Next Days
+row {title_}
+words {name_} {date_}
+beside {mid|look:skies} · wind {=round(wind * wf)} {wu}
+let wets_ {none}
+when =wet * rf >= 0.05
+  set wets_ {=wet * rf|decimal:1} {ru}
+end
+let chance_ {chance|decimal:0|map:0=}
+note {chance_|then:{chance_} %} · {wets_} · {=floor(low * ft + fa + 0.5)}° to {=floor(high * ft + fa + 0.5)}°
+icon {mid|look:signs|or:cloud}
+go day {nth_}\t{spot}
+label Show Hour by Hour
+copy {place}, {date_}: {mid|look:skies|lower}, {=floor(low * ft + fa + 0.5)}° to {=floor(high * ft + fa + 0.5)}°
+label Copy the Forecast
+open {page_}
+label Open on Yr
+
+[do * keep]
+let place {value|after: |after: }
+forget places {place}
+keep places {place}\t{value.1}\t{value.2}
+say {place} is on top of your places
+
+[do * drop]
+forget places {value}
+say {value} is gone
+
+[data skies]
+clearsky	Clear
+fair	Mostly clear
+partlycloudy	Partly cloudy
+cloudy	Cloudy
+fog	Fog
+lightrain	Light rain
+lightrainandthunder	Light rain and thunder
+lightrainshowers	Light rain showers
+lightrainshowersandthunder	Light rain showers and thunder
+lightsleet	Light sleet
+lightsleetandthunder	Light sleet and thunder
+lightsleetshowers	Light sleet showers
+lightsleetshowersandthunder	Light sleet showers and thunder
+lightsnow	Light snow
+lightsnowandthunder	Light snow and thunder
+lightsnowshowers	Light snow showers
+lightsnowshowersandthunder	Light snow showers and thunder
+rain	Rain
+rainandthunder	Rain and thunder
+rainshowers	Rain showers
+rainshowersandthunder	Rain showers and thunder
+sleet	Sleet
+sleetandthunder	Sleet and thunder
+sleetshowers	Sleet showers
+sleetshowersandthunder	Sleet showers and thunder
+snow	Snow
+snowandthunder	Snow and thunder
+snowshowers	Snow showers
+snowshowersandthunder	Snow showers and thunder
+heavyrain	Heavy rain
+heavyrainandthunder	Heavy rain and thunder
+heavyrainshowers	Heavy rain showers
+heavyrainshowersandthunder	Heavy rain showers and thunder
+heavysleet	Heavy sleet
+heavysleetandthunder	Heavy sleet and thunder
+heavysleetshowers	Heavy sleet showers
+heavysleetshowersandthunder	Heavy sleet showers and thunder
+heavysnow	Heavy snow
+heavysnowandthunder	Heavy snow and thunder
+heavysnowshowers	Heavy snow showers
+heavysnowshowersandthunder	Heavy snow showers and thunder
+lightssleetshowersandthunder	Light sleet showers and thunder
+lightssnowshowersandthunder	Light snow showers and thunder
+
+[data signs]
+clearsky	sun #f5a524
+fair	sun #f5a524
+partlycloudy	cloud
+cloudy	cloud
+fog	cloud-fog
+lightrain	cloud-rain #3b82f6
+lightrainandthunder	cloud-lightning #f5a524
+lightrainshowers	cloud-rain #3b82f6
+lightrainshowersandthunder	cloud-lightning #f5a524
+lightsleet	cloud-snow
+lightsleetandthunder	cloud-lightning #f5a524
+lightsleetshowers	cloud-snow
+lightsleetshowersandthunder	cloud-lightning #f5a524
+lightsnow	cloud-snow
+lightsnowandthunder	cloud-lightning #f5a524
+lightsnowshowers	cloud-snow
+lightsnowshowersandthunder	cloud-lightning #f5a524
+rain	cloud-rain #3b82f6
+rainandthunder	cloud-lightning #f5a524
+rainshowers	cloud-rain #3b82f6
+rainshowersandthunder	cloud-lightning #f5a524
+sleet	cloud-snow
+sleetandthunder	cloud-lightning #f5a524
+sleetshowers	cloud-snow
+sleetshowersandthunder	cloud-lightning #f5a524
+snow	cloud-snow
+snowandthunder	cloud-lightning #f5a524
+snowshowers	cloud-snow
+snowshowersandthunder	cloud-lightning #f5a524
+heavyrain	cloud-rain #3b82f6
+heavyrainandthunder	cloud-lightning #f5a524
+heavyrainshowers	cloud-rain #3b82f6
+heavyrainshowersandthunder	cloud-lightning #f5a524
+heavysleet	cloud-snow
+heavysleetandthunder	cloud-lightning #f5a524
+heavysleetshowers	cloud-snow
+heavysleetshowersandthunder	cloud-lightning #f5a524
+heavysnow	cloud-snow
+heavysnowandthunder	cloud-lightning #f5a524
+heavysnowshowers	cloud-snow
+heavysnowshowersandthunder	cloud-lightning #f5a524
+lightssleetshowersandthunder	cloud-lightning #f5a524
+lightssnowshowersandthunder	cloud-lightning #f5a524
+
+[data days]
+today	0
+idag	0
+heute	0
+tomorrow	1
+imorgen	1
+morgen	1
+sunday	10
+søndag	10
+sonntag	10
+monday	11
+mandag	11
+montag	11
+tuesday	12
+tirsdag	12
+dienstag	12
+wednesday	13
+onsdag	13
+mittwoch	13
+thursday	14
+torsdag	14
+donnerstag	14
+friday	15
+fredag	15
+freitag	15
+saturday	16
+lørdag	16
+samstag	16

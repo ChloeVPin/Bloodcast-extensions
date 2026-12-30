@@ -1,0 +1,94 @@
+[convert]
+let text {typed|replace: to = |trim}
+let amount {text|word:1}
+let from {text|word:2|upper}
+let goal {text|word:3|upper}
+let day {text|word:4}
+when !goal
+  nothing Type an amount and two codes, such as 100 eur usd
+else
+  let path /convert
+  let extra
+  when day
+    set path /historical/convert
+    set extra &date={day}
+  end
+  fetch https://api.unirateapi.com/api{path|raw}?from={from}&to={goal}&amount={amount}{extra|raw}&api_key={secret:key}
+  failed 401 Invalid UniRate API key
+  failed 403 This needs a UniRate Pro key
+  failed 429 Rate limit reached, wait a minute
+  failed * {refusal.message, refusal.error}
+  let res {=round(result, set.decimals)}
+  row {res} {goal}
+  note {amount} {from} = {res} {goal} {day|then:on} {day}
+  copy {res}
+  label Copy Result
+  copy {amount} {from} = {res} {goal}
+  label Copy
+  go back {amount} {goal} {from}
+  label Switch Currencies
+end
+
+[convert back]
+let amount {value|word:1}
+let from {value|word:2}
+let goal {value|word:3}
+fetch https://api.unirateapi.com/api/convert?from={from}&to={goal}&amount={amount}&api_key={secret:key}
+failed 401 Invalid UniRate API key
+failed 403 This needs a UniRate Pro key
+failed 429 Rate limit reached, wait a minute
+failed * {refusal.message, refusal.error}
+let res {=round(result, set.decimals)}
+row {res} {goal}
+note {amount} {from} = {res} {goal}
+copy {res}
+label Copy Result
+
+[rates]
+let base {set.base|upper}
+let want {typed|trim}
+when want has base 
+  set base {want|after:base |upper}
+  set want
+end
+fetch https://api.unirateapi.com/api/rates?from={base}&api_key={secret:key}
+failed 401 Invalid UniRate API key
+failed 403 This needs a UniRate Pro key
+failed 429 Rate limit reached, wait a minute
+failed * {refusal.message, refusal.error}
+each pairs rates
+  let show yes
+  when want
+    when key has {want}
+    else
+      set show
+    end
+  end
+  when show
+    row {key}
+    beside {is}
+    note 1 {base} = {is} {key}
+    copy {is}
+    label Copy Rate
+    copy 1 {base} = {is} {key}
+    label Copy
+    go base {key}
+    label Use as Base
+  end
+end
+nothing No rates match that
+
+[rates base]
+fetch https://api.unirateapi.com/api/rates?from={value}&api_key={secret:key}
+failed 401 Invalid UniRate API key
+failed 403 This needs a UniRate Pro key
+failed 429 Rate limit reached, wait a minute
+failed * {refusal.message, refusal.error}
+each pairs rates
+  match {key}
+  row {key}
+  beside {is}
+  note 1 {value} = {is} {key}
+  copy {is}
+  label Copy Rate
+end

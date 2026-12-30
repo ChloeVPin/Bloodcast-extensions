@@ -1,0 +1,571 @@
+/// Obsidian from the search field: its notes with what they say, its tasks, tags and bookmarks. Everything is read from the
+/// folder of the vault, so it answers at once and also while Obsidian is closed.
+namespace obsidian
+
+priv const TAG: str = "M8.5 2.5H13.5V7.5L7.5 13.5L2.5 8.5ZM11 5V5.1"
+priv const DAY: str = "M3 4.5h10v8.5H3zM3 7.5h10M5.5 2.5v2M10.5 2.5v2"
+priv const BOX: str = "M3 3h10v10H3z"
+
+/// What stands behind `start` in a text that begins with it.
+priv fn behind(text: str, start: str) -> Option<str> { if text.starts_with(start) { .Some(text[start.len()..].clone()) } else { .None } }
+
+priv fn here(a: kit.Ask) -> i64 { kit.now(a) + kit.zone(a) }
+
+pub fn address(v: Vault, path: str) -> str { "obsidian://open?path=${kit.encoded("${v.root}/$path")}" }
+
+priv fn is_marked(v: Vault, path: str) -> bool { v.marked.any(|m| m == path) }
+
+/// The name of the vault, as links to Obsidian need it.
+priv fn vault_name(v: Vault) -> str { std.path.file_name(v.root) ?? "" }
+
+/// All that one can do with a note. On its own page it is not read once more.
+priv fn acts(mut r: kit.Rows, v: Vault, n: Note, on_page: bool) {
+    let link = address(v, n.path)
+    kit.open(mut r, link, "Open in Obsidian")
+    if !on_page { kit.go(mut r, "read ${n.path}", "Read") }
+    kit.open(mut r, "$link&paneType=tab", "Open in a New Tab")
+    kit.do_it(mut r, "add ${n.path}", "Add to It")
+    kit.question(mut r, "text", "What to add?", "text", "")
+    kit.do_it(mut r, "task ${n.path}", "Add a Task")
+    kit.question(mut r, "text", "What is to do?", "text", "")
+    kit.go(mut r, "links ${n.path}", "Show What Links to It")
+    if is_marked(v, n.path) { kit.do_it(mut r, "unmark ${n.path}", "Remove the Bookmark") } else { kit.do_it(mut r, "mark ${n.path}", "Bookmark") }
+    kit.copy(mut r, "[[${n.name}]]", "Copy as Link in a Note")
+    kit.paste(mut r, "[[${n.name}]]", "Paste as Link in a Note")
+    kit.copy(mut r, "[${n.name}]($link)", "Copy as Markdown Link")
+    kit.copy(mut r, link, "Copy Link to Obsidian")
+    kit.copy(mut r, n.name, "Copy Name")
+    kit.show(mut r, "${v.root}/${n.path}", "Show in Folder")
+    kit.copy(mut r, "${v.root}/${n.path}", "Copy Path")
+    kit.ask_and_do(mut r, "trash ${n.path}", "Move to the Trash")
+}
+
+priv fn note_row(mut r: kit.Rows, a: kit.Ask, v: Vault, n: Note, beside: str) {
+    kit.row(mut r, n.name)
+    let about = if beside.len() > 0u64 { beside.clone() } else { n.folder.clone() }
+    if about.len() > 0u64 { kit.beside(mut r, about) }
+    if n.at > 0 { kit.note(mut r, kit.ago(a, n.at)) }
+    kit.icon(mut r, if is_marked(v, n.path) { "star #f5a524" } else { "note" })
+    acts(mut r, v, n, false)
+}
+
+priv fn empty_vault(mut r: kit.Rows, v: Vault) -> bool {
+    if v.notes.len() + v.files.len() > 0u64 { return false }
+    kit.nothing(mut r, "There are no notes in that folder. Choose your vault in the settings")
+    kit.settings(mut r, "vault")
+    true
+}
+
+/// The line of `text` that has `word`, as a piece around it, without its signs.
+pub fn piece(text: str, word: str) -> str {
+    let (_, body) = split_front(text)
+    for line in body.lines() {
+        if !line.lower().contains(word) { continue }
+        let l = unlinked(line).replace("**", "").replace("==", "")
+        l = std.text.trim_matches(l.trim(), "#>").trim().clone()
+        for sign in ["- [ ] ", "- [x] ", "- ", "* "] { if l.starts_with(sign) { l = l[sign.len()..].clone() } }
+        let low = l.lower()
+        let at = std.text.find(low, word) ?? 0u64
+        // The piece begins with the word before it, when the line is long.
+        if at < 60u64 || low.len() != l.len() { return l }
+        let from = at - 40u64
+        while from < l.len() && l.byte(from) != 32u8 { from += 1u64 }
+        return "… ${l[from..].trim()}"
+    }
+    ""
+}
+
+priv fn rank(n: Note, typed: str) -> u64 {
+    let low = n.name.lower()
+    if low == typed { 0u64 } else if low.starts_with(typed) { 1u64 } else if low.contains(typed) { 2u64 } else { 3u64 }
+}
+
+pub fn search_rows(a: kit.Ask, v: Vault) -> kit.Rows {
+    let r = kit.Rows {}
+    if empty_vault(mut r, v) { return r }
+    let typed = a.typed.trim().lower()
+    if typed.len() == 0u64 {
+        if v.marked.len() > 0u64 {
+            let shown: u64 = 0
+            for m in v.marked {
+                let .Some(i) = v.notes.find_index(|n| n.path == m) else { continue }
+                if shown == 0u64 { kit.section(mut r, "Bookmarks") }
+                note_row(mut r, a, v, v.notes[i], "")
+                shown += 1u64
+                if shown == 5u64 { break }
+            }
+        }
+        kit.section(mut r, "Changed Lately")
+        let shown: u64 = 0
+        for n in v.notes {
+            if is_marked(v, n.path) { continue }
+            note_row(mut r, a, v, n, "")
+            shown += 1u64
+            if shown == 40u64 { break }
+        }
+        return r
+    }
+    let words = [w.clone() for w in typed.split(" ") if w.len() > 0u64]
+    let tags = [w[1u64..].clone() for w in words if w.starts_with("#") && w.len() > 1u64]
+    let plain = [w.clone() for w in words if !w.starts_with("#")]
+    let named: Vec<(u64, u64)> = []
+    let inside: Vec<(u64, str)> = []
+    for i in 0u64..v.notes.len() {
+        let n = v.notes.get_view(i)
+        let .Some(note) = n else { continue }
+        if tags.len() > 0u64 {
+            let has = tags_of(note.text)
+            if !tags.all(|t| has.any(|h| { let l = h.lower(); l == t || l.starts_with(t) })) { continue }
+        }
+        let name = "${note.name} ${note.folder}".lower()
+        if plain.all(|w| name.contains(w)) { named.push((rank(note, std.text.join(plain, " ")), i)); continue }
+        if inside.len() >= 40u64 || note.text.len() == 0u64 { continue }
+        let low = note.text.lower()
+        if plain.all(|w| low.contains(w) || name.contains(w)) {
+            let said = ""
+            for w in plain { if said.len() == 0u64 { said = piece(note.text, w) } }
+            if said.len() > 0u64 { inside.push((i, said)) }
+        }
+    }
+    // The notes are there with the newest first, and stay so within a rank.
+    named.sort_by { x, y => if x.0 == y.0 { x.1.cmp(y.1) } else { x.0.cmp(y.0) } }
+    if named.len() > 0u64 { kit.section(mut r, "Notes") }
+    for i in 0u64..std.num.min(named.len(), 60u64) { note_row(mut r, a, v, v.notes[named[i].1], "") }
+    if inside.len() > 0u64 { kit.section(mut r, "In the Text") }
+    for one in inside { note_row(mut r, a, v, v.notes[one.0], one.1) }
+    if plain.len() > 0u64 {
+        kit.section(mut r, "More")
+        let name = safe(a.typed.trim())
+        if name.len() > 0u64 && !named.any(|n| n.0 == 0u64) {
+            kit.row(mut r, "New Note “${a.typed.trim()}”")
+            kit.icon(mut r, "plus")
+            kit.do_it(mut r, "new ${in_home(v, name)}", "Make It")
+        }
+        kit.row(mut r, "Search in Obsidian")
+        kit.icon(mut r, "search")
+        kit.open(mut r, "obsidian://search?vault=${kit.encoded(vault_name(v))}&query=${kit.encoded(a.typed.trim())}", "Search There")
+    } else if named.len() == 0u64 { kit.nothing(mut r, "No note has that tag") }
+    r
+}
+
+priv fn in_home(v: Vault, name: str) -> str { if v.home.len() == 0u64 || name.contains("/") { "$name.md" } else { "${v.home}/$name.md" } }
+
+/// A note to read, with what its front says.
+pub fn read_rows(a: kit.Ask, v: Vault, path: str, text: str) -> kit.Rows {
+    let r = kit.Rows {}
+    let n = note_at(path)
+    let body = readable(text)
+    let words = [w.len() for w in body.replace("\n", " ").split(" ") if w.len() > 0u64].len()
+    let tags = tags_of(text)
+    let facts = if n.folder.len() > 0u64 { "${n.folder} · " } else { "" }
+    facts.push(kit.plural(words.to_i64(), "word", ""))
+    if words > 400u64 { facts.push(" · ${(words + 199u64) / 200u64} minutes") }
+    if tags.len() > 0u64 { facts.push(" · #${std.text.join(tags, " #")}") }
+    let first = std.text.find(body, "\n") ?? body.len()
+    let titled = body.starts_with("# ")
+    let title = if titled { body[0u64..first].clone() } else { "# ${n.name}" }
+    let rest = if titled { body[first..].clone() } else if body.len() > 0u64 { body.clone() } else { "This note is empty." }
+    kit.page(mut r, "$title\n\n$facts\n\n$rest")
+    acts(mut r, v, n, true)
+    kit.copy(mut r, split_front(text).1.trim(), "Copy What It Says")
+    kit.paste(mut r, split_front(text).1.trim(), "Paste What It Says")
+    let _ = a
+    r
+}
+
+priv fn links_rows(a: kit.Ask, v: Vault, path: str) -> kit.Rows {
+    let r = kit.Rows {}
+    let name = note_at(path).name
+    kit.section(mut r, "Links to $name")
+    let found: u64 = 0
+    for n in v.notes {
+        if n.path == path || !n.text.contains("[") || !links_to(n.text.lower(), name) { continue }
+        note_row(mut r, a, v, n, piece(n.text, name.lower()))
+        found += 1u64
+        if found == 100u64 { break }
+    }
+    if found == 0u64 { kit.nothing(mut r, "No other note links to $name") }
+    r
+}
+
+priv fn tag_rows(a: kit.Ask, v: Vault) -> kit.Rows {
+    let r = kit.Rows {}
+    if empty_vault(mut r, v) { return r }
+    if behind(a.value, "tag ") is .Some(tag) {
+        kit.section(mut r, "#$tag")
+        for n in v.notes { if tags_of(n.text).any(|t| std.text.eq_ignore_ascii_case(t, tag)) { note_row(mut r, a, v, n, "") } }
+        return r
+    }
+    let counts: Vec<(str, i64)> = []
+    let at: Map<str, u64> = Map.new()
+    for n in v.notes {
+        for t in tags_of(n.text) {
+            let low = t.lower()
+            let i = at.get(low) ?? counts.len()
+            if i < counts.len() { counts[i].1 += 1 } else {
+                let _ = at.insert(low, i)
+                counts.push((t.clone(), 1))
+            }
+        }
+    }
+    counts.sort_by { x, y => if x.1 == y.1 { x.0.cmp(y.0) } else { y.1.cmp(x.1) } }
+    kit.section(mut r, "Tags")
+    for c in counts {
+        kit.row(mut r, "#${c.0}")
+        kit.note(mut r, kit.plural(c.1, "note", ""))
+        kit.icon(mut r, TAG)
+        kit.go(mut r, "tag ${c.0}", "Show Its Notes")
+        kit.copy(mut r, "#${c.0}", "Copy")
+        kit.open(mut r, "obsidian://search?vault=${kit.encoded(vault_name(v))}&query=${kit.encoded("tag:#${c.0}")}", "Search in Obsidian")
+    }
+    if counts.len() == 0u64 { kit.nothing(mut r, "No note has a tag yet") }
+    r
+}
+
+pub fn task_rows(a: kit.Ask, v: Vault) -> kit.Rows {
+    let r = kit.Rows {}
+    if empty_vault(mut r, v) { return r }
+    let today = formatted(here(a), "YYYY-MM-DD")
+    let soon = formatted(here(a) + 7 * 86400, "YYYY-MM-DD")
+    // The day it is due, the note, the line and the task.
+    let all: Vec<(str, u64, u64, str)> = []
+    for i in 0u64..v.notes.len() {
+        for t in tasks_of(v.notes[i].text) {
+            let due = due_of(t.1)
+            all.push((if due.len() > 0u64 { due } else { "9" }, i, t.0, t.1.clone()))
+        }
+    }
+    all.sort_by { x, y => if x.0 != y.0 { x.0.cmp(y.0) } else if x.1 != y.1 { x.1.cmp(y.1) } else { x.2.cmp(y.2) } }
+    let before = ""
+    for i in 0u64..std.num.min(all.len(), 400u64) {
+        let (due, at, line, task) = all[i].clone()
+        let n = v.notes[at].clone()
+        let part = if due == "9" { n.name.clone() } else if due < today { "Late" } else if due == today { "Today" } else if due <= soon { "This Week" } else { "Later" }
+        if part != before { kit.section(mut r, part); before = part.clone() }
+        let said = said_in(task)
+        let cut = std.text.find(said, "📅") ?? said.len()
+        let title = kit.plain(said[0u64..cut].clone().replace("[[", "").replace("]]", "").replace("**", "")).trim().clone()
+        kit.row(mut r, if title.len() > 0u64 { title.clone() } else { "Without a Name" })
+        if due != "9" {
+            kit.beside(mut r, n.name)
+            if part != "Today" { if kit.time_of(due) is .Some(t) { kit.note(mut r, kit.date(t, 0)) } }
+        }
+        kit.words(mut r, "${n.name} ${n.folder}")
+        kit.icon(mut r, "$BOX ${if part == "Late" { "#e5484d" } else if part == "Today" { "#f5a524" } else { "#8b8d98" }}")
+        kit.do_it(mut r, "tick $line ${n.path}\t$task", "Tick Off")
+        kit.go(mut r, "read ${n.path}", "Read the Note")
+        kit.open(mut r, address(v, n.path), "Open in Obsidian")
+        kit.copy(mut r, title, "Copy")
+    }
+    if all.len() == 0u64 { kit.nothing(mut r, "Nothing is left to do") }
+    r
+}
+
+priv fn mark_rows(a: kit.Ask, v: Vault) -> kit.Rows {
+    let r = kit.Rows {}
+    if empty_vault(mut r, v) { return r }
+    kit.section(mut r, "Bookmarks")
+    let shown: u64 = 0
+    for m in v.marked {
+        if v.notes.find_index(|n| n.path == m) is .Some(i) { note_row(mut r, a, v, v.notes[i], "") }
+        else if v.files.find_index(|n| n.path == m) is .Some(i) { file_row(mut r, a, v, v.files[i]) }
+        else { continue }
+        shown += 1u64
+    }
+    if shown == 0u64 { kit.nothing(mut r, "Nothing is marked. Every note has Bookmark in its menu") }
+    r
+}
+
+/// What a file is, for the choice beside the search field.
+priv fn kind_of(path: str) -> str {
+    match ending(path) {
+        "pdf" => "pdf"
+        "canvas" | "base" => "canvas"
+        "mp3" | "m4a" | "wav" | "mp4" | "mov" | "webm" => "sound"
+        _ => "picture"
+    }
+}
+
+priv fn file_row(mut r: kit.Rows, a: kit.Ask, v: Vault, n: Note) {
+    let full = "${v.root}/${n.path}"
+    kit.row(mut r, n.name)
+    if n.folder.len() > 0u64 { kit.beside(mut r, n.folder) }
+    kit.note(mut r, "${kit.size(n.size.to_i64())} · ${kit.ago(a, n.at)}")
+    kit.icon(mut r, match kind_of(n.path) { "pdf" => "file-text", "canvas" => "M2.5 3h5v4h-5zM8.5 9h5v4h-5zM5 7v4h3.5", "sound" => "play", _ => "M2.5 3h11v10h-11zM2.5 11l3.5-3.5l2.5 2.5l2-2l3 3M10.5 5.6V5.7" })
+    if kind_of(n.path) == "canvas" {
+        kit.open(mut r, address(v, n.path), "Open in Obsidian")
+        kit.open(mut r, full, "Open")
+    } else {
+        kit.open(mut r, full, "Open")
+        kit.open(mut r, address(v, n.path), "Open in Obsidian")
+    }
+    kit.copy(mut r, "![[${n.name}]]", "Copy as Link in a Note")
+    kit.paste(mut r, "![[${n.name}]]", "Paste as Link in a Note")
+    kit.go(mut r, "links ${n.path}", "Show Where It Is Used")
+    kit.show(mut r, full, "Show in Folder")
+    kit.copy(mut r, full, "Copy Path")
+    kit.ask_and_do(mut r, "trash ${n.path}", "Move to the Trash")
+}
+
+priv fn file_rows(a: kit.Ask, v: Vault) -> kit.Rows {
+    let r = kit.Rows {}
+    if empty_vault(mut r, v) { return r }
+    let which = kit.fact(a, "filter")
+    kit.section(mut r, "Added Lately")
+    let shown: u64 = 0
+    for n in v.files {
+        if which.len() > 0u64 && which != "all" && kind_of(n.path) != which { continue }
+        file_row(mut r, a, v, n)
+        shown += 1u64
+        if shown == 500u64 { break }
+    }
+    if shown == 0u64 { kit.nothing(mut r, "There is no such file in the vault") }
+    r
+}
+
+/// Where something can be added: today's note first, then what is marked, then what was changed lately.
+pub fn add_rows(a: kit.Ask, v: Vault) -> kit.Rows {
+    let r = kit.Rows {}
+    let picked = kit.fact(a, "selection").trim().clone()
+    let typed = a.typed.trim().clone()
+    let text = if typed.len() > 0u64 { typed.clone() } else { picked.clone() }
+    if text.len() == 0u64 {
+        kit.nothing(mut r, "Type a line or a task. What is selected in the app in front is taken by itself")
+        return r
+    }
+    // Between the place and the text stands a tab.
+    let day = daily_path(v, here(a))
+    kit.section(mut r, if typed.len() > 0u64 { "Add “${kit.clipped(text, 60u64)}”" } else { "Add What Is Selected" })
+    kit.row(mut r, "Today’s Note")
+    kit.beside(mut r, note_at(day).name)
+    kit.icon(mut r, DAY)
+    kit.do_it(mut r, "put daily\t$text", "Add")
+    kit.row(mut r, "Today’s Note, as a Task")
+    kit.icon(mut r, "check")
+    kit.do_it(mut r, "put-task daily\t$text", "Add")
+    let name = safe(kit.clipped(text.replace("\n", " ").replace("/", " ").replace(":", " "), 60u64).replace("…", ""))
+    if name.len() > 0u64 {
+        kit.row(mut r, "A New Note")
+        if v.home.len() > 0u64 { kit.beside(mut r, v.home) }
+        kit.icon(mut r, "plus")
+        kit.do_it(mut r, "put-new ${in_home(v, name)}\t$text", "Make It")
+    }
+    kit.section(mut r, "Other Notes")
+    let shown: u64 = 0
+    for marked in [true, false] {
+        for n in v.notes {
+            if is_marked(v, n.path) != marked || n.path == day { continue }
+            kit.row(mut r, n.name)
+            if n.folder.len() > 0u64 { kit.beside(mut r, n.folder) }
+            kit.icon(mut r, if marked { "star #f5a524" } else { "note" })
+            kit.do_it(mut r, "put ${n.path}\t$text", "Add")
+            kit.do_it(mut r, "put-task ${n.path}\t$text", "Add as a Task")
+            shown += 1u64
+            if shown == 30u64 { return r }
+        }
+    }
+    r
+}
+
+/// The folders of the vault, those with the newest notes first.
+priv fn folders(v: Vault) -> Vec<str> {
+    let out: Vec<str> = [v.home.clone()]
+    let seen: Set<str> = Set.new()
+    let _ = seen.insert(v.home.clone())
+    for n in v.notes { if seen.insert(n.folder.clone()) { out.push(n.folder.clone()) } }
+    if seen.insert("") { out.push("") }
+    out
+}
+
+pub fn new_rows(a: kit.Ask, v: Vault) -> kit.Rows {
+    let r = kit.Rows {}
+    if behind(a.value, "template ") is .Some(path) {
+        kit.section(mut r, "New Note “${note_at(path).name}” from a Template")
+        let shown: u64 = 0
+        for n in v.notes {
+            if v.templates.len() == 0u64 || !n.path.starts_with("${v.templates}/") { continue }
+            kit.row(mut r, n.name)
+            kit.icon(mut r, "file-text")
+            kit.do_it(mut r, "from ${n.path}\t$path", "Make It")
+            shown += 1u64
+        }
+        if shown == 0u64 { kit.nothing(mut r, "Obsidian knows no folder with templates. Choose one in its settings, under Templates") }
+        return r
+    }
+    let name = safe(a.typed.replace(":", " "))
+    if name.len() == 0u64 {
+        kit.nothing(mut r, if a.typed.trim().len() == 0u64 { "Type what the note is called" } else { "A note can’t be called that" })
+        return r
+    }
+    if v.notes.find_index(|n| std.text.eq_ignore_ascii_case(n.name, name) || std.text.eq_ignore_ascii_case(n.path, "$name.md")) is .Some(i) {
+        kit.section(mut r, "Is There Already")
+        note_row(mut r, a, v, v.notes[i], "")
+    }
+    kit.section(mut r, "New Note “$name”")
+    let places: Vec<str> = if name.contains("/") { ["".clone()] } else { folders(v) }
+    for i in 0u64..std.num.min(places.len(), 100u64) {
+        let path = if places[i].len() == 0u64 { "$name.md" } else { "${places[i]}/$name.md" }
+        if v.notes.any(|n| std.text.eq_ignore_ascii_case(n.path, path)) { continue }
+        kit.row(mut r, if name.contains("/") { std.path.parent(path) ?? "" } else if places[i].len() == 0u64 { vault_name(v) } else { places[i].clone() })
+        if i == 0u64 { kit.beside(mut r, if name.contains("/") { "This folder" } else { "Where new notes go" }) }
+        kit.icon(mut r, "box")
+        kit.do_it(mut r, "new $path", "Make It Here")
+        kit.do_it(mut r, "new $path", "Write It Here")
+        kit.question(mut r, "text", "What does it say?", "text", "")
+        kit.go(mut r, "template $path", "Use a Template")
+    }
+    r
+}
+
+pub fn rows_for(a: kit.Ask, v: Vault, text: str) -> kit.Rows {
+    if behind(a.value, "read ") is .Some(path) { return read_rows(a, v, path, text) }
+    if behind(a.value, "links ") is .Some(path) { return links_rows(a, v, path) }
+    match a.command {
+        "add" => add_rows(a, v)
+        "new" => new_rows(a, v)
+        "tasks" => task_rows(a, v)
+        "bookmarks" => mark_rows(a, v)
+        "tags" => tag_rows(a, v)
+        "files" => file_rows(a, v)
+        _ => search_rows(a, v)
+    }
+}
+
+/// Whether an answer needs what the notes say, which takes longer than their names.
+priv fn needs_texts(a: kit.Ask) -> bool {
+    a.command == "tasks" || a.command == "tags" || a.value.starts_with("links ") || (a.command == "search" && a.value.len() == 0u64 && a.typed.trim().len() > 1u64)
+}
+
+// --- What is done
+
+priv fn wrote(path: str, text: str) -> bool needs { std.sys.Fs } { (try std.sys.Fs.write(path, std.bytes.of_str(text))) is .Ok }
+
+/// A line as it goes into a note: a task with its box, and what follows a line further in.
+pub fn as_line(a: kit.Ask, text: str, task: bool) -> str {
+    let t = text.trim().clone()
+    if !task { return t }
+    let mark = kit.setting(a, "mark").trim().clone()
+    "- [ ] ${if mark.len() > 0u64 { "$mark " } else { "" }}${t.replace("\n", "\n  ")}"
+}
+
+priv fn put(a: kit.Ask, v: Vault, place: str, text: str, task: bool) -> kit.Rows needs { std.sys.Fs } {
+    let r = kit.Rows {}
+    let line = as_line(a, text, task)
+    if text.trim().len() == 0u64 { kit.say(mut r, "There is nothing to add"); return r }
+    let path = if place == "daily" { daily_path(v, here(a)) } else { safe(place) }
+    let heading = if place == "daily" { kit.setting(a, "heading") } else { "" }
+    let full = "${v.root}/$path"
+    let read: Option<str> = try std.sys.Fs.read_text(full)
+    if read is .Some(before) {
+        kit.say(mut r, if path.len() > 0u64 && wrote(full, with_line(before, heading, line)) { "Added to ${note_at(path).name}" } else { "That note can’t be changed" })
+    } else if place == "daily" && !(std.sys.Fs.exists(full) ?? false) {
+        // Obsidian makes the note of the day, with its template.
+        let under = if heading.trim().len() > 0u64 { "&heading=${kit.encoded(heading.replace("#", "").trim())}" } else { "" }
+        kit.open(mut r, "obsidian://daily?vault=${kit.encoded(vault_name(v))}&append=true&silent=true&spacing=newline$under&content=${kit.encoded(line)}", "")
+    } else { kit.say(mut r, "That note is not there any more") }
+    r
+}
+
+priv fn make(v: Vault, wanted: str, text: str) -> kit.Rows needs { std.sys.Fs } {
+    let r = kit.Rows {}
+    let path = safe(wanted)
+    if path.len() == 0u64 || !path.ends_with(".md") { kit.say(mut r, "A note can’t be called that"); return r }
+    let full = "${v.root}/$path"
+    if !(std.sys.Fs.exists(full) ?? true) {
+        let _ = try std.sys.Fs.make_dir_all(std.path.parent(full) ?? v.root.clone())
+        if !wrote(full, text) { kit.say(mut r, "The note could not be written"); return r }
+    }
+    kit.open(mut r, address(v, path), "")
+    r
+}
+
+priv fn mark(v: Vault, path: str, on: bool, now: i64) -> kit.Rows needs { std.sys.Fs } {
+    let r = kit.Rows {}
+    let file = "${v.root}/.obsidian/bookmarks.json"
+    if v.notes.len() > 0u64 { let _ = try std.sys.Fs.make_dir_all("${v.root}/.obsidian") }
+    let there = std.sys.Fs.exists(file) ?? true
+    let before = std.sys.Fs.read_text(file) ?? ""
+    let after: Option<str> = if there && before.len() == 0u64 { Option.None } else { with_mark(before, note_at(path), on, now) }
+    if after is .Some(t) && wrote(file, t) {
+        kit.say(mut r, if on { "${note_at(path).name} is marked" } else { "The bookmark is gone" })
+    } else { kit.say(mut r, "The bookmarks of Obsidian could not be changed") }
+    r
+}
+
+/// Into the folder `.trash` of the vault, where Obsidian puts what is deleted too.
+priv fn trash(v: Vault, path: str) -> kit.Rows needs { std.sys.Fs } {
+    let r = kit.Rows {}
+    let from = safe(path)
+    let bin = "${v.root}/.trash"
+    let _ = try std.sys.Fs.make_dir_all(bin)
+    let file = std.path.file_name(from) ?? ""
+    let to = "$bin/$file"
+    let n: u64 = 2
+    while (std.sys.Fs.exists(to) ?? false) && n < 1000u64 { to = "$bin/$n $file"; n += 1u64 }
+    if from.len() > 0u64 && (try std.sys.Fs.rename("${v.root}/$from", to)) is .Ok { kit.say(mut r, "${note_at(from).name} is in the folder .trash of the vault") } else { kit.say(mut r, "It could not be moved") }
+    r
+}
+
+priv fn tick(a: kit.Ask, v: Vault, what: str) -> kit.Rows needs { std.sys.Fs } {
+    let r = kit.Rows {}
+    let tab = std.text.find(what, "\t") ?? what.len()
+    let space = std.text.find(what, " ") ?? what.len()
+    if tab == what.len() || space > tab { kit.say(mut r, "That task is not there any more"); return r }
+    let path = safe(what[space + 1u64..tab])
+    let task = what[tab + 1u64..].clone()
+    let full = "${v.root}/$path"
+    let read: Option<str> = try std.sys.Fs.read_text(full)
+    if path.len() > 0u64 && read is .Some(before) {
+        if ticked(before, std.num.parse_u64(what[0u64..space]) ?? 0u64, task, formatted(here(a), "YYYY-MM-DD")) is .Some(after) {
+            kit.say(mut r, if wrote(full, after) { "Done: ${said_in(task)}" } else { "That note can’t be changed" })
+            return r
+        }
+    }
+    kit.say(mut r, "That task is not there any more")
+    r
+}
+
+pub fn done(a: kit.Ask, v: Vault) -> kit.Rows needs { std.sys.Fs } {
+    let space = std.text.find(a.value, " ") ?? a.value.len()
+    let verb = a.value[0u64..space].clone()
+    let rest = if space < a.value.len() { a.value[space + 1u64..].clone() } else { "" }
+    let tab = std.text.find(rest, "\t") ?? rest.len()
+    let place = rest[0u64..tab].clone()
+    let text = if tab < rest.len() { rest[tab + 1u64..].clone() } else { "" }
+    match verb {
+        "add" => put(a, v, rest, kit.answered(a, "text"), false)
+        "task" => put(a, v, rest, kit.answered(a, "text"), true)
+        "put" => put(a, v, place, text, false)
+        "put-task" => put(a, v, place, text, true)
+        "put-new" => make(v, place, "$text\n")
+        "new" => make(v, rest, kit.answered(a, "text"))
+        "from" => make(v, text, filled(std.sys.Fs.read_text("${v.root}/${safe(place)}") ?? "", note_at(text).name, here(a)))
+        "mark" => mark(v, rest, true, kit.now(a))
+        "unmark" => mark(v, rest, false, kit.now(a))
+        "trash" => trash(v, rest)
+        "tick" => tick(a, v, rest)
+        _ => {
+            let r = kit.Rows {}
+            kit.say(mut r, "There is nothing to do")
+            r
+        }
+    }
+}
+
+priv fn at_once(a: kit.Ask, v: Vault) -> kit.Rows {
+    let r = kit.Rows {}
+    if a.command == "daily" { kit.open(mut r, "obsidian://daily?vault=${kit.encoded(vault_name(v))}", ""); return r }
+    if v.notes.len() == 0u64 { kit.say(mut r, "There are no notes in that folder"); return r }
+    kit.open(mut r, address(v, v.notes[((kit.now(a) * 7919) % v.notes.len().to_i64()).to_u64()].path), "")
+    r
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } {
+    let a = kit.asked()
+    let v = read_vault(kit.setting(a, "vault"))
+    if a.command == "daily" || a.command == "random" { return kit.answer(at_once(a, v)) }
+    if a.does { return kit.answer(done(a, v)) }
+    if needs_texts(a) { read_texts(mut v) }
+    let text = if behind(a.value, "read ") is .Some(path) { std.sys.Fs.read_text("${v.root}/${safe(path)}") ?? "" } else { "" }
+    kit.answer(rows_for(a, v, text))
+}

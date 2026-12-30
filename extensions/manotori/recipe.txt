@@ -1,0 +1,145 @@
+[search]
+fetch https://api.manotori.com/v1/domain
+  header Authorization: Bearer {secret:token}
+each .
+  match {domain}
+  row {domain}
+  beside {status|lower|capital}
+  note expires {expire_at|date} · {renewal_mode|lower} · {transfer_lock|lower}
+  icon globe
+  go domain {domain}
+  label View Domain Details
+  go events {domain}
+  label View Domain Events
+  open https://{domain}
+  label Open in Browser
+  copy {domain}
+  label Copy
+end
+nothing No domain
+
+[search domain]
+fetch https://api.manotori.com/v1/domain/{value}
+  header Authorization: Bearer {secret:token}
+row {domain}
+beside {status|lower|capital}
+icon globe
+copy {domain}
+label Copy
+row Expires {expire_at|date}
+icon calendar
+row Registered {registered_at|date}
+icon calendar
+row Renewal {renewal_mode|lower}
+beside {renewal_at|date}
+icon refresh
+row DNSSEC {is_dnssec_active|map:1=on,*=off}
+icon shield
+row Auth Code
+when auth_code_expire_at
+  beside Expires {auth_code_expire_at|date}
+end
+icon key
+copy-secret {auth_code}
+label Copy Auth Code to Clipboard
+
+[search events]
+fetch https://api.manotori.com/v1/domain/log/{value}
+  header Authorization: Bearer {secret:token}
+each .
+  row {status}
+  beside {created_at|date} {created_at|clock}
+  note code {notification_code}
+  icon list
+end
+nothing No event
+
+[zones]
+fetch https://api.manotori.com/v1/dns/zone
+  header Authorization: Bearer {secret:token}
+each .
+  match {zone}
+  row {zone}
+  beside {status|lower|capital}
+  icon server
+  go records {zone_id}
+  label View DNS Records
+  open https://{zone}
+  label Open in Browser
+  copy {zone}
+  label Copy
+end
+nothing No zone
+
+[zones records]
+let zone {value}
+fetch https://api.manotori.com/v1/dns/zone/{zone}/records
+  header Authorization: Bearer {secret:token}
+each .
+  match {name} {content} {type}
+  row {name|or:@}
+  beside {type} {content}
+  note TTL {ttl}
+  when prio > 0
+    note TTL {ttl} · priority {prio}
+  end
+  icon server
+  copy {content}
+  label Copy Content
+  copy {name}
+  label Copy Name
+end
+row Create DNS Record
+icon plus
+do create {zone}
+label Create
+question type Type
+kind choice
+start A
+choice A A
+choice AAAA AAAA
+choice CNAME CNAME
+choice MX MX
+choice TXT TXT
+choice NS NS
+choice SRV SRV
+choice CAA CAA
+question name Name
+question content Content
+question ttl TTL
+kind choice
+start 3600
+choice 60 1 minute
+choice 300 5 minutes
+choice 900 15 minutes
+choice 1800 30 minutes
+choice 3600 1 hour
+choice 7200 2 hours
+question prio Priority for MX
+start
+nothing No record
+
+[sets]
+fetch https://api.manotori.com/v1/nameserverSet
+  header Authorization: Bearer {secret:token}
+each .
+  match {name}
+  row {name}
+  beside {type|lower|capital}
+  note {is_editable|map:true=editable,*=fixed} · {is_deletable|map:true=deletable,*=}
+  icon server
+  page ```\n{nameservers|json}\n```
+  copy {nameservers|list}
+  label Copy Name Servers
+end
+nothing No nameserver set
+
+[do zones create]
+let zone {value}
+let prio {answer.prio|or:0}
+fetch https://api.manotori.com/v1/dns/zone/{zone}/records
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body [{"name":"{answer.name}","type":"{answer.type}","content":"{answer.content}","ttl":{answer.ttl|or:3600},"prio":{prio}}]
+say Record created

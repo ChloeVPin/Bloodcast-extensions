@@ -1,0 +1,110 @@
+/// Compares two texts, or two pieces of JSON that are laid out in the same way first. Both stay in its own folder until the next two
+/// come, and nothing is sent.
+namespace diff_checker
+
+/// More changes than this are only on the page.
+priv const MOST: u64 = 60
+
+/// The two texts and what is different: whole lines, or words when each is a single line.
+pub struct Two { pub old: str, pub new: str, pub all: Vec<kit.Change>, pub words: bool }
+
+pub fn compared(old: str, new: str) -> Two {
+    let (a, b) = (kit.lines_of(old), kit.lines_of(new))
+    let words = a.len() == 1u64 && b.len() == 1u64
+    Two { old: old.clone(), new: new.clone(), all: if words { kit.changes(kit.words_of(old), kit.words_of(new)) } else { kit.changes(a, b) }, words }
+}
+
+priv fn how_many(t: Two, way: kit.Way) -> i64 { t.all.filter(|c| c.way == way && (!t.words || c.text.trim().len() > 0u64)).len().to_i64() }
+
+priv fn summary(t: Two) -> str {
+    let (new, gone) = (how_many(t, .New), how_many(t, .Gone))
+    let one = if t.words { "word" } else { "line" }
+    let parts: Vec<str> = []
+    if new > 0 { parts.push("${kit.plural(new, one, "")} new") }
+    if gone > 0 { parts.push("${kit.plural(gone, one, "")} gone") }
+    if parts.len() == 0u64 { "Only spaces are different" } else { std.text.join(parts, ", ") }
+}
+
+/// Both texts as they were, or a list of all changes and of `around` lines beside each.
+fn result_rows(mut r: kit.Rows, t: Two) {
+    let same = t.all.all(|c| c.way is .Same)
+    kit.section(mut r, "Result")
+    kit.row(mut r, if same { "Both are the same" } else { summary(t) })
+    kit.icon(mut r, if same { "check #30a46c" } else { "file-text" })
+    if same { kit.copy(mut r, t.new, "Copy Text"); return }
+    let (short, full) = (kit.as_patch(t.all, 3u64), kit.as_patch(t.all, t.all.len()))
+    kit.page(mut r, "# ${summary(t)}\n```diff\n$short\n```")
+    kit.write(mut r, "label", "Show All Together")
+    kit.copy(mut r, short, "Copy Changes")
+    kit.copy(mut r, full, "Copy Everything with Changes")
+    kit.copy(mut r, t.old, "Copy Original")
+    kit.copy(mut r, t.new, "Copy Modified")
+    kit.do_it(mut r, "swap", "Swap Both")
+    kit.section(mut r, "Changes")
+    // A line is counted in the text that it is in.
+    let (a, b, shown): (u64, u64, u64) = (0, 0, 0)
+    for c in t.all {
+        if !(c.way is .New) { a += 1u64 }
+        if !(c.way is .Gone) { b += 1u64 }
+        if c.way is .Same || c.text.trim().len() == 0u64 { continue }
+        shown += 1u64
+        if shown > MOST { break }
+        let new = c.way is .New
+        kit.row(mut r, c.text.trim())
+        if !t.words { kit.note(mut r, "Line ${if new { b } else { a }}") }
+        kit.icon(mut r, if new { "plus #30a46c" } else { "close #e5484d" })
+        kit.copy(mut r, c.text, if t.words { "Copy Word" } else { "Copy Line" })
+    }
+}
+
+priv fn kept(name: str) -> str needs { std.sys.Fs } { std.text.from_utf8_lossy((std.sys.Fs.read("$name.txt") catch { _ => [] }).view_of()) }
+
+/// Keep both. Those of the other command are others.
+priv fn keep(a: kit.Ask, old: str, new: str) -> bool needs { std.sys.Fs } {
+    (try std.sys.Fs.write_atomic("${a.command}-old.txt", std.bytes.of_str(old))) is .Ok(_) && (try std.sys.Fs.write_atomic("${a.command}-new.txt", std.bytes.of_str(new))) is .Ok(_)
+}
+
+/// What is compared: `text`, for JSON laid out line by line. `None` when it is none.
+pub fn laid_out(a: kit.Ask, text: str) -> Option<str> {
+    if a.command != "json" { return .Some(text.clone()) }
+    if kit.is_json(text.trim()) { .Some(kit.readable(text.trim())) } else { .None }
+}
+
+priv fn done_for(a: kit.Ask) -> kit.Rows needs { std.sys.Fs } {
+    let r = kit.Rows {}
+    let (old, new) = match a.value {
+        "swap" => (kept("${a.command}-new"), kept("${a.command}-old"))
+        "ready" => (kit.fact(a, "clipboard"), kit.fact(a, "selection"))
+        _ => (kit.answered(a, "old"), kit.answered(a, "new"))
+    }
+    if old.len() == 0u64 && new.len() == 0u64 { kit.say(mut r, "There is nothing to compare"); return r }
+    let .Some(one) = laid_out(a, old) else { kit.say(mut r, "The original is not JSON"); return r }
+    let .Some(two) = laid_out(a, new) else { kit.say(mut r, "The modified one is not JSON"); return r }
+    if !keep(a, one, two) { kit.say(mut r, "It could not be kept to show it") }
+    r
+}
+
+pub fn rows_for(a: kit.Ask) -> kit.Rows needs { std.sys.Fs } {
+    if a.does { return done_for(a) }
+    let r = kit.Rows {}
+    let (old, new) = (kept("${a.command}-old"), kept("${a.command}-new"))
+    let any = old.len() + new.len() > 0u64
+    if any { result_rows(mut r, compared(old, new)) }
+    let (copied, marked) = (kit.fact(a, "clipboard"), kit.fact(a, "selection"))
+    let what = if a.command == "json" { "JSON" } else { "Text" }
+    if any { kit.section(mut r, "Compare Others") }
+    if copied.len() > 0u64 && marked.len() > 0u64 && copied != marked {
+        kit.row(mut r, "Compare What Is Copied with What Is Selected")
+        kit.icon(mut r, "clipboard")
+        kit.do_it(mut r, "ready", "Compare")
+    }
+    kit.row(mut r, if a.command == "json" { "Compare Two Pieces of JSON" } else { "Compare Two Texts" })
+    kit.beside(mut r, "Type or paste both")
+    kit.icon(mut r, "plus")
+    kit.do_it(mut r, "typed", "Compare")
+    kit.question(mut r, "old", "Original $what", "long", if any { "" } else { copied })
+    kit.question(mut r, "new", "Modified $what", "long", "")
+    r
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } { kit.answer(rows_for(kit.asked())) }

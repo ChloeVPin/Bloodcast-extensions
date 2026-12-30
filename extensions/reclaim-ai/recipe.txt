@@ -1,0 +1,388 @@
+# The Reclaim API with an API key. Task time is counted in quarters of an hour.
+
+[part task]
+row {title}
+let done no
+when status = COMPLETE || status = ARCHIVED
+  set done yes
+end
+let left {=timeChunksRemaining * 15}
+when done = yes
+  icon check #30a46c
+  note done {finished|ago}
+else
+  icon dot #8b8d98
+  when priority = P1
+    icon dot #e5484d
+  end
+  when priority = P2
+    icon dot #f5a524
+  end
+  when priority = P3
+    icon dot #3b82f6
+  end
+  when due
+    note {priority} · {left} min left · due {due|date}
+  else
+    note {priority} · {left} min left
+  end
+end
+when atRisk = true
+  beside at risk
+end
+when onDeck = true
+  beside up next
+end
+words {notes|line}
+open https://app.reclaim.ai/tasks/{id}
+label Open in Browser
+when done = yes
+  do reopen {id}
+  label Mark Incomplete
+else
+  do done {id}
+  label Mark as Done
+  do priority {id}
+  label Change Priority
+  question priority Priority
+    kind choice
+    choice P1 Critical
+    choice P2 High Priority
+    choice P3 Medium Priority
+    choice P4 Low Priority
+    start {priority}
+  do addtime {id}
+  label Add Time
+  question minutes How Much
+    kind choice
+    choice 15 15 Minutes
+    choice 30 30 Minutes
+    choice 60 1 Hour
+    choice 120 2 Hours
+    choice 240 4 Hours
+  do due {id}
+  label Set Due Date
+  question date Due Date, as 2027-01-31
+  do snooze {id}
+  label Snooze
+  question snooze For How Long
+    kind choice
+    choice FROM_NOW_15M 15 Minutes
+    choice FROM_NOW_30M 30 Minutes
+    choice FROM_NOW_1H 1 Hour
+    choice FROM_NOW_2H 2 Hours
+    choice FROM_NOW_4H 4 Hours
+    choice TOMORROW 1 Day
+    choice IN_TWO_DAYS 2 Days
+    choice NEXT_WEEK 1 Week
+  when onDeck = true
+    do upoff {id}
+    label Remove from Up Next
+  else
+    do upon {id}
+    label Send to Up Next
+  end
+end
+copy https://app.reclaim.ai/tasks/{id}
+label Copy Link
+
+[tasks]
+when !set.token
+  nothing Add your Reclaim API key
+  settings
+else
+  let status NEW&status=SCHEDULED&status=IN_PROGRESS
+  when filter = done
+    set status COMPLETE&status=ARCHIVED
+  end
+  fetch https://api.app.reclaim.ai/api/tasks?instances=true&status={status|raw}
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    failed 401 Reclaim does not take this API key
+    as t
+  nothing No tasks
+  section Tasks
+  each t
+    match {title} {notes}
+    when deleted != true
+      use task
+    end
+  end
+end
+[do tasks done]
+fetch https://api.app.reclaim.ai/api/planner/done/task/{value}
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Accept: application/json
+  failed 401 Reclaim does not take this API key
+  header Content-Type: application/json
+  as r
+say Marked as done
+then again
+[do tasks reopen]
+fetch https://api.app.reclaim.ai/api/planner/unarchive/task/{value}
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Accept: application/json
+  failed 401 Reclaim does not take this API key
+  header Content-Type: application/json
+  as r
+say Back on the list
+then again
+[do tasks priority]
+fetch https://api.app.reclaim.ai/api/tasks/{value}
+  method PATCH
+  header Authorization: Bearer {secret:token}
+  header Accept: application/json
+  failed 401 Reclaim does not take this API key
+  header Content-Type: application/json
+  body {"priority":"{answer.priority}"}
+  as r
+say Priority changed
+then again
+[do tasks addtime]
+fetch https://api.app.reclaim.ai/api/planner/add-time/task/{value}?minutes={answer.minutes}
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Accept: application/json
+  failed 401 Reclaim does not take this API key
+  header Content-Type: application/json
+  as r
+say Time added
+then again
+[do tasks due]
+fetch https://api.app.reclaim.ai/api/tasks/{value}
+  method PATCH
+  header Authorization: Bearer {secret:token}
+  header Accept: application/json
+  failed 401 Reclaim does not take this API key
+  header Content-Type: application/json
+  body {"due":"{answer.date}T18:00:00Z"}
+  as r
+say Due date set
+then again
+[do tasks snooze]
+fetch https://api.app.reclaim.ai/api/planner/task/{value}/snooze?snoozeOption={answer.snooze}&relativeFrom=null
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Accept: application/json
+  failed 401 Reclaim does not take this API key
+  header Content-Type: application/json
+  as r
+say Snoozed
+then again
+[do tasks upon]
+fetch https://api.app.reclaim.ai/api/tasks/{value}
+  method PATCH
+  header Authorization: Bearer {secret:token}
+  header Accept: application/json
+  failed 401 Reclaim does not take this API key
+  header Content-Type: application/json
+  body {"onDeck":true}
+  as r
+say Sent to Up Next
+then again
+[do tasks upoff]
+fetch https://api.app.reclaim.ai/api/tasks/{value}
+  method PATCH
+  header Authorization: Bearer {secret:token}
+  header Accept: application/json
+  failed 401 Reclaim does not take this API key
+  header Content-Type: application/json
+  body {"onDeck":false}
+  as r
+say Removed from Up Next
+then again
+
+[create]
+when !set.token
+  nothing Add your Reclaim API key
+  settings
+else
+  fetch https://api.app.reclaim.ai/api/timeschemes
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    failed 401 Reclaim does not take this API key
+    as h
+  nothing Type what needs doing
+  when typed
+    section Create
+    row {typed}
+    icon plus
+    note new task
+    do create {typed}
+    label Create Task
+    question time Time Needed
+      kind choice
+      choice 1 15 Minutes
+      choice 2 30 Minutes
+      choice 4 1 Hour
+      choice 8 2 Hours
+      choice 16 4 Hours
+      choice 32 8 Hours
+      start 4
+    question priority Priority
+      kind choice
+      choice P1 Critical
+      choice P2 High Priority
+      choice P3 Medium Priority
+      choice P4 Low Priority
+      start P2
+    question hours Hours
+      kind choice
+      each h
+        when features has TASK_ASSIGNMENT
+          choice {id} {title}
+        end
+      end
+    question due Due Date, as 2027-01-31, or empty
+    question start Start After, as 2027-01-31, or empty
+    question notes Notes
+      kind long
+    question next Send to Up Next
+      kind choice
+      choice false No
+      choice true Yes
+      start false
+  end
+end
+[do create create]
+let due null
+when answer.due
+  set due "{answer.due}T18:00:00Z"
+end
+let start null
+when answer.start
+  set start "{answer.start}T09:00:00Z"
+end
+fetch https://api.app.reclaim.ai/api/tasks
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Accept: application/json
+  failed 401 Reclaim does not take this API key
+  header Content-Type: application/json
+  body {"eventCategory":"WORK","title":"{value}","timeSchemeId":"{answer.hours}","timeChunksRequired":{answer.time|raw},"minChunkSize":1,"maxChunkSize":{answer.time|raw},"due":{due|raw},"snoozeUntil":{start|raw},"notes":"{answer.notes}","alwaysPrivate":true,"priority":"{answer.priority}","onDeck":{answer.next|raw}}
+  as r
+copy https://app.reclaim.ai/tasks/{r.id}
+say Task created, link copied
+
+[calendar]
+when !set.token
+  nothing Add your Reclaim API key
+  settings
+else
+  let ahead 0
+  let span 0
+  when filter = tomorrow
+    set ahead 1
+    set span 1
+  end
+  when filter = week
+    set span 7
+  end
+  let first {=now + ahead * 86400}
+  let last {=now + span * 86400}
+  let from {first|iso|before:T}
+  let to {last|iso|before:T}
+  fetch https://api.app.reclaim.ai/api/events?sourceDetails=true&start={from}&end={to}&allConnected=true
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    failed 401 Reclaim does not take this API key
+    as e
+  nothing Nothing on the calendar
+  section Events
+  each e
+    match {title}
+    sort eventStart
+    row {title}
+    icon M3 4H13V14H3ZM3 7H13M5 2V5M11 2V5
+    when filter = week
+      note {eventStart|date} · {eventStart|clock}
+    else
+      note {eventStart|clock} to {eventEnd|clock}
+    end
+    let link {onlineMeetingUrl}
+    when link
+      open {link}
+      label Join Meeting
+    end
+    open https://app.reclaim.ai/planner?eventId={eventId}
+    label Open in Reclaim
+    when assist.taskId
+      do done {assist.taskId}
+      label Mark Task as Done
+    end
+    when link
+      copy {link}
+      label Copy Meeting Link
+    end
+  end
+end
+[do calendar done]
+fetch https://api.app.reclaim.ai/api/planner/done/task/{value}
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Accept: application/json
+  failed 401 Reclaim does not take this API key
+  header Content-Type: application/json
+  as r
+say Marked as done
+then again
+
+[links]
+when !set.token
+  nothing Add your Reclaim API key
+  settings
+else
+  fetch https://api.app.reclaim.ai/api/scheduling-link
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    failed 401 Reclaim does not take this API key
+    as l
+  also https://api.app.reclaim.ai/api/scheduling-link/group
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    failed 401 Reclaim does not take this API key
+    as g
+  nothing No scheduling links
+  each g
+    section {name}
+    let group {id}
+    each l
+      match {title} {slug}
+      when linkGroupId = {group}
+        use link
+      end
+    end
+  end
+end
+[part link]
+let url https://app.reclaim.ai/m/{pageSlug}/{slug}
+row {title}
+let mins {durations|list:}
+note {mins} min
+when enabled = false
+  note off · {mins} min
+  icon dot #8b8d98
+else
+  icon M7 9A3 3 0 0 0 11 9L13 7A3 3 0 0 0 9 3L8 4M9 7A3 3 0 0 0 5 7L3 9A3 3 0 0 0 7 13L8 12
+end
+copy {url}
+label Copy Link
+open {url}
+label Open in Browser
+do oneoff {id}
+label Create One-Off Link
+open https://app.reclaim.ai/scheduling-links?personalize={id}
+label Personalize and Share
+[do links oneoff]
+fetch https://api.app.reclaim.ai/api/scheduling-link/derivative
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Accept: application/json
+  failed 401 Reclaim does not take this API key
+  header Content-Type: application/json
+  body {"parentId":"{value}"}
+  as r
+open https://app.reclaim.ai/scheduling-links?personalize={r.id}
+say One-off link created

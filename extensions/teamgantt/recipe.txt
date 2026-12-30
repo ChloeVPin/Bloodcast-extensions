@@ -1,0 +1,213 @@
+[part auth]
+fetch https://auth.teamgantt.com/oauth2/token
+method POST
+header Authorization: Basic {base64:{set.client}:{secret:secret}}
+header Content-Type: application/x-www-form-urlencoded
+body grant_type=password&username={set.email|encode}&password={encode:{secret:password}}
+let token {id_token}
+
+[part task-actions]
+go details {type|or:task} {id}
+label View Details
+open https://app.teamgantt.com/projects/list/edit/{id}?ids={project_id}
+label Open in Browser
+
+[search]
+when typed
+  use auth
+  let done true
+  when filter = all
+    set done
+  end
+  fetch https://api.teamgantt.com/v1/tasks?q={typed}{done|then:&hide_completed=true|raw}
+  header Authorization: Bearer {token}
+  each .
+    sort project_name
+    section {project_name}
+    row {name}
+    note {parent_group_name}
+    beside {resources|list:name}
+    when percent_complete = 100
+      icon check
+    else
+      when is_starred = true
+        icon star
+      else
+        icon dot
+      end
+    end
+    use task-actions
+    do in {id}
+    label Punch In
+  end
+  nothing No task found
+else
+  nothing Type to search all tasks
+end
+
+[mine]
+use auth
+fetch https://api.teamgantt.com/v1/current_user
+header Authorization: Bearer {token}
+let user {id}
+fetch https://api.teamgantt.com/v1/tasks?today=&hide_completed=true&user_resource_ids={user}
+header Authorization: Bearer {token}
+let first {.|json}
+fetch https://api.teamgantt.com/v1/tasks?hide_completed=true&user_resource_ids={user}&status=starttwoweeks
+header Authorization: Bearer {token}
+let second {.|json}
+fetch https://api.teamgantt.com/v1/times?current
+header Authorization: Bearer {token}
+failed 404 go on
+let punched {task_id}
+let block {id}
+let today {now|iso|before:T|replace:-=}
+read a {first}
+read b {second}
+let all
+each a
+  use collect
+end
+each b
+  use collect
+end
+let tasks {all|replace:¶=\n|replace:→=\t}
+let np 0
+let nd 0
+let nn 0
+let nc 0
+each lines tasks
+  once {1}
+  let group {9}
+  when group = 1
+    set np {=np + 1}
+  end
+  when group = 2
+    set nd {=nd + 1}
+  end
+  when group = 3
+    set nn {=nn + 1}
+  end
+  when group = 4
+    set nc {=nc + 1}
+  end
+end
+each numbers 1 to 4
+  let want {.}
+  let title {want|map:1=Punched In,2=Past Due,3=Upcoming,4=Completed}
+  let count {np}
+  when want = 2
+    set count {nd}
+  end
+  when want = 3
+    set count {nn}
+  end
+  when want = 4
+    set count {nc}
+  end
+  each lines tasks
+    match {2} {3} {4} {5}
+    once {1}
+    let group {9}
+    when group = {want}
+      section {title} · {count|plural:task/tasks}
+      let id {1}
+      let type {6}
+      let project_id {7}
+      row {2}
+      note {3} / {4}
+      beside {5}
+      when group = 4
+        icon check
+      else
+        let star {8}
+      when star = true
+          icon star
+        else
+          icon dot
+        end
+      end
+      use task-actions
+      when group = 1
+        do out {block}
+        label Punch Out
+        open https://app.teamgantt.com/my-tasks/edit/{id}
+        label Open in My Tasks
+      else
+        do in {id}
+        label Punch In
+      end
+    end
+  end
+end
+nothing No tasks of yours
+
+# one line for each task: id, name, project, group, people, type, project id, starred, section
+[part collect]
+let group 3
+let end {end_date|replace:-=}
+when end
+  when end < {today}
+    set group 2
+  end
+end
+when percent_complete = 100
+  set group 4
+end
+when id = {punched}
+  set group 1
+end
+set all {all}{id}→{name|line}→{project_name}→{parent_group_name}→{resources|list:name}→{type|or:task}→{project_id}→{is_starred}→{group}¶
+
+[details page]
+use auth
+fetch https://api.teamgantt.com/v1/{value.1}/{value.2}/comments
+header Authorization: Bearer {token}
+let note
+each .
+  when type = note
+    set note {message}
+  end
+end
+page {note|or:No note on this task}
+go comments {value}
+label View Comments
+
+[comments page]
+use auth
+fetch https://api.teamgantt.com/v1/{value.1}/{value.2}/comments
+header Authorization: Bearer {token}
+each .
+  sort added_date down
+  when type != note
+    row {added_by.first_name} {added_by.last_name}
+    note {message|plain|line}
+    beside {added_date|ago}
+    when is_read = false
+      icon dot #0a84ff
+    end
+    show {message|plain}
+    label Read
+    copy {message|plain}
+    label Copy
+  end
+end
+nothing No comments
+
+[do * in]
+use auth
+fetch https://api.teamgantt.com/v1/times?punch_in
+method POST
+header Authorization: Bearer {token}
+header Content-Type: application/json
+body {"task_id":{value|raw}}
+say Punched in
+
+[do * out]
+use auth
+fetch https://api.teamgantt.com/v1/times?punch_out=true
+method POST
+header Authorization: Bearer {token}
+header Content-Type: application/json
+body {"id":{value|raw}}
+say Punched out

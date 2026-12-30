@@ -1,0 +1,29 @@
+namespace privatebin
+
+test "a paste opens with the key and the password" {
+    let chance: Vec<u8> = [(i * 3u64 + 1u64).to_u8() for i in 0u64..52u64]
+    let body = paste_body(Paste { text: "Hällo \"du\"", password: "geheim", burn: true, format: "markdown", file: "a.txt", data: "data:text/plain;base64,YQ==" }, chance.view_of())
+    let j = kit.json(body)
+    assert j.say("v") == "2" && j.say("meta.expire") == "1day"
+    let beside = j.at("adata").written()
+    assert beside.ends_with(",100000,256,128,\"aes\",\"gcm\",\"zlib\"],\"markdown\",0,1]") && body.contains("\"adata\":$beside,")
+    let whole = [b for b in chance.view_of()[0u64..32u64]]
+    for b in std.bytes.of_str("geheim") { whole.push(b) }
+    let key = std.crypto.pbkdf2_hmac_sha256(whole.view_of(), chance.view_of()[32u64..40u64], 100000u32, 32u64) catch { _ => [] }
+    let all = std.enc.base64_decode_vec(std.bytes.of_str(j.say("ct")), .Standard) catch { _ => [] }
+    let out = std.bytes.Bytes.new()
+    let done = try std.crypto.aes_gcm_open(key.view_of(), chance.view_of()[40u64..52u64], std.bytes.of_str(beside), all.view_of(), mut out)
+    assert done is .Ok(_)
+    let plain = kit.json(std.text.from_utf8_lossy((std.compress.deflate.inflate_raw(out.view_of(), 100000u64) catch { _ => [] }).view_of()))
+    assert plain.say("paste") == "Hällo \"du\"" && plain.say("attachment") == "data:text/plain;base64,YQ==" && plain.say("attachment_name") == "a.txt"
+}
+
+test "small things" {
+    assert base58(std.bytes.of_str("Hello World!")) == "2NEpo7TZRRrLZSi2U" && base58([0u8, 0u8, 1u8]) == "112" && base58([]) == ""
+    let chance: Vec<u8> = [(i * 9u64).to_u8() for i in 0u64..26u64]
+    let p = new_password(chance.view_of())
+    assert p.len() == 12u64 && !p.contains("0") && !p.contains("l")
+    assert is_markdown("a\n# Title") && is_markdown("- one\n- two") && is_markdown("see [a](b)") && !is_markdown("a - b\n#tag 3 * 4 * 5")
+    let one = Made { at: 5, ends: 50, burn: true, server: "https://a.example", id: "x", token: "t", size: "3 letters" }
+    assert read_made(written([one.clone()]), 10).len() == 1u64 && read_made(written([one.clone()]), 10)[0].token == "t" && read_made(written([one.clone()]), 60).len() == 0u64 && read_made("junk\n", 0).len() == 0u64
+}

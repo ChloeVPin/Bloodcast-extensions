@@ -1,0 +1,682 @@
+[part last]
+let want
+kept last
+each lines
+  set want {1}
+end
+
+[part pick]
+let have
+each cols.data
+  when id = {want}
+    set have yes
+  end
+end
+when !have
+  set want {cols.data.0.id}
+end
+let colname
+let primary
+each cols.data
+  when id = {want}
+    set colname {name}
+    set primary {primary_column|trim}
+  end
+end
+
+[part title]
+let title {anchor|trim}
+let pkey {primary|or:title}
+each pairs field_values
+  when !title && key = {pkey}
+    set title {is|trim}
+  end
+end
+each pairs field_values
+  when !title && key = title
+    set title {is|trim}
+  end
+end
+when !title
+  set title {filename, id}
+end
+
+[part list]
+let which {filter|or:all}
+let page {more|or:1}
+let q
+when which != all
+  set q status={which}&
+end
+fetch https://app.spinalcms.com/api/collections/{want|raw}/resources?{q|raw}page={page}&limit=20
+header Authorization: Bearer {secret:apikey}
+header Content-Type: application/json
+failed 401 Invalid API key. {refusal.error.message}
+failed 402 API not enabled on your plan
+failed 422 Validation failed. {refusal.error.message} {refusal.error.details}
+failed 429 Rate limit exceeded
+failed * {refusal.error.message|or:Spinal could not be reached}
+as res
+nothing No resources in {colname} like this
+let today {now|date}
+let tomorrow {=now + 86400|date}
+let yesterday {=now - 86400|date}
+let order down
+when which = scheduled
+  set order
+end
+let last
+let n 0
+each res.data
+  sort published_at {order}
+  let day {published_at|date}
+  when !day
+    set day No publish date
+  end
+  let head {day}
+  when day = {today}
+    set head Today
+  end
+  when day = {tomorrow}
+    set head Tomorrow
+  end
+  when day = {yesterday}
+    set head Yesterday
+  end
+  when head != {last}
+    section {head}
+    set last {head}
+  end
+  use title
+  row {title}
+  beside {filename}
+  words {id}
+  note {status|capital}
+  when status = published
+    icon check #30a46c
+  end
+  when status = scheduled
+    icon clock #3b82f6
+  end
+  when status = draft
+    icon file-text #f76b15
+  end
+  open https://app.spinalcms.com/resource/{id}/edit
+  label Open in Spinal
+  go detail {want}¤{which}¤{page}¤{id}
+  label Show Details
+  when body
+    copy {body}
+    label Copy Markdown Body
+  end
+  copy {id}
+  label Copy Resource ID
+  when filename
+    copy {filename}
+    label Copy Filename
+  end
+  go new {want}
+  label Create Resource in This Collection
+end
+when res.pagination.page < {res.pagination.last}
+  more {=page + 1}
+end
+
+[part others]
+when !more
+  section Other Collections
+  each cols.data
+    when id != {want}
+      row {name}
+      note {resource_count|plural:resource/resources}
+      icon folder
+      go list {id}
+      label Browse
+    end
+  end
+end
+
+[browse]
+fetch https://app.spinalcms.com/api/collections?limit=100
+header Authorization: Bearer {secret:apikey}
+header Content-Type: application/json
+failed 401 Invalid API key. {refusal.error.message}
+failed 402 API not enabled on your plan
+failed 422 Validation failed. {refusal.error.message} {refusal.error.details}
+failed 429 Rate limit exceeded
+failed * {refusal.error.message|or:Spinal could not be reached}
+as cols
+use last
+use pick
+when !want
+  row No collections in this workspace
+  icon info
+  open https://app.spinalcms.com
+else
+  use list
+  use others
+end
+
+[browse list]
+fetch https://app.spinalcms.com/api/collections?limit=100
+header Authorization: Bearer {secret:apikey}
+header Content-Type: application/json
+failed 401 Invalid API key. {refusal.error.message}
+failed 402 API not enabled on your plan
+failed 422 Validation failed. {refusal.error.message} {refusal.error.details}
+failed 429 Rate limit exceeded
+failed * {refusal.error.message|or:Spinal could not be reached}
+as cols
+let want {value}
+use pick
+use list
+
+[browse new]
+fetch https://app.spinalcms.com/api/collections?limit=100
+header Authorization: Bearer {secret:apikey}
+header Content-Type: application/json
+failed 401 Invalid API key. {refusal.error.message}
+failed 402 API not enabled on your plan
+failed 422 Validation failed. {refusal.error.message} {refusal.error.details}
+failed 429 Rate limit exceeded
+failed * {refusal.error.message|or:Spinal could not be reached}
+as cols
+let want {value}
+use pick
+use form
+
+[browse detail]
+let cid {value|before:¤}
+let rest {value|after:¤}
+let st {rest|before:¤}
+let rest2 {rest|after:¤}
+let page {rest2|before:¤}
+let rid {value|last:¤}
+let q
+when st != all
+  set q status={st}&
+end
+fetch https://app.spinalcms.com/api/collections?limit=100
+header Authorization: Bearer {secret:apikey}
+header Content-Type: application/json
+failed 401 Invalid API key. {refusal.error.message}
+failed 402 API not enabled on your plan
+failed 422 Validation failed. {refusal.error.message} {refusal.error.details}
+failed 429 Rate limit exceeded
+failed * {refusal.error.message|or:Spinal could not be reached}
+as cols
+also https://app.spinalcms.com/api/collections/{cid|raw}/resources?{q|raw}page={page}&limit=20
+header Authorization: Bearer {secret:apikey}
+header Content-Type: application/json
+failed 401 Invalid API key. {refusal.error.message}
+failed 402 API not enabled on your plan
+failed 422 Validation failed. {refusal.error.message} {refusal.error.details}
+failed 429 Rate limit exceeded
+failed * {refusal.error.message|or:Spinal could not be reached}
+as res
+let want {cid}
+use pick
+nothing This resource is not there any more
+each res.data
+  when id = {rid}
+    use title
+    page # {title}
+    page
+    page **Status:** {status|capital}
+    page
+    page **ID:** {id}
+    page
+    when filename
+      page **File:** {filename}
+      page
+    end
+    when relative_path
+      page **Path:** {relative_path}
+      page
+    end
+    when published_at
+      let p {published_at|date}
+      page **Published:** {p} {published_at|clock}
+      page
+    end
+    let c {created_at|date}
+    page **Created:** {c}
+    page
+    let u {updated_at|date}
+    page **Updated:** {u}
+    page
+    when creator.name
+      page **Creator:** {creator.name}
+      page
+    end
+    page ## Frontmatter
+    page
+    each pairs field_values
+      page - **{key}:** {is}
+    end
+    page
+    page ## Body
+    page
+    page {body|or:_This resource has no body._}
+    open https://app.spinalcms.com/resource/{id}/edit
+    label Open in Spinal
+    copy {body}
+    label Copy Markdown Body
+  end
+end
+
+[part form]
+section {colname}
+row New Resource in {colname}
+about Left without a publish date it is a draft
+icon plus
+do add {want}
+label Create
+question body Body
+about Plain markdown, no frontmatter
+kind long
+start {selection}
+question date Publish Date
+about Such as 2027-01-05 09:00. Empty for a draft
+let yr {now|iso|cut:0,4}
+let mo {now|iso|cut:5,2}
+let dy {now|iso|cut:8,2}
+let hr {now|iso|cut:11,2}
+let mi {now|iso|cut:14,2}
+let n 0
+each cols.data
+  when id = {want}
+    each fields
+      when field_type = string || field_type = text || field_type = number || field_type = boolean || field_type = datetime || field_type = select || field_type = multi_select
+        when read_only != true && n < 16
+          set n {=n + 1}
+          let label {label|trim}
+          when !label
+            set label {key|replace:_= |capital:words}
+          end
+          question f{n} {label}
+          let hint {description|line}
+          when required = true
+            set hint Required. {hint}
+          end
+          when field_type = multi_select
+            let opts
+            let osep
+            each allowed_values
+              set opts {opts}{osep}{.}
+              set osep , 
+            end
+            set hint {hint} Divided by commas, of {opts}
+          end
+          about {hint|trim}
+          when field_type = text
+            kind long
+          end
+          when field_type = boolean
+            kind choice
+            choice false No
+            choice true Yes
+          end
+          when field_type = select
+            kind choice
+            when required != true && !default_value
+              choice - None
+            end
+            each allowed_values
+              choice {.} {.}
+            end
+          end
+          when default = true
+            let dv {default_value|replace:%Y={yr}|replace:%m={mo}|replace:%d={dy}|replace:%H={hr}|replace:%M={mi}}
+            when dv
+              start {dv}
+            end
+          end
+        end
+      end
+    end
+  end
+end
+do default {want}
+label Set Collection as Default
+
+[create]
+fetch https://app.spinalcms.com/api/collections?limit=100
+header Authorization: Bearer {secret:apikey}
+header Content-Type: application/json
+failed 401 Invalid API key. {refusal.error.message}
+failed 402 API not enabled on your plan
+failed 422 Validation failed. {refusal.error.message} {refusal.error.details}
+failed 429 Rate limit exceeded
+failed * {refusal.error.message|or:Spinal could not be reached}
+as cols
+use last
+kept deflist
+each lines
+  set want {1}
+end
+use pick
+when !want
+  row No collections in this workspace
+  icon info
+  open https://app.spinalcms.com
+else
+  use form
+  section Other Collections
+  each cols.data
+    when id != {want}
+      row {name}
+      icon folder
+      go new {id}
+      label Choose
+    end
+  end
+end
+
+[create new]
+fetch https://app.spinalcms.com/api/collections?limit=100
+header Authorization: Bearer {secret:apikey}
+header Content-Type: application/json
+failed 401 Invalid API key. {refusal.error.message}
+failed 402 API not enabled on your plan
+failed 422 Validation failed. {refusal.error.message} {refusal.error.details}
+failed 429 Rate limit exceeded
+failed * {refusal.error.message|or:Spinal could not be reached}
+as cols
+let want {value}
+use pick
+use form
+
+[do browse default]
+forget deflist
+keep deflist {value}
+say Default collection set
+
+[do browse add]
+fetch https://app.spinalcms.com/api/collections?limit=100
+header Authorization: Bearer {secret:apikey}
+header Content-Type: application/json
+failed 401 Invalid API key. {refusal.error.message}
+failed 402 API not enabled on your plan
+failed 422 Validation failed. {refusal.error.message} {refusal.error.details}
+failed 429 Rate limit exceeded
+failed * {refusal.error.message|or:Spinal could not be reached}
+as cols
+let want {value}
+let out
+let sep
+let n 0
+let bad
+each cols.data
+  when id = {want}
+    each fields
+      when field_type = string || field_type = text || field_type = number || field_type = boolean || field_type = datetime || field_type = select || field_type = multi_select
+        when read_only != true && n < 16
+          set n {=n + 1}
+          let a
+          when n = 1
+            set a {answer.f1}
+          end
+          when n = 2
+            set a {answer.f2}
+          end
+          when n = 3
+            set a {answer.f3}
+          end
+          when n = 4
+            set a {answer.f4}
+          end
+          when n = 5
+            set a {answer.f5}
+          end
+          when n = 6
+            set a {answer.f6}
+          end
+          when n = 7
+            set a {answer.f7}
+          end
+          when n = 8
+            set a {answer.f8}
+          end
+          when n = 9
+            set a {answer.f9}
+          end
+          when n = 10
+            set a {answer.f10}
+          end
+          when n = 11
+            set a {answer.f11}
+          end
+          when n = 12
+            set a {answer.f12}
+          end
+          when n = 13
+            set a {answer.f13}
+          end
+          when n = 14
+            set a {answer.f14}
+          end
+          when n = 15
+            set a {answer.f15}
+          end
+          when n = 16
+            set a {answer.f16}
+          end
+          let v {a|trim}
+          when field_type = select && v = -
+            set v
+          end
+          when field_type = number && v && !(v = {=v * 1})
+            set bad {key} must be a number
+          end
+          when field_type = datetime && v
+            let t {v|unix}
+            set v {t|iso}
+            when !t
+              set bad {key} must be a date and time
+            end
+          end
+          when field_type = multi_select && v
+            set v ["{a|trim|replace:, =,|replace:,=","|raw}"]
+          end
+          when required = true && !v
+            set bad {key} is required
+          end
+          when v && min_length && v|length < min_length
+            set bad {key} is too short
+          end
+          when v
+            let pair {key|json}:{v|json}
+            set out {out}{sep}{pair}
+            set sep ,
+          end
+        end
+      end
+    end
+  end
+end
+let body {answer.body}
+let when_ {answer.date|trim}
+let at
+when when_
+  set at {when_|unix}
+  when !at
+    set bad The publish date must be such as 2027-01-05 09:00
+  end
+end
+when bad
+  say {bad}
+else
+  let extra
+  when body
+    set extra "body":{body|json},
+  end
+  when at
+    let iso {at|iso}
+    set extra {extra|raw}"published_at":"{iso}",
+  end
+  fetch https://app.spinalcms.com/api/collections/{want|raw}/resources
+  method POST
+  header Authorization: Bearer {secret:apikey}
+  header Content-Type: application/json
+  body {"resource":{{extra|raw}"field_values":{{out|raw}}}}
+  failed 401 Invalid API key. {refusal.error.message}
+  failed 402 API not enabled on your plan
+  failed 422 Validation failed. {refusal.error.message} {refusal.error.details}
+  failed 429 Rate limit exceeded
+  failed * {refusal.error.message|or:Spinal could not be reached}
+  forget last
+  keep last {want}
+  when at
+    say Scheduled
+  else
+    say Draft created
+  end
+end
+
+[do create default]
+forget deflist
+keep deflist {value}
+say Default collection set
+
+[do create add]
+fetch https://app.spinalcms.com/api/collections?limit=100
+header Authorization: Bearer {secret:apikey}
+header Content-Type: application/json
+failed 401 Invalid API key. {refusal.error.message}
+failed 402 API not enabled on your plan
+failed 422 Validation failed. {refusal.error.message} {refusal.error.details}
+failed 429 Rate limit exceeded
+failed * {refusal.error.message|or:Spinal could not be reached}
+as cols
+let want {value}
+let out
+let sep
+let n 0
+let bad
+each cols.data
+  when id = {want}
+    each fields
+      when field_type = string || field_type = text || field_type = number || field_type = boolean || field_type = datetime || field_type = select || field_type = multi_select
+        when read_only != true && n < 16
+          set n {=n + 1}
+          let a
+          when n = 1
+            set a {answer.f1}
+          end
+          when n = 2
+            set a {answer.f2}
+          end
+          when n = 3
+            set a {answer.f3}
+          end
+          when n = 4
+            set a {answer.f4}
+          end
+          when n = 5
+            set a {answer.f5}
+          end
+          when n = 6
+            set a {answer.f6}
+          end
+          when n = 7
+            set a {answer.f7}
+          end
+          when n = 8
+            set a {answer.f8}
+          end
+          when n = 9
+            set a {answer.f9}
+          end
+          when n = 10
+            set a {answer.f10}
+          end
+          when n = 11
+            set a {answer.f11}
+          end
+          when n = 12
+            set a {answer.f12}
+          end
+          when n = 13
+            set a {answer.f13}
+          end
+          when n = 14
+            set a {answer.f14}
+          end
+          when n = 15
+            set a {answer.f15}
+          end
+          when n = 16
+            set a {answer.f16}
+          end
+          let v {a|trim}
+          when field_type = select && v = -
+            set v
+          end
+          when field_type = number && v && !(v = {=v * 1})
+            set bad {key} must be a number
+          end
+          when field_type = datetime && v
+            let t {v|unix}
+            set v {t|iso}
+            when !t
+              set bad {key} must be a date and time
+            end
+          end
+          when field_type = multi_select && v
+            set v ["{a|trim|replace:, =,|replace:,=","|raw}"]
+          end
+          when required = true && !v
+            set bad {key} is required
+          end
+          when v && min_length && v|length < min_length
+            set bad {key} is too short
+          end
+          when v
+            let pair {key|json}:{v|json}
+            set out {out}{sep}{pair}
+            set sep ,
+          end
+        end
+      end
+    end
+  end
+end
+let body {answer.body}
+let when_ {answer.date|trim}
+let at
+when when_
+  set at {when_|unix}
+  when !at
+    set bad The publish date must be such as 2027-01-05 09:00
+  end
+end
+when bad
+  say {bad}
+else
+  let extra
+  when body
+    set extra "body":{body|json},
+  end
+  when at
+    let iso {at|iso}
+    set extra {extra|raw}"published_at":"{iso}",
+  end
+  fetch https://app.spinalcms.com/api/collections/{want|raw}/resources
+  method POST
+  header Authorization: Bearer {secret:apikey}
+  header Content-Type: application/json
+  body {"resource":{{extra|raw}"field_values":{{out|raw}}}}
+  failed 401 Invalid API key. {refusal.error.message}
+  failed 402 API not enabled on your plan
+  failed 422 Validation failed. {refusal.error.message} {refusal.error.details}
+  failed 429 Rate limit exceeded
+  failed * {refusal.error.message|or:Spinal could not be reached}
+  forget last
+  keep last {want}
+  when at
+    say Scheduled
+  else
+    say Draft created
+  end
+end

@@ -1,0 +1,167 @@
+[send]
+when typed
+  row Send Memo
+  beside {typed}
+  note Only visible to you
+  icon note
+  do send {typed}
+  label Send
+else
+  nothing Type the memo
+end
+
+[do send send]
+fetch {set.host|site}/api/v1/memos
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"content":"{value}","visibility":"PRIVATE"}
+say Sent
+
+[form]
+fetch {set.host|site}/api/v1/auth/me
+  header Authorization: Bearer {secret:token}
+  failed 404 go on
+  as me
+let user {me.user.name}
+when !user
+  fetch {set.host|site}/api/v1/auth/sessions/current
+    header Authorization: Bearer {secret:token}
+    as old
+  let user {old.user.name}
+end
+row Write a Memo
+beside Text, tags and who may see it
+icon plus
+do write
+label Write
+use asked
+fetch {set.host|site}/api/v1/memos?pageSize=50&parent={user}
+  header Authorization: Bearer {secret:token}
+  as last
+let all
+each last.memos
+  set all {all} {tags|list}
+end
+when all
+  section Recent Tags
+  each words {all|replace:,=}
+    once {.}
+    row #{.}
+    icon tag
+    do write {.}
+    label Write with This Tag
+    use asked
+  end
+end
+
+[part asked]
+question content Content
+kind long
+question tags Tags
+about Separate tags with spaces
+question visibility Limit
+kind choice
+choice PRIVATE Only visible to you
+choice PROTECTED Visible to members
+choice PUBLIC Everyone can see
+start PRIVATE
+
+[do form write]
+when !answer.content
+  say The memo was empty, so nothing was sent
+else
+  let text {answer.content}
+  when value
+    let text {text} #{value}
+  end
+  each words {answer.tags|replace:#=}
+    set text {text} #{.}
+  end
+  fetch {set.host|site}/api/v1/memos
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Content-Type: application/json
+    body {"content":"{text}","visibility":"{answer.visibility|or:PRIVATE}"}
+  say Sent
+end
+
+[list]
+fetch {set.host|site}/api/v1/auth/me
+  header Authorization: Bearer {secret:token}
+  failed 404 go on
+  as me
+let user {me.user.name}
+when !user
+  fetch {set.host|site}/api/v1/auth/sessions/current
+    header Authorization: Bearer {secret:token}
+    as old
+  let user {old.user.name}
+end
+fetch {set.host|site}/api/v1/memos?pageSize=50&state={filter|or:NORMAL}&parent={user}{more|then:&pageToken={more}}
+  header Authorization: Bearer {secret:token}
+  as got
+each got.memos
+  match {content}
+  row {content|line}
+  beside {displayTime|or:{createTime}|date}
+  note {visibility|map:PRIVATE=Only you,PROTECTED=Members,PUBLIC=Everyone}
+  icon note
+  go read {name}
+  label Show
+  open {set.host|site}/{name}
+  label Open in Browser
+  copy {content}
+  label Copy
+  when filter = ARCHIVED
+    ask restore {name}
+    label Restore
+    ask delete {name}
+    label Delete
+  else
+    ask archive {name}
+    label Archive
+  end
+end
+when got.nextPageToken
+  more {got.nextPageToken}
+end
+nothing No memo like this
+
+[list read]
+fetch {set.host|site}/api/v1/{value}
+  header Authorization: Bearer {secret:token}
+page {content}
+each attachments
+  page
+  page Attached: {filename}
+end
+copy {content}
+label Copy
+open {set.host|site}/{name}
+label Open in Browser
+
+[do list archive]
+fetch {set.host|site}/api/v1/{value}
+  method PATCH
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"state":"ARCHIVED"}
+say Archived
+
+[do list restore]
+fetch {set.host|site}/api/v1/{value}
+  method PATCH
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"state":"NORMAL"}
+say Restored
+
+[do list delete]
+fetch {set.host|site}/api/v1/{value}
+  method DELETE
+  header Authorization: Bearer {secret:token}
+say Deleted
+
+[do web]
+open {set.host|site}

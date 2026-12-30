@@ -1,0 +1,155 @@
+[channels]
+fetch {set.server|site}/api/v4/users/me/teams
+header Authorization: Bearer {secret:token}
+each .
+  let team {name}
+  let space {display_name}
+  let show 1
+  when set.team
+    when name != {set.team}
+      let show 0
+    end
+  end
+  when show = 1
+    fetch {set.server|site}/api/v4/users/me/teams/{id}/channels
+    header Authorization: Bearer {secret:token}
+    each .
+      when type != D
+        when type != G
+          row {display_name}
+          beside {purpose, header|line}
+          note {space}
+          words {name}
+          let web {set.server|site}/{team}/channels/{name}
+          when set.app = yes
+            open mattermost://{set.server|site|replace:https://=|replace:http://=}/{team}/channels/{name}
+          else
+            open {web}
+          end
+          copy {web}
+          label Copy Link
+        end
+      end
+    end
+  end
+end
+nothing You are in no channel
+
+[status]
+let left {filter|or:never}
+when typed
+  let first {typed|word:1}
+  let emoji speech_balloon
+  let text {typed}
+  when first has :
+    let emoji {first|replace::=}
+    let text {typed|after: }
+  end
+  row Set “{text}”
+  beside :{emoji}:
+  do custom {left} {emoji} {text}
+  label Set Status
+end
+kept recent
+each lines
+  match {2}
+  section Recent
+  row {2}
+  beside :{1}:
+  do custom {left} {1} {2}
+  label Set Status
+  do forget {2}
+  label Remove
+end
+data presets
+each lines
+  match {2}
+  section Suggestions
+  row {2}
+  beside :{1}:
+  do custom {left} {1} {2}
+  label Set Status
+end
+data all
+each lines
+  match {2}
+  section Presence
+  row {2}
+  icon dot {3}
+  do set {1}
+  label Set Status
+end
+ask clear now
+label Clear the Custom Status
+
+[do status set]
+fetch {set.server|site}/api/v4/users/me
+header Authorization: Bearer {secret:token}
+fetch {set.server|site}/api/v4/users/me/status
+method PUT
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"user_id":"{id}","status":"{value}"}
+say Status set
+
+[do status custom]
+let left {value|word:1}
+let emoji {value|word:2}
+let text {value|after: |after: }
+when left = never
+  fetch {set.server|site}/api/v4/users/me/status/custom
+  method PUT
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"emoji":"{emoji}","text":"{text}"}
+else
+  let night {23:59|unix}
+  when left = thirty_minutes
+    let until {=now + 1800|iso}
+  end
+  when left = one_hour
+    let until {=now + 3600|iso}
+  end
+  when left = four_hours
+    let until {=now + 14400|iso}
+  end
+  when left = today
+    let until {night|iso}
+  end
+  when left = this_week
+    let days {=(7 - (floor(now / 86400) + 4) % 7) % 7}
+    let until {=night + days * 86400|iso}
+  end
+  fetch {set.server|site}/api/v4/users/me/status/custom
+  method PUT
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"emoji":"{emoji}","text":"{text}","duration":"{left}","expires_at":"{until}"}
+end
+keep recent {emoji}\t{text}
+say Status set
+
+[do status forget]
+forget recent {value}
+say Removed
+
+[do status clear]
+fetch {set.server|site}/api/v4/users/me/status/custom
+method DELETE
+header Authorization: Bearer {secret:token}
+say Cleared
+
+[data presets]
+technologist	Working
+spiral_calendar_pad	In a meeting
+hamburger	Out for lunch
+walking	Commuting
+face_with_thermometer	Out sick
+house	Working from home
+palm_tree	On vacation
+
+[data all]
+online	Online	#30a46c
+away	Away	#f5a524
+dnd	Do Not Disturb	#e5484d
+offline	Offline	#8b8d98

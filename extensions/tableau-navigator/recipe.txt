@@ -1,0 +1,53 @@
+[search]
+let api {set.server|site}/api/{set.version|trim|or:3.24}
+fetch {api}/auth/signin
+method POST
+header Content-Type: application/json
+header Accept: application/json
+body {"credentials":{"personalAccessTokenName":"{set.name}","personalAccessTokenSecret":"{secret:secret}","site":{"contentUrl":"{set.site|trim}"}}}
+failed * Tableau did not sign you in: {refusal.error.detail|or:check the server address, token name and secret}
+let token {credentials.token}
+let luid {credentials.site.id}
+let sitepath
+when credentials.site.contentUrl
+  set sitepath /site/{credentials.site.contentUrl}
+end
+let all
+fetch {api}/sites/{luid}/workbooks?pageSize=1000&fields=id,name,contentUrl,updatedAt,webpageUrl,tags,project.id,project.name,owner.id,owner.name
+header X-Tableau-Auth: {token}
+header Accept: application/json
+failed * Tableau did not list the workbooks: {refusal.error.detail|or:try again}
+each workbooks.workbook
+  set all {all}{updatedAt}→Workbook→{name|replace:→= }→{project.name}→{webpageUrl|or:{set.server|site}/#{sitepath}/workbooks/{id}/views}→{owner.name} {tags.tag|list:label}¶
+end
+fetch {api}/sites/{luid}/views?pageSize=1000&fields=id,name,contentUrl,updatedAt,viewUrlName,sheetType,tags,project.id,project.name,owner.id,owner.name,workbook.id,workbook.name,workbook.contentUrl
+header X-Tableau-Auth: {token}
+header Accept: application/json
+failed * Tableau did not list the views: {refusal.error.detail|or:try again}
+each views.view
+  let book {workbook.contentUrl}
+  when !book
+    set book {contentUrl|before:/}
+  end
+  set all {all}{updatedAt}→View→{name|replace:→= }→{workbook.name}→{set.server|site}/#{sitepath}/views/{book}/{viewUrlName}→{owner.name} {project.name} {tags.tag|list:label}¶
+end
+let items {all|replace:¶=\n|replace:→=\t}
+each lines items
+  match {3} {4} {6}
+  sort {1} down
+  take 100
+  row {3}
+  beside {2|map:Workbook=Project,*=Workbook}: {4|or:Unknown}
+  note {1|ago}
+  icon {2|map:Workbook=briefcase,*=bar-chart}
+  open {5}
+  label Open in Browser
+  copy {5}
+  label Copy to Clipboard
+  about {2}
+end
+when typed
+  nothing No items match your search
+else
+  nothing No dashboards or charts found
+end

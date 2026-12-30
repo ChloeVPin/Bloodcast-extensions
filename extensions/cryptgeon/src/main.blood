@@ -1,0 +1,109 @@
+/// Notes on a server of Cryptgeon. They are locked here, and the key only stands in the link, behind the `#` that no site gets to see.
+namespace cryptgeon
+
+priv const MOST: u64 = 8000000
+priv const TIMES: [(str, str); 8] = [("5", "5 Minutes"), ("30", "30 Minutes"), ("60", "1 Hour"), ("180", "3 Hours"), ("360", "6 Hours"), ("1440", "1 Day"), ("4320", "3 Days"), ("10080", "1 Week")]
+
+/// Its parts in Base64, with two hyphens between them: how it is locked, the nonce, and what is locked.
+priv fn locked(plain: [u8], key: [u8], nonce: [u8]) -> str { "${kit.base64(std.bytes.of_str("AES-GCM"))}--${kit.base64(nonce)}--${kit.base64(kit.sealed(key, nonce, [], plain).view_of())}" }
+
+pub fn text_note(text: str, limit: str, key: [u8], nonce: [u8]) -> str { "{\"contents\":\"${locked(std.bytes.of_str(text), key, nonce)}\",$limit,\"meta\":\"{\\\"type\\\":\\\"text\\\"}\"}" }
+pub fn file_note(name: str, all: [u8], limit: str, key: [u8], nonce: [u8]) -> str {
+    let one = "[{\"name\":${kit.in_json(name)},\"size\":${all.len()},\"type\":${kit.in_json(kit.kind_of_file(name))},\"contents\":\"${locked(all, key, nonce)}\"}]"
+    "{\"contents\":${kit.in_json(one)},$limit,\"meta\":\"{\\\"type\\\":\\\"file\\\"}\"}"
+}
+
+priv fn server(a: kit.Ask) -> str {
+    let s = kit.setting(a, "server").trim().clone()
+    if s.len() == 0u64 { s = "https://cryptgeon.org" }
+    if !s.contains("://") { s = "https://$s" }
+    while s.ends_with("/") { s = s[0u64..s.len() - 1u64].clone() }
+    s
+}
+
+/// `"views":3` or `"expiration":60`, or why it is neither.
+pub fn limit_of(by: str, views: str, minutes: str) -> (str, str) {
+    if by == "time" { return ("\"expiration\":${std.num.parse_u64(minutes) ?? 60u64}", "") }
+    let n = std.num.parse_u64(views.trim()) ?? 0u64
+    if n == 0u64 || n > 1000000u64 { ("", "Write how often it can be read as a number, such as 3") } else { ("\"views\":$n", "") }
+}
+
+priv fn send(mut r: kit.Rows, a: kit.Ask, chance: [u8]) needs { std.sys.Fs } {
+    if a.came.len() > 0u64 {
+        let key = kit.held_text()
+        if kit.came(a, 0u64) is .Some(t) {
+            let id = kit.json(t).say("id")
+            if id.len() == 0u64 || key.len() == 0u64 { kit.say(mut r, "The server sent no link. Nothing was copied"); return }
+            kit.copy_secret(mut r, "${server(a)}/note/$id#$key", "")
+            kit.say(mut r, "Note created, and its link copied")
+            return
+        }
+        let code = kit.failed(a, 0u64)
+        kit.say(mut r, if code is 400 | 422 { "The server does not take these limits. “What the Server Allows” shows them" } else if code == 413 { "This is too large for the server" } else { "${kit.trouble(code, "Cryptgeon")}. Nothing was copied" })
+        return
+    }
+    let (key, nonce) = (chance[0u64..32u64], chance[32u64..44u64])
+    let quick = a.command == "send"
+    let (limit, wrong) = if quick { ("\"views\":1", "") } else { limit_of(kit.answered(a, "by"), kit.answered(a, "views"), kit.answered(a, "minutes")) }
+    if wrong.len() > 0u64 { kit.say(mut r, wrong); return }
+    let body = ""
+    if a.value == "file" {
+        let path = kit.answered(a, "file")
+        let name = if kit.last_halves(path, "/") is .Some((_, n)) { n.clone() } else { path.clone() }
+        if path.len() == 0u64 { kit.say(mut r, "Choose a file first"); return }
+        let all = std.sys.Fs.read(path) catch { _ => { kit.say(mut r, "$name can’t be read. Choose its folder in the settings first"); return } }
+        if all.len() > MOST { kit.say(mut r, "$name is too large: ${kit.size(all.len().to_i64())}, and ${kit.size(MOST.to_i64())} at most"); return }
+        body = file_note(name, all.view_of(), limit, key, nonce)
+    } else {
+        let text = if quick { kit.given_outside(a).text } else { kit.answered(a, "text") }
+        if text.trim().len() == 0u64 { kit.say(mut r, if quick { "Select or copy a text first" } else { "There is no text to share" }); return }
+        body = text_note(text, limit, key, nonce)
+    }
+    if !kit.hold_text(std.enc.hex_str(key)) { kit.say(mut r, "The key can’t be kept, so nothing was sent"); return }
+    kit.fetch(mut r, "${server(a)}/api/notes/")
+    kit.method(mut r, "POST")
+    kit.header(mut r, "Content-Type", "application/json")
+    kit.body(mut r, body)
+}
+
+priv fn limits(mut r: kit.Rows) {
+    kit.question(mut r, "by", "It Is Gone", "choice", "views")
+    kit.choice(mut r, "views", "After It Was Read This Often")
+    kit.choice(mut r, "time", "After This Time")
+    kit.question(mut r, "views", "How Often It Can Be Read", "text", "1")
+    kit.question(mut r, "minutes", "How Long It Stays", "choice", "60")
+    for (id, name) in TIMES { kit.choice(mut r, id, name) }
+}
+
+priv fn status(mut r: kit.Rows, a: kit.Ask) {
+    let .Some(j) = kit.get_json(mut r, a, "${server(a)}/api/status/", "The server") else { return }
+    let minutes = std.num.parse_i64(j.say("max_expiration")) ?? 0
+    for (name, said, sign) in [("Version", j.say("version"), "info"), ("Largest Note", kit.size(std.num.parse_i64(j.say("max_size")) ?? 0), "database"), ("Most Readings", j.say("max_views"), "eye"), ("Longest Time", if minutes % 1440 == 0 { kit.plural(minutes / 1440, "day", "days") } else if minutes % 60 == 0 { kit.plural(minutes / 60, "hour", "hours") } else { kit.plural(minutes, "minute", "minutes") }, "clock"), ("Takes Files", if j.say("allow_files") == "false" { "No" } else { "Yes" }, "file-text")] { kit.row(mut r, name); kit.note(mut r, said); kit.icon(mut r, sign); kit.copy(mut r, said, "Copy") }
+}
+
+pub fn rows_for(a: kit.Ask, chance: [u8]) -> kit.Rows needs { std.sys.Fs } {
+    let r = kit.Rows {}
+    if a.does { send(mut r, a, chance); return r }
+    if a.value == "status" { status(mut r, a); return r }
+    kit.row(mut r, "New Note")
+    kit.beside(mut r, "A text that only the link can open")
+    kit.icon(mut r, "lock")
+    kit.do_it(mut r, "text", "Write It")
+    kit.question(mut r, "text", "Text", "long", "")
+    limits(mut r)
+    kit.row(mut r, "Share a File")
+    let folder = kit.setting(a, "folder")
+    kit.beside(mut r, if folder.len() > 0u64 { "From ${if kit.last_halves(folder, "/") is .Some((_, n)) { n.clone() } else { folder.clone() }}" } else { "Choose its folder in the settings first" })
+    kit.icon(mut r, "file-text")
+    if folder.len() > 0u64 { kit.do_it(mut r, "file", "Choose the File"); kit.question(mut r, "file", "File", "file", ""); limits(mut r) } else { kit.settings(mut r, "folder") }
+    kit.row(mut r, "What the Server Allows")
+    kit.beside(mut r, std.text.strip_prefix(server(a), "https://") ?? server(a))
+    kit.icon(mut r, "server")
+    kit.go(mut r, "status", "Show Limits")
+    r
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Random } {
+    let chance = std.sys.Random.bytes(44u64) catch { _ => return 1u8 }
+    kit.answer(rows_for(kit.asked(), chance.view_of()))
+}

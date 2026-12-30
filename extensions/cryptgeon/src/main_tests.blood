@@ -1,0 +1,25 @@
+namespace cryptgeon
+
+priv fn opened(contents: str, key: [u8]) -> str {
+    let p = [x.clone() for x in contents.split("--")]
+    if p.len() != 3u64 || p[0] != "QUVTLUdDTQ==" { return "!" }
+    let nonce = std.enc.base64_decode_vec(std.bytes.of_str(p[1]), .Standard) catch { _ => [] }
+    let all = std.enc.base64_decode_vec(std.bytes.of_str(p[2]), .Standard) catch { _ => [] }
+    let out = std.bytes.Bytes.new()
+    let done = try std.crypto.aes_gcm_open(key, nonce.view_of(), [], all.view_of(), mut out)
+    if done is .Ok(_) { std.text.from_utf8_lossy(out.view_of()) } else { "!" }
+}
+
+test "notes open with the key" {
+    let chance: Vec<u8> = [(i * 5u64 % 251u64).to_u8() for i in 0u64..44u64]
+    let (key, nonce) = (chance.view_of()[0u64..32u64], chance.view_of()[32u64..44u64])
+    let note = kit.json(text_note("Grüße \"x\"", "\"views\":1", key, nonce))
+    assert note.say("views") == "1" && kit.json(note.say("meta")).say("type") == "text" && opened(note.say("contents"), key) == "Grüße \"x\""
+    let file = kit.json(file_note("a \"b\".png", std.bytes.of_str("PNG"), "\"expiration\":60", key, nonce))
+    let one = kit.json(file.say("contents")).list("")
+    assert file.say("expiration") == "60" && one.len() == 1u64 && one[0].say("name") == "a \"b\".png" && one[0].say("size") == "3" && one[0].say("type") == "image/png" && opened(one[0].say("contents"), key) == "PNG"
+}
+
+test "how long" {
+    assert limit_of("views", " 3 ", "").0 == "\"views\":3" && limit_of("time", "", "360").0 == "\"expiration\":360" && limit_of("views", "0", "").1 != "" && limit_of("views", "x", "").1 != ""
+}

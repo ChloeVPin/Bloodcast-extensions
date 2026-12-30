@@ -1,0 +1,465 @@
+[users]
+when !typed
+  nothing Type a name or a handle
+else
+  fetch https://public.api.bsky.app/xrpc/app.bsky.actor.searchActorsTypeahead?q={typed|encode}&limit=10
+  each actors
+    row {displayName|or:{handle}}
+    beside @{handle}
+    icon user
+    when avatar
+      picture {avatar}
+    end
+    open https://pdsls.dev/at://{did|raw}
+    label Open in PDSls
+    open https://bsky.app/profile/{handle}
+    label Open on Bluesky
+    copy {did}
+    label Copy DID
+    copy {handle}
+    label Copy Handle
+  end
+  nothing No account found
+end
+
+[resolve]
+let q {typed|trim|replace:@=|replace:at://=|lower}
+when !q
+  nothing Type a handle, such as bsky.app, or a DID
+else
+  when q has did:
+    let did {q}
+  else
+    fetch https://dns.google/resolve?name=_atproto.{q|encode}&type=TXT
+      failed * go on
+      as dns
+    fetch https://{typed|trim|replace:@=|lower|raw}/.well-known/atproto-did
+      failed * go on
+      as web
+    let dnsdid
+    each dns.Answer
+      when data has did=
+        set dnsdid {data|replace:"=|after:did=}
+      end
+    end
+    let webdid
+    when web has did:
+      set webdid {web|trim}
+    end
+    let did {dnsdid, webdid}
+  end
+  when !did
+    row {q} has no DID
+    beside neither DNS nor the well-known address says one
+    icon close #e5484d
+  else
+    when dnsdid || webdid
+      section Handle Resolution
+      let how DNS
+      when !dnsdid
+        set how HTTP
+      end
+      when dnsdid && webdid
+        set how DNS and HTTP
+      end
+      when dnsdid && webdid && dnsdid != {webdid}
+        row DNS and HTTP disagree
+        icon warning-triangle #f5a524
+      end
+      when dnsdid
+        row {dnsdid}
+        beside DNS
+        icon check #30a46c
+        copy {dnsdid}
+        label Copy DID (DNS)
+        go identity {dnsdid}
+        label View DID Document
+      end
+      when webdid
+        row {webdid}
+        beside HTTP
+        icon check #30a46c
+        copy {webdid}
+        label Copy DID (HTTP)
+        go identity {webdid}
+        label View DID Document
+      end
+      section Account
+      row Open in PDSls
+      beside {q}
+      icon globe
+      open https://pdsls.dev/at://{did|raw}#identity
+      label Open in PDSls
+      go identity {did}
+      label View DID Document
+      copy {did}
+      label Copy DID
+    else
+      row {did}
+      icon user
+      go identity {did}
+      label View DID Document
+      open https://pdsls.dev/at://{did|raw}#identity
+      label Open in PDSls
+      copy {did}
+      label Copy DID
+    end
+  end
+end
+
+[resolve identity]
+when value has did:plc:
+  fetch https://plc.directory/{value}
+    failed 404 No such DID
+    failed 410 This identity was removed
+  let pds
+  each service
+    when type = AtprotoPersonalDataServer
+      set pds {serviceEndpoint}
+    end
+  end
+  row {alsoKnownAs.0|replace:at://=@|or:{value}}
+  beside {pds}
+  icon user
+  open https://pdsls.dev/at://{value|raw}#identity
+  label Open in PDSls
+  copy {value}
+  label Copy DID
+  copy {.|json}
+  label Copy DID Document
+  section Also Known As
+  each alsoKnownAs
+    row {.}
+    icon link
+    copy {.}
+    label Copy
+  end
+  section Services
+  each service
+    row {type}
+    beside {serviceEndpoint}
+    note {id}
+    icon server
+    copy {serviceEndpoint}
+    label Copy Address
+  end
+  section Keys
+  each verificationMethod
+    row {publicKeyMultibase}
+    beside {type}
+    note {id|after:#}
+    icon key
+    copy {publicKeyMultibase}
+    label Copy Key
+  end
+else
+  row {value}
+  beside only did:plc documents can be shown here
+  icon info
+  open https://pdsls.dev/at://{value|raw}#identity
+  label Open in PDSls
+  copy {value}
+  label Copy DID
+end
+
+[log]
+let q {typed|trim|replace:@=|replace:at://=|lower}
+when !q
+  nothing Type a handle or a DID
+else
+  when q has did:
+    let did {q}
+  else
+    fetch https://public.api.bsky.app/xrpc/com.atproto.identity.resolveHandle?handle={q|encode}
+      failed 400 No account has the handle {q}
+      as who
+    let did {who.did}
+  end
+  when !did has did:plc:
+    nothing Only did:plc identities have an operation log
+  else
+    fetch https://plc.directory/{did}/log/audit
+      failed 404 No log for this DID
+      as log
+    let lasth
+    let lastp
+    let count 0
+    each log
+      set count {=count + 1}
+      set lasth {operation.alsoKnownAs.0|replace:at://=}
+      set lastp {operation.services.atproto_pds.endpoint, operation.service}
+    end
+    section Now
+    row @{lasth|or:none}
+    beside {lastp}
+    note {count|plural:operation/operations}
+    icon user
+    open https://pdsls.dev/at://{did|raw}#logs
+    label Open in PDSls
+    copy {did}
+    label Copy DID
+    section History, Oldest First
+    let oldh
+    let oldp
+    let oldr
+    let oldk
+    each log
+      let h {operation.alsoKnownAs.0|replace:at://=}
+      let p {operation.services.atproto_pds.endpoint, operation.service}
+      let rk {operation.rotationKeys|list}
+      let vk {operation.verificationMethods.atproto, operation.signingKey}
+      let what
+      let detail
+      when operation.type = plc_tombstone
+        set what Identity tombstoned
+      else
+        when nr = 1
+          set what Identity created
+          set detail @{h} · {p}
+        else
+          when h != {oldh}
+            set what Handle changed
+            set detail @{oldh} to @{h}
+          end
+          when p != {oldp}
+            set what PDS changed
+            set detail {oldp} to {p}
+          end
+          when rk != {oldr}
+            set what Rotation keys changed
+            set detail {rk}
+          end
+          when vk != {oldk}
+            set what Signing key changed
+            set detail {vk}
+          end
+          when !what
+            set what Updated
+          end
+        end
+        set oldh {h}
+        set oldp {p}
+        set oldr {rk}
+        set oldk {vk}
+      end
+      when nullified = true
+        set what {what} (nullified)
+      end
+      row {what}
+      beside {detail}
+      note {createdAt|date} {createdAt|clock}
+      icon clock
+      copy {operation|json}
+      label Copy Operation
+      copy {.|json}
+      label Copy JSON
+      copy {what}: {detail} ({createdAt|date})
+      label Copy Markdown
+      copy {did}
+      label Copy DID
+    end
+  end
+end
+
+[lexicon]
+let q {typed|trim}
+when !q
+  row app.bsky.feed.post
+  icon file-text
+  go show app.bsky.feed.post
+  label Show Lexicon
+  row app.bsky.actor.profile
+  icon file-text
+  go show app.bsky.actor.profile
+  label Show Lexicon
+  row app.bsky.graph.follow
+  icon file-text
+  go show app.bsky.graph.follow
+  label Show Lexicon
+else
+  row {q}
+  beside show the schema
+  icon file-text
+  go show {q}
+  label Show Lexicon
+end
+
+[lexicon show]
+let nsid {value|trim}
+let parts {nsid|replace:.= }
+let host
+let n 0
+each words {parts}
+  set n {=n + 1}
+end
+let i 0
+each words {parts}
+  set i {=i + 1}
+  when i < {n}
+    when host
+      set host {.}.{host}
+    else
+      set host {.}
+    end
+  end
+end
+fetch https://dns.google/resolve?name=_lexicon.{host|encode}&type=TXT
+  failed * go on
+  as dns
+let did
+each dns.Answer
+  when data has did=
+    set did {data|replace:"=|after:did=}
+  end
+end
+when !did
+  nothing No authority publishes {nsid}
+else
+  fetch https://plc.directory/{did}
+    failed * go on
+    as doc
+  let pds
+  each doc.service
+    when type = AtprotoPersonalDataServer
+      set pds {serviceEndpoint}
+    end
+  end
+  when !pds has bsky.network && !pds has bsky.social
+    row Open in PDSls
+    beside its server is not one that can be asked from here
+    icon globe
+    open https://pdsls.dev/at://{did|raw}/com.atproto.lexicon.schema/{nsid|raw}
+    label Open in PDSls
+  else
+    fetch {pds|raw}/xrpc/com.atproto.repo.getRecord?repo={did}&collection=com.atproto.lexicon.schema&rkey={nsid|encode}
+      failed 400 No lexicon {nsid}
+      as rec
+    page # {nsid|markdown}
+    when rec.value.description
+      page
+      page {rec.value.description|markdown}
+    end
+    each pairs rec.value.defs
+      let name {key}
+      let kind {is.type}
+      let top {is.description}
+      page
+      page ## {name|markdown} `{kind}`
+      when is.description
+        page
+        page {is.description|markdown}
+      end
+      when is.key
+        page
+        page **Record Key**: `{is.key}`
+      end
+      let need {is.required|list}{is.record.required|list}{is.parameters.required|list}{is.input.schema.required|list}
+      let hpr {is.properties|json}
+      when hpr
+        page
+        page ### Properties
+        each pairs is.properties
+          let t {is.ref, is.format, is.type}
+          let req
+          let d {is.description}
+          when d = {top}
+            set d
+          end
+          when need has {key}
+            set req required
+          end
+          page
+          page **{key|markdown}** `{t}` {req} {d|markdown}
+        end
+      end
+      let hre {is.record.properties|json}
+      when hre
+        page
+        page ### Record
+        each pairs is.record.properties
+          let t {is.ref, is.format, is.type}
+          let req
+          let d {is.description}
+          when d = {top}
+            set d
+          end
+          when need has {key}
+            set req required
+          end
+          page
+          page **{key|markdown}** `{t}` {req} {d|markdown}
+        end
+      end
+      let hpa {is.parameters.properties|json}
+      when hpa
+        page
+        page ### Parameters
+        each pairs is.parameters.properties
+          let t {is.ref, is.format, is.type}
+          let req
+          let d {is.description}
+          when d = {top}
+            set d
+          end
+          when need has {key}
+            set req required
+          end
+          page
+          page **{key|markdown}** `{t}` {req} {d|markdown}
+        end
+      end
+      let hin {is.input.schema.properties|json}
+      when hin
+        page
+        page ### Input
+        each pairs is.input.schema.properties
+          let t {is.ref, is.format, is.type}
+          let req
+          let d {is.description}
+          when d = {top}
+            set d
+          end
+          when need has {key}
+            set req required
+          end
+          page
+          page **{key|markdown}** `{t}` {req} {d|markdown}
+        end
+      end
+      let hou {is.output.schema.properties|json}
+      when hou
+        page
+        page ### Output
+        each pairs is.output.schema.properties
+          let t {is.ref, is.format, is.type}
+          let req
+          let d {is.description}
+          when d = {top}
+            set d
+          end
+          when need has {key}
+            set req required
+          end
+          page
+          page **{key|markdown}** `{t}` {req} {d|markdown}
+        end
+      end
+      when is.errors.0
+        page
+        page ### Errors
+        each is.errors
+          page
+          page **{name|markdown}** {description|markdown}
+        end
+      end
+    end
+    copy {rec.value|json}
+    label Copy JSON
+    open https://pdsls.dev/at://{did|raw}/com.atproto.lexicon.schema/{nsid|raw}
+    label Open in PDSls
+    copy {nsid}
+    label Copy NSID
+    copy {did}
+    label Copy DID
+  end
+end

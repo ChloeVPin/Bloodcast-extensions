@@ -1,0 +1,59 @@
+[search]
+fetch {set.server|site}/api/json?tree=jobs%5Bname,url,color,lastBuild%5Bnumber,timestamp%5D%5D
+header Authorization: Basic {base64:{set.user}:{secret:token}}
+each jobs
+  row {name}
+  beside {color|map:blue=passing,red=failing,yellow=unstable,blue_anime=building,red_anime=building,yellow_anime=building,disabled=disabled,notbuilt=not built yet,*=}
+  note {lastBuild.number|then:#}{lastBuild.number} · {lastBuild.timestamp|over:1000|ago}
+  icon {color|map:blue=dot #30a46c,red=dot #e5484d,yellow=dot #f5a524,blue_anime=dot #3b82f6,red_anime=dot #3b82f6,yellow_anime=dot #3b82f6,*=dot #8b8d98}
+  # A folder has no colour: Return opens what is in it
+  when !color
+    go job {name}
+    label Show Jobs
+  end
+  open {url}
+  label Open in Jenkins
+  when color
+    go job {name}
+    label Show Builds
+    do build {name}
+    label Start Build
+  end
+  open {url}lastBuild/console
+  label Open Console
+  copy {url}
+  label Copy Link
+end
+nothing No jobs
+
+[search job]
+fetch {set.server|site}/job/{value|replace: =%20|raw}/api/json?tree=jobs%5Bname,url,color%5D,builds%5Bnumber,url,result,timestamp%5D%7B0,30%7D
+header Authorization: Basic {base64:{set.user}:{secret:token}}
+each jobs
+  section Jobs
+  row {name}
+  icon {color|map:blue=dot #30a46c,red=dot #e5484d,yellow=dot #f5a524,*=dot #8b8d98}
+  go job {value}/job/{name}
+  label Show
+  open {url}
+  label Open in Jenkins
+end
+each builds
+  section Builds
+  row #{number}
+  beside {result|map:SUCCESS=passed,FAILURE=failed,UNSTABLE=unstable,ABORTED=stopped,*=running}
+  note {timestamp|over:1000|ago}
+  icon {result|map:SUCCESS=dot #30a46c,FAILURE=dot #e5484d,UNSTABLE=dot #f5a524,*=dot #3b82f6}
+  open {url}
+  label Open Build
+  open {url}console
+  label Open Console
+end
+nothing Nothing has been built yet
+
+[do search build]
+fetch {set.server|site}/job/{value|replace: =%20|raw}/build
+method POST
+header Authorization: Basic {base64:{set.user}:{secret:token}}
+failed 400 This job needs parameters: start it in the browser
+say Build queued

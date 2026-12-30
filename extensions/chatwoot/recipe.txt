@@ -1,0 +1,279 @@
+[search]
+when !typed
+  row Conversations
+  icon message-circle
+  go conversations open
+  row My Inbox
+  beside Notifications
+  icon mail
+  go notifications now
+  row Contacts
+  icon users
+  go contacts all
+  row Inboxes
+  icon mail
+  go inboxes now
+  row Canned Responses
+  icon paste
+  go canned now
+  row Teams
+  icon users
+  go teams now
+  row Help Center Portals
+  icon book
+  go portals now
+  row Integrations
+  icon link
+  go integrations now
+  row Settings in Chatwoot
+  icon globe
+  open {set.url|site}/app/accounts/{set.account}/settings/general
+else
+  row Search Contacts for {typed}
+  icon search
+  go contacts {typed}
+  row Add Contact {typed}
+  icon plus
+  do add-contact {typed}
+  label Add
+end
+
+[search conversations]
+let status {value}
+when filter
+  let status {filter}
+end
+fetch {set.url|site}/api/v1/accounts/{set.account}/conversations?status={status}&assignee_type=all
+header api_access_token: {secret:token}
+each data.payload
+  match {meta.sender.name} {last_non_activity_message.content}
+  row {meta.sender.name}
+  beside {last_non_activity_message.content|line}
+  note {timestamp|ago}
+  icon {unread_count|map:0=message-circle,*=dot #3e63dd}
+  go messages {id}
+  label Messages
+  open {set.url|site}/app/accounts/{set.account}/conversations/{id}
+  label Open in Chatwoot
+end
+nothing No conversation here
+
+[search messages]
+when typed
+  row {typed}
+  beside send this reply
+  icon mail
+  do reply {value} {typed}
+  label Send
+end
+fetch {set.url|site}/api/v1/accounts/{set.account}/conversations/{value}/messages
+header api_access_token: {secret:token}
+each payload
+  sort created_at down
+  row {content|line}
+  beside {sender.name} · {created_at|ago}
+  icon {message_type|map:0=user,*=message-circle}
+  page {content}
+  copy {content}
+  label Copy Message
+  open {set.url|site}/app/accounts/{set.account}/conversations/{value}
+  label Open in Chatwoot
+end
+nothing No message yet
+
+[search contacts]
+when value = all
+  fetch {set.url|site}/api/v1/accounts/{set.account}/contacts?sort=name
+header api_access_token: {secret:token}
+else
+  fetch {set.url|site}/api/v1/accounts/{set.account}/contacts/search?q={value}
+header api_access_token: {secret:token}
+end
+each payload
+  row {name}
+  beside {email, phone_number}
+  icon user
+  copy {email}
+  label Copy Email
+  open {set.url|site}/app/accounts/{set.account}/contacts/{id}
+  label Open in Chatwoot
+  do delete-contact {id}
+  label Delete Contact
+end
+nothing No contact is called that
+
+[search notifications]
+fetch {set.url|site}/api/v1/accounts/{set.account}/notifications
+header api_access_token: {secret:token}
+row Mark All as Read
+icon check
+do read-all
+label Mark as Read
+each data.payload
+  row {push_message_title}
+  note {created_at|ago}
+  icon {read_at|then:check|or:dot #3e63dd}
+  open {set.url|site}/app/accounts/{set.account}/conversations/{primary_actor.id}
+  label Open in Chatwoot
+  go messages {primary_actor.id}
+  label Messages
+end
+
+[search inboxes]
+fetch {set.url|site}/api/v1/accounts/{set.account}/inboxes
+header api_access_token: {secret:token}
+each payload
+  row {name}
+  beside {channel_type|after:::}
+  icon mail
+  open {set.url|site}/app/accounts/{set.account}/inbox/{id}
+  label Open in Chatwoot
+end
+nothing No inbox yet
+
+[search canned]
+when typed has =
+  row Add /{typed|before:=|trim}
+  beside {typed|after:=|trim}
+  icon plus
+  do add-canned {typed}
+  label Add
+end
+fetch {set.url|site}/api/v1/accounts/{set.account}/canned_responses
+header api_access_token: {secret:token}
+each .
+  match {short_code} {content}
+  row /{short_code}
+  beside {content|line}
+  icon paste
+  paste {content}
+  label Paste
+  copy {content}
+  label Copy
+  do delete-canned {id}
+  label Delete Canned Response
+end
+nothing Type code = text to add one
+
+[search teams]
+when typed
+  row Create team {typed}
+  icon plus
+  do add-team {typed}
+  label Create Team
+end
+fetch {set.url|site}/api/v1/accounts/{set.account}/teams
+header api_access_token: {secret:token}
+each .
+  row {name}
+  beside {description}
+  icon users
+  open {set.url|site}/app/accounts/{set.account}/team/{id}
+  label Open in Chatwoot
+  do delete-team {id}
+  label Delete Team
+end
+nothing Type a name to create a team
+
+[search portals]
+when typed
+  row Create portal {typed}
+  icon plus
+  do add-portal {typed}
+  label Create Portal
+end
+fetch {set.url|site}/api/v1/accounts/{set.account}/portals
+header api_access_token: {secret:token}
+each payload
+  row {name}
+  beside {slug}
+  icon book
+  open {set.url|site}/app/accounts/{set.account}/portals
+  label Open in Chatwoot
+end
+nothing Type a name to create a portal
+
+[search integrations]
+fetch {set.url|site}/api/v1/accounts/{set.account}/integrations/apps
+header api_access_token: {secret:token}
+each payload
+  row {name}
+  beside {description|line}
+  note {enabled|map:true=Connected,*=}
+  icon link
+  open {set.url|site}/app/accounts/{set.account}/settings/integrations
+  label Open in Chatwoot
+end
+
+[do search reply]
+fetch {set.url|site}/api/v1/accounts/{set.account}/conversations/{value|word:1}/messages
+method POST
+header api_access_token: {secret:token}
+header Content-Type: application/json
+body { "content":"{value|after: }", "message_type":"outgoing" }
+failed * Chatwoot did not take this
+say Sent
+
+[do search add-contact]
+fetch {set.url|site}/api/v1/accounts/{set.account}/contacts
+method POST
+header api_access_token: {secret:token}
+header Content-Type: application/json
+body { "name":"{value}" }
+failed * Chatwoot did not take this
+say Contact added
+
+[do search delete-contact]
+fetch {set.url|site}/api/v1/accounts/{set.account}/contacts/{value}
+method DELETE
+header api_access_token: {secret:token}
+failed * Chatwoot did not take this
+say Contact deleted
+
+[do search read-all]
+fetch {set.url|site}/api/v1/accounts/{set.account}/notifications/read_all
+method POST
+header api_access_token: {secret:token}
+failed * Chatwoot did not take this
+say All marked as read
+
+[do search add-canned]
+fetch {set.url|site}/api/v1/accounts/{set.account}/canned_responses
+method POST
+header api_access_token: {secret:token}
+header Content-Type: application/json
+body { "short_code":"{value|before:=|trim}", "content":"{value|after:=|trim}" }
+failed * Chatwoot did not take this
+say Added
+
+[do search delete-canned]
+fetch {set.url|site}/api/v1/accounts/{set.account}/canned_responses/{value}
+method DELETE
+header api_access_token: {secret:token}
+failed * Chatwoot did not take this
+say Deleted
+
+[do search add-team]
+fetch {set.url|site}/api/v1/accounts/{set.account}/teams
+method POST
+header api_access_token: {secret:token}
+header Content-Type: application/json
+body { "name":"{value}" }
+failed * Chatwoot did not take this
+say Team created
+
+[do search delete-team]
+fetch {set.url|site}/api/v1/accounts/{set.account}/teams/{value}
+method DELETE
+header api_access_token: {secret:token}
+failed * Chatwoot did not take this
+say Team deleted
+
+[do search add-portal]
+fetch {set.url|site}/api/v1/accounts/{set.account}/portals
+method POST
+header api_access_token: {secret:token}
+header Content-Type: application/json
+body { "name":"{value}", "slug":"{value|slug}" }
+failed * Chatwoot did not take this
+say Portal created

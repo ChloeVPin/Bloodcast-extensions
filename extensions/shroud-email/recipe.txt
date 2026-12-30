@@ -1,0 +1,144 @@
+[aliases]
+let wish {typed|trim|lower|replace: =.}
+fetch {set.server|or:https://app.shroud.email|site}/api/v1/domains?page_size=100&page=1
+header Authorization: Bearer {secret:key}
+failed * go on
+as my
+fetch {set.server|or:https://app.shroud.email|site}/api/v1/aliases?page_size=1000&page=1
+header Authorization: Bearer {secret:key}
+failed 401 Shroud.email did not take this API token
+each email_aliases
+  match {address} {title} {notes}
+  let hide
+  when filter = on && enabled != true
+    set hide yes
+  end
+  when filter = off && enabled != false
+    set hide yes
+  end
+  when !hide
+    use row
+  end
+end
+when wish && !wish has _ && !wish has @
+  each my.domains
+    row Create {wish}@{domain}
+    icon plus
+    do make {wish}~~{domain}
+    label Create Alias
+  end
+end
+when !typed
+  row Create a Random Alias
+  note On the shared domain
+  icon plus
+  do make ~~
+  label Create Alias
+end
+nothing No alias was found
+
+[part row]
+row {address}
+beside {title}
+note {forwarded} forwarded · {blocked} blocked
+when enabled = true
+  icon dot #30a14e
+else
+  icon dot #d73a49
+end
+copy {address}
+label Copy Address
+go show {address}
+label Show Details
+open {set.server|or:https://app.shroud.email|site}/alias/{address}
+label Open on the Website
+ask delete {address}
+label Delete Alias
+
+[aliases show]
+fetch {set.server|or:https://app.shroud.email|site}/api/v1/aliases?page_size=1000&page=1
+header Authorization: Bearer {secret:key}
+failed 401 Shroud.email did not take this API token
+each email_aliases
+  when address = {value}
+    page # {address}
+    page - **Enabled:** {enabled|map:true=Yes,*=No}
+    page - **Title:** {title|or:none}
+    page - **Notes:** {notes|or:none}
+    page - **Forwarded:** {forwarded}
+    page - **Blocked:** {blocked}
+    page - **Blocked senders:** {blocked_addresses|list|or:none}
+    copy {address}
+    label Copy Address
+    open {set.server|or:https://app.shroud.email|site}/alias/{address}
+    label Open on the Website
+  end
+end
+
+[do aliases make]
+let part {value|before:~~}
+let domain {value|after:~~}
+let what {}
+when part
+  set what {"local_part":"{part}","domain":"{domain}"}
+end
+fetch {set.server|or:https://app.shroud.email|site}/api/v1/aliases
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {what|raw}
+failed 401 Shroud.email did not take this API token
+failed * {error|or:{refusal}}
+copy {address}
+say Copied {address}
+
+[do aliases delete]
+fetch {set.server|or:https://app.shroud.email|site}/api/v1/aliases/{value}
+method DELETE
+header Authorization: Bearer {secret:key}
+failed 401 Shroud.email did not take this API token
+failed * {error|or:{refusal}}
+say Alias deleted
+
+[domains]
+fetch {set.server|or:https://app.shroud.email|site}/api/v1/domains?page_size=100&page=1
+header Authorization: Bearer {secret:key}
+failed 401 Shroud.email did not take this API token
+each domains
+  match {domain}
+  row {domain}
+  icon globe
+  copy {domain}
+  label Copy Domain
+  open {set.server|or:https://app.shroud.email|site}/domains
+  label Open Domains on the Website
+end
+nothing No domain with valid DNS records was found
+
+[token]
+row Create an API Token
+note With your email and password, once
+icon key
+do sign
+label Sign In
+question email Email
+question password Password
+kind secret
+question code Two-Factor Code
+about Only if you set up two-factor sign-in
+open {set.server|or:https://app.shroud.email|site}
+label Open Shroud.email
+
+[do token sign]
+let code
+when answer.code
+  # A number, as the service takes it: a code that begins with 0 would otherwise make no JSON.
+  set code ,"totp":{=0 + {answer.code}}
+end
+fetch {set.server|or:https://app.shroud.email|site}/api/v1/token
+method POST
+header Content-Type: application/json
+body {"email":"{answer.email}","password":"{answer.password}"{code|raw}}
+failed * {error|or:{refusal}}
+copy-secret {token}
+say Token copied, paste it in the settings

@@ -1,0 +1,501 @@
+[create]
+let base {set.url|or:api.mise.work|site}
+fetch {base}/api/projects
+  header Authorization: Bearer {secret:token}
+  as p
+fetch {base}/api/users
+  header Authorization: Bearer {secret:token}
+  as users
+fetch {base}/api/whoami
+  header Authorization: Bearer {secret:token}
+  as me
+row Create Task
+beside Title, project, assignee, due date and description
+icon plus
+do make
+label Create Task
+question title Title
+question project Project
+kind choice
+let last {p.lastSelectedProjectId}
+each p.projects
+  when _id = {last}
+    choice {_id} {name}
+  end
+end
+each p.projects
+  when _id != {last}
+    choice {_id} {name}
+  end
+end
+question assignee Assignee
+kind choice
+each users
+  when _id = {me.userId}
+    choice {_id} {name|or:{email}}
+  end
+end
+each users
+  sort name
+  when _id != {me.userId}
+    choice {_id} {name|or:{email}}
+  end
+end
+question due Due
+about A date as 2027-01-31, or empty
+question description Description
+about Optional
+kind long
+
+[do create make]
+let base {set.url|or:api.mise.work|site}
+let title {answer.title|trim}
+when !title
+  say The task needs a title
+else
+  let extra
+  when answer.due
+    let at {answer.due|trim} 12:00
+    let secs {at|unix}
+    set extra ,"dueDate":{=secs * 1000}
+  end
+  let who
+  when answer.assignee
+    let who ,"assigneeId":"{answer.assignee}"
+  end
+  let text
+  when answer.description
+    let text ,"description":{answer.description|json}
+  end
+  fetch {base}/api/tasks.create
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Content-Type: application/json
+    body {"title":{answer.title|json|raw},"projectId":"{answer.project}"{who|raw}{extra|raw}{text|raw}}
+    failed * Mise did not take it
+  say Task created
+end
+
+[overview]
+let base {set.url|or:api.mise.work|site}
+fetch {base}/api/overview
+  header Authorization: Bearer {secret:token}
+  as got
+each got
+  section {user.name|or:{user.email}}
+  each tasks
+    let app https://mise.work
+    when base has convex.site
+      let app http://localhost:5173
+    end
+    row {title}
+    beside {dueDate|over:1000|date|then:Due {dueDate|over:1000|date}}
+    note {projectName,project.name} · {subtasksTotal|then:{subtasksCompleted}/{subtasksTotal} subtasks}
+    icon {status|map:progress=dot #0090ff,review=dot #8e4ec6,done=dot #30a46c,*=dot #8b8d98}
+    go task {_id}
+    label Open Task
+    open {app}/task/{_id}
+    label Open in Browser
+  end
+end
+nothing No tasks
+
+[mine]
+let base {set.url|or:api.mise.work|site}
+fetch {base}/api/tasks.my
+  header Authorization: Bearer {secret:token}
+  as got
+let held {got.tasks|count}
+when =held > 0
+  each got.tasks
+    sort sortOrder down
+    let app https://mise.work
+    when base has convex.site
+      let app http://localhost:5173
+    end
+    row {title}
+    beside {dueDate|over:1000|date|then:Due {dueDate|over:1000|date}}
+    note {projectName,project.name} · {subtasksTotal|then:{subtasksCompleted}/{subtasksTotal} subtasks}
+    icon {status|map:progress=dot #0090ff,review=dot #8e4ec6,done=dot #30a46c,*=dot #8b8d98}
+    go task {_id}
+    label Open Task
+    open {app}/task/{_id}
+    label Open in Browser
+  end
+else
+  each got
+    sort sortOrder down
+    let app https://mise.work
+    when base has convex.site
+      let app http://localhost:5173
+    end
+    row {title}
+    beside {dueDate|over:1000|date|then:Due {dueDate|over:1000|date}}
+    note {projectName,project.name} · {subtasksTotal|then:{subtasksCompleted}/{subtasksTotal} subtasks}
+    icon {status|map:progress=dot #0090ff,review=dot #8e4ec6,done=dot #30a46c,*=dot #8b8d98}
+    go task {_id}
+    label Open Task
+    open {app}/task/{_id}
+    label Open in Browser
+  end
+end
+nothing No tasks of yours
+
+[overview task]
+let id {value}
+let base {set.url|or:api.mise.work|site}
+fetch {base}/api/task.get?taskId={id}
+  header Authorization: Bearer {secret:token}
+  as t
+fetch {base}/api/projects
+  header Authorization: Bearer {secret:token}
+  as p
+fetch {base}/api/users
+  header Authorization: Bearer {secret:token}
+  as users
+let app https://mise.work
+when base has convex.site
+  let app http://localhost:5173
+end
+section {t.title}
+row Status
+beside {t.status|map:todo=Todo,progress=Progress,review=Review,done=Done}
+icon {t.status|map:progress=dot #0090ff,review=dot #8e4ec6,done=dot #30a46c,*=dot #8b8d98}
+do change {id} status
+label Change
+question v Status
+kind choice
+choice todo Todo
+choice progress Progress
+choice review Review
+choice done Done
+row Title
+beside {t.title}
+icon note
+do change {id} title
+label Change
+question v Title
+row Project
+beside {t.projectName}
+icon folder
+do change {id} projectId
+label Change
+question v Project
+kind choice
+each p.projects
+  choice {_id} {name}
+end
+row Assignee
+beside {t.assigneeName|or:Nobody}
+icon user
+do change {id} assigneeId
+label Change
+question v Assignee
+kind choice
+each users
+  choice {_id} {name|or:{email}}
+end
+row Due
+beside {t.dueDate|over:1000|date|or:No date}
+icon calendar
+do due {id}
+label Change
+question v Due
+about A date as 2027-01-31
+row Description
+beside {t.descriptionMarkdown|line|or:Empty}
+icon list
+do change {id} description
+label Change
+question v Description
+kind long
+copy {t.descriptionMarkdown}
+label Copy
+section Subtasks
+each t.subtasks
+  row {text|or:Untitled}
+  beside {completed|map:true=Done,*=}
+  when completed = true
+    icon dot #30a46c
+    do sub {id} {.id} toggle
+    label Mark Incomplete
+  else
+    icon dot #8b8d98
+    do sub {id} {.id} toggle
+    label Mark Complete
+  end
+  do sub {id} {.id} edit
+  label Edit Text
+  question text Text
+  ask sub {id} {.id} remove
+  label Remove Subtask
+end
+row Add Subtask
+icon plus
+do subadd {id}
+label Add
+question text Text
+row Delete Task
+beside This cannot be undone
+icon trash
+ask drop {id}
+label Delete Task
+row Open in Browser
+icon globe
+open {app}/task/{id}
+label Open
+
+[do overview change]
+let id {value.1}
+let base {set.url|or:api.mise.work|site}
+fetch {base}/api/tasks.update
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"taskId":"{id}","{value.2}":{answer.v|json|raw}}
+  failed * Mise did not take it
+say Task updated
+
+[do overview due]
+let base {set.url|or:api.mise.work|site}
+let at {answer.v|trim} 12:00
+let secs {at|unix}
+fetch {base}/api/tasks.update
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"taskId":"{value}","dueDate":{=secs * 1000}}
+  failed * Mise did not take it
+say Task updated
+
+[do overview drop]
+let base {set.url|or:api.mise.work|site}
+fetch {base}/api/tasks.delete
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"taskId":"{value}"}
+  failed * Mise did not take it
+say Task deleted
+
+[do overview sub]
+let tid {value.1}
+let sid {value.2}
+let verb {value.3}
+let base {set.url|or:api.mise.work|site}
+fetch {base}/api/task.get?taskId={tid}
+  header Authorization: Bearer {secret:token}
+  as t
+use subtasks
+say Saved
+
+[do overview subadd]
+let tid {value}
+let sid
+let verb add
+let base {set.url|or:api.mise.work|site}
+fetch {base}/api/task.get?taskId={tid}
+  header Authorization: Bearer {secret:token}
+  as t
+use subtasks
+say Subtask added
+
+[mine task]
+let id {value}
+let base {set.url|or:api.mise.work|site}
+fetch {base}/api/task.get?taskId={id}
+  header Authorization: Bearer {secret:token}
+  as t
+fetch {base}/api/projects
+  header Authorization: Bearer {secret:token}
+  as p
+fetch {base}/api/users
+  header Authorization: Bearer {secret:token}
+  as users
+let app https://mise.work
+when base has convex.site
+  let app http://localhost:5173
+end
+section {t.title}
+row Status
+beside {t.status|map:todo=Todo,progress=Progress,review=Review,done=Done}
+icon {t.status|map:progress=dot #0090ff,review=dot #8e4ec6,done=dot #30a46c,*=dot #8b8d98}
+do change {id} status
+label Change
+question v Status
+kind choice
+choice todo Todo
+choice progress Progress
+choice review Review
+choice done Done
+row Title
+beside {t.title}
+icon note
+do change {id} title
+label Change
+question v Title
+row Project
+beside {t.projectName}
+icon folder
+do change {id} projectId
+label Change
+question v Project
+kind choice
+each p.projects
+  choice {_id} {name}
+end
+row Assignee
+beside {t.assigneeName|or:Nobody}
+icon user
+do change {id} assigneeId
+label Change
+question v Assignee
+kind choice
+each users
+  choice {_id} {name|or:{email}}
+end
+row Due
+beside {t.dueDate|over:1000|date|or:No date}
+icon calendar
+do due {id}
+label Change
+question v Due
+about A date as 2027-01-31
+row Description
+beside {t.descriptionMarkdown|line|or:Empty}
+icon list
+do change {id} description
+label Change
+question v Description
+kind long
+copy {t.descriptionMarkdown}
+label Copy
+section Subtasks
+each t.subtasks
+  row {text|or:Untitled}
+  beside {completed|map:true=Done,*=}
+  when completed = true
+    icon dot #30a46c
+    do sub {id} {.id} toggle
+    label Mark Incomplete
+  else
+    icon dot #8b8d98
+    do sub {id} {.id} toggle
+    label Mark Complete
+  end
+  do sub {id} {.id} edit
+  label Edit Text
+  question text Text
+  ask sub {id} {.id} remove
+  label Remove Subtask
+end
+row Add Subtask
+icon plus
+do subadd {id}
+label Add
+question text Text
+row Delete Task
+beside This cannot be undone
+icon trash
+ask drop {id}
+label Delete Task
+row Open in Browser
+icon globe
+open {app}/task/{id}
+label Open
+
+[do mine change]
+let id {value.1}
+let base {set.url|or:api.mise.work|site}
+fetch {base}/api/tasks.update
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"taskId":"{id}","{value.2}":{answer.v|json|raw}}
+  failed * Mise did not take it
+say Task updated
+
+[do mine due]
+let base {set.url|or:api.mise.work|site}
+let at {answer.v|trim} 12:00
+let secs {at|unix}
+fetch {base}/api/tasks.update
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"taskId":"{value}","dueDate":{=secs * 1000}}
+  failed * Mise did not take it
+say Task updated
+
+[do mine drop]
+let base {set.url|or:api.mise.work|site}
+fetch {base}/api/tasks.delete
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"taskId":"{value}"}
+  failed * Mise did not take it
+say Task deleted
+
+[do mine sub]
+let tid {value.1}
+let sid {value.2}
+let verb {value.3}
+let base {set.url|or:api.mise.work|site}
+fetch {base}/api/task.get?taskId={tid}
+  header Authorization: Bearer {secret:token}
+  as t
+use subtasks
+say Saved
+
+[do mine subadd]
+let tid {value}
+let sid
+let verb add
+let base {set.url|or:api.mise.work|site}
+fetch {base}/api/task.get?taskId={tid}
+  header Authorization: Bearer {secret:token}
+  as t
+use subtasks
+say Subtask added
+
+[part subtasks]
+let all
+each t.subtasks
+  let done {completed}
+  let words {text}
+  let skip
+  when .id = {sid}
+    when verb = toggle
+      when completed = true
+        let done false
+      else
+        let done true
+      end
+    end
+    when verb = edit
+      let words {answer.text}
+    end
+    when verb = remove
+      let skip yes
+    end
+  end
+  when !skip
+    when all
+      set all {all},
+    end
+    set all {all}{"id":"{.id}","text":"{words|replace:\=\\|replace:"=\"}","completed":{done|or:false}}
+  end
+end
+when verb = add
+  when all
+    set all {all},
+  end
+  set all {all}{"id":"{new.uuid}","text":"{answer.text|replace:\=\\|replace:"=\"}","completed":false}
+end
+fetch {base}/api/tasks.update
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"taskId":"{tid}","subtasks":[{all|raw}]}
+  failed * Mise did not take it

@@ -1,0 +1,400 @@
+[customers]
+fetch https://www.smarfle.com/api/v1/customers?limit=100&q={typed}&cursor={more}
+header Authorization: Bearer {secret:key}
+failed 401 Smarfle did not take this API key
+failed 429 Too many requests in a minute, try again shortly
+each data
+  use customer
+end
+when has_more = true && next_cursor
+  more {next_cursor}
+end
+nothing No customer was found
+
+[part customer]
+let who {first_name} {last_name}
+set who {who|trim|or:{company_name|or:Unnamed customer}}
+let street {address.street} {address.unit}
+let at {street|trim}, {address.city}, {address.state} {address.zip}
+set at {at|replace:, , =, |trim}
+when at = , ,
+  set at
+end
+row {who}
+beside {phone|or:{email}}
+note {status|replace:_= |capital}
+icon user
+when status = active
+  icon dot #30a14e
+end
+when status = lead
+  icon dot #8957e5
+end
+when status = blocked
+  icon dot #d73a49
+end
+go show {id}
+label Show Details
+open https://www.smarfle.com/clients/{id}
+label Open in Smarfle
+go jobs {id}
+label Show Jobs
+go invoices {id}
+label Show Invoices
+go services {id}
+label Request a Job
+when phone
+  open tel:{phone|replace: =}
+  label Call
+  copy {phone}
+  label Copy Phone
+end
+when email
+  open mailto:{email}
+  label Send Email
+  copy {email}
+  label Copy Email
+end
+when at
+  copy {at}
+  label Copy Address
+  open https://www.google.com/maps/search/?api=1&query={at}
+  label Open Address in Maps
+end
+
+[customers show]
+fetch https://www.smarfle.com/api/v1/customers/{value}
+header Authorization: Bearer {secret:key}
+failed 401 Smarfle did not take this API key
+failed 429 Too many requests in a minute, try again shortly
+let who {first_name} {last_name}
+set who {who|trim|or:{company_name}}
+let street {address.street} {address.unit}
+let at {street|trim}, {address.city}, {address.state} {address.zip}
+page # {who}
+page - **Company:** {company_name}
+page - **Status:** {status|capital}
+page - **Phone:** {phone}
+page - **Email:** {email}
+page - **Address:** {at}
+page - **Tags:** {tags|list}
+page - **Customer since:** {created_at|date}
+page
+page {notes}
+open https://www.smarfle.com/clients/{id}
+label Open in Smarfle
+copy {phone|or:{email}}
+label Copy Contact
+
+[customers jobs]
+fetch https://www.smarfle.com/api/v1/jobs?limit=100&customer_id={value}
+header Authorization: Bearer {secret:key}
+failed 401 Smarfle did not take this API key
+failed 429 Too many requests in a minute, try again shortly
+each data
+  use job
+end
+nothing No jobs yet
+
+[customers invoices]
+fetch https://www.smarfle.com/api/v1/invoices?limit=100&customer_id={value}
+header Authorization: Bearer {secret:key}
+failed 401 Smarfle did not take this API key
+failed 429 Too many requests in a minute, try again shortly
+each data
+  use invoice
+end
+nothing No invoices yet
+
+[customers services]
+use services
+
+[part job]
+let t {scheduled_time|cut:0,5}
+let street {address.street} {address.unit}
+let at {street|trim} {address.city}
+row {title|or:Job}
+beside {who}
+note {agreed_price|then:$}{agreed_price} · {scheduled_date|date} · {t} · {status|replace:_= |capital}
+icon clock
+when status = completed || status = invoiced
+  icon check #30a14e
+end
+open https://www.smarfle.com/jobs/{id}
+label Open in Smarfle
+when at|trim
+  open https://www.google.com/maps/search/?api=1&query={at|trim}
+  label Open Address in Maps
+  copy {at|trim}
+  label Copy Address
+end
+when phone
+  open tel:{phone|replace: =}
+  label Call Customer
+end
+when cid
+  open https://www.smarfle.com/clients/{cid}
+  label Open Customer in Smarfle
+end
+
+[part invoice]
+let sign {currency|lower|map:usd=$,eur=€,gbp=£,*= }
+row Invoice {number}
+beside {who}
+note {sign|trim}{total|fixed:2} · {due_date|date|then:Due} {due_date|date} · {status|capital}
+icon note
+when status = overdue
+  icon warning-triangle
+end
+open https://www.smarfle.com/invoices/{id}
+label Open in Smarfle
+when email
+  open mailto:{email}
+  label Email Customer
+end
+when phone
+  open tel:{phone|replace: =}
+  label Call Customer
+end
+copy {number}
+label Copy Invoice Number
+
+[jobs]
+let from {now|iso|cut:0,10}
+let to {={now} + 1209600|iso|cut:0,10}
+fetch https://www.smarfle.com/api/v1/customers?limit=100
+header Authorization: Bearer {secret:key}
+failed 401 Smarfle did not take this API key
+failed 429 Too many requests in a minute, try again shortly
+failed * go on
+as people
+fetch https://www.smarfle.com/api/v1/jobs?limit=100&scheduled_from={from}&scheduled_to={to}
+header Authorization: Bearer {secret:key}
+failed 401 Smarfle did not take this API key
+failed 429 Too many requests in a minute, try again shortly
+let last
+each data
+  sort scheduled_time
+  sort scheduled_date
+  match {title} {address.street} {address.city} {status}
+  when status != canceled
+    let cid {customer_id}
+    let who
+    let phone
+    each people.data
+      when id = {cid}
+        set who {first_name} {last_name}
+        set who {who|trim|or:{company_name}}
+        set phone {phone}
+      end
+    end
+    when scheduled_date != {last}
+      set last {scheduled_date}
+      when scheduled_date = {from}
+        section Today, {scheduled_date|date}
+      else
+        section {scheduled_date|date}
+      end
+    end
+    use job
+  end
+end
+nothing No jobs in the next 14 days
+
+[invoices]
+fetch https://www.smarfle.com/api/v1/customers?limit=100
+header Authorization: Bearer {secret:key}
+failed 401 Smarfle did not take this API key
+failed 429 Too many requests in a minute, try again shortly
+failed * go on
+as people
+fetch https://www.smarfle.com/api/v1/invoices?limit=100&status=overdue
+header Authorization: Bearer {secret:key}
+failed 401 Smarfle did not take this API key
+failed 429 Too many requests in a minute, try again shortly
+when data.0.id
+  section Overdue, {data|count} for {data|sum:total|fixed:2}
+end
+each data
+  use withcustomer
+end
+fetch https://www.smarfle.com/api/v1/invoices?limit=100&status=sent
+header Authorization: Bearer {secret:key}
+failed 401 Smarfle did not take this API key
+failed 429 Too many requests in a minute, try again shortly
+when data.0.id
+  section Sent, {data|count} for {data|sum:total|fixed:2}
+end
+each data
+  use withcustomer
+end
+nothing Nothing unpaid, every sent invoice is paid
+
+[part withcustomer]
+let cid {customer_id}
+let who
+let phone
+let email
+each people.data
+  when id = {cid}
+    set who {first_name} {last_name}
+    set who {who|trim|or:{company_name}}
+    set phone {phone}
+    set email {email}
+  end
+end
+use invoice
+
+[request]
+fetch https://www.smarfle.com/api/v1/customers?limit=50&q={typed}
+header Authorization: Bearer {secret:key}
+failed 401 Smarfle did not take this API key
+failed 429 Too many requests in a minute, try again shortly
+each data
+  let who {first_name} {last_name}
+  set who {who|trim|or:{company_name|or:Unnamed customer}}
+  row {who}
+  beside {phone|or:{email}}
+  icon user
+  go services {id}
+  label Choose
+end
+nothing No customer was found
+
+[request services]
+use services
+
+[part services]
+fetch https://www.smarfle.com/api/v1/services?active=true&limit=100
+header Authorization: Bearer {secret:key}
+failed 401 Smarfle did not take this API key
+failed 429 Too many requests in a minute, try again shortly
+let cust {value}
+row No Specific Service
+icon plus
+do make {cust}~~~~
+label Add Job Request
+use questions
+each data
+  match {name}
+  row {name}
+  note {price|then:$}{price}
+  icon box
+  do make {cust}~~{id}~~{name}
+  label Add Job Request
+  use questions
+end
+
+[part questions]
+question title Title
+about What needs doing, such as Termite inspection. Empty means the service
+question date Preferred Date
+about Such as 2027-01-15, optional
+question time Preferred Time
+about Such as 14:30, only with a date
+question notes Notes
+kind long
+about Gate code or anything the team should know. Each request costs $0.003
+
+[do request make]
+use make
+
+[do customers make]
+use make
+
+[part make]
+let cust {value|before:~~}
+let r {value|after:~~}
+let service {r|before:~~}
+let title {answer.title|or:{r|after:~~}}
+let extra
+when service
+  set extra {extra},"service_id":"{service}"
+end
+when answer.notes
+  set extra {extra},"description":{answer.notes|json}
+end
+when answer.date
+  let day {answer.date|unix|plus:43200|iso|cut:0,10}
+  set extra {extra},"preferred_date":"{day}"
+  when answer.time
+    set extra {extra},"preferred_time":{answer.time|json}
+  end
+end
+when !title
+  say Give the job a title
+else
+  when answer.time && !answer.date
+    say Choose a preferred date first
+  else
+    fetch https://www.smarfle.com/api/v1/jobs
+    method POST
+    header Authorization: Bearer {secret:key}
+    failed 401 Smarfle did not take this API key
+    failed 403 {error.message|or:This API key is read only}
+    header Content-Type: application/json
+    body {"customer_id":"{cust}","title":{title|json}{extra|raw}}
+    failed * {error.message|or:{refusal}}
+    say Job request added, the team confirms a time
+  end
+end
+
+[add]
+when typed
+  row Add {typed}
+  icon plus
+  do make {typed}
+  label Add Customer
+  question last Last Name
+  question company Company
+  question phone Phone
+  question email Email
+  question street Street
+  question city City
+  question state State
+  question zip ZIP
+  question notes Notes
+  kind long
+  about Each new customer costs $0.003. One with the same email is kept as it is
+else
+  nothing Type the first name of the new customer
+end
+
+[do add make]
+let extra
+when answer.last
+  set extra {extra},"last_name":{answer.last|json}
+end
+when answer.company
+  set extra {extra},"company_name":{answer.company|json}
+end
+when answer.phone
+  set extra {extra},"phone":{answer.phone|json}
+end
+when answer.email
+  set extra {extra},"email":{answer.email|json}
+end
+when answer.street
+  set extra {extra},"address_street":{answer.street|json}
+end
+when answer.city
+  set extra {extra},"address_city":{answer.city|json}
+end
+when answer.state
+  set extra {extra},"address_state":{answer.state|json}
+end
+when answer.zip
+  set extra {extra},"address_zip":{answer.zip|json}
+end
+when answer.notes
+  set extra {extra},"notes":{answer.notes|json}
+end
+fetch https://www.smarfle.com/api/v1/customers
+method POST
+header Authorization: Bearer {secret:key}
+failed 401 Smarfle did not take this API key
+failed 403 {error.message|or:This API key is read only}
+header Content-Type: application/json
+body {"first_name":{value|json}{extra|raw}}
+failed * {error.message|or:{refusal}}
+say Added {value}

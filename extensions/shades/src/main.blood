@@ -1,0 +1,139 @@
+/// Shades of a color and the colors that go with it, evenly spaced to the eye. The mixing happens in Oklab, where the same
+/// step looks the same everywhere, by Björn Ottosson (https://bottosson.github.io/posts/oklab/).
+namespace shades
+
+@derive(Copy)
+pub struct Rgb {
+    pub r: f64
+    pub g: f64
+    pub b: f64
+}
+
+/// Lightness, colorfulness, and the hue in degrees.
+@derive(Copy)
+pub struct Lch {
+    pub l: f64
+    pub c: f64
+    pub h: f64
+}
+
+priv const TURN: f64 = 57.29577951308232
+
+priv fn digit(b: u8) -> Option<u64> {
+    if b >= 48u8 && b <= 57u8 { .Some((b - 48u8).to_u64()) } else if b >= 97u8 && b <= 102u8 { .Some((b - 87u8).to_u64()) } else { .None }
+}
+
+/// Read `#c8152f`, `c8152f` or `#fff`.
+pub fn read_hex(typed: str) -> Option<Rgb> {
+    let t = std.text.ascii_lower_str(typed.trim())
+    let hex = std.text.strip_prefix(t, "#") ?? t
+    if hex.len() != 3u64 && hex.len() != 6u64 { return .None }
+    let parts: Vec<f64> = []
+    let wide = hex.len() / 3u64
+    for i in 0u64..3u64 {
+        let high = digit(hex.byte(i * wide))?
+        let low = digit(hex.byte(i * wide + wide - 1u64))?
+        parts.push((high * 16u64 + low).to_f64() / 255.0)
+    }
+    .Some(Rgb { r: parts[0], g: parts[1], b: parts[2] })
+}
+
+priv fn linear(x: f64) -> f64 { if x <= 0.04045 { x / 12.92 } else { std.f64.pow((x + 0.055) / 1.055, 2.4) } }
+priv fn curved(x: f64) -> f64 { if x <= 0.0031308 { x * 12.92 } else { 1.055 * std.f64.pow(x, 1.0 / 2.4) - 0.055 } }
+
+pub fn lch_of(c: Rgb) -> Lch {
+    let r = linear(c.r)
+    let g = linear(c.g)
+    let b = linear(c.b)
+    let l = std.f64.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+    let m = std.f64.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+    let s = std.f64.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+    let x = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s
+    let y = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s
+    Lch { l: 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s, c: std.f64.sqrt(x * x + y * y), h: std.f64.atan2(y, x) * TURN }
+}
+
+priv fn rgb_of(c: Lch) -> Rgb {
+    let x = c.c * std.f64.cos(c.h / TURN)
+    let y = c.c * std.f64.sin(c.h / TURN)
+    let l = c.l + 0.3963377774 * x + 0.2158037573 * y
+    let m = c.l - 0.1055613458 * x - 0.0638541728 * y
+    let s = c.l - 0.0894841775 * x - 1.2914855480 * y
+    let l3 = l * l * l
+    let m3 = m * m * m
+    let s3 = s * s * s
+    Rgb {
+        r: curved(4.0767416621 * l3 - 3.3077115913 * m3 + 0.2309699292 * s3)
+        g: curved(-1.2684380046 * l3 + 2.6097574011 * m3 - 0.3413193965 * s3)
+        b: curved(-0.0041960863 * l3 - 0.7034186147 * m3 + 1.7076147010 * s3)
+    }
+}
+
+priv fn fits(c: Rgb) -> bool { c.r >= -0.0005 && c.r <= 1.0005 && c.g >= -0.0005 && c.g <= 1.0005 && c.b >= -0.0005 && c.b <= 1.0005 }
+
+/// The nearest color of that lightness and hue that a screen can show: only its colorfulness gives way.
+pub fn shown(c: Lch) -> Rgb {
+    if fits(rgb_of(c)) { return rgb_of(c) }
+    let low = 0.0
+    let high = c.c
+    for _ in 0u64..24u64 {
+        let middle = (low + high) / 2.0
+        if fits(rgb_of(Lch { c: middle, ..c })) { low = middle } else { high = middle }
+    }
+    rgb_of(Lch { c: low, ..c })
+}
+
+priv fn byte_of(x: f64) -> u64 { if x <= 0.0 { 0u64 } else if x >= 1.0 { 255u64 } else { (x * 255.0 + 0.5).to_u64() } }
+
+pub fn hex_of(c: Rgb) -> str {
+    let signs = "0123456789abcdef"
+    let out = "#"
+    for x in [c.r, c.g, c.b] {
+        let b = byte_of(x)
+        out.push(signs[b / 16u64..b / 16u64 + 1u64])
+        out.push(signs[b % 16u64..b % 16u64 + 1u64])
+    }
+    out
+}
+
+/// How bright it is, for the contrast that WCAG asks for.
+priv fn light_of(c: Rgb) -> f64 { 0.2126 * linear(c.r) + 0.7152 * linear(c.g) + 0.0722 * linear(c.b) }
+
+/// The contrast of `c` with white and with black, in tenths.
+pub fn contrasts(c: Rgb) -> (u64, u64) {
+    let l = light_of(c)
+    ((1.05 / (l + 0.05) * 10.0).to_u64(), ((l + 0.05) / 0.05 * 10.0).to_u64())
+}
+
+priv fn add_color(mut r: kit.Rows, c: Rgb, note: str) {
+    let hex = hex_of(c)
+    kit.row(mut r, hex)
+    kit.icon(mut r, hex)
+    kit.note(mut r, note)
+    kit.paste(mut r, hex, "")
+    kit.copy(mut r, hex, "Copy Hex")
+    kit.copy(mut r, "rgb(${byte_of(c.r)}, ${byte_of(c.g)}, ${byte_of(c.b)})", "Copy RGB")
+}
+
+pub fn rows_for(typed: str) -> kit.Rows {
+    let r = kit.Rows {}
+    let .Some(c) = read_hex(typed) else {
+        kit.nothing(mut r, "Type a color, such as #c8152f")
+        return r
+    }
+    let base = lch_of(c)
+    let (white, black) = contrasts(c)
+    kit.section(mut r, "Color")
+    add_color(mut r, c, if white >= black { "Best with white text, contrast ${white / 10u64}.${white % 10u64}" } else { "Best with black text, contrast ${black / 10u64}.${black % 10u64}" })
+    kit.section(mut r, "Shades")
+    let steps: Vec<(u64, f64)> = [(50u64, 0.97), (100u64, 0.93), (200u64, 0.87), (300u64, 0.78), (400u64, 0.69), (500u64, 0.61), (600u64, 0.53), (700u64, 0.45), (800u64, 0.37), (900u64, 0.29), (950u64, 0.21)]
+    for (name, l) in steps { add_color(mut r, shown(Lch { l, ..base }), "$name") }
+    // A gray has no hue to turn.
+    if base.c < 0.01 { return r }
+    kit.section(mut r, "Goes With It")
+    let turns: Vec<(str, f64)> = [("Opposite", 180.0), ("Neighbor", 30.0), ("Neighbor", -30.0), ("Third", 120.0), ("Third", -120.0)]
+    for (name, turn) in turns { add_color(mut r, shown(Lch { h: base.h + turn, ..base }), name) }
+    r
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } { kit.answer(rows_for(kit.asked().typed)) }

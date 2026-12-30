@@ -1,0 +1,237 @@
+[part settings]
+let project {set.project|or:default}
+kept current
+each lines
+  set project {1}
+end
+let home {set.server|site}
+let environment {set.environment}
+let env {environment|then:&env={environment}}
+
+[part connect]
+row Connect LaunchDarkly
+settings token
+label Settings
+
+[flags]
+when !set.token || !set.server
+  use connect
+else
+  use settings
+  when filter = starred || filter = recent
+    when filter = starred
+      kept stars
+    else
+      kept recents
+    end
+    each lines
+      match {2} {3}
+      when 4 = {project}
+        let id {2}
+        let title {3}
+        use flag
+      end
+    end
+    when filter = recent && !typed
+      row Clear Recently Viewed
+      ask clear
+      label Clear History
+    end
+    nothing No saved flags match this project and search
+  else
+    let query state:{filter|or:live}
+    when filter = temporary || filter = permanent
+      let query state:live,type:{filter}
+    end
+    when filter = mine
+      fetch {home}/api/v2/members/me
+      header Authorization: {secret:token}
+      header LD-API-Version: 20240415
+      let query state:live,maintainerId:{_id}
+    end
+    when typed
+      let query {query},query:{typed|replace:,= }
+    end
+    fetch {home}/api/v2/flags/{project}?sort=-creationDate&limit=40&offset={more|or:0}&filter={query}{env|raw}
+    header Authorization: {secret:token}
+    header LD-API-Version: 20240415
+    each items
+      let id {key}
+      let title {name, key}
+      use flag
+    end
+    when _links.next.href
+      more {more|or:0|plus:40}
+    end
+    nothing No matching flags. Check the project and filter
+  end
+end
+
+[part flag]
+let ref {project}/{id}
+section {project}
+row {title}
+beside {id}
+when ref in stars
+  icon star
+end
+when temporary = true
+  note Temporary
+end
+do visit {project} {id} {title}
+label Open Flag
+go info {project} {id}
+label Show Details
+copy {id}
+label Copy Flag Key
+go log {project} {id}
+label Show Change History
+when ref in stars
+  do remove {ref}
+  label Remove from Favorites
+else
+  do star {ref}\t{id}\t{title|line}\t{project}
+  label Add to Favorites
+end
+
+[do flags visit]
+keep recents {value.1}/{value.2}\t{value.2}\t{value|after: |after: }\t{value.1}
+open {set.server|site}/projects/{value.1}/flags/{value.2}/targeting
+
+[do flags star]
+keep stars {value}
+say Added to favorites
+
+[do flags remove]
+forget stars {value}
+say Favorite removed
+
+[do flags clear]
+forget recents
+say Cleared recently viewed flags
+
+[flags info]
+fetch {set.server|site}/api/v2/flags/{value.1}/{value.2}
+header Authorization: {secret:token}
+header LD-API-Version: 20240415
+let link {set.server|site}/projects/{value.1}/flags/{value.2}/targeting
+section {name}
+row {key}
+beside {description|plain}
+copy {key}
+label Copy Flag Key
+open {link}
+label Open Flag
+copy {link}
+label Copy Link
+copy client.variation("{key}", context, false)
+label Copy JavaScript Example
+go log {value}
+label Show Change History
+each pairs environments
+  row {is._environmentName, key}
+  beside {key}
+  when is.on = true
+    icon dot #30a46c
+    note On · {is.rules|count|plural:rule/rules}
+  else
+    icon dot #8b8d98
+    note Off
+  end
+  open {link}?env={key}&selected-env={key}
+  label View Targeting
+  copy {key}
+  label Copy Environment Key
+  settings environment
+  label Filter by Environment
+end
+each variations
+  section Variations
+  row {name, .value|map:true=True value,false=False value}
+  beside {.description}
+  copy {.value}
+  label Copy Value
+end
+
+[changes]
+when !set.token || !set.server
+  use connect
+else
+  use settings
+  let flag *
+  use log
+end
+
+[flags log]
+let project {value.1}
+let flag {value.2}
+let home {set.server|site}
+use log
+
+[part log]
+let spec proj/{project}:env/{set.environment|or:*}:flag/{flag}
+let before {more|then:&before={more}}
+fetch {home}/api/v2/auditlog?spec={spec}&limit=20{before|raw}
+header Authorization: {secret:token}
+header LD-API-Version: 20240415
+each items
+  match {title} {shortDescription} {member.email} {target.name} {comment}
+  let summary {shortDescription, title, target.name, name|plain}
+  row {summary}
+  beside {member.email, token.name}
+  note {date|over:1000|ago}
+  open {home}/settings/history?spec={spec}
+  label Open History
+  copy {summary}
+  label Copy Change Summary
+  copy {comment}
+  label Copy Comment
+end
+when items.19.date
+  more {items.19.date}
+end
+nothing No changes match this search
+
+[projects]
+when !set.token || !set.server
+  use connect
+else
+  use settings
+  fetch {home}/api/v2/projects?limit=40&offset={more|or:0}&sort=name
+  header Authorization: {secret:token}
+  header LD-API-Version: 20240415
+  each items
+    match {name} {key}
+    row {name}
+    beside {key}
+    when key = {project}
+      icon check #30a46c
+      note Current
+    end
+    do choose {key}
+    label Use This Project
+    copy {key}
+    label Copy Project Key
+    open {home}/projects/{key}/flags
+    label Open Project
+  end
+  when _links.next.href
+    more {more|or:0|plus:40}
+  end
+  when !typed
+    row Use Default Project
+    beside {set.project|or:default}
+    do reset
+    label Reset
+  end
+  nothing No matching project
+end
+
+[do projects choose]
+forget current
+keep current {value}
+say Using {value}
+
+[do projects reset]
+forget current
+say Using the default project

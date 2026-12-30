@@ -1,0 +1,113 @@
+[encrypt]
+when typed
+  row Share as a Link
+  note Encrypted by Shelve, the link is copied
+  icon lock
+  do make typed {typed}
+  label Encrypt Secret
+  use options
+else
+  row Share a Secret
+  note Write it in the form
+  icon lock
+  do make form
+  label Encrypt Secret
+  question value Secret
+  kind long
+  use options
+  let c {clipboard|trim}
+  when c
+    row Share the Copied Text
+    note {c|line}
+    icon clipboard
+    do make copied
+    label Encrypt Secret
+    use options
+  end
+end
+
+[part options]
+question reads Maximum Reads
+about 1 to 100, after that it is deleted
+start 1
+question ttl Time to Live
+kind choice
+start 1d
+choice 1d 1 Day
+choice 7d 7 Days
+choice 30d 30 Days
+choice Infinite Infinite
+question password Password
+about Optional, whoever opens the link needs it
+kind secret
+
+[do encrypt make]
+let what {answer.value}
+when value has typed 
+  set what {value|after:typed }
+end
+when value = copied
+  set what {clipboard|trim}
+end
+when !what
+  say Write the secret first
+else
+  when answer.password
+    fetch https://vault.shelve.cloud/api/vault
+    method POST
+    header Content-Type: application/json
+    body {"value":{what|json},"reads":{=max(1, min(100, {answer.reads|or:1}))},"ttl":"{answer.ttl|or:1d}","password":"{answer.password}"}
+    failed * {message|or:{refusal}}
+    copy {.}
+    say Link copied
+  else
+    fetch https://vault.shelve.cloud/api/vault
+    method POST
+    header Content-Type: application/json
+    body {"value":{what|json},"reads":{=max(1, min(100, {answer.reads|or:1}))},"ttl":"{answer.ttl|or:1d}"}
+    failed * {message|or:{refusal}}
+    copy {.}
+    say Link copied
+  end
+end
+
+[decrypt]
+let link {typed|or:{clipboard}|trim}
+let id {link|last:/|after:id=}
+when !id
+  set id {link|last:/}
+end
+let solid {link|replace: =}
+when id && link = {solid}
+  row Open the Secret
+  note {id} · opening counts as one read
+  icon lock
+  do open {id}
+  label Copy Decrypted Value
+  question password Password
+  about Leave empty if it has none
+  kind secret
+else
+  nothing Type or copy the link you were sent
+end
+
+[do decrypt open]
+when answer.password
+  fetch https://vault.shelve.cloud/api/vault?id={value}
+  method POST
+  header Content-Type: application/json
+  body {"password":"{answer.password}"}
+  failed 404 This secret does not exist any more
+  failed * {message|or:{statusMessage|or:{refusal}}}
+  copy {decryptedValue}
+  say Copied, {reads} reads left
+else
+  fetch https://vault.shelve.cloud/api/vault?id={value}
+  method POST
+  header Content-Type: application/json
+  body {}
+  failed 404 This secret does not exist any more
+  failed * {message|or:{statusMessage|or:{refusal}}}
+  copy {decryptedValue}
+  say Copied, {reads} reads left
+end

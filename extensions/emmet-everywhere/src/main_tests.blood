@@ -1,0 +1,35 @@
+namespace emmet_everywhere
+
+priv fn of(text: str) -> str { match try html(text, "  ", 1000, ["One", "Two"]) { .Ok(t) => t, .Err(e) => e.why.clone() } }
+
+test "elements" {
+    let all: Vec<(str, str)> = [
+        ("div", "<div></div>"), (".box", "<div class=\"box\"></div>"), ("p.a.b#c", "<p class=\"a b\" id=\"c\"></p>"), ("br", "<br>"), ("img", "<img src=\"\" alt=\"\">"), ("a.x", "<a href=\"\" class=\"x\"></a>"),
+        ("ul>li*2", "<ul>\n  <li></li>\n  <li></li>\n</ul>"), ("ul>.x$$*2", "<ul>\n  <li class=\"x1\"></li>\n  <li class=\"x2\"></li>\n</ul>"), ("em>.x", "<em><span class=\"x\"></span></em>"), ("table>.r>.c", "<table>\n  <tr class=\"r\">\n    <td class=\"c\"></td>\n  </tr>\n</table>"),
+        ("div>p^h1", "<div>\n  <p></p>\n</div>\n<h1></h1>"), ("div>ul>li^^^h2", "<div>\n  <ul>\n    <li></li>\n  </ul>\n</div>\n<h2></h2>"), ("(p+p)*2", "<p></p>\n<p></p>\n<p></p>\n<p></p>"), ("div>(p>a)+h2", "<div>\n  <p><a href=\"\"></a></p>\n  <h2></h2>\n</div>"),
+        ("p>{Click }+a{here}+{ now}", "<p>Click <a href=\"\">here</a> now</p>"), ("a{x}+b{y}", "<a href=\"\">x</a><b>y</b>"), ("b+i+u", "<b></b>\n<i></i>\n<u></u>"),
+        ("td[title=\"Hi you\" colspan=2 x]", "<td title=\"Hi you\" colspan=\"2\" x=\"\"></td>"), ("input[disabled.]", "<input type=\"text\" disabled>"), ("input:email[name=q]", "<input type=\"email\" name=\"q\" id=\"\">"),
+        ("h$$$$@5*2", "<h05></h05>\n<h06></h06>"), ("i.x$$@-*2", "<i class=\"x2\"></i><i class=\"x1\"></i>"), ("i{\\$$5}", "<i>$$5</i>"), ("ul+", "<ul>\n  <li></li>\n</ul>"), ("dl+", "<dl>\n  <dt></dt>\n  <dd></dd>\n</dl>"), ("btn:s{Go}", "<button type=\"submit\">Go</button>"),
+        ("ul>li*", "<ul>\n  <li>One</li>\n  <li>Two</li>\n</ul>"), ("ul>li*>a[href=#$$#]", "<ul>\n  <li><a href=\"#One\"></a></li>\n  <li><a href=\"#Two\"></a></li>\n</ul>"), ("c", "<!--  -->"), ("ul>", "<ul></ul>"), ("div.", "<div class=\"\"></div>"),
+    ]
+    for (q, want) in all { let got = of(q); if got != want { assert "$q: $got" == want } }
+    assert of("!") == "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"UTF-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n  <title>Document</title>\n</head>\n<body>\n  \n</body>\n</html>"
+    assert of("!>p").contains("<p></p>")
+}
+
+test "text that only fills" {
+    assert of("lorem5") == "Lorem ipsum dolor sit amet."
+    let t = of("p*2>lorem6")
+    assert t.starts_with("<p>Lorem ipsum dolor sit amet consectetur.</p>\n<p>") && !t.ends_with("consectetur.</p>")
+    assert of("ul>lorem3*2").contains("  <li>")
+}
+
+test "what can't be read" {
+    for (q, want) in [("div p", "“p” can’t be read"), ("(a", "<a href=\"\"></a>"), ("a)", "There is one ) too many"), ("*3", "Nothing comes of this yet"), ("()", "Nothing comes of this yet"), ("{}", "Nothing comes of this yet"), ("li*5000", "At most 1000 times. That can be changed in the settings")] { let got = of(q); if got != want { assert "$q: $got" == want } }
+    for q in ["(".repeat(4000u64), "a>".repeat(2000u64), "[[[[", "a[", "a[b=\"", "{{{", "$$@-@", "a*1000>b*1000", "^^^", "é", "a[=]", "ul+*3", "lorem99999", "a$$@99999999999999999999*2", "!!!+!", "((a)*2)*2"] { let _ = of(q) }
+}
+
+test "the rows" {
+    let r = rows_for(kit.Ask { typed: "ul>li*2" })
+    assert r.text.contains("page ```html\\n<ul>\\n\t<li></li>") && r.text.contains("label Paste HTML") && r.text.contains("copy <ul><li></li><li></li></ul>")
+}

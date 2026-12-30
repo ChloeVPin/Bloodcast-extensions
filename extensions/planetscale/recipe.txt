@@ -1,0 +1,80 @@
+[search]
+fetch https://api.planetscale.com/v1/organizations
+header Authorization: {secret:token}
+let org {data.0.name}
+when org
+  fetch https://api.planetscale.com/v1/organizations/{org}/databases?per_page=100
+  header Authorization: {secret:token}
+  each data
+    row {name}
+    beside {kind} · {region.display_name}
+    note {state}
+    icon {state|map:ready=dot #30a46c,*=dot #f5a524}
+    open {html_url}
+    go branches {org} {name}
+    label Show Branches
+    copy {name}
+    label Copy Name
+  end
+  nothing No databases yet
+end
+
+[search branches]
+fetch https://api.planetscale.com/v1/organizations/{value|word:1}/databases/{value|word:2}/branches?per_page=100
+header Authorization: {secret:token}
+row Deploy Requests
+icon git-pull-request
+go requests {value}
+label Show Deploy Requests
+each data
+  row {name}
+  icon git-branch
+  note {production|then:production}
+  open {html_url}
+  copy {name}
+  label Copy Name
+  when !production
+    ask deploy {value} {name}
+    label Open Deploy Request
+  end
+end
+row Create a Branch
+icon plus
+do branch {value}
+label Create Branch
+question name Name
+about Such as add-users-table
+kind text
+question parent Parent Branch
+start main
+kind text
+
+[search requests]
+fetch https://api.planetscale.com/v1/organizations/{value|word:1}/databases/{value|word:2}/deploy-requests?per_page=50
+header Authorization: {secret:token}
+each data
+  row #{number} {branch} into {into_branch}
+  beside {actor.display_name}
+  note {deployment_state, state|replace:_= |capital} · {created_at|ago}
+  icon {state|map:open=dot #30a46c,*=dot #8b8d98}
+  open {html_url}
+  copy {html_url}
+  label Copy Link
+end
+nothing No deploy requests
+
+[do search branch]
+fetch https://api.planetscale.com/v1/organizations/{value|word:1}/databases/{value|word:2}/branches
+method POST
+header Authorization: {secret:token}
+header Content-Type: application/json
+body {"name":"{answer.name}","parent_branch":"{answer.parent}"}
+say The branch is being made
+
+[do search deploy]
+fetch https://api.planetscale.com/v1/organizations/{value|word:1}/databases/{value|word:2}/deploy-requests
+method POST
+header Authorization: {secret:token}
+header Content-Type: application/json
+body {"branch":"{value|word:3}","into_branch":"main"}
+say The deploy request is open

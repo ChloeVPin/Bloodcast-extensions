@@ -1,0 +1,155 @@
+[devices]
+use home
+fetch {set.server|site}/api/manager/zones/zone/
+header Authorization: Bearer {secret:token}
+as zones
+fetch {set.server|site}/api/manager/devices/device/
+header Authorization: Bearer {secret:token}
+as devices
+each pairs zones
+sort is.name
+let zid {key}
+let zone {is.name}
+each pairs devices
+sort is.name
+when is.zone = {zid}
+let id {key}
+let on {is.capabilitiesObj.onoff.value}
+section {zone}
+row {is.name}
+when on = true
+icon dot #30a46c
+note On
+end
+when on = false
+icon dot #e5484d
+note Off
+end
+when is.available = false
+note {is.unavailableMessage|or:Unavailable}
+end
+when on
+do toggle {id}\t{on}\t{is.name}
+label Toggle
+end
+open https://my.homey.app/homeys/{sys.cloudId}/devices/{id}
+label Goto Device
+when on
+do on {id}\t{is.name}
+label On
+do off {id}\t{is.name}
+label Off
+end
+end
+end
+end
+nothing No devices
+
+[part home]
+fetch {set.server|site}/api/manager/system/
+header Authorization: Bearer {secret:token}
+as sys
+failed * go on
+
+[do devices toggle]
+let next {value.2|map:true=false,*=true}
+fetch {set.server|site}/api/manager/devices/device/{value.1}/capability/onoff
+method PUT
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body { "value": {next} }
+failed * Homey did not switch the device
+say Toggled {value.3}
+
+[do devices on]
+fetch {set.server|site}/api/manager/devices/device/{value.1}/capability/onoff
+method PUT
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body { "value": true }
+failed * Homey did not turn the device on
+say Turned on {value.2}
+
+[do devices off]
+fetch {set.server|site}/api/manager/devices/device/{value.1}/capability/onoff
+method PUT
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body { "value": false }
+failed * Homey did not turn the device off
+say Turned off {value.2}
+
+[flows]
+use home
+fetch {set.server|site}/api/manager/flow/flowfolder/
+header Authorization: Bearer {secret:token}
+as folders
+fetch {set.server|site}/api/manager/flow/flow/
+header Authorization: Bearer {secret:token}
+as flows
+fetch {set.server|site}/api/manager/flow/advancedflow/
+header Authorization: Bearer {secret:token}
+as adv
+failed * go on
+each pairs folders
+sort is.order down
+let fid {key}
+let folder {is.name}
+let all
+each pairs flows
+when is.folder = {fid}
+set all {all}\n{is.order|or:0}\t{is.name}\t{key}\t-\t{is.enabled}\t{is.triggerable|or:true}
+end
+end
+each pairs adv
+when is.folder = {fid}
+set all {all}\n{is.order|or:0}\t{is.name}\t{key}\tadvanced/\t{is.enabled}\t{is.triggerable|or:true}
+end
+end
+use rows
+end
+let folder General
+let all
+each pairs flows
+when !is.folder
+set all {all}\n{is.order|or:0}\t{is.name}\t{key}\t-\t{is.enabled}\t{is.triggerable|or:true}
+end
+end
+each pairs adv
+when !is.folder
+set all {all}\n{is.order|or:0}\t{is.name}\t{key}\tadvanced/\t{is.enabled}\t{is.triggerable|or:true}
+end
+end
+use rows
+nothing No flows
+
+[part rows]
+each lines all
+sort 1 down
+section {folder}
+row {2}
+let can {5} {6}
+when can = true true
+icon dot #30a46c
+do start {4|or:-}\t{3}\t{2}
+label Start Flow
+else
+icon dot #e5484d
+end
+open https://my.homey.app/homeys/{sys.cloudId}/flows/{4|replace:-=}{3}
+label Goto Flow Editor
+end
+
+[do flows start]
+when value.1 = advanced/
+fetch {set.server|site}/api/manager/flow/advancedflow/{value.2}/trigger
+method POST
+header Authorization: Bearer {secret:token}
+failed * Homey did not start the flow
+else
+fetch {set.server|site}/api/manager/flow/flow/{value.2}/trigger
+method POST
+header Authorization: Bearer {secret:token}
+failed * Homey did not start the flow
+end
+say Flow triggered: {value.3}

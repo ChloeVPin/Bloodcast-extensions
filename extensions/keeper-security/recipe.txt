@@ -1,0 +1,367 @@
+[vault]
+fetch {set.url|site}/api/v1/executecommand
+method POST
+header api-key: {secret:key}
+header Content-Type: application/json
+body { "command": "list --format=json" }
+failed 401 Authentication failed: check the API key and that you are logged in
+failed 403 Access denied: your address or the command is not permitted
+failed 429 Rate limit: 10 requests a minute, wait a moment
+failed * Keeper did not answer: check the address and that service mode runs
+as list
+fetch {set.url|site}/api/v1/executecommand
+method POST
+header api-key: {secret:key}
+header Content-Type: application/json
+body { "command": "server" }
+failed 401 Authentication failed: check the API key and that you are logged in
+failed 403 Access denied: your address or the command is not permitted
+failed 429 Rate limit: 10 requests a minute, wait a moment
+failed * Failed to fetch the server address: check the address and that service mode runs
+as server
+let kind {filter|or:all}
+when list.data.message
+nothing No records found: what you add in Keeper Vault is shown here
+else
+each list.data
+let show yes
+when kind != all
+when type != {kind}
+set show no
+end
+end
+when show = yes
+section Records
+row {title|or:{record_uid}}
+beside {description}
+note {type|map:address=Address,login=Login,bankAccount=Bank Account,birthCertificate=Birth Certificate,contact=Contact,databaseCredentials=Database Credentials,driverLicense=Driver License,file=File,healthInsurance=Health Insurance,ssnCard=SSN Card,membership=Membership,passport=Passport,bankCard=Bank Card,photo=Photo,encryptedNotes=Encrypted Notes,serverCredentials=Server Credentials,softwareLicense=Software License,sshKeys=SSH Keys,pamDatabase=PAM Database,pamDirectory=PAM Directory,pamMachine=PAM Machine,pamUser=PAM User,pamRemoteBrowser=PAM Remote Browser}
+go record {record_uid}
+label Show Details
+when server.message
+open https://{server.message}/vault/#detail/{record_uid}
+label Open in Browser
+end
+when type = login
+do login {record_uid}
+label Copy Login
+do password {record_uid}
+label Copy Password
+end
+do share {record_uid}
+label One-Time Share Record
+do totp {record_uid}
+label Copy Two Factor Code
+do sync all
+label Sync Records
+end
+end
+nothing No records found: what you add in Keeper Vault is shown here
+end
+
+[vault record]
+fetch {set.url|site}/api/v1/executecommand
+method POST
+header api-key: {secret:key}
+header Content-Type: application/json
+body { "command": "get {value} --format=json" }
+failed 401 Authentication failed: check the API key and that you are logged in
+failed 403 Access denied: your address or the command is not permitted
+failed 429 Rate limit: 10 requests a minute, wait a moment
+failed * Failed to fetch record details: check the address and that service mode runs
+as got
+let uid {value}
+each got.data.fields
+use field
+end
+each got.data.custom
+use field
+end
+nothing This record has no fields
+
+[part field]
+let skip no
+each words oneTimeCode Ref trafficEncryptionSeed colorScheme userRecords enableFullWindowDrag enableWallpaper ignoreCert recordingIncludeKeys resizeMethod allowUrlManipulation httpCredentialsUid autofillConfiguration ignoreInitialSslCert user_records adminCredentialUid configUid
+when type has {.}
+set skip yes
+end
+end
+when skip = no
+let title {label|or:{type}}
+let kindof {type}
+each pairs .
+when key = value
+each is
+use value
+end
+end
+end
+end
+
+[part value]
+let secret no
+each words password passphrase pin secret token code otp privatekey publickey accountnumber routingnumber cardsecuritycode cardnumber passportnumber answer keypair identitynumber trafficencryptionkey
+when kindof has {.}
+set secret yes
+end
+end
+let said {.}
+when said
+row {title}
+when secret = yes
+beside ********
+copy-secret {said}
+label Copy
+else
+when kindof has date
+let at {said|date}
+beside {at}
+copy {at}
+label Copy
+else
+beside {said}
+copy {said}
+label Copy
+end
+end
+else
+each pairs .
+when is
+let inner no
+each words password pin secret privatekey publickey accountnumber routingnumber cardsecuritycode cardnumber passportnumber
+when key has {.}
+set inner yes
+end
+end
+row {title}: {key}
+when secret = yes
+beside ********
+copy-secret {is}
+label Copy
+else
+when inner = yes
+beside ********
+copy-secret {is}
+label Copy
+else
+beside {is}
+copy {is}
+label Copy
+end
+end
+end
+end
+end
+
+[do vault login]
+fetch {set.url|site}/api/v1/executecommand
+method POST
+header api-key: {secret:key}
+header Content-Type: application/json
+body { "command": "get {value} --format=json" }
+failed 401 Authentication failed: check the API key and that you are logged in
+failed 403 Access denied: your address or the command is not permitted
+failed 429 Rate limit: 10 requests a minute, wait a moment
+failed * Failed to fetch record details: check the address and that service mode runs
+as got
+let found
+each got.data.fields
+when type = login
+each pairs .
+when key = value
+set found {is.0}
+end
+end
+end
+end
+when found
+copy-secret {found}
+say Login copied to clipboard!
+else
+say No value found to copy
+end
+
+[do vault password]
+fetch {set.url|site}/api/v1/executecommand
+method POST
+header api-key: {secret:key}
+header Content-Type: application/json
+body { "command": "get {value} --format=json" }
+failed 401 Authentication failed: check the API key and that you are logged in
+failed 403 Access denied: your address or the command is not permitted
+failed 429 Rate limit: 10 requests a minute, wait a moment
+failed * Failed to fetch record details: check the address and that service mode runs
+as got
+let found
+each got.data.fields
+when type = password
+each pairs .
+when key = value
+set found {is.0}
+end
+end
+end
+end
+when found
+copy-secret {found}
+say Password copied to clipboard!
+else
+say No value found to copy
+end
+
+[do vault share]
+fetch {set.url|site}/api/v1/executecommand
+method POST
+header api-key: {secret:key}
+header Content-Type: application/json
+body { "command": "share create {value} -e 7d" }
+failed 401 Authentication failed: check the API key and that you are logged in
+failed 403 Access denied: your address or the command is not permitted
+failed 429 Rate limit: 10 requests a minute, wait a moment
+failed * Failed to generate a one-time share link: check the address and that service mode runs
+as got
+copy-secret {got.message}
+say One Time Share Link copied to clipboard!
+
+[do vault totp]
+fetch {set.url|site}/api/v1/executecommand
+method POST
+header api-key: {secret:key}
+header Content-Type: application/json
+body { "command": "totp {value} --range 1" }
+failed 401 Authentication failed: check the API key and that you are logged in
+failed 403 Access denied: your address or the command is not permitted
+failed 429 Rate limit: 10 requests a minute, wait a moment
+failed * This record does not contain TOTP codes, or Keeper did not answer: check the address and that service mode runs
+as got
+let code {got.message|after:Current|line|trim}
+when code
+copy-secret {code}
+say Two Factor Code copied to clipboard!
+else
+say Failed to copy two factor code
+end
+
+[do vault sync]
+fetch {set.url|site}/api/v1/executecommand
+method POST
+header api-key: {secret:key}
+header Content-Type: application/json
+body { "command": "sync-down" }
+failed 401 Authentication failed: check the API key and that you are logged in
+failed 403 Access denied: your address or the command is not permitted
+failed 429 Rate limit: 10 requests a minute, wait a moment
+failed * Failed to sync records: check the address and that service mode runs
+say Records synced successfully!
+
+[generate]
+row Generate Password
+note Length 20 to 99, and which kinds of letters
+do make now
+label Generate Password
+question length Password Length
+start 20
+question symbols Include Symbols
+kind switch
+start yes
+question digits Include Digits
+kind switch
+start yes
+question upper Include Uppercase
+kind switch
+start yes
+question lower Include Lowercase
+kind switch
+start yes
+
+[do generate make]
+let command generate -nb --format=json
+let off 0
+when answer.symbols = no
+set command {command} -s=0
+set off {=off + 1}
+end
+when answer.digits = no
+set command {command} -d=0
+set off {=off + 1}
+end
+when answer.upper = no
+set command {command} -u=0
+set off {=off + 1}
+end
+when answer.lower = no
+set command {command} -l=0
+set off {=off + 1}
+end
+let long {answer.length|trim}
+when off = 4
+say At least one option must be selected
+else
+when =long >= 20 && long <= 99
+fetch {set.url|site}/api/v1/executecommand
+method POST
+header api-key: {secret:key}
+header Content-Type: application/json
+body { "command": "{command} -c={long}" }
+failed 401 Authentication failed: check the API key and that you are logged in
+failed 403 Access denied: your address or the command is not permitted
+failed 429 Rate limit: 10 requests a minute, wait a moment
+failed * Failed to generate password: check the address and that service mode runs
+as got
+copy-secret {got.data.0.password}
+say Password copied to clipboard!
+else
+say Password length must be a number from 20 to 99
+end
+end
+
+[do quick]
+fetch {set.url|site}/api/v1/executecommand
+method POST
+header api-key: {secret:key}
+header Content-Type: application/json
+body { "command": "generate -nb --format=json" }
+failed 401 Authentication failed: check the API key and that you are logged in
+failed 403 Access denied: your address or the command is not permitted
+failed 429 Rate limit: 10 requests a minute, wait a moment
+failed * Failed to generate password: check the address and that service mode runs
+as got
+copy-secret {got.data.0.password}
+say Password copied to clipboard!
+
+[passphrase]
+fetch {set.url|site}/api/v1/executecommand
+method POST
+header api-key: {secret:key}
+header Content-Type: application/json
+body { "command": "generate -nb --format=json --recoveryphrase" }
+failed 401 Authentication failed: check the API key and that you are logged in
+failed 403 Access denied: your address or the command is not permitted
+failed 429 Rate limit: 10 requests a minute, wait a moment
+failed * Failed to generate passphrase: check the address and that service mode runs
+as got
+let phrase {got.data.0.password}
+page # 24-Word Passphrase Generated
+page {phrase}
+copy-secret {phrase}
+label Copy Passphrase
+go passphrase again
+label Generate New
+
+[passphrase passphrase]
+fetch {set.url|site}/api/v1/executecommand
+method POST
+header api-key: {secret:key}
+header Content-Type: application/json
+body { "command": "generate -nb --format=json --recoveryphrase" }
+failed 401 Authentication failed: check the API key and that you are logged in
+failed 403 Access denied: your address or the command is not permitted
+failed 429 Rate limit: 10 requests a minute, wait a moment
+failed * Failed to generate passphrase: check the address and that service mode runs
+as got
+let phrase {got.data.0.password}
+page # 24-Word Passphrase Generated
+page {phrase}
+copy-secret {phrase}
+label Copy Passphrase
+go passphrase again
+label Generate New

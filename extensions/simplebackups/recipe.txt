@@ -1,0 +1,168 @@
+[backups]
+fetch https://my.simplebackups.io/api/backup/list
+header Authorization: Bearer {secret:key}
+header Accept: application/json
+failed 401 SimpleBackups did not take this API token
+each data
+  sort type
+  match {name} {id} {db_name} {db_type} {storage.name} {server.name}
+  let hide
+  when filter && filter != all && type != {filter}
+    set hide yes
+  end
+  when !hide
+    use row
+  end
+end
+when !typed
+  row New Backup
+  note On SimpleBackups
+  icon plus
+  open https://my.simplebackups.com/backup/create
+end
+nothing No backup was found
+
+[part row]
+let state {last_db_backup.status|or:{last_file_backup.status}}
+row {name}
+beside {db_type} · {state|map:success=OK,error=Failed,running=Running,initiated=Starting}
+note {type|map:db=Database,file=Files,full=Full,sync=Storage sync} · {storage.name} · {last_db_backup.created_at_human|or:{last_file_backup.created_at_human}}
+when status != true
+  icon dot #8b949e
+else
+  when state = success
+    icon dot #29dcc0
+  end
+  when state = error
+    icon dot #ff3860
+  end
+  when state = running
+    icon dot #6267ed
+  end
+  when state = initiated
+    icon dot #6267ed
+  end
+  when !state
+    icon dot
+  end
+end
+go show {id}
+label Show Details
+open https://my.simplebackups.com/backup/{id}
+label Open on SimpleBackups
+open https://my.simplebackups.com/backup/{id}#logs
+label View Logs
+when status = true
+  do run {id}
+  label Run Backup Now
+  do pause {id}
+  label Pause Backup Job
+else
+  do resume {id}
+  label Resume Backup Job
+end
+when last_db_backup.download_url
+  open {last_db_backup.download_url|replace:show_url\==}
+  label Download Database Backup
+end
+when last_file_backup.download_url
+  open {last_file_backup.download_url|replace:show_url\==}
+  label Download File Backup
+end
+when last_db_backup.restore_command
+  copy {last_db_backup.restore_command}
+  label Copy Database Restore Command
+end
+when last_file_backup.restore_command
+  copy {last_file_backup.restore_command}
+  label Copy File Restore Command
+end
+
+[backups show]
+fetch https://my.simplebackups.io/api/backup/list
+header Authorization: Bearer {secret:key}
+header Accept: application/json
+failed 401 SimpleBackups did not take this API token
+each data
+  when id = {value}
+    page # {name}
+    page - **Status:** {status|map:true=Active,*=Paused}
+    page - **Backup ID:** {id}
+    page - **Type:** {type}
+    page - **Server:** {server.name}
+    page - **Storage:** {storage.name} {storage.type|upper}
+    page - **Schedule:** {schedule}
+    page - **Cron:** {schedule_cron}
+    page - **Retention:** {retention}
+    page - **Database:** {db_name} {db_type}
+    page - **Included paths:** {file_path}
+    page - **Excluded paths:** {excluded_file_path}
+    page - **Last database backup:** {last_db_backup.created_at_human} {last_db_backup.filename} {last_db_backup.filesize}
+    page - **Last file backup:** {last_file_backup.created_at_human} {last_file_backup.filename} {last_file_backup.filesize}
+    page - **Trigger URL:** {trigger_url}
+    open https://my.simplebackups.com/backup/{id}
+    label Open on SimpleBackups
+    open https://my.simplebackups.com/backup/{id}#logs
+    label View Logs
+    copy {last_db_backup.restore_command|or:{last_file_backup.restore_command}}
+    label Copy Restore Command
+    copy {trigger_url}
+    label Copy Trigger URL
+  end
+end
+
+[do backups run]
+fetch https://my.simplebackups.io/api/backup/{value}/run
+header Authorization: Bearer {secret:key}
+header Accept: application/json
+failed 401 SimpleBackups did not take this API token
+failed * {message|or:{refusal}}
+say {message|or:Backup started}
+
+[do backups pause]
+fetch https://my.simplebackups.io/api/backup/{value}/pause
+method PATCH
+header Authorization: Bearer {secret:key}
+header Accept: application/json
+failed 401 SimpleBackups did not take this API token
+failed * {message|or:{refusal}}
+say {message|or:Backup paused}
+
+[do backups resume]
+fetch https://my.simplebackups.io/api/backup/{value}/resume
+method PATCH
+header Authorization: Bearer {secret:key}
+header Accept: application/json
+failed 401 SimpleBackups did not take this API token
+failed * {message|or:{refusal}}
+say {message|or:Backup resumed}
+
+[teams]
+fetch https://my.simplebackups.io/api/team/list
+header Authorization: Bearer {secret:key}
+header Accept: application/json
+failed 401 SimpleBackups did not take this API token
+also https://my.simplebackups.io/api/team/current
+header Authorization: Bearer {secret:key}
+header Accept: application/json
+as now
+each data
+  match {name}
+  row {name}
+  icon users
+  when id = {now.data.id}
+    beside Current team
+  end
+  do switch {id}
+  label Switch to This Team
+end
+nothing No team was found
+
+[do teams switch]
+fetch https://my.simplebackups.io/api/team/{value}/switch
+method PATCH
+header Authorization: Bearer {secret:key}
+header Accept: application/json
+failed 401 SimpleBackups did not take this API token
+failed * {message|or:{refusal}}
+say Team switched

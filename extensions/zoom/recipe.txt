@@ -1,0 +1,833 @@
+[part in]
+# A key for the next requests. It lasts an hour, and is not kept
+let who_ {set.email|or:me}
+let token_ {none}
+when set.secret
+  fetch https://zoom.us/oauth/token?grant_type=account_credentials&account_id={set.account}
+    method POST
+    header Authorization: Basic {base64:{set.client}:{secret:secret}}
+    failed * go on
+    as in_
+  let token_ {in_.access_token}
+end
+
+[part no]
+# What to say in a list when there is no key
+when !token_
+  when set.secret
+    row Zoom Does Not Accept These Details
+    beside Account ID, Client ID and Client Secret belong together
+    icon key #f76b15
+  else
+    row Connect Your Zoom Account
+    beside It takes an app of your own, which is free and made in a few minutes
+    icon key
+  end
+  settings account
+  label Open the Settings
+  open https://marketplace.zoom.us/develop/create
+  label Make the App
+end
+
+[part day]
+let first 1970-01-02
+let zone {=86400 - {first|unix}}
+let base {=floor((now + zone) / 86400) * 86400 - zone}
+let weekday_ {=(floor((now + zone) / 86400) + 3) % 7}
+
+[part way]
+# `way_` opens `link_` right in the app, which asks for the number and the code of the link
+let way_ {link_}
+when set.open != browser && link_ has /j/
+  let number_ {link_|after:/j/|before:?}
+  let code_ {none}
+  when link_ has pwd=
+    let code_ {link_|after:pwd=|before:&|before:#}
+  end
+  set way_ zoommtg://zoom.us/join?confno={number_}
+  when code_
+    set way_ {way_}&pwd={code_}
+  end
+end
+
+[part named]
+# The day `at_` as people say it
+let day_ {=floor((at_ + zone) / 86400) - floor((now + zone) / 86400)}
+let week_ {=(floor((at_ + zone) / 86400) + 3) % 7}
+let date_ {=at_ + zone|iso|cut:0,10|date}
+let name_ {day_|map:0=Today,1=Tomorrow,*=}
+when !name_
+  set name_ {week_|map:0=Monday,1=Tuesday,2=Wednesday,3=Thursday,4=Friday,5=Saturday,6=Sunday}, {date_}
+end
+
+[part mine]
+# One meeting as a row. `sect_` is where it stands
+let id_ {.id}
+let topic_ {.topic|or:Zoom Meeting}
+let link_ {join_url}
+let long_ {duration|or:0}
+let kind_ {.type}
+let own_ {is_host|or:true|map:false=,*=yes}
+use way
+let at_ {none}
+let live_ {none}
+when start_time && kind_ != 3
+  set at_ {start_time|unix}
+end
+when at_
+  use named
+  let end_ {=at_ + long_ * 60}
+  let sect_ {name_}
+  when =now >= at_ && now < end_
+    set live_ yes
+    set sect_ Now
+  end
+  section {sect_}
+else
+  section Any Time
+end
+row {topic_}
+when at_
+  when live_
+    beside until {end_|clock}
+  else
+    when =at_ > now && at_ - now < 3600
+      let wait_ {=ceil((at_ - now) / 60)}
+      beside in {wait_|plural:minute/minutes}
+    end
+  end
+  when long_ > 0
+    note {at_|clock}–{end_|clock}
+  else
+    note {at_|clock}
+  end
+end
+icon video
+when live_
+  icon video #30a46c
+end
+when kind_ = 8 || kind_ = 3
+  when !live_
+    icon refresh
+  end
+end
+when !own_
+  icon users
+end
+words {id_} {agenda} {name_}
+open {way_}
+label Join
+copy {link_}
+label Copy the Link
+do invite {id_}
+label Copy the Whole Invitation
+go read {id_}
+label Show What It Is About
+when at_
+  when =at_ - 600 > now
+    remind {=at_ - 600} {topic_}
+    label Remind Me 10 Minutes Before
+  end
+end
+when own_
+  do host {id_}
+  label Start It as the Host
+  when kind_ = 2 && at_
+    do change {id_}
+    label Change It
+    question topic What is it called?
+    start {topic_}
+    question when When?
+    about Such as 2027-01-05 15:00, or 15:00 for today
+    start {=at_ + zone|iso|cut:0,16|replace:T= }
+    question minutes How many minutes?
+    start {long_}
+    question agenda What is it about?
+    kind long
+    start {agenda}
+  end
+  when kind_ = 8
+    go dates {id_}
+    label Show All Its Dates
+  end
+end
+copy {id_}
+label Copy the Number
+when own_
+  ask delete {id_}
+  label {kind_|map:8=Delete the Whole Series,*=Delete This Meeting}
+end
+
+[meetings]
+use in
+use no
+when token_
+  use day
+  when !more
+    fetch https://api.zoom.us/v2/users/{who_}/upcoming_meetings
+      header Authorization: Bearer {token_}
+      failed * go on
+      as asked_
+  end
+  fetch https://api.zoom.us/v2/users/{who_}/meetings?type=upcoming_meetings&page_size=300&next_page_token={more}
+    header Authorization: Bearer {token_}
+    as all_
+  let known_ -
+  each all_.meetings
+    set known_ {known_}{.id}-
+  end
+  # Those that others invite to are only told for a day ahead, and stand among the others
+  let more_ {none}
+  each asked_.meetings
+    let have_ -{.id}-
+    let gone_ {known_|replace:{have_}=¦}
+    when gone_ = {known_}
+      set more_ {more_}{more_|then:,}{.|json}
+    end
+  end
+  when more_
+    each all_.meetings
+      set more_ {more_},{.|json}
+    end
+    read both_ [{more_}]
+    each both_
+      sort start_time
+      use mine
+    end
+  else
+    each all_.meetings
+      sort start_time
+      use mine
+    end
+  end
+  when all_.next_page_token
+    more {all_.next_page_token}
+  end
+end
+nothing No meeting is coming up
+
+[* read]
+use in
+use day
+fetch https://api.zoom.us/v2/meetings/{value}
+  header Authorization: Bearer {token_}
+  as one_
+let link_ {one_.join_url}
+use way
+page # {one_.topic|or:Zoom Meeting}
+let at_ {none}
+when one_.start_time
+  set at_ {one_.start_time|unix}
+  use named
+end
+page *{name_} · {at_|clock} · {one_.duration|plural:minute/minutes} · {one_.host_email}*
+page
+page {one_.agenda|replace:\n=\n\n}
+page
+page - Number: {one_.id}
+page - Passcode: {one_.password}
+page - With others who may start it: {one_.settings.alternative_hosts}
+page - {one_.settings.waiting_room|map:true=There is a waiting room,*=}
+page - {one_.settings.join_before_host|map:true=People can come in before the host,*=}
+open {way_}
+label Join
+copy {link_}
+label Copy the Link
+do invite {value}
+label Copy the Whole Invitation
+copy-secret {one_.password}
+label Copy the Passcode
+open {one_.start_url}
+label Start It as the Host
+
+[* dates]
+use in
+use day
+fetch https://api.zoom.us/v2/meetings/{value}
+  header Authorization: Bearer {token_}
+  as one_
+let topic_ {one_.topic|or:Zoom Meeting}
+let link_ {one_.join_url}
+use way
+each one_.occurrences
+  sort start_time
+  when .status = available
+    let at_ {start_time|unix}
+    let long_ {duration}
+    let end_ {=at_ + long_ * 60}
+    use named
+    section {topic_|clip:60}
+    row {name_}
+    note {at_|clock}–{end_|clock}
+    icon calendar
+    open {way_}
+    label Join
+    do move {value}\t{occurrence_id}\t{topic_}
+    label Move Only This One
+    question when When?
+    about Such as 2027-01-05 15:00
+    start {=at_ + zone|iso|cut:0,16|replace:T= }
+    question minutes How many minutes?
+    start {long_}
+    ask skip {value}\t{occurrence_id}
+    label Delete Only This One
+  end
+end
+nothing No date is left
+
+[part told]
+# `topic_`, `at_` and `long_` out of a line such as: Design tomorrow at 15:00 for 45 min
+let date_at_ {none}
+let hour_at_ {none}
+let topic_ {none}
+let long_ {set.length|or:30}
+let rest_ {none}
+let at_word_ {none}
+each words {typed}
+  let low_ {.|lower}
+  let took_ {none}
+  let near_ {low_|map:today=0,tomorrow=1,*=}
+  let index_ {low_|map:monday=0,tuesday=1,wednesday=2,thursday=3,friday=4,saturday=5,sunday=6,mon=0,tue=1,wed=2,thu=3,fri=4,sat=5,sun=6,*=}
+  when low_ = today || low_ = tomorrow
+    set date_at_ {=base + near_ * 86400}
+    set took_ yes
+  end
+  when index_ || low_ = monday || low_ = mon
+    let ahead_ {=({index_|or:0} - weekday_ + 6) % 7 + 1}
+    set date_at_ {=base + ahead_ * 86400}
+    set took_ yes
+  end
+  let dashes_ {low_|replace:-=}
+  let size_ {low_|length}
+  let digits_ {=dashes_ + 0}
+  when size_ = 10 && low_ != {dashes_} && digits_ > 20000000
+    set date_at_ {low_|unix}
+    set took_ yes
+  end
+  let bare_ {low_|replace:am=|replace:pm=|replace:.=:}
+  let half_ {none}
+  when bare_ != {low_}
+    when low_ has pm
+      set half_ pm
+    end
+    when low_ has am
+      set half_ am
+    end
+  end
+  when low_ has : || half_ || at_word_
+    let h_ {bare_}
+    let m_ 0
+    when bare_ has :
+      set h_ {bare_|before::}
+      set m_ {bare_|after::}
+    end
+    when =h_ >= 0 && h_ < 24 && m_ >= 0 && m_ < 60
+      when half_ = pm
+        set h_ {=h_ % 12 + 12}
+      end
+      when half_ = am
+        set h_ {=h_ % 12}
+      end
+      set hour_at_ {=h_ * 3600 + m_ * 60}
+      set took_ yes
+    end
+  end
+  when !took_
+    when at_word_
+      set rest_ {rest_}{rest_|then: }{at_word_}
+    end
+    set at_word_ {none}
+    when low_ = at || low_ = on || low_ = next
+      set at_word_ {.}
+    else
+      set rest_ {rest_}{rest_|then: }{.}
+    end
+  else
+    set at_word_ {none}
+  end
+end
+when at_word_
+  set rest_ {rest_}{rest_|then: }{at_word_}
+end
+let head_ {none}
+let tail_ {none}
+let for_ {none}
+each words {rest_}
+  let low_ {.|lower}
+  when low_ = for
+    when for_
+      set head_ {head_}{head_|then: }{for_}{tail_|then: }{tail_}
+    end
+    set for_ {.}
+    set tail_ {none}
+  else
+    when for_
+      set tail_ {tail_}{tail_|then: }{.}
+    else
+      set head_ {head_}{head_|then: }{.}
+    end
+  end
+end
+let told_ {none}
+when for_ && tail_
+  let c_ {tail_|lower|replace: =|replace:minutes=m|replace:minute=m|replace:mins=m|replace:min=m|replace:hours=h|replace:hour=h|replace:hrs=h|replace:hr=h|replace:half=0.5|replace:an=1|replace:0.51=0.5|replace:one=1|replace:two=2|replace:three=3}
+  let unit_ {none}
+  when c_ has m
+    set unit_ m
+  end
+  when c_ has h
+    set unit_ h
+  end
+  let by_ {unit_|map:m=1,h=60}
+  let n_ {c_|replace:{unit_}=}
+  let whole_ {n_}{unit_}
+  let count_ {=n_ * by_}
+  when =count_ >= 1 && count_ <= 1440
+    when whole_ = {c_}
+      set long_ {=round(count_)}
+      set told_ yes
+    end
+  end
+end
+set topic_ {head_}
+when for_ && !told_
+  set topic_ {rest_}
+end
+let at_ {none}
+when hour_at_
+  set at_ {=base + hour_at_}
+  when date_at_
+    set at_ {=date_at_ + hour_at_}
+  else
+    when =at_ <= now
+      set at_ {=at_ + 86400}
+    end
+  end
+end
+
+[part offer]
+use named
+let end_ {=at_ + long_ * 60}
+row {topic_|or:Zoom Meeting}
+beside {name_}
+note {at_|clock}–{end_|clock}
+icon calendar
+do plan {at_}\t{long_}\t{topic_|or:Zoom Meeting}
+label Schedule It
+do weekly {at_}\t{long_}\t{topic_|or:Zoom Meeting}
+label Schedule It Every Week
+question times How many times?
+start 10
+do more {at_}\t{long_}\t{topic_|or:Zoom Meeting}
+label Schedule It With More
+question topic What is it called?
+start {topic_|or:Zoom Meeting}
+question when When?
+about Such as 2027-01-05 15:00, or 15:00 for today
+start {=at_ + zone|iso|cut:0,16|replace:T= }
+question minutes How many minutes?
+start {long_}
+question agenda What is it about?
+kind long
+question wait Who comes in?
+kind choice
+choice usual As you set it in Zoom
+choice wait Whom you let in from the waiting room
+choice free Everyone, also before you are there
+
+[plan]
+when !set.secret
+  use in
+  use no
+else
+  use day
+  use told
+  when at_
+    section Schedule It
+    use offer
+  else
+    let next_ {=ceil((now + 60) / 1800) * 1800}
+    when date_at_
+      each words 9 10 11 13 14 15 16
+        let hour_ {.}
+        set at_ {=date_at_ + hour_ * 3600}
+        when =at_ > now
+          section When?
+          use offer
+        end
+      end
+    else
+      section When?
+      set at_ {next_}
+      use offer
+      set at_ {=next_ + 3600}
+      use offer
+      set at_ {=base + 86400 + 36000}
+      use offer
+      set at_ {=base + 86400 + 50400}
+      use offer
+    end
+  end
+end
+
+[join]
+let number_ {typed|replace: =|replace:-=}
+let digits_ {number_|length}
+let link_ {none}
+when typed has zoom.us/
+  set link_ {typed|trim}
+  when !link_ has ://
+    set link_ https://{link_}
+  end
+  use way
+  row Join This Link
+  beside {link_}
+  icon video
+  do enter {link_}
+  label Join
+  copy {link_}
+  label Copy the Link
+else
+  when =number_ > 0 && digits_ > 8 && digits_ < 12
+    set link_ https://zoom.us/j/{number_}
+    row Join Meeting {typed}
+    icon video
+    do enter {link_}
+    label Join
+    do code {number_}
+    label Join With a Passcode
+    question code What is the passcode?
+    copy {link_}
+    label Copy the Link
+  end
+end
+kept used
+each lines
+  match {1} {2}
+  section Used Last
+  let link_ {1}
+  let nr_ {none}
+  when link_ has /j/
+    let nr_ {link_|after:/j/|before:?}
+  end
+  when 2
+    row {2}
+    beside {nr_|or:{link_|after:://}}
+  else
+    when nr_
+      row Meeting {nr_}
+    else
+      row {link_|after:://}
+    end
+  end
+  icon history
+  do enter {1}
+  label Join
+  do name {1}
+  label Give It a Name
+  question name What is it called?
+  start {2}
+  copy {1}
+  label Copy the Link
+  do forget {1}
+  label Take It Out of the List
+end
+when set.pmi && !typed
+  use room
+  section Your Own Room
+  row Personal Meeting Room
+  beside {room_|after:/j/|before:?}
+  icon user
+  open {way_}
+  label Join
+  copy {room_}
+  label Copy the Link
+end
+nothing Type the number of a meeting, such as 123 4567 8901, or paste its link
+
+[part room]
+let room_ {set.pmi|trim}
+when !room_ has zoom.us
+  let plain_ {room_|replace: =|replace:-=}
+  set room_ https://zoom.us/j/{plain_}
+end
+when !room_ has ://
+  set room_ https://{room_}
+end
+let link_ {room_}
+use way
+
+[recordings]
+use in
+use no
+when token_
+  use day
+  # Zoom tells at most a month at once: month {page_} back from today
+  let page_ {more|or:0}
+  let to_ {=now - page_ * 2592000|iso|cut:0,10}
+  let from_ {=now - (page_ + 1) * 2592000|iso|cut:0,10}
+  fetch https://api.zoom.us/v2/users/{who_}/recordings?page_size=300&from={from_}&to={to_}
+    header Authorization: Bearer {token_}
+    as all_
+  each all_.meetings
+    sort start_time down
+    let at_ {start_time|unix}
+    use named
+    section {name_}
+    row {topic|or:Zoom Meeting}
+    beside {duration|plural:minute/minutes}
+    note {at_|clock} · {total_size|size}
+    icon play
+    open {share_url}
+    label Watch It
+    copy {share_url}
+    label Copy the Link
+    copy-secret {recording_play_passcode}
+    label Copy the Passcode of the Recording
+    each recording_files
+      let what_ {recording_type|map:chat_file=Chat,audio_transcript=Transcript,audio_only=Sound,summary=Summary,timeline=Timeline,*=}
+      when what_ && play_url
+        open {play_url}
+        label Open the {what_}
+      end
+    end
+  end
+  when page_ < 5
+    more {=page_ + 1}
+  end
+end
+nothing No recording from the last months
+
+[do start]
+when set.pmi
+  use room
+  open {way_}
+  copy {room_}
+  say Your room is open, its link is copied
+else
+  use in
+  when !token_
+    say {set.secret|then:Zoom does not accept these details|or:Connect your Zoom account in the settings first}
+  end
+  when token_
+    fetch https://api.zoom.us/v2/users/{who_}/meetings
+      method POST
+      header Authorization: Bearer {token_}
+      header Content-Type: application/json
+      body {"type":1,"topic":"Zoom Meeting"}
+      as new_
+    let link_ {new_.join_url}
+    use way
+    open {way_}
+    copy {new_.join_url}
+    say Started, the link is copied
+  end
+end
+
+[do * invite]
+use in
+when !token_
+  say {set.secret|then:Zoom does not accept these details|or:Connect your Zoom account in the settings first}
+end
+when token_
+  fetch https://api.zoom.us/v2/meetings/{value}/invitation
+    header Authorization: Bearer {token_}
+    as note_
+  copy {note_.invitation|replace:\r=}
+  say The invitation is copied
+end
+
+[do * host]
+use in
+when !token_
+  say {set.secret|then:Zoom does not accept these details|or:Connect your Zoom account in the settings first}
+end
+when token_
+  fetch https://api.zoom.us/v2/meetings/{value}
+    header Authorization: Bearer {token_}
+    as one_
+  open {one_.start_url}
+end
+
+[do * delete]
+use in
+when !token_
+  say {set.secret|then:Zoom does not accept these details|or:Connect your Zoom account in the settings first}
+end
+when token_
+  fetch https://api.zoom.us/v2/meetings/{value}
+    method DELETE
+    header Authorization: Bearer {token_}
+    as gone_
+  say Deleted
+end
+
+[do * skip]
+use in
+when !token_
+  say {set.secret|then:Zoom does not accept these details|or:Connect your Zoom account in the settings first}
+end
+when token_
+  fetch https://api.zoom.us/v2/meetings/{value.1}?occurrence_id={value.2}
+    method DELETE
+    header Authorization: Bearer {token_}
+    as gone_
+  say Deleted
+end
+
+[do * change]
+let when_ {answer.when|unix}
+let minutes_ {answer.minutes|or:30}
+let good_ {none}
+when =when_ > now && minutes_ >= 1 && minutes_ <= 1440
+  set good_ yes
+end
+when !good_
+  say Say a time that is still to come, as in 2027-01-05 15:00
+else
+  use in
+  when !token_
+    say {set.secret|then:Zoom does not accept these details|or:Connect your Zoom account in the settings first}
+  end
+  when token_
+    fetch https://api.zoom.us/v2/meetings/{value}
+      method PATCH
+      header Authorization: Bearer {token_}
+      header Content-Type: application/json
+      body {"topic":"{answer.topic}","agenda":"{answer.agenda}","start_time":"{when_|iso}","duration":{minutes_}}
+      as done_
+    say Changed
+  end
+end
+
+[do * move]
+let when_ {answer.when|unix}
+let minutes_ {answer.minutes|or:30}
+let good_ {none}
+when =when_ > now && minutes_ >= 1 && minutes_ <= 1440
+  set good_ yes
+end
+when !good_
+  say Say a time that is still to come, as in 2027-01-05 15:00
+else
+  use in
+  when !token_
+    say {set.secret|then:Zoom does not accept these details|or:Connect your Zoom account in the settings first}
+  end
+  when token_
+    fetch https://api.zoom.us/v2/meetings/{value.1}?occurrence_id={value.2}
+      method PATCH
+      header Authorization: Bearer {token_}
+      header Content-Type: application/json
+      body {"start_time":"{when_|iso}","duration":{minutes_}}
+      as done_
+    say Moved
+  end
+end
+
+[do * plan]
+use in
+when !token_
+  say {set.secret|then:Zoom does not accept these details|or:Connect your Zoom account in the settings first}
+end
+when token_
+  fetch https://api.zoom.us/v2/users/{who_}/meetings
+    method POST
+    header Authorization: Bearer {token_}
+    header Content-Type: application/json
+    body {"topic":"{value.3}","type":2,"start_time":"{value.1|iso}","duration":{value.2}}
+    as new_
+  copy {new_.join_url}
+  say Scheduled, the link is copied
+end
+
+[do * weekly]
+let times_ {answer.times|or:10}
+let good_ {none}
+when =times_ >= 2 && times_ <= 50
+  set good_ yes
+end
+when !good_
+  say From 2 to 50 times
+else
+  use day
+  let at_ {value.1}
+  let week_ {=(floor((at_ + zone) / 86400) + 4) % 7 + 1}
+  use in
+  when !token_
+    say {set.secret|then:Zoom does not accept these details|or:Connect your Zoom account in the settings first}
+  end
+  when token_
+    fetch https://api.zoom.us/v2/users/{who_}/meetings
+      method POST
+      header Authorization: Bearer {token_}
+      header Content-Type: application/json
+      body {"topic":"{value.3}","type":8,"start_time":"{value.1|iso}","duration":{value.2},"recurrence":{"type":2,"repeat_interval":1,"weekly_days":"{week_}","end_times":{times_}}}
+      as new_
+    copy {new_.join_url}
+    say Scheduled, the link is copied
+  end
+end
+
+[do * more]
+let when_ {answer.when|unix}
+let minutes_ {answer.minutes|or:30}
+let good_ {none}
+when =when_ > now && minutes_ >= 1 && minutes_ <= 1440
+  set good_ yes
+end
+when !good_
+  say Say a time that is still to come, as in 2027-01-05 15:00
+else
+  let settings_ {none}
+  when answer.wait = wait
+    set settings_ ,"settings":{ "waiting_room":true}
+  end
+  when answer.wait = free
+    set settings_ ,"settings":{ "waiting_room":false,"join_before_host":true}
+  end
+  use in
+  when !token_
+    say {set.secret|then:Zoom does not accept these details|or:Connect your Zoom account in the settings first}
+  end
+  when token_
+    fetch https://api.zoom.us/v2/users/{who_}/meetings
+      method POST
+      header Authorization: Bearer {token_}
+      header Content-Type: application/json
+      body {"topic":"{answer.topic}","agenda":"{answer.agenda}","type":2,"start_time":"{when_|iso}","duration":{minutes_}{settings_|raw}}
+      as new_
+    copy {new_.join_url}
+    say Scheduled, the link is copied
+  end
+end
+
+[do * enter]
+let link_ {value}
+let name_ {none}
+kept used
+each lines
+  when 1 = {link_}
+    set name_ {2}
+  end
+end
+use way
+keep used {link_}\t{name_}
+open {way_}
+
+[do * code]
+let link_ https://zoom.us/j/{value}
+when answer.code
+  let code_ {answer.code|encode}
+  set link_ zoommtg://zoom.us/join?confno={value}&pwd={code_}
+end
+keep used https://zoom.us/j/{value}\t
+open {link_}
+
+[do * name]
+keep used {value}\t{answer.name}
+say Named
+
+[do * forget]
+forget used {value}
+say Taken out

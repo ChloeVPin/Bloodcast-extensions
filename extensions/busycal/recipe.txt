@@ -1,0 +1,363 @@
+[part calendars]
+script on flat(t)\nif t is missing value then return ""\nset s to t as text\nset old to AppleScript's text item delimiters\nrepeat with c in characters of (tab & linefeed & return)\nset AppleScript's text item delimiters to (c as text)\nset parts to text items of s\nset AppleScript's text item delimiters to " "\nset s to parts as text\nend repeat\nset AppleScript's text item delimiters to old\nreturn s\nend flat\non secs(v)\nif v is missing value then return ""\nreturn ((({now} + (v - (current date))) div 1) as integer) as text\nend secs\nset o to ""\nset d to tab\ntell application "BusyCal"\nrepeat with c in (list calendars)\nset e to ""\nset k to ""\ntry\nif supportsEvents of c then set e to "yes"\nend try\ntry\nif supportsTasks of c then set k to "yes"\nend try\nset o to o & my flat(calendarID of c) & d & my flat(title of c) & d & e & d & k & linefeed\nend repeat\nend tell\nreturn o
+  failed * BusyCal did not answer. Open it and allow Bloodcast to control it
+  as cals
+
+[part eventform]
+# start_at is what the start says at first
+question title Title
+about Team sync
+question cal Calendar
+kind choice
+choice default BusyCal's Default
+each lines cals
+  when 3
+    choice {1} {2}
+  end
+end
+question starts Starts
+about Such as 2027-01-05 14:00
+when start_at
+  start {start_at}
+end
+question length Minutes
+when length
+  start {length}
+end
+question allday All Day
+kind choice
+choice no No
+choice yes Yes
+question place Location
+question notes Notes
+kind long
+
+[event]
+use calendars
+let start_at
+let length 60
+row New Event
+icon calendar
+do add
+label Create Event
+use eventform
+
+[part addevent]
+let title {answer.title|trim}
+let when_ {answer.starts|trim}
+let u {when_|unix}
+let allday {answer.allday|or:no}
+let length {answer.length|trim|or:60}
+let cal {answer.cal}
+when cal = default
+  set cal
+end
+when !title
+  say Type a title
+else
+  when !u
+    say Type a start such as 2027-01-05 14:00
+  else
+    when !(length > 0)
+      say The minutes are a number above 0
+    else
+      let from {u|iso}
+      let to {=u + length * 60|iso}
+      when allday = yes
+        set from {when_|word:1}
+        set to {when_|word:1}
+      end
+      let place {answer.place|trim}
+      let notes {answer.notes|trim}
+      script set extra to ""\nif "{cal}" is not "" then set extra to "{cal}"\nset p to "{place}"\nset n to "{notes}"\ntell application "BusyCal"\nif extra is "" then\ncreate event given title:"{title}", startDate:"{from}", endDate:"{to}", allDay:("{allday}" is "yes"), location:p, notes:n\nelse\ncreate event given title:"{title}", startDate:"{from}", endDate:"{to}", allDay:("{allday}" is "yes"), location:p, notes:n, calendarID:extra\nend if\nend tell\nreturn "ok" 
+        failed * BusyCal did not create the event
+      say Event created
+    end
+  end
+end
+
+[do event add]
+use addevent
+
+[task]
+use calendars
+row New Task
+icon check
+do add
+label Create Task
+question title Title
+about Finish the expense report
+question cal Task List
+kind choice
+choice default BusyCal's Default
+each lines cals
+  when 4
+    choice {1} {2}
+  end
+end
+question due Due
+about Such as 2027-01-05 17:00, or empty
+question notes Notes
+kind long
+
+[do task add]
+let title {answer.title|trim}
+let typed_due {answer.due|trim}
+let u {typed_due|unix}
+let cal {answer.cal}
+when cal = default
+  set cal
+end
+when !title
+  say Type a title
+else
+  when typed_due && !u
+    say Type a due time such as 2027-01-05 17:00, or nothing
+  else
+    let due
+    when u
+      set due {u|iso}
+    end
+    let notes {answer.notes|trim}
+    script set cal to "{cal}"\nset du to "{due}"\nset n to "{notes}"\ntell application "BusyCal"\nif cal is "" and du is "" then\ncreate task given title:"{title}", notes:n\nelse if cal is "" then\ncreate task given title:"{title}", dueDate:du, notes:n\nelse if du is "" then\ncreate task given title:"{title}", calendarID:cal, notes:n\nelse\ncreate task given title:"{title}", dueDate:du, calendarID:cal, notes:n\nend if\nend tell\nreturn "ok" 
+      failed * BusyCal did not create the task
+    say Task created
+  end
+end
+
+[qevent]
+let q {typed|trim}
+when q
+  row Add Event: {q}
+  beside BusyCal reads the date and time from it
+  icon plus
+  do add {q}
+  label Add Event
+else
+  row Add Event…
+  icon plus
+  do ask
+  label Add Event
+  question text Text
+  about Such as Lunch with Sam tomorrow 12:30
+end
+
+[do qevent add]
+let text {value}
+use qevent
+
+[do qevent ask]
+let text {answer.text|trim}
+when !text
+  say Enter some text for BusyCal to read
+else
+  use qevent
+end
+
+[part qevent]
+script tell application "BusyCal"\ncreate natural language item given text:"{text}", itemType:"event"\nend tell\nreturn "ok" 
+  failed * BusyCal did not create the event
+say Event created
+
+[qtask]
+let q {typed|trim}
+when q
+  row Add Task: {q}
+  beside BusyCal reads the date and time from it
+  icon plus
+  do add {q}
+  label Add Task
+else
+  row Add Task…
+  icon plus
+  do ask
+  label Add Task
+  question text Text
+  about Such as Lunch with Sam tomorrow 12:30
+end
+
+[do qtask add]
+let text {value}
+use qtask
+
+[do qtask ask]
+let text {answer.text|trim}
+when !text
+  say Enter some text for BusyCal to read
+else
+  use qtask
+end
+
+[part qtask]
+script tell application "BusyCal"\ncreate natural language item given text:"{text}", itemType:"task"\nend tell\nreturn "ok" 
+  failed * BusyCal did not create the task
+say Task created
+
+[part items]
+# {1} id, {2} type, {3} starts, {4} ends, {5} due, {6} place, {7} title
+let kind {2}
+let at {3}
+row {7|or:Untitled}
+beside {6}
+let when_
+when at
+  let day {at|date}
+  let clock {at|clock}
+  set when_ {day} {clock}
+end
+note {when_|or:{kind}}
+when kind = task
+  icon check
+else
+  icon calendar
+end
+do reveal {1}
+label Open in BusyCal
+when at
+  let said {at|date}
+  let dd {said|word:1|pad:2}
+  let mm {said|word:2|map:Jan=01,Feb=02,Mar=03,Apr=04,May=05,Jun=06,Jul=07,Aug=08,Sep=09,Oct=10,Nov=11,Dec=12}
+  let yy {said|word:3}
+  let iso {yy}-{mm}-{dd}
+  open busycalevent://date/{iso}
+  label Open BusyCal on This Day
+end
+let place {6}
+when place
+  copy {7}\n{kind} {when_}\n{place}
+  label Copy Item Details
+else
+  copy {7}\n{kind} {when_}
+  label Copy Item Details
+end
+copy {7}
+label Copy Title
+
+[part reveal]
+script tell application "BusyCal"\nactivate\nopen item given itemID:"{value}"\nend tell\nreturn "ok" 
+  failed * BusyCal 2026.1.3 or later is needed to open an item
+say Opened in BusyCal
+
+[search]
+let q {typed|trim}
+when !q
+  nothing Start typing to search BusyCal
+else
+  script on flat(t)\nif t is missing value then return ""\nset s to t as text\nset old to AppleScript's text item delimiters\nrepeat with c in characters of (tab & linefeed & return)\nset AppleScript's text item delimiters to (c as text)\nset parts to text items of s\nset AppleScript's text item delimiters to " "\nset s to parts as text\nend repeat\nset AppleScript's text item delimiters to old\nreturn s\nend flat\non secs(v)\nif v is missing value then return ""\nreturn ((({now} + (v - (current date))) div 1) as integer) as text\nend secs\ntell application "BusyCal"\nset found to query items given searchText:"{q}", itemTypes:"event,task", fetchLimit:50\nend tell\nset o to ""\nset d to tab\nrepeat with r in found\nset st to ""\nset en to ""\nset du to ""\nset lo to ""\nset ty to ""\ntry\nset st to my secs(startDate of r)\nend try\ntry\nset en to my secs(endDate of r)\nend try\ntry\nset du to my secs(dueDate of r)\nend try\nif st is "" then set st to du\ntry\nset lo to my flat(location of r)\nend try\ntry\nset ty to my flat(|type| of r)\nend try\nset o to o & my flat(|id| of r) & d & ty & d & st & d & en & d & du & d & lo & d & my flat(title of r) & linefeed\nend repeat\nreturn o
+    failed * BusyCal did not answer. Open it and allow Bloodcast to control it
+  each lines
+    use items
+  end
+  nothing Nothing found
+end
+
+[upcoming]
+let span {set.days|or:7}
+let from {now|iso}
+let to {=now + span * 86400|iso}
+let types event,task
+when set.tasks = no
+  set types event
+end
+script on flat(t)\nif t is missing value then return ""\nset s to t as text\nset old to AppleScript's text item delimiters\nrepeat with c in characters of (tab & linefeed & return)\nset AppleScript's text item delimiters to (c as text)\nset parts to text items of s\nset AppleScript's text item delimiters to " "\nset s to parts as text\nend repeat\nset AppleScript's text item delimiters to old\nreturn s\nend flat\non secs(v)\nif v is missing value then return ""\nreturn ((({now} + (v - (current date))) div 1) as integer) as text\nend secs\ntell application "BusyCal"\nset found to query items given startDate:"{from}", endDate:"{to}", itemTypes:"{types}", fetchLimit:100\nend tell\nset o to ""\nset d to tab\nrepeat with r in found\nset st to ""\nset en to ""\nset du to ""\nset lo to ""\nset ty to ""\ntry\nset st to my secs(startDate of r)\nend try\ntry\nset en to my secs(endDate of r)\nend try\ntry\nset du to my secs(dueDate of r)\nend try\nif st is "" then set st to du\ntry\nset lo to my flat(location of r)\nend try\ntry\nset ty to my flat(|type| of r)\nend try\nset o to o & my flat(|id| of r) & d & ty & d & st & d & en & d & du & d & lo & d & my flat(title of r) & linefeed\nend repeat\nreturn o
+  failed * BusyCal did not answer. Open it and allow Bloodcast to control it
+each lines
+  sort {3}
+  use items
+end
+nothing No upcoming items. Try more days in the settings
+
+[free]
+use calendars
+let least {set.minimum|or:30}
+let strict yes
+when set.hours = no
+  set strict no
+end
+each words {least} 15 30 45 60 90
+  once {.}
+  let m {.}
+  row Free for {m} Minutes
+  icon clock
+  go slot {m} {strict} any
+  label Find Next Slot
+  each lines cals
+    when 3
+      go slot {m} {strict} {1}
+      label Find in {2}
+    end
+  end
+  when strict = yes
+    go slot {m} no any
+    label Find at Any Hour
+  else
+    go slot {m} yes any
+    label Find in Working Hours
+  end
+end
+
+[free slot]
+let m {value|word:1}
+let strict {value|word:2}
+let cal {value|word:3}
+script on flat(t)\nif t is missing value then return ""\nset s to t as text\nset old to AppleScript's text item delimiters\nrepeat with c in characters of (tab & linefeed & return)\nset AppleScript's text item delimiters to (c as text)\nset parts to text items of s\nset AppleScript's text item delimiters to " "\nset s to parts as text\nend repeat\nset AppleScript's text item delimiters to old\nreturn s\nend flat\non secs(v)\nif v is missing value then return ""\nreturn ((({now} + (v - (current date))) div 1) as integer) as text\nend secs\nset cal to "{cal}"\ntell application "BusyCal"\nif cal is "any" then\nset a to find next available given minimumDurationMinutes:{m|raw}, respectWorkingHours:("{strict}" is "yes")\nelse\nset a to find next available given calendarIDs:cal, minimumDurationMinutes:{m|raw}, respectWorkingHours:("{strict}" is "yes")\nend if\nend tell\nif a is missing value then return linefeed\nreturn (my secs(startDate of a)) & tab & (my secs(endDate of a))
+  failed * BusyCal did not answer. Open it and allow Bloodcast to control it
+let found
+each lines
+  set found yes
+  let s {1}
+  let e {2}
+  let day {s|date}
+  let c1 {s|clock}
+  let c2 {e|clock}
+  let said {s|date}
+  let dd {said|word:1|pad:2}
+  let mm {said|word:2|map:Jan=01,Feb=02,Mar=03,Apr=04,May=05,Jun=06,Jul=07,Aug=08,Sep=09,Oct=10,Nov=11,Dec=12}
+  let yy {said|word:3}
+  let iso {yy}-{mm}-{dd}
+  row {day} {c1} – {c2}
+  beside Next free slot
+  icon clock
+  page # Next Available Slot
+  page
+  page - Start: {day} {c1}
+  page - End: {c2}
+  copy Start: {day} {c1}\nEnd: {day} {c2}
+  label Copy Slot Details
+  open busycalevent://date/{iso}
+  label Open BusyCal on Date
+  go create {s} {e}
+  label Create Event in This Slot
+end
+when !found
+  nothing BusyCal did not find a free slot
+end
+
+[free create]
+use calendars
+let s {value|word:1}
+let e {value|word:2}
+let said {s|date}
+let dd {said|word:1|pad:2}
+let mm {said|word:2|map:Jan=01,Feb=02,Mar=03,Apr=04,May=05,Jun=06,Jul=07,Aug=08,Sep=09,Oct=10,Nov=11,Dec=12}
+let yy {said|word:3}
+let day {yy}-{mm}-{dd}
+let clock {s|clock}
+let start_at {day} {clock}
+let length {=floor((e - s) / 60)}
+row Create Event in Slot
+beside {s|date} {clock}
+icon plus
+do add
+label Create Event in Slot
+use eventform
+
+[do free add]
+use addevent
+
+[do search reveal]
+use reveal
+
+[do upcoming reveal]
+use reveal
+

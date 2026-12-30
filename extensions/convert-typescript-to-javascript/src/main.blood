@@ -1,0 +1,34 @@
+/// Takes the types out of the code that is selected, copied or typed.
+namespace ts_to_js
+
+/// The result as a page, with what can be done with it.
+priv fn shown(mut r: kit.Rows, g: kit.Given) {
+    match try javascript(g.text) {
+        .Ok(text) => {
+            kit.page(mut r, if text.trim().len() > 0u64 { "```js\n${text.replace("```", "'''")}\n```" } else { "Nothing is left. This code only has types in it." })
+            if text.trim().len() > 0u64 { kit.copy(mut r, text, "Copy JavaScript"); kit.paste(mut r, text, "Paste JavaScript") }
+            kit.offer_text(mut r, g, "TypeScript")
+        }
+        .Err(e) => { kit.row(mut r, "This can’t be read as TypeScript"); kit.beside(mut r, e.why); kit.icon(mut r, "warning-triangle"); kit.offer_text(mut r, g, "TypeScript") }
+    }
+}
+
+pub fn rows_for(a: kit.Ask) -> kit.Rows needs { std.sys.Fs } {
+    let r = kit.Rows {}
+    if kit.text_given(a) { return r }
+    if a.does {
+        let copies = a.command == "copy"
+        let code = kit.fact(a, if copies { "selection" } else { "clipboard" })
+        if code.trim().len() == 0u64 { kit.say(mut r, if copies { "Select some code first" } else { "Copy some code first" }); return r }
+        match try javascript(code) {
+            .Ok(text) => if text.trim().len() == 0u64 { kit.say(mut r, "This code only has types in it") } else if copies { kit.copy(mut r, text, ""); kit.say(mut r, "JavaScript copied") } else { kit.paste(mut r, text, "") }
+            .Err(e) => kit.say(mut r, e.why)
+        }
+        return r
+    }
+    let g = if a.typed.trim().len() > 0u64 { kit.Given { text: a.typed.clone(), from: "Typed" } } else { kit.given(a) }
+    if g.text.trim().len() == 0u64 { kit.given_row(mut r, g, "TypeScript") } else { shown(mut r, g) }
+    r
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } { kit.answer(rows_for(kit.asked())) }

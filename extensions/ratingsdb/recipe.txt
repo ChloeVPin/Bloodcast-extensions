@@ -1,0 +1,1629 @@
+[part onlist]
+let onlist
+kept watch
+each lines
+  when 1 = {id}
+    set onlist yes
+  end
+end
+
+[part links]
+let s1 {t|lower|slug:_}
+let s2 {t|lower|slug}
+let rtk {k|map:series=tv,*=m}
+let mck {k|map:series=tv,*=movie}
+let rt https://www.rottentomatoes.com/{rtk}/{s1}
+let mc https://www.metacritic.com/{mck}/{s2}
+
+[search]
+when !typed
+  nothing Search for a movie, series or game by its title
+else
+  let kind {filter|map:movie=movie,series=series,game=game,*=}
+  fetch https://www.omdbapi.com/?apikey={secret:omdb}&s={typed}&type={kind}
+  as r
+  failed 401 OMDb refused the key, or its limit for today is used up
+  failed 403 The limit of the OMDb key is used up
+  failed * OMDb did not answer. Try again later
+  when r.Response = False && r.Error != Movie not found!
+    nothing OMDb: {r.Error}
+  end
+  each r.Search
+    once {Year} {Type}
+    let y {Year}
+    let ty {Type}
+    section {y} · {ty|capital}
+    each r.Search
+      when Year = {y} && Type = {ty}
+        row {Title}
+        icon {Type|map:series=tv,game=gamepad,*=film}
+        when Poster && Poster != N/A
+          picture {Poster}
+        end
+        go title {imdbID}
+        label Show Ratings
+        do watch {imdbID}~{Type}~{Year}~{Title|replace:~=-}
+        label Add to Watchlist
+        open https://www.imdb.com/title/{imdbID}/
+        label View on IMDb
+      end
+    end
+  end
+  nothing No movie, series or game of that name
+end
+
+[part titlepage]
+let id {value}
+use onlist
+fetch https://www.omdbapi.com/?apikey={secret:omdb}&i={id}&plot=full
+as m
+failed 401 OMDb refused the key, or its limit for today is used up
+failed 403 The limit of the OMDb key is used up
+failed * OMDb did not answer. Try again later
+also https://api.watchmode.com/v1/title/{id}/details/?apiKey={secret:watchmode}&append_to_response=sources&regions={set.region|or:US}
+as w
+failed * go on
+when m.Response = False
+  nothing OMDb: {m.Error}
+end
+let t {m.Title}
+let k {m.Type}
+use links
+let rtv
+each m.Ratings
+  when Source = Rotten Tomatoes
+    set rtv {Value}
+  end
+end
+page # {m.Title} ({m.Year})
+page
+page **IMDb** {m.imdbRating}★ · {m.imdbVotes} votes{rtv|then: · **Rotten Tomatoes** }{rtv}{m.Metascore|map:N/A=,*= · **Metacritic** }{m.Metascore|map:N/A=}
+page
+when m.Poster != N/A
+  page [See the Poster]({m.Poster})
+  page
+end
+page ## Plot
+page {m.Plot}
+page
+when k = movie
+  page ## Awards
+  page {m.Awards}
+  page
+  page ## Box Office
+  page {m.BoxOffice|or:N/A}
+  page
+end
+page ## Additional Information
+page - Genre: {m.Genre}
+page - Runtime: {m.Runtime}
+page - Release Date: {m.Released}
+page - Director: {m.Director}
+page - Writer: {m.Writer}
+page - Actors: {m.Actors}
+page - Language: {m.Language}
+page - Country: {m.Country}
+when m.totalSeasons
+  page - Seasons: {m.totalSeasons}
+end
+page
+page ## Where to Stream, Rent or Buy
+when !w.sources.0.name
+  page No streaming providers found for this title in {set.region|or:US}. A Watchmode key is needed for them
+end
+each w.sources
+  once {source_id}
+  page - [{name}]({web_url}) · {type|map:sub=Subscription,rent=Rent,buy=Buy,free=Free,tve=TV Channel,*=Other}{price|then: · $}{price}
+end
+when k = series
+  go episodes {id}~1
+  label View Episodes
+  go graph {id}
+  label View Ratings Graph
+end
+when onlist
+  do unwatch {id}
+  label Remove from Watchlist
+else
+  do watch {id}~{m.Type}~{m.Year}~{m.Title|replace:~=-}
+  label Add to Watchlist
+end
+go streaming {id}
+label Streaming Options
+open https://www.imdb.com/title/{id}/
+label View on IMDb
+open https://www.youtube.com/results?search_query={t}+trailer
+label Open YouTube Trailer
+open {rt}
+label Open on Rotten Tomatoes
+open {mc}
+label Open on Metacritic
+open https://www.google.com/search?q={t}
+label Search on Google
+open https://www.reddit.com/search/?q={t}
+label Search on Reddit
+open https://www.imdb.com/title/{id}/fullcredits
+label Open Cast on IMDb
+copy {m.Title} ({m.Year}): IMDb {m.imdbRating}{rtv|then:, Rotten Tomatoes }{rtv}{m.Metascore|map:N/A=,*=, Metacritic }{m.Metascore|map:N/A=} https://www.imdb.com/title/{id}/
+label Copy Shareable Ratings
+
+[search title]
+use titlepage
+
+[watchlist title]
+use titlepage
+
+[part streaming]
+fetch https://www.omdbapi.com/?apikey={secret:omdb}&i={value}
+as m
+failed 401 OMDb refused the key, or its limit for today is used up
+failed 403 The limit of the OMDb key is used up
+failed * OMDb did not answer. Try again later
+also https://api.watchmode.com/v1/title/{value}/details/?apiKey={secret:watchmode}&append_to_response=sources&regions={set.region|or:US}
+as w
+failed * go on
+when !w.sources.0.name
+  nothing No providers found for {m.Title} in {set.region|or:US}
+end
+section Subscription
+each w.sources
+  once {source_id} {type}
+  when type = sub
+    row {name}
+    beside {format|or:Unknown format}
+    note {price|then:$}{price}
+    icon tv
+    open {web_url}
+    label Open in Browser
+    copy {web_url}
+    label Copy Link
+  end
+end
+section Free
+each w.sources
+  once {source_id} {type}
+  when type = free
+    row {name}
+    beside {format|or:Unknown format}
+    note {price|then:$}{price}
+    icon tv
+    open {web_url}
+    label Open in Browser
+    copy {web_url}
+    label Copy Link
+  end
+end
+section Rent
+each w.sources
+  once {source_id} {type}
+  when type = rent
+    row {name}
+    beside {format|or:Unknown format}
+    note {price|then:$}{price}
+    icon tv
+    open {web_url}
+    label Open in Browser
+    copy {web_url}
+    label Copy Link
+  end
+end
+section Buy
+each w.sources
+  once {source_id} {type}
+  when type = buy
+    row {name}
+    beside {format|or:Unknown format}
+    note {price|then:$}{price}
+    icon tv
+    open {web_url}
+    label Open in Browser
+    copy {web_url}
+    label Copy Link
+  end
+end
+section TV Channel
+each w.sources
+  once {source_id} {type}
+  when type = tve
+    row {name}
+    beside {format|or:Unknown format}
+    note {price|then:$}{price}
+    icon tv
+    open {web_url}
+    label Open in Browser
+    copy {web_url}
+    label Copy Link
+  end
+end
+
+[search streaming]
+use streaming
+
+[watchlist streaming]
+use streaming
+
+[part episodes]
+let id {value|before:~}
+let season {value|after:~}
+fetch https://www.omdbapi.com/?apikey={secret:omdb}&i={id}&Season={season}
+as s
+failed 401 OMDb refused the key, or its limit for today is used up
+failed 403 The limit of the OMDb key is used up
+failed * OMDb did not answer. Try again later
+when s.Response = False
+  nothing OMDb: {s.Error}
+end
+section {s.Title} · Season {season}
+each s.Episodes
+  row {Episode}. {Title}
+  beside {imdbRating|map:N/A=,*=★ }{imdbRating|map:N/A=}
+  note {Released|date}
+  icon play
+  go episode {imdbID}~{id}
+  label Episode Overview
+  open https://www.imdb.com/title/{imdbID}/
+  label Open on IMDb
+end
+nothing No episodes listed for this season
+when !typed
+  section View
+  each numbers 1 to {s.totalSeasons|or:1}
+    when . != {season}
+      row Season {.}
+      icon tv
+      go episodes {id}~{.}
+    end
+  end
+end
+
+[search episodes]
+use episodes
+
+[watchlist episodes]
+use episodes
+
+[part episode]
+let eid {value|before:~}
+let sid {value|after:~}
+fetch https://www.omdbapi.com/?apikey={secret:omdb}&i={eid}&plot=full
+as e
+failed 401 OMDb refused the key, or its limit for today is used up
+failed 403 The limit of the OMDb key is used up
+failed * OMDb did not answer. Try again later
+also https://www.omdbapi.com/?apikey={secret:omdb}&i={sid}
+as m
+failed 401 OMDb refused the key, or its limit for today is used up
+failed 403 The limit of the OMDb key is used up
+failed * OMDb did not answer. Try again later
+also https://api.watchmode.com/v1/title/{sid}/details/?apiKey={secret:watchmode}&append_to_response=sources&regions={set.region|or:US}
+as w
+failed * go on
+when e.Response = False
+  nothing OMDb: {e.Error}
+end
+let t {m.Title}
+let k series
+let id {eid}
+use links
+let rtv
+each m.Ratings
+  when Source = Rotten Tomatoes
+    set rtv {Value}
+  end
+end
+page # {e.Title}
+page
+page {m.Title} · Season {e.Season}, episode {e.Episode}
+page
+page **IMDb** {e.imdbRating}★{rtv|then: · **Rotten Tomatoes** (series) }{rtv}{m.Metascore|map:N/A=,*= · **Metacritic** (series) }{m.Metascore|map:N/A=}
+page
+when e.Poster && e.Poster != N/A
+  page [See the Poster]({e.Poster})
+  page
+end
+page ## Plot
+page {e.Plot|or:No plot available}
+page
+page ## Additional Series Information
+page - Episode: {e.Episode}
+page - Season: {e.Season|or:N/A}
+page - Airdate: {e.Released|or:N/A}
+page - Genre: {m.Genre}
+page
+page ## Where to Stream, Rent or Buy
+when !w.sources.0.name
+  page No streaming providers found
+end
+each w.sources
+  once {source_id}
+  page - [{name}]({web_url}) · {type|map:sub=Subscription,rent=Rent,buy=Buy,free=Free,tve=TV Channel,*=Other}{price|then: · $}{price}
+end
+let ep {e.Episode}
+open https://www.imdb.com/title/{id}/
+label View on IMDb
+open https://www.youtube.com/results?search_query={t}+trailer
+label Open YouTube Trailer
+open {rt}
+label Open on Rotten Tomatoes
+open {mc}
+label Open on Metacritic
+open https://www.google.com/search?q={t}+episode+{ep}
+label Search on Google
+open https://www.reddit.com/search/?q={t}+episode+{ep}
+label Search on Reddit
+open https://www.imdb.com/title/{id}/fullcredits
+label Open Cast on IMDb
+
+[search episode]
+use episode
+
+[watchlist episode]
+use episode
+
+[part graph]
+fetch https://www.omdbapi.com/?apikey={secret:omdb}&i={value}
+as m
+failed 401 OMDb refused the key, or its limit for today is used up
+failed 403 The limit of the OMDb key is used up
+failed * OMDb did not answer. Try again later
+let total {m.totalSeasons|or:1}
+let last_ {=min(total, 30)}
+when =last_ >= 1
+  fetch https://www.omdbapi.com/?apikey={secret:omdb}&i={value}&Season=1
+  as s1
+  failed * go on
+  when =last_ >= 2
+    also https://www.omdbapi.com/?apikey={secret:omdb}&i={value}&Season=2
+    as s2
+    failed * go on
+  end
+  when =last_ >= 3
+    also https://www.omdbapi.com/?apikey={secret:omdb}&i={value}&Season=3
+    as s3
+    failed * go on
+  end
+  when =last_ >= 4
+    also https://www.omdbapi.com/?apikey={secret:omdb}&i={value}&Season=4
+    as s4
+    failed * go on
+  end
+  when =last_ >= 5
+    also https://www.omdbapi.com/?apikey={secret:omdb}&i={value}&Season=5
+    as s5
+    failed * go on
+  end
+  when =last_ >= 6
+    also https://www.omdbapi.com/?apikey={secret:omdb}&i={value}&Season=6
+    as s6
+    failed * go on
+  end
+end
+when =last_ >= 7
+  fetch https://www.omdbapi.com/?apikey={secret:omdb}&i={value}&Season=7
+  as s7
+  failed * go on
+  when =last_ >= 8
+    also https://www.omdbapi.com/?apikey={secret:omdb}&i={value}&Season=8
+    as s8
+    failed * go on
+  end
+  when =last_ >= 9
+    also https://www.omdbapi.com/?apikey={secret:omdb}&i={value}&Season=9
+    as s9
+    failed * go on
+  end
+  when =last_ >= 10
+    also https://www.omdbapi.com/?apikey={secret:omdb}&i={value}&Season=10
+    as s10
+    failed * go on
+  end
+  when =last_ >= 11
+    also https://www.omdbapi.com/?apikey={secret:omdb}&i={value}&Season=11
+    as s11
+    failed * go on
+  end
+  when =last_ >= 12
+    also https://www.omdbapi.com/?apikey={secret:omdb}&i={value}&Season=12
+    as s12
+    failed * go on
+  end
+end
+when =last_ >= 13
+  fetch https://www.omdbapi.com/?apikey={secret:omdb}&i={value}&Season=13
+  as s13
+  failed * go on
+  when =last_ >= 14
+    also https://www.omdbapi.com/?apikey={secret:omdb}&i={value}&Season=14
+    as s14
+    failed * go on
+  end
+  when =last_ >= 15
+    also https://www.omdbapi.com/?apikey={secret:omdb}&i={value}&Season=15
+    as s15
+    failed * go on
+  end
+  when =last_ >= 16
+    also https://www.omdbapi.com/?apikey={secret:omdb}&i={value}&Season=16
+    as s16
+    failed * go on
+  end
+  when =last_ >= 17
+    also https://www.omdbapi.com/?apikey={secret:omdb}&i={value}&Season=17
+    as s17
+    failed * go on
+  end
+  when =last_ >= 18
+    also https://www.omdbapi.com/?apikey={secret:omdb}&i={value}&Season=18
+    as s18
+    failed * go on
+  end
+end
+when =last_ >= 19
+  fetch https://www.omdbapi.com/?apikey={secret:omdb}&i={value}&Season=19
+  as s19
+  failed * go on
+  when =last_ >= 20
+    also https://www.omdbapi.com/?apikey={secret:omdb}&i={value}&Season=20
+    as s20
+    failed * go on
+  end
+  when =last_ >= 21
+    also https://www.omdbapi.com/?apikey={secret:omdb}&i={value}&Season=21
+    as s21
+    failed * go on
+  end
+  when =last_ >= 22
+    also https://www.omdbapi.com/?apikey={secret:omdb}&i={value}&Season=22
+    as s22
+    failed * go on
+  end
+  when =last_ >= 23
+    also https://www.omdbapi.com/?apikey={secret:omdb}&i={value}&Season=23
+    as s23
+    failed * go on
+  end
+  when =last_ >= 24
+    also https://www.omdbapi.com/?apikey={secret:omdb}&i={value}&Season=24
+    as s24
+    failed * go on
+  end
+end
+when =last_ >= 25
+  fetch https://www.omdbapi.com/?apikey={secret:omdb}&i={value}&Season=25
+  as s25
+  failed * go on
+  when =last_ >= 26
+    also https://www.omdbapi.com/?apikey={secret:omdb}&i={value}&Season=26
+    as s26
+    failed * go on
+  end
+  when =last_ >= 27
+    also https://www.omdbapi.com/?apikey={secret:omdb}&i={value}&Season=27
+    as s27
+    failed * go on
+  end
+  when =last_ >= 28
+    also https://www.omdbapi.com/?apikey={secret:omdb}&i={value}&Season=28
+    as s28
+    failed * go on
+  end
+  when =last_ >= 29
+    also https://www.omdbapi.com/?apikey={secret:omdb}&i={value}&Season=29
+    as s29
+    failed * go on
+  end
+  when =last_ >= 30
+    also https://www.omdbapi.com/?apikey={secret:omdb}&i={value}&Season=30
+    as s30
+    failed * go on
+  end
+end
+let share {m.Title} Ratings¶
+page # Ratings Graph for {m.Title}
+page
+page 🟩 8.5 and up · 🟨 7.5 · 🟧 6.0 · 🟥 below · ⬛ no rating
+page
+when s1.Episodes.0.Title
+  let squares
+  let list_
+  let sum 0
+  let have 0
+  each s1.Episodes
+    let r {imdbRating}
+    let sq ⬛
+    when r && r != N/A
+      set sq 🟥
+      when =r >= 6
+        set sq 🟧
+      end
+      when =r >= 7.5
+        set sq 🟨
+      end
+      when =r >= 8.5
+        set sq 🟩
+      end
+      set sum {=sum + r}
+      set have {=have + 1}
+    end
+    set squares {squares}{sq}
+    set list_ {list_}{list_|then: · }E{Episode} {r}
+  end
+  let avg
+  when =have > 0
+    set avg {=round(sum / have, 1)}
+  end
+  page **S1** {squares}{avg|then: average }{avg}
+  page
+  page {list_}
+  page
+  set share {share}S1: {list_}¶
+end
+when s2.Episodes.0.Title
+  let squares
+  let list_
+  let sum 0
+  let have 0
+  each s2.Episodes
+    let r {imdbRating}
+    let sq ⬛
+    when r && r != N/A
+      set sq 🟥
+      when =r >= 6
+        set sq 🟧
+      end
+      when =r >= 7.5
+        set sq 🟨
+      end
+      when =r >= 8.5
+        set sq 🟩
+      end
+      set sum {=sum + r}
+      set have {=have + 1}
+    end
+    set squares {squares}{sq}
+    set list_ {list_}{list_|then: · }E{Episode} {r}
+  end
+  let avg
+  when =have > 0
+    set avg {=round(sum / have, 1)}
+  end
+  page **S2** {squares}{avg|then: average }{avg}
+  page
+  page {list_}
+  page
+  set share {share}S2: {list_}¶
+end
+when s3.Episodes.0.Title
+  let squares
+  let list_
+  let sum 0
+  let have 0
+  each s3.Episodes
+    let r {imdbRating}
+    let sq ⬛
+    when r && r != N/A
+      set sq 🟥
+      when =r >= 6
+        set sq 🟧
+      end
+      when =r >= 7.5
+        set sq 🟨
+      end
+      when =r >= 8.5
+        set sq 🟩
+      end
+      set sum {=sum + r}
+      set have {=have + 1}
+    end
+    set squares {squares}{sq}
+    set list_ {list_}{list_|then: · }E{Episode} {r}
+  end
+  let avg
+  when =have > 0
+    set avg {=round(sum / have, 1)}
+  end
+  page **S3** {squares}{avg|then: average }{avg}
+  page
+  page {list_}
+  page
+  set share {share}S3: {list_}¶
+end
+when s4.Episodes.0.Title
+  let squares
+  let list_
+  let sum 0
+  let have 0
+  each s4.Episodes
+    let r {imdbRating}
+    let sq ⬛
+    when r && r != N/A
+      set sq 🟥
+      when =r >= 6
+        set sq 🟧
+      end
+      when =r >= 7.5
+        set sq 🟨
+      end
+      when =r >= 8.5
+        set sq 🟩
+      end
+      set sum {=sum + r}
+      set have {=have + 1}
+    end
+    set squares {squares}{sq}
+    set list_ {list_}{list_|then: · }E{Episode} {r}
+  end
+  let avg
+  when =have > 0
+    set avg {=round(sum / have, 1)}
+  end
+  page **S4** {squares}{avg|then: average }{avg}
+  page
+  page {list_}
+  page
+  set share {share}S4: {list_}¶
+end
+when s5.Episodes.0.Title
+  let squares
+  let list_
+  let sum 0
+  let have 0
+  each s5.Episodes
+    let r {imdbRating}
+    let sq ⬛
+    when r && r != N/A
+      set sq 🟥
+      when =r >= 6
+        set sq 🟧
+      end
+      when =r >= 7.5
+        set sq 🟨
+      end
+      when =r >= 8.5
+        set sq 🟩
+      end
+      set sum {=sum + r}
+      set have {=have + 1}
+    end
+    set squares {squares}{sq}
+    set list_ {list_}{list_|then: · }E{Episode} {r}
+  end
+  let avg
+  when =have > 0
+    set avg {=round(sum / have, 1)}
+  end
+  page **S5** {squares}{avg|then: average }{avg}
+  page
+  page {list_}
+  page
+  set share {share}S5: {list_}¶
+end
+when s6.Episodes.0.Title
+  let squares
+  let list_
+  let sum 0
+  let have 0
+  each s6.Episodes
+    let r {imdbRating}
+    let sq ⬛
+    when r && r != N/A
+      set sq 🟥
+      when =r >= 6
+        set sq 🟧
+      end
+      when =r >= 7.5
+        set sq 🟨
+      end
+      when =r >= 8.5
+        set sq 🟩
+      end
+      set sum {=sum + r}
+      set have {=have + 1}
+    end
+    set squares {squares}{sq}
+    set list_ {list_}{list_|then: · }E{Episode} {r}
+  end
+  let avg
+  when =have > 0
+    set avg {=round(sum / have, 1)}
+  end
+  page **S6** {squares}{avg|then: average }{avg}
+  page
+  page {list_}
+  page
+  set share {share}S6: {list_}¶
+end
+when s7.Episodes.0.Title
+  let squares
+  let list_
+  let sum 0
+  let have 0
+  each s7.Episodes
+    let r {imdbRating}
+    let sq ⬛
+    when r && r != N/A
+      set sq 🟥
+      when =r >= 6
+        set sq 🟧
+      end
+      when =r >= 7.5
+        set sq 🟨
+      end
+      when =r >= 8.5
+        set sq 🟩
+      end
+      set sum {=sum + r}
+      set have {=have + 1}
+    end
+    set squares {squares}{sq}
+    set list_ {list_}{list_|then: · }E{Episode} {r}
+  end
+  let avg
+  when =have > 0
+    set avg {=round(sum / have, 1)}
+  end
+  page **S7** {squares}{avg|then: average }{avg}
+  page
+  page {list_}
+  page
+  set share {share}S7: {list_}¶
+end
+when s8.Episodes.0.Title
+  let squares
+  let list_
+  let sum 0
+  let have 0
+  each s8.Episodes
+    let r {imdbRating}
+    let sq ⬛
+    when r && r != N/A
+      set sq 🟥
+      when =r >= 6
+        set sq 🟧
+      end
+      when =r >= 7.5
+        set sq 🟨
+      end
+      when =r >= 8.5
+        set sq 🟩
+      end
+      set sum {=sum + r}
+      set have {=have + 1}
+    end
+    set squares {squares}{sq}
+    set list_ {list_}{list_|then: · }E{Episode} {r}
+  end
+  let avg
+  when =have > 0
+    set avg {=round(sum / have, 1)}
+  end
+  page **S8** {squares}{avg|then: average }{avg}
+  page
+  page {list_}
+  page
+  set share {share}S8: {list_}¶
+end
+when s9.Episodes.0.Title
+  let squares
+  let list_
+  let sum 0
+  let have 0
+  each s9.Episodes
+    let r {imdbRating}
+    let sq ⬛
+    when r && r != N/A
+      set sq 🟥
+      when =r >= 6
+        set sq 🟧
+      end
+      when =r >= 7.5
+        set sq 🟨
+      end
+      when =r >= 8.5
+        set sq 🟩
+      end
+      set sum {=sum + r}
+      set have {=have + 1}
+    end
+    set squares {squares}{sq}
+    set list_ {list_}{list_|then: · }E{Episode} {r}
+  end
+  let avg
+  when =have > 0
+    set avg {=round(sum / have, 1)}
+  end
+  page **S9** {squares}{avg|then: average }{avg}
+  page
+  page {list_}
+  page
+  set share {share}S9: {list_}¶
+end
+when s10.Episodes.0.Title
+  let squares
+  let list_
+  let sum 0
+  let have 0
+  each s10.Episodes
+    let r {imdbRating}
+    let sq ⬛
+    when r && r != N/A
+      set sq 🟥
+      when =r >= 6
+        set sq 🟧
+      end
+      when =r >= 7.5
+        set sq 🟨
+      end
+      when =r >= 8.5
+        set sq 🟩
+      end
+      set sum {=sum + r}
+      set have {=have + 1}
+    end
+    set squares {squares}{sq}
+    set list_ {list_}{list_|then: · }E{Episode} {r}
+  end
+  let avg
+  when =have > 0
+    set avg {=round(sum / have, 1)}
+  end
+  page **S10** {squares}{avg|then: average }{avg}
+  page
+  page {list_}
+  page
+  set share {share}S10: {list_}¶
+end
+when s11.Episodes.0.Title
+  let squares
+  let list_
+  let sum 0
+  let have 0
+  each s11.Episodes
+    let r {imdbRating}
+    let sq ⬛
+    when r && r != N/A
+      set sq 🟥
+      when =r >= 6
+        set sq 🟧
+      end
+      when =r >= 7.5
+        set sq 🟨
+      end
+      when =r >= 8.5
+        set sq 🟩
+      end
+      set sum {=sum + r}
+      set have {=have + 1}
+    end
+    set squares {squares}{sq}
+    set list_ {list_}{list_|then: · }E{Episode} {r}
+  end
+  let avg
+  when =have > 0
+    set avg {=round(sum / have, 1)}
+  end
+  page **S11** {squares}{avg|then: average }{avg}
+  page
+  page {list_}
+  page
+  set share {share}S11: {list_}¶
+end
+when s12.Episodes.0.Title
+  let squares
+  let list_
+  let sum 0
+  let have 0
+  each s12.Episodes
+    let r {imdbRating}
+    let sq ⬛
+    when r && r != N/A
+      set sq 🟥
+      when =r >= 6
+        set sq 🟧
+      end
+      when =r >= 7.5
+        set sq 🟨
+      end
+      when =r >= 8.5
+        set sq 🟩
+      end
+      set sum {=sum + r}
+      set have {=have + 1}
+    end
+    set squares {squares}{sq}
+    set list_ {list_}{list_|then: · }E{Episode} {r}
+  end
+  let avg
+  when =have > 0
+    set avg {=round(sum / have, 1)}
+  end
+  page **S12** {squares}{avg|then: average }{avg}
+  page
+  page {list_}
+  page
+  set share {share}S12: {list_}¶
+end
+when s13.Episodes.0.Title
+  let squares
+  let list_
+  let sum 0
+  let have 0
+  each s13.Episodes
+    let r {imdbRating}
+    let sq ⬛
+    when r && r != N/A
+      set sq 🟥
+      when =r >= 6
+        set sq 🟧
+      end
+      when =r >= 7.5
+        set sq 🟨
+      end
+      when =r >= 8.5
+        set sq 🟩
+      end
+      set sum {=sum + r}
+      set have {=have + 1}
+    end
+    set squares {squares}{sq}
+    set list_ {list_}{list_|then: · }E{Episode} {r}
+  end
+  let avg
+  when =have > 0
+    set avg {=round(sum / have, 1)}
+  end
+  page **S13** {squares}{avg|then: average }{avg}
+  page
+  page {list_}
+  page
+  set share {share}S13: {list_}¶
+end
+when s14.Episodes.0.Title
+  let squares
+  let list_
+  let sum 0
+  let have 0
+  each s14.Episodes
+    let r {imdbRating}
+    let sq ⬛
+    when r && r != N/A
+      set sq 🟥
+      when =r >= 6
+        set sq 🟧
+      end
+      when =r >= 7.5
+        set sq 🟨
+      end
+      when =r >= 8.5
+        set sq 🟩
+      end
+      set sum {=sum + r}
+      set have {=have + 1}
+    end
+    set squares {squares}{sq}
+    set list_ {list_}{list_|then: · }E{Episode} {r}
+  end
+  let avg
+  when =have > 0
+    set avg {=round(sum / have, 1)}
+  end
+  page **S14** {squares}{avg|then: average }{avg}
+  page
+  page {list_}
+  page
+  set share {share}S14: {list_}¶
+end
+when s15.Episodes.0.Title
+  let squares
+  let list_
+  let sum 0
+  let have 0
+  each s15.Episodes
+    let r {imdbRating}
+    let sq ⬛
+    when r && r != N/A
+      set sq 🟥
+      when =r >= 6
+        set sq 🟧
+      end
+      when =r >= 7.5
+        set sq 🟨
+      end
+      when =r >= 8.5
+        set sq 🟩
+      end
+      set sum {=sum + r}
+      set have {=have + 1}
+    end
+    set squares {squares}{sq}
+    set list_ {list_}{list_|then: · }E{Episode} {r}
+  end
+  let avg
+  when =have > 0
+    set avg {=round(sum / have, 1)}
+  end
+  page **S15** {squares}{avg|then: average }{avg}
+  page
+  page {list_}
+  page
+  set share {share}S15: {list_}¶
+end
+when s16.Episodes.0.Title
+  let squares
+  let list_
+  let sum 0
+  let have 0
+  each s16.Episodes
+    let r {imdbRating}
+    let sq ⬛
+    when r && r != N/A
+      set sq 🟥
+      when =r >= 6
+        set sq 🟧
+      end
+      when =r >= 7.5
+        set sq 🟨
+      end
+      when =r >= 8.5
+        set sq 🟩
+      end
+      set sum {=sum + r}
+      set have {=have + 1}
+    end
+    set squares {squares}{sq}
+    set list_ {list_}{list_|then: · }E{Episode} {r}
+  end
+  let avg
+  when =have > 0
+    set avg {=round(sum / have, 1)}
+  end
+  page **S16** {squares}{avg|then: average }{avg}
+  page
+  page {list_}
+  page
+  set share {share}S16: {list_}¶
+end
+when s17.Episodes.0.Title
+  let squares
+  let list_
+  let sum 0
+  let have 0
+  each s17.Episodes
+    let r {imdbRating}
+    let sq ⬛
+    when r && r != N/A
+      set sq 🟥
+      when =r >= 6
+        set sq 🟧
+      end
+      when =r >= 7.5
+        set sq 🟨
+      end
+      when =r >= 8.5
+        set sq 🟩
+      end
+      set sum {=sum + r}
+      set have {=have + 1}
+    end
+    set squares {squares}{sq}
+    set list_ {list_}{list_|then: · }E{Episode} {r}
+  end
+  let avg
+  when =have > 0
+    set avg {=round(sum / have, 1)}
+  end
+  page **S17** {squares}{avg|then: average }{avg}
+  page
+  page {list_}
+  page
+  set share {share}S17: {list_}¶
+end
+when s18.Episodes.0.Title
+  let squares
+  let list_
+  let sum 0
+  let have 0
+  each s18.Episodes
+    let r {imdbRating}
+    let sq ⬛
+    when r && r != N/A
+      set sq 🟥
+      when =r >= 6
+        set sq 🟧
+      end
+      when =r >= 7.5
+        set sq 🟨
+      end
+      when =r >= 8.5
+        set sq 🟩
+      end
+      set sum {=sum + r}
+      set have {=have + 1}
+    end
+    set squares {squares}{sq}
+    set list_ {list_}{list_|then: · }E{Episode} {r}
+  end
+  let avg
+  when =have > 0
+    set avg {=round(sum / have, 1)}
+  end
+  page **S18** {squares}{avg|then: average }{avg}
+  page
+  page {list_}
+  page
+  set share {share}S18: {list_}¶
+end
+when s19.Episodes.0.Title
+  let squares
+  let list_
+  let sum 0
+  let have 0
+  each s19.Episodes
+    let r {imdbRating}
+    let sq ⬛
+    when r && r != N/A
+      set sq 🟥
+      when =r >= 6
+        set sq 🟧
+      end
+      when =r >= 7.5
+        set sq 🟨
+      end
+      when =r >= 8.5
+        set sq 🟩
+      end
+      set sum {=sum + r}
+      set have {=have + 1}
+    end
+    set squares {squares}{sq}
+    set list_ {list_}{list_|then: · }E{Episode} {r}
+  end
+  let avg
+  when =have > 0
+    set avg {=round(sum / have, 1)}
+  end
+  page **S19** {squares}{avg|then: average }{avg}
+  page
+  page {list_}
+  page
+  set share {share}S19: {list_}¶
+end
+when s20.Episodes.0.Title
+  let squares
+  let list_
+  let sum 0
+  let have 0
+  each s20.Episodes
+    let r {imdbRating}
+    let sq ⬛
+    when r && r != N/A
+      set sq 🟥
+      when =r >= 6
+        set sq 🟧
+      end
+      when =r >= 7.5
+        set sq 🟨
+      end
+      when =r >= 8.5
+        set sq 🟩
+      end
+      set sum {=sum + r}
+      set have {=have + 1}
+    end
+    set squares {squares}{sq}
+    set list_ {list_}{list_|then: · }E{Episode} {r}
+  end
+  let avg
+  when =have > 0
+    set avg {=round(sum / have, 1)}
+  end
+  page **S20** {squares}{avg|then: average }{avg}
+  page
+  page {list_}
+  page
+  set share {share}S20: {list_}¶
+end
+when s21.Episodes.0.Title
+  let squares
+  let list_
+  let sum 0
+  let have 0
+  each s21.Episodes
+    let r {imdbRating}
+    let sq ⬛
+    when r && r != N/A
+      set sq 🟥
+      when =r >= 6
+        set sq 🟧
+      end
+      when =r >= 7.5
+        set sq 🟨
+      end
+      when =r >= 8.5
+        set sq 🟩
+      end
+      set sum {=sum + r}
+      set have {=have + 1}
+    end
+    set squares {squares}{sq}
+    set list_ {list_}{list_|then: · }E{Episode} {r}
+  end
+  let avg
+  when =have > 0
+    set avg {=round(sum / have, 1)}
+  end
+  page **S21** {squares}{avg|then: average }{avg}
+  page
+  page {list_}
+  page
+  set share {share}S21: {list_}¶
+end
+when s22.Episodes.0.Title
+  let squares
+  let list_
+  let sum 0
+  let have 0
+  each s22.Episodes
+    let r {imdbRating}
+    let sq ⬛
+    when r && r != N/A
+      set sq 🟥
+      when =r >= 6
+        set sq 🟧
+      end
+      when =r >= 7.5
+        set sq 🟨
+      end
+      when =r >= 8.5
+        set sq 🟩
+      end
+      set sum {=sum + r}
+      set have {=have + 1}
+    end
+    set squares {squares}{sq}
+    set list_ {list_}{list_|then: · }E{Episode} {r}
+  end
+  let avg
+  when =have > 0
+    set avg {=round(sum / have, 1)}
+  end
+  page **S22** {squares}{avg|then: average }{avg}
+  page
+  page {list_}
+  page
+  set share {share}S22: {list_}¶
+end
+when s23.Episodes.0.Title
+  let squares
+  let list_
+  let sum 0
+  let have 0
+  each s23.Episodes
+    let r {imdbRating}
+    let sq ⬛
+    when r && r != N/A
+      set sq 🟥
+      when =r >= 6
+        set sq 🟧
+      end
+      when =r >= 7.5
+        set sq 🟨
+      end
+      when =r >= 8.5
+        set sq 🟩
+      end
+      set sum {=sum + r}
+      set have {=have + 1}
+    end
+    set squares {squares}{sq}
+    set list_ {list_}{list_|then: · }E{Episode} {r}
+  end
+  let avg
+  when =have > 0
+    set avg {=round(sum / have, 1)}
+  end
+  page **S23** {squares}{avg|then: average }{avg}
+  page
+  page {list_}
+  page
+  set share {share}S23: {list_}¶
+end
+when s24.Episodes.0.Title
+  let squares
+  let list_
+  let sum 0
+  let have 0
+  each s24.Episodes
+    let r {imdbRating}
+    let sq ⬛
+    when r && r != N/A
+      set sq 🟥
+      when =r >= 6
+        set sq 🟧
+      end
+      when =r >= 7.5
+        set sq 🟨
+      end
+      when =r >= 8.5
+        set sq 🟩
+      end
+      set sum {=sum + r}
+      set have {=have + 1}
+    end
+    set squares {squares}{sq}
+    set list_ {list_}{list_|then: · }E{Episode} {r}
+  end
+  let avg
+  when =have > 0
+    set avg {=round(sum / have, 1)}
+  end
+  page **S24** {squares}{avg|then: average }{avg}
+  page
+  page {list_}
+  page
+  set share {share}S24: {list_}¶
+end
+when s25.Episodes.0.Title
+  let squares
+  let list_
+  let sum 0
+  let have 0
+  each s25.Episodes
+    let r {imdbRating}
+    let sq ⬛
+    when r && r != N/A
+      set sq 🟥
+      when =r >= 6
+        set sq 🟧
+      end
+      when =r >= 7.5
+        set sq 🟨
+      end
+      when =r >= 8.5
+        set sq 🟩
+      end
+      set sum {=sum + r}
+      set have {=have + 1}
+    end
+    set squares {squares}{sq}
+    set list_ {list_}{list_|then: · }E{Episode} {r}
+  end
+  let avg
+  when =have > 0
+    set avg {=round(sum / have, 1)}
+  end
+  page **S25** {squares}{avg|then: average }{avg}
+  page
+  page {list_}
+  page
+  set share {share}S25: {list_}¶
+end
+when s26.Episodes.0.Title
+  let squares
+  let list_
+  let sum 0
+  let have 0
+  each s26.Episodes
+    let r {imdbRating}
+    let sq ⬛
+    when r && r != N/A
+      set sq 🟥
+      when =r >= 6
+        set sq 🟧
+      end
+      when =r >= 7.5
+        set sq 🟨
+      end
+      when =r >= 8.5
+        set sq 🟩
+      end
+      set sum {=sum + r}
+      set have {=have + 1}
+    end
+    set squares {squares}{sq}
+    set list_ {list_}{list_|then: · }E{Episode} {r}
+  end
+  let avg
+  when =have > 0
+    set avg {=round(sum / have, 1)}
+  end
+  page **S26** {squares}{avg|then: average }{avg}
+  page
+  page {list_}
+  page
+  set share {share}S26: {list_}¶
+end
+when s27.Episodes.0.Title
+  let squares
+  let list_
+  let sum 0
+  let have 0
+  each s27.Episodes
+    let r {imdbRating}
+    let sq ⬛
+    when r && r != N/A
+      set sq 🟥
+      when =r >= 6
+        set sq 🟧
+      end
+      when =r >= 7.5
+        set sq 🟨
+      end
+      when =r >= 8.5
+        set sq 🟩
+      end
+      set sum {=sum + r}
+      set have {=have + 1}
+    end
+    set squares {squares}{sq}
+    set list_ {list_}{list_|then: · }E{Episode} {r}
+  end
+  let avg
+  when =have > 0
+    set avg {=round(sum / have, 1)}
+  end
+  page **S27** {squares}{avg|then: average }{avg}
+  page
+  page {list_}
+  page
+  set share {share}S27: {list_}¶
+end
+when s28.Episodes.0.Title
+  let squares
+  let list_
+  let sum 0
+  let have 0
+  each s28.Episodes
+    let r {imdbRating}
+    let sq ⬛
+    when r && r != N/A
+      set sq 🟥
+      when =r >= 6
+        set sq 🟧
+      end
+      when =r >= 7.5
+        set sq 🟨
+      end
+      when =r >= 8.5
+        set sq 🟩
+      end
+      set sum {=sum + r}
+      set have {=have + 1}
+    end
+    set squares {squares}{sq}
+    set list_ {list_}{list_|then: · }E{Episode} {r}
+  end
+  let avg
+  when =have > 0
+    set avg {=round(sum / have, 1)}
+  end
+  page **S28** {squares}{avg|then: average }{avg}
+  page
+  page {list_}
+  page
+  set share {share}S28: {list_}¶
+end
+when s29.Episodes.0.Title
+  let squares
+  let list_
+  let sum 0
+  let have 0
+  each s29.Episodes
+    let r {imdbRating}
+    let sq ⬛
+    when r && r != N/A
+      set sq 🟥
+      when =r >= 6
+        set sq 🟧
+      end
+      when =r >= 7.5
+        set sq 🟨
+      end
+      when =r >= 8.5
+        set sq 🟩
+      end
+      set sum {=sum + r}
+      set have {=have + 1}
+    end
+    set squares {squares}{sq}
+    set list_ {list_}{list_|then: · }E{Episode} {r}
+  end
+  let avg
+  when =have > 0
+    set avg {=round(sum / have, 1)}
+  end
+  page **S29** {squares}{avg|then: average }{avg}
+  page
+  page {list_}
+  page
+  set share {share}S29: {list_}¶
+end
+when s30.Episodes.0.Title
+  let squares
+  let list_
+  let sum 0
+  let have 0
+  each s30.Episodes
+    let r {imdbRating}
+    let sq ⬛
+    when r && r != N/A
+      set sq 🟥
+      when =r >= 6
+        set sq 🟧
+      end
+      when =r >= 7.5
+        set sq 🟨
+      end
+      when =r >= 8.5
+        set sq 🟩
+      end
+      set sum {=sum + r}
+      set have {=have + 1}
+    end
+    set squares {squares}{sq}
+    set list_ {list_}{list_|then: · }E{Episode} {r}
+  end
+  let avg
+  when =have > 0
+    set avg {=round(sum / have, 1)}
+  end
+  page **S30** {squares}{avg|then: average }{avg}
+  page
+  page {list_}
+  page
+  set share {share}S30: {list_}¶
+end
+when !s1.Episodes.0.Title
+  page No ratings data available
+end
+copy {share|replace:¶=\n}
+label Copy Shareable Ratings
+open https://www.imdb.com/title/{value}/
+label View on IMDb
+
+[search graph]
+use graph
+
+[watchlist graph]
+use graph
+
+[watchlist]
+kept watch
+let n 0
+each lines
+  match {4}
+  when filter = all || {2} = {filter}
+    set n {=n + 1}
+    section Watchlist
+    row {4}
+    note {3} · {2|capital}
+    icon {2|map:series=tv,game=gamepad,*=film}
+    go title {1}
+    label Show Ratings
+    do unwatch {1}
+    label Remove from Watchlist
+    open https://www.imdb.com/title/{1}/
+    label View on IMDb
+  end
+end
+nothing No items in watchlist. Add some with Search Ratings
+
+[do search watch]
+let id {value|before:~}
+let r {value|after:~}
+keep watch {id}\t{r|replace:~=\t}
+say Added to watchlist
+
+[do search unwatch]
+forget watch {value}
+say Removed from watchlist
+
+[do watchlist watch]
+let id {value|before:~}
+let r {value|after:~}
+keep watch {id}\t{r|replace:~=\t}
+say Added to watchlist
+
+[do watchlist unwatch]
+forget watch {value}
+say Removed from watchlist

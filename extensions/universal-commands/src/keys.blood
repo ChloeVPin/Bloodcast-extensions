@@ -1,0 +1,52 @@
+/// Keys as somebody writes them, as signs, and as AppleScript.
+namespace universal_commands
+
+/// Keys without a letter, and their numbers on every keyboard.
+priv const NAMED: [(str, str, str); 32] = [("space", "Space", "49"), ("left", "←", "123"), ("right", "→", "124"), ("down", "↓", "125"), ("up", "↑", "126"), ("escape", "⎋", "53"), ("esc", "⎋", "53"), ("enter", "⌤", "76"), ("return", "↩", "36"), ("tab", "⇥", "48"), ("delete", "⌫", "51"), ("backspace", "⌫", "51"), ("forwarddelete", "⌦", "117"), ("home", "↖", "115"), ("end", "↘", "119"), ("pageup", "⇞", "116"), ("pagedown", "⇟", "121"), ("f1", "F1", "122"), ("f2", "F2", "120"), ("f3", "F3", "99"), ("f4", "F4", "118"), ("f5", "F5", "96"), ("f6", "F6", "97"), ("f7", "F7", "98"), ("f8", "F8", "100"), ("f9", "F9", "101"), ("f10", "F10", "109"), ("f11", "F11", "103"), ("f12", "F12", "111"), ("f13", "F13", "105"), ("f14", "F14", "107"), ("f15", "F15", "113")]
+/// Each with the sign, the word of AppleScript, and how it is written.
+priv const HELD: [(str, str, str, str); 4] = [("ctrl", "⌃", "control down", " ctrl control ⌃ "), ("alt", "⌥", "option down", " alt option opt ⌥ "), ("shift", "⇧", "shift down", " shift ⇧ "), ("cmd", "⌘", "command down", " cmd command meta ⌘ ")]
+
+/// `Cmd + Shift + A`, `⌘⇧A` and `command shift a` are all `shift+cmd+a`. Nothing when it isn't exactly one key with what is held.
+pub fn read_keys(text: str) -> Option<str> {
+    let t = text.lower()
+    for (_, sign, _, _) in HELD { t = t.replace(sign, " $sign ") }
+    // A + at the end is the key itself.
+    let plus = t.trim().ends_with("+") && t.trim().len() > 1u64
+    let words = [w.clone() for w in t.replace("+", " ").split(" ") if w.len() > 0u64]
+    if plus || t.trim() == "+" { words.push("+") }
+    let (held, key): (Vec<str>, str) = ([], "")
+    for w in words {
+        let mine = [h.0.clone() for h in HELD if h.3.contains(" $w ")]
+        if mine.len() > 0u64 { held.push(mine[0].clone()); continue }
+        if key.len() > 0u64 || !([n.clone() for n in NAMED if n.0 == w].len() > 0u64 || std.text.next_grapheme(w, 0u64) == w.len()) { return .None }
+        key = w.clone()
+    }
+    if key.len() == 0u64 { return .None }
+    let out = [h.0.clone() for h in HELD if held.contains(h.0)]
+    out.push(key)
+    .Some(std.text.join(out, "+"))
+}
+
+/// `shift+cmd+a` in its parts: what is held, and the key.
+priv fn parts(keys: str) -> (Vec<str>, str) {
+    if keys == "+" { return ([], "+") }
+    let end = if keys.ends_with("++") { keys.len() - 1u64 } else { let k = keys.rfind("+") ?? 0u64; if keys.contains("+") { k + 1u64 } else { 0u64 } }
+    let held = keys[0u64..end].clone()
+    ([w.clone() for w in held.split("+") if w.len() > 0u64], keys[end..].clone())
+}
+
+pub fn signs(keys: str) -> str {
+    let (held, key) = parts(keys)
+    let name = key.upper()
+    for (n, sign, _) in NAMED { if n == key { name = sign.clone() } }
+    "${std.text.join([h.1.clone() for h in HELD if held.contains(h.0)], "")}$name"
+}
+
+/// Letters are typed as letters, so that they are right on every keyboard.
+pub fn press(app: str, keys: str) -> str {
+    let (held, key) = parts(keys)
+    let what = "keystroke ${kit.in_script(key)}"
+    for (n, _, code) in NAMED { if n == key { what = "key code $code" } }
+    let using = std.text.join([h.2.clone() for h in HELD if held.contains(h.0)], ", ")
+    "tell application \"System Events\"\nset frontmost of (first application process whose name is ${kit.in_script(app)}) to true\ndelay 0.05\n$what${if using.len() > 0u64 { " using {$using}" } else { "" }}\nend tell"
+}

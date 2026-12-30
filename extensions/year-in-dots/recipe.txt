@@ -1,0 +1,166 @@
+[part today]
+let today {now|date}
+let d {today|word:1}
+let mon {today|word:2}
+let y {today|word:3}
+let m {mon|map:Jan=1,Feb=2,Mar=3,Apr=4,May=5,Jun=6,Jul=7,Aug=8,Sep=9,Oct=10,Nov=11,Dec=12}
+let leap {=(y % 4 == 0 && y % 100 != 0 || y % 400 == 0) ? 1 : 0}
+let len {=365 + leap}
+let before {m|map:1=0,2=31,3=59,4=90,5=120,6=151,7=181,8=212,9=243,10=273,11=304,12=334}
+let doy {=before + d + (m > 2 ? leap : 0)}
+let left {=len - doy}
+# 0 is Sunday: the weekday of 1 January
+let p {=y - 1}
+let first {=(1 + p + floor(p / 4) - floor(p / 100) + floor(p / 400)) % 7}
+let wd {=(first + doy - 1) % 7}
+let weekyear {y}
+when set.week = us
+  let week {=floor((doy - 1 + first) / 7) + 1}
+  let weeks {=floor((len - 1 + first) / 7) + 1}
+  let toweek {=6 - wd}
+  let startday Sunday
+else
+  let iso {=wd == 0 ? 7 : wd}
+  let thu {=doy + 4 - iso}
+  let weeks {=first == 4 || (leap == 1 && first == 3) ? 53 : 52}
+  let week {=floor((thu - 1) / 7) + 1}
+  when thu < 1
+    set weekyear {=y - 1}
+    let q {=y - 2}
+    let prior {=(1 + q + floor(q / 4) - floor(q / 100) + floor(q / 400)) % 7}
+    let plen {=((y - 1) % 4 == 0 && (y - 1) % 100 != 0 || (y - 1) % 400 == 0) ? 366 : 365}
+    set weeks {=prior == 4 || (plen == 366 && prior == 3) ? 53 : 52}
+    set week {weeks}
+  end
+  when thu > {len}
+    set weekyear {=y + 1}
+    set week 1
+    let nfirst {=(first + len) % 7}
+    set weeks {=nfirst == 4 ? 53 : 52}
+  end
+  let startday Monday
+end
+let remain {=weeks - week}
+let mlen {m|map:1=31,2=28,3=31,4=30,5=31,6=30,7=31,8=31,9=30,10=31,11=30,12=31}
+when m = 2
+  set mlen {=28 + leap}
+end
+let quarter {=floor((m - 1) / 3) + 1}
+let qstart {quarter|map:1=0,2=90,3=181,4=273}
+when quarter > 1
+  set qstart {=qstart + leap}
+end
+let qday {=doy - qstart}
+let qlen {quarter|map:1=90,2=91,3=92,4=92}
+when quarter = 1
+  set qlen {=90 + leap}
+end
+let percent {=round(doy * 100 / len, 1)}
+let monthname {m|map:1=January,2=February,3=March,4=April,5=May,6=June,7=July,8=August,9=September,10=October,11=November,12=December}
+let summary {y}: day {doy} of {len} ({percent}%), {left|plural:day/days} left · week {week} of {weeks} · Q{quarter}
+
+[part dots]
+let line
+each numbers 1 to {count}
+  let n {.}
+  when n < {now-is}
+    set line {line}●
+  else
+    when n = {now-is}
+      set line {line}◉
+    else
+      set line {line}○
+    end
+  end
+end
+
+[part facts]
+row {y} · {percent}%
+note Day {doy} of {len} · {left|plural:day/days} left
+icon calendar
+go year {filter|or:daily}
+label View Calendar
+copy {summary}
+label Copy Year Summary
+copy {doy}
+label Copy Day of Year
+settings
+label Open Extension Preferences
+row Week {week} of {weeks}
+note Weeks start on {startday} · {remain|plural:week/weeks} to come
+beside {weekyear}
+icon calendar
+copy {week}
+label Copy Week Number
+row {monthname}
+note Day {d} of {mlen}
+icon calendar
+copy {summary}
+label Copy Year Summary
+row Quarter {quarter}
+note Day {qday} of {qlen}
+icon calendar
+copy Q{quarter}: day {qday} of {qlen}
+label Copy Quarter Details
+
+[calendar]
+use today
+use facts
+let view {filter|or:daily}
+when view = monthly
+  section Months
+  each numbers 1 to 12
+    let month {.}
+    let count {month|map:1=31,2=28,3=31,4=30,5=31,6=30,7=31,8=31,9=30,10=31,11=30,12=31}
+    when month = 2
+      set count {=28 + leap}
+    end
+    let now-is 0
+    when month = {m}
+      set now-is {d}
+    end
+    when month < {m}
+      set now-is 99
+    end
+    use dots
+    let name {month|map:1=JAN,2=FEB,3=MAR,4=APR,5=MAY,6=JUN,7=JUL,8=AUG,9=SEP,10=OCT,11=NOV,12=DEC}
+    row {name} {line}
+    copy {summary}
+    label Copy Year Summary
+  end
+else
+  section Days
+  row Show all {len} days as dots
+  note {left} still to come
+  icon calendar
+  go year daily
+  label View Calendar
+  copy {summary}
+  label Copy Year Summary
+end
+
+[year page]
+use today
+let count {len}
+let now-is {doy}
+let grid
+let n 0
+each numbers 1 to {len}
+  set n {.}
+  let mark ○
+  when n < {doy}
+    set mark ●
+  end
+  when n = {doy}
+    set mark ◉
+  end
+  set grid {grid}{mark}␣
+  let r {=n % 23}
+  when r = 0
+    set grid {grid}¶
+  end
+end
+let text {grid|replace:␣= |replace:¶=\n}
+page # {y} · {percent}%\n\n{text}\n\nDay {doy} of {len} · {left|plural:day/days} left
+copy {summary}
+label Copy Year Summary

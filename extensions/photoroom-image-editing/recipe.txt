@@ -1,0 +1,160 @@
+# The images among what is selected in Finder
+[part images]
+let count 0
+each selection.files
+  let low {.|lower}
+  let kind {low|last:.|map:png=1,jpg=1,jpeg=1,webp=1,heic=1,avif=1,tif=1,tiff=1,*=}
+  when kind
+    set count {=count + 1}
+  end
+end
+let from Choose an image
+when count != 0
+  set from {count|plural:selected image/selected images}
+end
+when count > 6
+  set from The first 6 of {count} selected images
+end
+
+[part file]
+when count = 0
+  question file Image
+  kind file
+end
+
+[edit]
+use images
+let shadow {filter|or:none}
+let text {typed|trim}
+let first {text|cut:0,1}
+when !text
+  row Remove Background
+  note {from}
+  icon image
+  do edit cut {shadow}
+  label Edit
+  use file
+  row White Background
+  note {from}
+  icon sun
+  do edit color {shadow} ffffff
+  label Edit
+  use file
+  row Keep the Background
+  beside Shadow and size only
+  note {from}
+  icon sliders
+  do edit keep {shadow}
+  label Edit
+  use file
+else
+  when first = #
+    row Put on {text}
+    beside A background of this color
+    note {from}
+    icon droplet
+    do edit color {shadow} {text|replace:#=}
+    label Edit
+    use file
+  else
+    row New Background: {text}
+    beside Drawn from these words
+    note {from}
+    icon sparkles
+    do edit prompt {shadow} {text}
+    label Edit
+    use file
+  end
+end
+
+# One image to Photoroom, kept under its name
+[part send]
+let name {path|last:/}
+let ext {name|last:.}
+let stem {name|replace:.{ext}=|replace: =_}
+set n {=n + 1}
+set last {stem}-{now}.png
+also https://image-api.photoroom.com/v2/edit
+  method POST
+  header x-api-key: {secret:key}
+  header Accept: image/png, application/json
+  attach imageFile {path}
+  part removeBackground {keep}
+  part background.color {color}
+  part background.prompt {prompt}
+  part shadow.mode {shade}
+  part outputSize {out}
+  part maxWidth {wide}
+  part maxHeight {high}
+  part scaling {set.scaling|or:fit}
+  part ignorePaddingAndSnapOnCroppedSides {snap}
+  save {stem}-{now}.png
+  failed 400 {refusal.error.message}
+  failed 402 {refusal.error.message}
+  failed 429 {refusal.error.message}
+
+[do edit edit]
+let mode {value|word:1}
+let shadow {value|word:2}
+let rest {value|after: |after: }
+let keep true
+let color -
+set color
+let prompt -
+set prompt
+let shade -
+set shade
+let snap false
+when set.snap = on
+  set snap true
+end
+when mode = keep
+  set keep false
+  set snap false
+end
+when mode = color
+  set color {rest}
+end
+when mode = prompt
+  set prompt {rest}
+end
+when shadow != none
+  set shade {shadow}
+end
+let size {set.size|or:custom}
+let out {size}
+let wide -
+set wide
+let high -
+set high
+when size = custom
+  set out {set.pixels|or:1000x1000}
+else
+  set wide {set.width}
+  set high {set.height}
+end
+let n 0
+let last -
+when answer.file
+  let path {answer.file}
+  use send
+else
+  each selection.files
+    let path {.}
+    let low {.|lower}
+    let kind {low|last:.|map:png=1,jpg=1,jpeg=1,webp=1,heic=1,avif=1,tif=1,tiff=1,*=}
+    when kind
+      when n < 6
+        use send
+      end
+    end
+  end
+end
+when n > 0
+  show kept/{last}
+end
+when n = 0
+  say Select images in Finder first
+else
+  say Saved {n|plural:image/images}
+end

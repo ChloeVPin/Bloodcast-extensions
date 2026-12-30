@@ -1,0 +1,1236 @@
+[readings]
+let hours {filter|or:2}
+fetch {set.url|site}/api/v1/entries.json?find%5Bdate%5D%5B%24gte%5D={=moment - hours * 3600000}&count=2500&token={secret:token}
+  as e
+also {set.url|site}/api/v1/status.json?token={secret:token}
+  as st
+let k {st.settings.units|map:mmol=18.0182,*=1}
+let dp {st.settings.units|map:mmol=1,*=0}
+let unit {st.settings.units|map:mmol=mmol/L,*=mg/dL}
+let low {st.settings.thresholds.bgTargetBottom|or:70}
+let high {st.settings.thresholds.bgTargetTop|or:180}
+when e.0.sgv
+  let now_ {e.0.sgv}
+  let level In range
+  let sign check
+  when =now_ < low
+    set level Low
+    set sign download
+  end
+  when =now_ > high
+    set level High
+    set sign upload
+  end
+  when =e.0.date < moment - 900000
+    set level Stale
+    set sign warning-triangle
+  end
+  row {=round(e.0.sgv / k, dp)} {unit} {e.0.direction|map:DoubleUp=⇈,SingleUp=↑,FortyFiveUp=↗,Flat=→,FortyFiveDown=↘,SingleDown=↓,DoubleDown=⇊,*=?}
+  beside {level}
+  note {=e.0.date / 1000|ago}
+  icon {sign}
+  copy {=round(e.0.sgv / k, dp)} {unit}
+  label Copy Value
+  open {set.url|site}
+  label Open Nightscout Instance
+  let n 0
+  let total 0
+  let under 0
+  let over 0
+  let least 100000
+  let most 0
+  each e
+    set n {=n + 1}
+    set total {=total + sgv}
+    when =sgv < low
+      set under {=under + 1}
+    end
+    when =sgv > high
+      set over {=over + 1}
+    end
+    set least {=min(least, sgv)}
+    set most {=max(most, sgv)}
+  end
+  section Last {hours} h
+  row {=round((n - under - over) * 100 / n)}% in range
+  beside {=round(low / k, dp)} to {=round(high / k, dp)} {unit}
+  note {=round(under * 100 / n)}% low · {=round(over * 100 / n)}% high
+  icon bar-chart
+  copy {=round((n - under - over) * 100 / n)}%
+  row {=round(total / n / k, dp)} {unit}
+  beside Average
+  note {n} readings
+  icon activity
+  copy {=round(total / n / k, dp)} {unit}
+  row {=round(least / k, dp)} to {=round(most / k, dp)} {unit}
+  beside Lowest and Highest
+  icon sliders
+  copy {=round(least / k, dp)} to {=round(most / k, dp)} {unit}
+  section Readings
+  each e
+    row {=round(sgv / k, dp)} {direction|map:DoubleUp=⇈,SingleUp=↑,FortyFiveUp=↗,Flat=→,FortyFiveDown=↘,SingleDown=↓,DoubleDown=⇊,*=?}
+    beside {=date / 1000|clock}
+    note {=date / 1000|ago}
+    icon activity
+    copy {=round(sgv / k, dp)} {unit}
+    label Copy Value
+  end
+else
+  nothing No readings in this time
+end
+
+[do latest]
+fetch {set.url|site}/api/v1/entries.json?count=1&token={secret:token}
+  as e
+also {set.url|site}/api/v1/status.json?token={secret:token}
+  as st
+let k {st.settings.units|map:mmol=18.0182,*=1}
+let dp {st.settings.units|map:mmol=1,*=0}
+let unit {st.settings.units|map:mmol=mmol/L,*=mg/dL}
+let low {st.settings.thresholds.bgTargetBottom|or:70}
+let high {st.settings.thresholds.bgTargetTop|or:180}
+let text {=round(e.0.sgv / k, dp)} {unit} {e.0.direction|map:DoubleUp=⇈,SingleUp=↑,FortyFiveUp=↗,Flat=→,FortyFiveDown=↘,SingleDown=↓,DoubleDown=⇊,*=?} {=e.0.date / 1000|ago}
+when !e.0.sgv
+  say No glucose data
+else
+  when every != yes
+    say {text}
+  else
+    when =e.0.sgv < low || e.0.sgv > high
+      say Glucose {text}
+    end
+  end
+end
+
+[events]
+let f {value|or:{filter}}
+when !f
+  set f all
+end
+let level -
+let sign check
+let show yes
+fetch {set.url|site}/api/v1/entries.json?find%5Bdate%5D%5B%24gte%5D={=moment - 86400000}&count=2500&token={secret:token}
+  as e
+also {set.url|site}/api/v1/status.json?token={secret:token}
+  as st
+also {set.url|site}/api/v1/treatments.json?find%5Bcreated_at%5D%5B%24gte%5D={=now - 86400|iso}&count=500&token={secret:token}
+  as t
+let k {st.settings.units|map:mmol=18.0182,*=1}
+let dp {st.settings.units|map:mmol=1,*=0}
+let unit {st.settings.units|map:mmol=mmol/L,*=mg/dL}
+let low {st.settings.thresholds.bgTargetBottom|or:70}
+let high {st.settings.thresholds.bgTargetTop|or:180}
+when f = all || f = treatments || f = recent || f = glucoseCheck || f = carbs || f = insulin || f = notes
+  section Treatments
+  each t
+  match {eventType} {notes} {enteredBy} {carbs} {insulin}
+    set show yes
+    when f = glucoseCheck && !glucose
+      set show no
+    end
+    when f = carbs && !carbs
+      set show no
+    end
+    when f = insulin && !insulin
+      set show no
+    end
+    when f = notes && !notes
+      set show no
+    end
+    when f = recent && ={created_at|unix} < now - 1800
+      set show no
+    end
+    when show = yes
+      row {eventType}
+      beside {insulin|then:Insulin }{insulin}
+      when eventType = BG Check
+        beside {glucose} {glucoseType}
+      end
+      note {carbs|then:Carbs }{carbs} · {created_at|ago}
+      icon note
+      go treatment {_id}
+      label Show Details
+      copy {eventType} {insulin} {carbs} {notes}
+      label Copy Value
+      open {set.url|site}
+      label Open in Nightscout
+    end
+  end
+end
+when f = all || f = glucose || f = recent || f = high || f = low || f = target
+  section Glucose
+  each e
+  match {sgv} {direction}
+    set show yes
+    when f = high && =sgv <= high
+      set show no
+    end
+    when f = low && =sgv >= low
+      set show no
+    end
+    when f = target && =sgv < low
+      set show no
+    end
+    when f = target && =sgv > high
+      set show no
+    end
+    when f = recent && =date < moment - 1800000
+      set show no
+    end
+    set level In range
+    set sign check
+    when =sgv < low
+      set level Low
+      set sign download
+    end
+    when =sgv > high
+      set level High
+      set sign upload
+    end
+    when show = yes
+      row {=round(sgv / k, dp)} {unit}
+      beside {direction|map:DoubleUp=⇈,SingleUp=↑,FortyFiveUp=↗,Flat=→,FortyFiveDown=↘,SingleDown=↓,DoubleDown=⇊,*=?} {level}
+      note {=date / 1000|ago}
+      icon {sign}
+      go reading {date}
+      label Show Details
+      copy {=round(sgv / k, dp)} {unit}
+      label Copy Value
+      open {set.url|site}
+      label Open in Nightscout
+    end
+  end
+end
+nothing Nothing matches in the last 24 hours
+
+[events reading]
+fetch {set.url|site}/api/v1/entries.json?find%5Bdate%5D={value}&token={secret:token}
+  as e
+also {set.url|site}/api/v1/status.json?token={secret:token}
+  as st
+let k {st.settings.units|map:mmol=18.0182,*=1}
+let dp {st.settings.units|map:mmol=1,*=0}
+let unit {st.settings.units|map:mmol=mmol/L,*=mg/dL}
+let low {st.settings.thresholds.bgTargetBottom|or:70}
+let high {st.settings.thresholds.bgTargetTop|or:180}
+each e
+  row {=round(sgv / k, dp)} {unit}
+  beside Glucose Value
+  icon activity
+  copy {=round(sgv / k, dp)} {unit}
+  label Copy Value
+  row {direction|map:DoubleUp=Double up,SingleUp=Up,FortyFiveUp=Slightly up,Flat=Flat,FortyFiveDown=Slightly down,SingleDown=Down,DoubleDown=Double down,*=Unknown}
+  beside Direction
+  icon activity
+  copy {direction}
+  row {=date / 1000|date} {=date / 1000|clock}
+  beside Time
+  icon clock
+  copy {dateString}
+  row {device|or:Unknown}
+  beside Device
+  icon cpu
+  copy {device}
+  row {type|or:Unknown}
+  beside Type
+  icon info
+  copy {type}
+end
+nothing That reading is gone
+
+[events treatment]
+fetch {set.url|site}/api/v1/treatments.json?find%5B_id%5D={value}&token={secret:token}
+  as t
+each t
+  section {eventType}
+  when insulin
+    row {insulin} u
+    beside Insulin
+    icon activity
+    copy {insulin}
+    label Copy Value
+  end
+  when carbs
+    row {carbs} g
+    beside Carbohydrates
+    icon activity
+    copy {carbs}
+    label Copy Value
+  end
+  when protein
+    row {protein} g
+    beside Protein
+    icon activity
+    copy {protein}
+    label Copy Value
+  end
+  when fat
+    row {fat} g
+    beside Fat
+    icon activity
+    copy {fat}
+    label Copy Value
+  end
+  when relative
+    row {relative} u
+    beside Extended Insulin
+    icon clock
+    copy {relative}
+    label Copy Value
+  end
+  when duration
+    row {duration} minutes
+    beside Duration
+    icon clock
+    copy {duration}
+    label Copy Value
+  end
+  when glucose
+    row {glucose}
+    beside Glucose
+    icon activity
+    copy {glucose}
+    label Copy Value
+  end
+  when glucoseType
+    row {glucoseType}
+    beside Glucose Type
+    icon info
+    copy {glucoseType}
+    label Copy Value
+  end
+  when percent
+    row {percent}%
+    beside Basal Change
+    icon sliders
+    copy {percent}
+    label Copy Value
+  end
+  when absolute
+    row {absolute} u
+    beside Basal Rate
+    icon sliders
+    copy {absolute}
+    label Copy Value
+  end
+  when profile
+    row {profile}
+    beside Profile
+    icon user
+    copy {profile}
+    label Copy Value
+  end
+  when notes
+    row {notes}
+    beside Notes
+    icon note
+    copy {notes}
+    label Copy Value
+  end
+  when enteredBy
+    row {enteredBy}
+    beside Entered By
+    icon user
+    copy {enteredBy}
+    label Copy Value
+  end
+  when created_at
+    row {created_at}
+    beside Time
+    icon calendar
+    copy {created_at}
+    label Copy Value
+  end
+end
+nothing That treatment is gone
+
+[profiles]
+fetch {set.url|site}/api/v1/profile.json?token={secret:token}
+  as p
+each pairs p.0.store
+match {key}
+  row {key}
+  beside {is.timezone}
+  icon user
+  go profile {key}
+  label Show Profile
+  do switch {key}
+  label Open Profile in Treatment Form
+  question profile Profile name
+  when key
+    start {key}
+  end
+  question duration Duration in minutes
+  question notes Notes
+  kind long
+  question by Entered By
+  when set.by
+    start {set.by}
+  end
+  question time When, as 18:30 or 2027-01-05 18:30, empty for now
+  copy {key}
+end
+nothing No profiles found
+
+[profiles profile]
+fetch {set.url|site}/api/v1/profile.json?token={secret:token}
+  as p
+read ps {p|json|replace:"value"="val"}
+each pairs ps.0.store
+  when key = {value}
+    section {key}
+    row {is.units}
+    beside Units
+    icon sliders
+    copy {is.units}
+    row {is.timezone}
+    beside Timezone
+    icon globe
+    copy {is.timezone}
+    row {is.startDate|date}
+    beside Start Date
+    icon calendar
+    copy {is.startDate}
+    row {is.dia} hours
+    beside Duration of Insulin Action
+    icon clock
+    copy {is.dia}
+    row {is.carbs_hr} g/hr
+    beside Carbs Activity
+    icon activity
+    copy {is.carbs_hr}
+    row {is.delay} minutes
+    beside Delay
+    icon timer
+    copy {is.delay}
+    section Basal Rates
+    each is.basal
+      row {val} U/hr
+      beside from {time}
+      icon clock
+      copy {val}
+    end
+    section Target Ranges
+    each is.target_low
+      row from {time}
+      beside low {val} {is.units}
+      icon sliders
+      copy {val}
+    end
+    each is.target_high
+      row from {time}
+      beside high {val} {is.units}
+      icon sliders
+      copy {val}
+    end
+    section Carb Ratios
+    each is.carbratio
+      row 1:{val}g
+      beside from {time}
+      icon activity
+      copy {val}
+    end
+    section Insulin Sensitivity
+    each is.sens
+      row {val} {is.units}/U
+      beside from {time}
+      icon activity
+      copy {val}
+    end
+    section Switch
+    row Switch to {key}
+    icon check
+    do switch {key}
+    label Open in Treatment Form
+    question profile Profile name
+    when key
+      start {key}
+    end
+    question duration Duration in minutes
+    question notes Notes
+    kind long
+    question by Entered By
+    when set.by
+      start {set.by}
+    end
+    question time When, as 18:30 or 2027-01-05 18:30, empty for now
+  end
+end
+nothing That profile is gone
+
+[treat]
+row BG Check
+icon plus
+do bg
+label Add Treatment
+question glucose Blood Glucose
+question glucoseType Glucose Type
+kind choice
+choice Sensor Sensor
+choice Finger Finger
+question notes Notes
+kind long
+question by Entered By
+when set.by
+  start {set.by}
+end
+question time When, as 18:30 or 2027-01-05 18:30, empty for now
+row Snack Bolus
+icon plus
+do snack
+label Add Treatment
+question glucose Blood Glucose
+question glucoseType Glucose Type
+kind choice
+choice Sensor Sensor
+choice Finger Finger
+question carbs Carbs in grams
+question protein Protein in grams
+question fat Fat in grams
+question insulin Insulin in units
+question preBolus Carb timing, minutes before (-) or after the meal
+question notes Notes
+kind long
+question by Entered By
+when set.by
+  start {set.by}
+end
+question time When, as 18:30 or 2027-01-05 18:30, empty for now
+row Meal Bolus
+icon plus
+do meal
+label Add Treatment
+question glucose Blood Glucose
+question glucoseType Glucose Type
+kind choice
+choice Sensor Sensor
+choice Finger Finger
+question carbs Carbs in grams
+question protein Protein in grams
+question fat Fat in grams
+question insulin Insulin in units
+question preBolus Carb timing, minutes before (-) or after the meal
+question notes Notes
+kind long
+question by Entered By
+when set.by
+  start {set.by}
+end
+question time When, as 18:30 or 2027-01-05 18:30, empty for now
+row Carb Correction
+icon plus
+do carbs
+label Add Treatment
+question glucose Blood Glucose
+question glucoseType Glucose Type
+kind choice
+choice Sensor Sensor
+choice Finger Finger
+question carbs Carbs in grams
+question protein Protein in grams
+question fat Fat in grams
+question notes Notes
+kind long
+question by Entered By
+when set.by
+  start {set.by}
+end
+question time When, as 18:30 or 2027-01-05 18:30, empty for now
+row Correction Bolus
+icon plus
+do correction
+label Add Treatment
+question glucose Blood Glucose
+question glucoseType Glucose Type
+kind choice
+choice Sensor Sensor
+choice Finger Finger
+question insulin Insulin in units
+question notes Notes
+kind long
+question by Entered By
+when set.by
+  start {set.by}
+end
+question time When, as 18:30 or 2027-01-05 18:30, empty for now
+row Combo Bolus
+icon plus
+do combo
+label Add Treatment
+question glucose Blood Glucose
+question glucoseType Glucose Type
+kind choice
+choice Sensor Sensor
+choice Finger Finger
+question carbs Carbs in grams
+question protein Protein in grams
+question fat Fat in grams
+question insulin Insulin in units
+question split Immediate insulin in percent, the rest is extended
+start 50
+question duration Duration in minutes
+question preBolus Carb timing, minutes before (-) or after the meal
+question notes Notes
+kind long
+question by Entered By
+when set.by
+  start {set.by}
+end
+question time When, as 18:30 or 2027-01-05 18:30, empty for now
+row Announcement
+icon plus
+do announce
+label Add Treatment
+question notes Notes
+kind long
+question by Entered By
+when set.by
+  start {set.by}
+end
+question time When, as 18:30 or 2027-01-05 18:30, empty for now
+row Note
+icon plus
+do note
+label Add Treatment
+question duration Duration in minutes
+question notes Notes
+kind long
+question by Entered By
+when set.by
+  start {set.by}
+end
+question time When, as 18:30 or 2027-01-05 18:30, empty for now
+row Question
+icon plus
+do question
+label Add Treatment
+question notes Notes
+kind long
+question by Entered By
+when set.by
+  start {set.by}
+end
+question time When, as 18:30 or 2027-01-05 18:30, empty for now
+row Exercise
+icon plus
+do exercise
+label Add Treatment
+question duration Duration in minutes
+question notes Notes
+kind long
+question by Entered By
+when set.by
+  start {set.by}
+end
+question time When, as 18:30 or 2027-01-05 18:30, empty for now
+row Pump Site Change
+icon plus
+do site
+label Add Treatment
+question notes Notes
+kind long
+question by Entered By
+when set.by
+  start {set.by}
+end
+question time When, as 18:30 or 2027-01-05 18:30, empty for now
+row CGM Sensor Start
+icon plus
+do sensorstart
+label Add Treatment
+question transmitter Transmitter ID
+question code Sensor code
+question notes Notes
+kind long
+question by Entered By
+when set.by
+  start {set.by}
+end
+question time When, as 18:30 or 2027-01-05 18:30, empty for now
+row CGM Sensor Insert
+icon plus
+do sensorinsert
+label Add Treatment
+question transmitter Transmitter ID
+question code Sensor code
+question notes Notes
+kind long
+question by Entered By
+when set.by
+  start {set.by}
+end
+question time When, as 18:30 or 2027-01-05 18:30, empty for now
+row CGM Sensor Stop
+icon plus
+do sensorstop
+label Add Treatment
+question notes Notes
+kind long
+question by Entered By
+when set.by
+  start {set.by}
+end
+question time When, as 18:30 or 2027-01-05 18:30, empty for now
+row Pump Battery Change
+icon plus
+do battery
+label Add Treatment
+question notes Notes
+kind long
+question by Entered By
+when set.by
+  start {set.by}
+end
+question time When, as 18:30 or 2027-01-05 18:30, empty for now
+row Insulin Cartridge Change
+icon plus
+do cartridge
+label Add Treatment
+question notes Notes
+kind long
+question by Entered By
+when set.by
+  start {set.by}
+end
+question time When, as 18:30 or 2027-01-05 18:30, empty for now
+row Temp Basal Start
+icon plus
+do tempstart
+label Add Treatment
+question percent Percent change, or empty for an absolute rate
+question absolute Absolute rate in units per hour
+question duration Duration in minutes
+question notes Notes
+kind long
+question by Entered By
+when set.by
+  start {set.by}
+end
+question time When, as 18:30 or 2027-01-05 18:30, empty for now
+row Temp Basal End
+icon plus
+do tempend
+label Add Treatment
+question notes Notes
+kind long
+question by Entered By
+when set.by
+  start {set.by}
+end
+question time When, as 18:30 or 2027-01-05 18:30, empty for now
+row Profile Switch
+icon plus
+do profile
+label Add Treatment
+question profile Profile name
+question duration Duration in minutes
+question notes Notes
+kind long
+question by Entered By
+when set.by
+  start {set.by}
+end
+question time When, as 18:30 or 2027-01-05 18:30, empty for now
+row D.A.D. Alert
+icon plus
+do dad
+label Add Treatment
+question notes Notes
+kind long
+question by Entered By
+when set.by
+  start {set.by}
+end
+question time When, as 18:30 or 2027-01-05 18:30, empty for now
+
+[do treat bg]
+let at {answer.time|unix|or:{now}}
+let extra
+when answer.glucose
+  set extra {extra},"glucose":"{answer.glucose|replace:\=\\|replace:"=\"}"
+end
+when answer.glucoseType
+  set extra {extra},"glucoseType":"{answer.glucoseType|replace:\=\\|replace:"=\"}"
+end
+when answer.notes
+  set extra {extra},"notes":"{answer.notes|replace:\=\\|replace:"=\"}"
+end
+when answer.by
+  set extra {extra},"enteredBy":"{answer.by|replace:\=\\|replace:"=\"}"
+end
+when !answer.glucose
+  say Something needed is missing: glucose
+else
+  fetch {set.url|site}/api/v1/treatments?token={secret:token}
+    method POST
+    header Content-Type: application/json
+    body {"eventType":"BG Check","created_at":"{=at|iso}","eventTime":"{=at|iso}"{extra|raw}}
+  say BG Check added
+end
+
+[do treat snack]
+let at {answer.time|unix|or:{now}}
+let extra
+when answer.glucose
+  set extra {extra},"glucose":"{answer.glucose|replace:\=\\|replace:"=\"}"
+end
+when answer.glucoseType
+  set extra {extra},"glucoseType":"{answer.glucoseType|replace:\=\\|replace:"=\"}"
+end
+when answer.carbs
+  set extra {extra},"carbs":"{answer.carbs|replace:\=\\|replace:"=\"}"
+end
+when answer.protein
+  set extra {extra},"protein":"{answer.protein|replace:\=\\|replace:"=\"}"
+end
+when answer.fat
+  set extra {extra},"fat":"{answer.fat|replace:\=\\|replace:"=\"}"
+end
+when answer.insulin
+  set extra {extra},"insulin":"{answer.insulin|replace:\=\\|replace:"=\"}"
+end
+when answer.preBolus
+  set extra {extra},"preBolus":"{answer.preBolus|replace:\=\\|replace:"=\"}"
+end
+when answer.notes
+  set extra {extra},"notes":"{answer.notes|replace:\=\\|replace:"=\"}"
+end
+when answer.by
+  set extra {extra},"enteredBy":"{answer.by|replace:\=\\|replace:"=\"}"
+end
+when !answer.insulin
+  say Something needed is missing: insulin
+else
+  fetch {set.url|site}/api/v1/treatments?token={secret:token}
+    method POST
+    header Content-Type: application/json
+    body {"eventType":"Snack Bolus","created_at":"{=at|iso}","eventTime":"{=at|iso}"{extra|raw}}
+  say Snack Bolus added
+end
+
+[do treat meal]
+let at {answer.time|unix|or:{now}}
+let extra
+when answer.glucose
+  set extra {extra},"glucose":"{answer.glucose|replace:\=\\|replace:"=\"}"
+end
+when answer.glucoseType
+  set extra {extra},"glucoseType":"{answer.glucoseType|replace:\=\\|replace:"=\"}"
+end
+when answer.carbs
+  set extra {extra},"carbs":"{answer.carbs|replace:\=\\|replace:"=\"}"
+end
+when answer.protein
+  set extra {extra},"protein":"{answer.protein|replace:\=\\|replace:"=\"}"
+end
+when answer.fat
+  set extra {extra},"fat":"{answer.fat|replace:\=\\|replace:"=\"}"
+end
+when answer.insulin
+  set extra {extra},"insulin":"{answer.insulin|replace:\=\\|replace:"=\"}"
+end
+when answer.preBolus
+  set extra {extra},"preBolus":"{answer.preBolus|replace:\=\\|replace:"=\"}"
+end
+when answer.notes
+  set extra {extra},"notes":"{answer.notes|replace:\=\\|replace:"=\"}"
+end
+when answer.by
+  set extra {extra},"enteredBy":"{answer.by|replace:\=\\|replace:"=\"}"
+end
+when !answer.insulin
+  say Something needed is missing: insulin
+else
+  fetch {set.url|site}/api/v1/treatments?token={secret:token}
+    method POST
+    header Content-Type: application/json
+    body {"eventType":"Meal Bolus","created_at":"{=at|iso}","eventTime":"{=at|iso}"{extra|raw}}
+  say Meal Bolus added
+end
+
+[do treat carbs]
+let at {answer.time|unix|or:{now}}
+let extra
+when answer.glucose
+  set extra {extra},"glucose":"{answer.glucose|replace:\=\\|replace:"=\"}"
+end
+when answer.glucoseType
+  set extra {extra},"glucoseType":"{answer.glucoseType|replace:\=\\|replace:"=\"}"
+end
+when answer.carbs
+  set extra {extra},"carbs":"{answer.carbs|replace:\=\\|replace:"=\"}"
+end
+when answer.protein
+  set extra {extra},"protein":"{answer.protein|replace:\=\\|replace:"=\"}"
+end
+when answer.fat
+  set extra {extra},"fat":"{answer.fat|replace:\=\\|replace:"=\"}"
+end
+when answer.notes
+  set extra {extra},"notes":"{answer.notes|replace:\=\\|replace:"=\"}"
+end
+when answer.by
+  set extra {extra},"enteredBy":"{answer.by|replace:\=\\|replace:"=\"}"
+end
+fetch {set.url|site}/api/v1/treatments?token={secret:token}
+  method POST
+  header Content-Type: application/json
+  body {"eventType":"Carb Correction","created_at":"{=at|iso}","eventTime":"{=at|iso}"{extra|raw}}
+say Carb Correction added
+
+[do treat correction]
+let at {answer.time|unix|or:{now}}
+let extra
+when answer.glucose
+  set extra {extra},"glucose":"{answer.glucose|replace:\=\\|replace:"=\"}"
+end
+when answer.glucoseType
+  set extra {extra},"glucoseType":"{answer.glucoseType|replace:\=\\|replace:"=\"}"
+end
+when answer.insulin
+  set extra {extra},"insulin":"{answer.insulin|replace:\=\\|replace:"=\"}"
+end
+when answer.notes
+  set extra {extra},"notes":"{answer.notes|replace:\=\\|replace:"=\"}"
+end
+when answer.by
+  set extra {extra},"enteredBy":"{answer.by|replace:\=\\|replace:"=\"}"
+end
+when !answer.insulin
+  say Something needed is missing: insulin
+else
+  fetch {set.url|site}/api/v1/treatments?token={secret:token}
+    method POST
+    header Content-Type: application/json
+    body {"eventType":"Correction Bolus","created_at":"{=at|iso}","eventTime":"{=at|iso}"{extra|raw}}
+  say Correction Bolus added
+end
+
+[do treat combo]
+let at {answer.time|unix|or:{now}}
+let extra
+when answer.glucose
+  set extra {extra},"glucose":"{answer.glucose|replace:\=\\|replace:"=\"}"
+end
+when answer.glucoseType
+  set extra {extra},"glucoseType":"{answer.glucoseType|replace:\=\\|replace:"=\"}"
+end
+when answer.carbs
+  set extra {extra},"carbs":"{answer.carbs|replace:\=\\|replace:"=\"}"
+end
+when answer.protein
+  set extra {extra},"protein":"{answer.protein|replace:\=\\|replace:"=\"}"
+end
+when answer.fat
+  set extra {extra},"fat":"{answer.fat|replace:\=\\|replace:"=\"}"
+end
+when answer.duration
+  set extra {extra},"duration":"{answer.duration|replace:\=\\|replace:"=\"}"
+end
+when answer.preBolus
+  set extra {extra},"preBolus":"{answer.preBolus|replace:\=\\|replace:"=\"}"
+end
+when answer.notes
+  set extra {extra},"notes":"{answer.notes|replace:\=\\|replace:"=\"}"
+end
+when answer.by
+  set extra {extra},"enteredBy":"{answer.by|replace:\=\\|replace:"=\"}"
+end
+when answer.insulin
+  set extra {extra},"insulin":{=answer.insulin * answer.split / 100},"relative":{=answer.insulin * (100 - answer.split) / 100},"enteredinsulin":{answer.insulin},"splitNow":{answer.split},"splitExt":{=100 - answer.split}
+end
+when !answer.insulin
+  say Something needed is missing: insulin
+else
+  fetch {set.url|site}/api/v1/treatments?token={secret:token}
+    method POST
+    header Content-Type: application/json
+    body {"eventType":"Combo Bolus","created_at":"{=at|iso}","eventTime":"{=at|iso}"{extra|raw}}
+  say Combo Bolus added
+end
+
+[do treat announce]
+let at {answer.time|unix|or:{now}}
+let extra
+when answer.notes
+  set extra {extra},"notes":"{answer.notes|replace:\=\\|replace:"=\"}"
+end
+when answer.by
+  set extra {extra},"enteredBy":"{answer.by|replace:\=\\|replace:"=\"}"
+end
+when !answer.notes
+  say Something needed is missing: notes
+else
+  fetch {set.url|site}/api/v1/treatments?token={secret:token}
+    method POST
+    header Content-Type: application/json
+    body {"eventType":"Announcement","created_at":"{=at|iso}","eventTime":"{=at|iso}"{extra|raw}}
+  say Announcement added
+end
+
+[do treat note]
+let at {answer.time|unix|or:{now}}
+let extra
+when answer.duration
+  set extra {extra},"duration":"{answer.duration|replace:\=\\|replace:"=\"}"
+end
+when answer.notes
+  set extra {extra},"notes":"{answer.notes|replace:\=\\|replace:"=\"}"
+end
+when answer.by
+  set extra {extra},"enteredBy":"{answer.by|replace:\=\\|replace:"=\"}"
+end
+when !answer.notes
+  say Something needed is missing: notes
+else
+  fetch {set.url|site}/api/v1/treatments?token={secret:token}
+    method POST
+    header Content-Type: application/json
+    body {"eventType":"Note","created_at":"{=at|iso}","eventTime":"{=at|iso}"{extra|raw}}
+  say Note added
+end
+
+[do treat question]
+let at {answer.time|unix|or:{now}}
+let extra
+when answer.notes
+  set extra {extra},"notes":"{answer.notes|replace:\=\\|replace:"=\"}"
+end
+when answer.by
+  set extra {extra},"enteredBy":"{answer.by|replace:\=\\|replace:"=\"}"
+end
+when !answer.notes
+  say Something needed is missing: notes
+else
+  fetch {set.url|site}/api/v1/treatments?token={secret:token}
+    method POST
+    header Content-Type: application/json
+    body {"eventType":"Question","created_at":"{=at|iso}","eventTime":"{=at|iso}"{extra|raw}}
+  say Question added
+end
+
+[do treat exercise]
+let at {answer.time|unix|or:{now}}
+let extra
+when answer.duration
+  set extra {extra},"duration":"{answer.duration|replace:\=\\|replace:"=\"}"
+end
+when answer.notes
+  set extra {extra},"notes":"{answer.notes|replace:\=\\|replace:"=\"}"
+end
+when answer.by
+  set extra {extra},"enteredBy":"{answer.by|replace:\=\\|replace:"=\"}"
+end
+when !answer.duration
+  say Something needed is missing: duration
+else
+  fetch {set.url|site}/api/v1/treatments?token={secret:token}
+    method POST
+    header Content-Type: application/json
+    body {"eventType":"Exercise","created_at":"{=at|iso}","eventTime":"{=at|iso}"{extra|raw}}
+  say Exercise added
+end
+
+[do treat site]
+let at {answer.time|unix|or:{now}}
+let extra
+when answer.notes
+  set extra {extra},"notes":"{answer.notes|replace:\=\\|replace:"=\"}"
+end
+when answer.by
+  set extra {extra},"enteredBy":"{answer.by|replace:\=\\|replace:"=\"}"
+end
+fetch {set.url|site}/api/v1/treatments?token={secret:token}
+  method POST
+  header Content-Type: application/json
+  body {"eventType":"Pump Site Change","created_at":"{=at|iso}","eventTime":"{=at|iso}"{extra|raw}}
+say Pump Site Change added
+
+[do treat sensorstart]
+let at {answer.time|unix|or:{now}}
+let extra
+when answer.transmitter
+  set extra {extra},"transmitterId":"{answer.transmitter|replace:\=\\|replace:"=\"}"
+end
+when answer.code
+  set extra {extra},"sensorCode":"{answer.code|replace:\=\\|replace:"=\"}"
+end
+when answer.notes
+  set extra {extra},"notes":"{answer.notes|replace:\=\\|replace:"=\"}"
+end
+when answer.by
+  set extra {extra},"enteredBy":"{answer.by|replace:\=\\|replace:"=\"}"
+end
+fetch {set.url|site}/api/v1/treatments?token={secret:token}
+  method POST
+  header Content-Type: application/json
+  body {"eventType":"CGM Sensor Start","created_at":"{=at|iso}","eventTime":"{=at|iso}"{extra|raw}}
+say CGM Sensor Start added
+
+[do treat sensorinsert]
+let at {answer.time|unix|or:{now}}
+let extra
+when answer.transmitter
+  set extra {extra},"transmitterId":"{answer.transmitter|replace:\=\\|replace:"=\"}"
+end
+when answer.code
+  set extra {extra},"sensorCode":"{answer.code|replace:\=\\|replace:"=\"}"
+end
+when answer.notes
+  set extra {extra},"notes":"{answer.notes|replace:\=\\|replace:"=\"}"
+end
+when answer.by
+  set extra {extra},"enteredBy":"{answer.by|replace:\=\\|replace:"=\"}"
+end
+fetch {set.url|site}/api/v1/treatments?token={secret:token}
+  method POST
+  header Content-Type: application/json
+  body {"eventType":"CGM Sensor Insert","created_at":"{=at|iso}","eventTime":"{=at|iso}"{extra|raw}}
+say CGM Sensor Insert added
+
+[do treat sensorstop]
+let at {answer.time|unix|or:{now}}
+let extra
+when answer.notes
+  set extra {extra},"notes":"{answer.notes|replace:\=\\|replace:"=\"}"
+end
+when answer.by
+  set extra {extra},"enteredBy":"{answer.by|replace:\=\\|replace:"=\"}"
+end
+fetch {set.url|site}/api/v1/treatments?token={secret:token}
+  method POST
+  header Content-Type: application/json
+  body {"eventType":"CGM Sensor Stop","created_at":"{=at|iso}","eventTime":"{=at|iso}"{extra|raw}}
+say CGM Sensor Stop added
+
+[do treat battery]
+let at {answer.time|unix|or:{now}}
+let extra
+when answer.notes
+  set extra {extra},"notes":"{answer.notes|replace:\=\\|replace:"=\"}"
+end
+when answer.by
+  set extra {extra},"enteredBy":"{answer.by|replace:\=\\|replace:"=\"}"
+end
+fetch {set.url|site}/api/v1/treatments?token={secret:token}
+  method POST
+  header Content-Type: application/json
+  body {"eventType":"Pump Battery Change","created_at":"{=at|iso}","eventTime":"{=at|iso}"{extra|raw}}
+say Pump Battery Change added
+
+[do treat cartridge]
+let at {answer.time|unix|or:{now}}
+let extra
+when answer.notes
+  set extra {extra},"notes":"{answer.notes|replace:\=\\|replace:"=\"}"
+end
+when answer.by
+  set extra {extra},"enteredBy":"{answer.by|replace:\=\\|replace:"=\"}"
+end
+fetch {set.url|site}/api/v1/treatments?token={secret:token}
+  method POST
+  header Content-Type: application/json
+  body {"eventType":"Insulin Cartridge Change","created_at":"{=at|iso}","eventTime":"{=at|iso}"{extra|raw}}
+say Insulin Cartridge Change added
+
+[do treat tempstart]
+let at {answer.time|unix|or:{now}}
+let extra
+when answer.percent
+  set extra {extra},"percent":"{answer.percent|replace:\=\\|replace:"=\"}"
+end
+when answer.absolute
+  set extra {extra},"absolute":"{answer.absolute|replace:\=\\|replace:"=\"}"
+end
+when answer.duration
+  set extra {extra},"duration":"{answer.duration|replace:\=\\|replace:"=\"}"
+end
+when answer.notes
+  set extra {extra},"notes":"{answer.notes|replace:\=\\|replace:"=\"}"
+end
+when answer.by
+  set extra {extra},"enteredBy":"{answer.by|replace:\=\\|replace:"=\"}"
+end
+when !answer.duration || !answer.percent && !answer.absolute
+  say Something needed is missing: duration
+else
+  fetch {set.url|site}/api/v1/treatments?token={secret:token}
+    method POST
+    header Content-Type: application/json
+    body {"eventType":"Temp Basal Start","created_at":"{=at|iso}","eventTime":"{=at|iso}"{extra|raw}}
+  say Temp Basal Start added
+end
+
+[do treat tempend]
+let at {answer.time|unix|or:{now}}
+let extra
+when answer.notes
+  set extra {extra},"notes":"{answer.notes|replace:\=\\|replace:"=\"}"
+end
+when answer.by
+  set extra {extra},"enteredBy":"{answer.by|replace:\=\\|replace:"=\"}"
+end
+fetch {set.url|site}/api/v1/treatments?token={secret:token}
+  method POST
+  header Content-Type: application/json
+  body {"eventType":"Temp Basal End","created_at":"{=at|iso}","eventTime":"{=at|iso}"{extra|raw}}
+say Temp Basal End added
+
+[do treat profile]
+let at {answer.time|unix|or:{now}}
+let extra
+when answer.profile
+  set extra {extra},"profile":"{answer.profile|replace:\=\\|replace:"=\"}"
+end
+when answer.duration
+  set extra {extra},"duration":"{answer.duration|replace:\=\\|replace:"=\"}"
+end
+when answer.notes
+  set extra {extra},"notes":"{answer.notes|replace:\=\\|replace:"=\"}"
+end
+when answer.by
+  set extra {extra},"enteredBy":"{answer.by|replace:\=\\|replace:"=\"}"
+end
+fetch {set.url|site}/api/v1/treatments?token={secret:token}
+  method POST
+  header Content-Type: application/json
+  body {"eventType":"Profile Switch","created_at":"{=at|iso}","eventTime":"{=at|iso}"{extra|raw}}
+say Profile Switch added
+
+[do treat dad]
+let at {answer.time|unix|or:{now}}
+let extra
+when answer.notes
+  set extra {extra},"notes":"{answer.notes|replace:\=\\|replace:"=\"}"
+end
+when answer.by
+  set extra {extra},"enteredBy":"{answer.by|replace:\=\\|replace:"=\"}"
+end
+fetch {set.url|site}/api/v1/treatments?token={secret:token}
+  method POST
+  header Content-Type: application/json
+  body {"eventType":"D.A.D. Alert","created_at":"{=at|iso}","eventTime":"{=at|iso}"{extra|raw}}
+say D.A.D. Alert added
+
+[do profiles switch]
+let at {answer.time|unix|or:{now}}
+let extra
+when answer.profile
+  set extra {extra},"profile":"{answer.profile|replace:\=\\|replace:"=\"}"
+end
+when answer.duration
+  set extra {extra},"duration":"{answer.duration|replace:\=\\|replace:"=\"}"
+end
+when answer.notes
+  set extra {extra},"notes":"{answer.notes|replace:\=\\|replace:"=\"}"
+end
+when answer.by
+  set extra {extra},"enteredBy":"{answer.by|replace:\=\\|replace:"=\"}"
+end
+fetch {set.url|site}/api/v1/treatments?token={secret:token}
+  method POST
+  header Content-Type: application/json
+  body {"eventType":"Profile Switch","created_at":"{=at|iso}","eventTime":"{=at|iso}"{extra|raw}}
+say Profile Switch added
+

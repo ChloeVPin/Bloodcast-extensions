@@ -1,0 +1,428 @@
+# The GraphQL API of a Zemtu carsharing system.
+
+[part login]
+let base {set.url|site}
+fetch {base}/graphql
+  method POST
+  header Content-Type: application/json
+  body {"query":"mutation($input: ObtainJSONWebTokenInput!) { tokenAuth(input: $input) { token refreshExpiresIn } }","variables":{"input":{"username":"{set.username}","password":"{secret:password}"}}}
+  failed * Zemtu did not answer the login: check the address in the settings
+when errors.0.message
+  nothing {errors.0.message}
+end
+let token {data.tokenAuth.token}
+
+[part place]
+let lat
+let lon
+let spot {set.location|replace: =}
+when spot has , && =spot|before:, != 0
+  let lat {spot|before:,}
+  let lon {spot|after:,}
+else when set.location
+  fetch https://nominatim.openstreetmap.org/search?format=json&limit=1&q={set.location}
+    failed * go on
+  let lat {0.lat}
+  let lon {0.lon}
+end
+
+[part all]
+fetch {base}/graphql
+  method POST
+  header Content-Type: application/json
+  header Authorization: JWT {token}
+  body {"query":"query($first: Int, $availability: AvailabilityInput) { allVehicles(first: $first, availability: $availability) { edges { node { id pk label brand model licensePlate address city zip captions condition customText description carsharinggroup { name __typename } data { electricVehicleData { charging stateOfCharge { value zone } } floatingPosition { address point { latitude longitude } } fuelLevelData { fuelLevel { value __typename } } } homebase { latitude longitude } instantAvailability { usableNow __typename } reservations(first: 10) { edges { node { start end } } } supporters { fullName email phoneNumber phoneNumberMobile } zoneObject { label __typename } } } } }","variables":{"first":200{span|raw}}}
+
+[part far]
+let km
+let where {node.data.floatingPosition.point.latitude, node.homebase.latitude}
+let across {node.data.floatingPosition.point.longitude, node.homebase.longitude}
+when lat && where
+  let km {=sqrt((111.2 * (where - lat)) ^ 2 + (111.2 * cos(lat * pi / 180) * (across - lon)) ^ 2)|decimal:1}
+end
+
+[part vehicle]
+let name {node.label|or:car}
+row {node.label, node.model}
+beside {node.brand} {node.model} · {node.licensePlate}
+let info {node.data.floatingPosition.address, node.address}
+let charge {node.data.electricVehicleData.stateOfCharge.value}
+let fuel {node.data.fuelLevelData.fuelLevel.value}
+let power
+when charge
+  let power battery {charge}%
+end
+when fuel
+  let power fuel {fuel}%
+end
+let distance
+when km
+  let distance {km} km
+end
+note {distance} · {info} · {power}
+icon dot #8e8e93
+when node.instantAvailability.usableNow
+  icon dot #30d158
+end
+do book {node.id}\t{node.label}\t{start}\t{until}
+label Book Vehicle
+question from From
+about Such as 18:00 or 2027-01-05 18:00
+question to Until
+about Such as 20:00 or 2027-01-06 09:00
+question purpose Trip
+kind choice
+choice PERSONAL Private
+choice BUSINESS Business
+question note Note
+go details {node.id}
+label Show Details
+open {base}/instant_booking/{node.pk}
+label Book in Browser
+open https://www.google.com/maps/search/?api=1&query={where},{across}
+label Open in Maps
+copy {node.label}
+label Copy Title
+copy {node.licensePlate}
+label Copy License Plate
+copy {node.id}
+label Copy Vehicle ID
+copy {info}, {node.zip} {node.city}
+label Copy Address
+
+[part listed]
+read cars {found}
+each cars
+  use far
+  when near = all
+    use vehicle
+  end
+  when near = 1 && km && =km < 1
+    use vehicle
+  end
+  when near = 5 && km && =km >= 1 && km < 5
+    use vehicle
+  end
+  when near = 20 && km && =km >= 5 && km < 20
+    use vehicle
+  end
+  when near = far && km && =km >= 20
+    use vehicle
+  end
+  when near = unknown && !km
+    use vehicle
+  end
+end
+
+[vehicles]
+let span ,"availability":null
+let start
+let until
+use login
+use place
+use all
+let found {data.allVehicles.edges|json}
+nothing No vehicles
+section Vehicles
+when filter = name
+  let near all
+  each data.allVehicles.edges
+    sort node.label
+    use far
+    use vehicle
+  end
+else when !lat
+  let near all
+  use listed
+else
+  let near 1
+  use listed
+  let near 5
+  use listed
+  let near 20
+  use listed
+  let near far
+  use listed
+  let near unknown
+  use listed
+end
+
+[free]
+let first {typed|before: to }
+let second {typed|after: to }
+let day {first|word:1}
+when !(typed has to) || !second
+  nothing Type from when to when, such as 18:00 to 20:00
+else
+when first has - && !(second has -)
+  let second {day} {second}
+end
+let start {first|unix}
+let until {second|unix}
+when !start || !until || =until <= start
+  row Not a Time Span
+  beside Such as 18:00 to 20:00, or 2027-01-05 18:00 to 21:00
+  icon warning
+else
+let span ,"availability":{"start":"{start|iso}","end":"{until|iso}","availableDuringRequestedTimespan":true}
+let start {first}
+let until {second}
+use login
+use place
+use all
+let found {data.allVehicles.edges|json}
+nothing No vehicle is free then
+section Free {first} to {second}
+let near all
+use listed
+end
+end
+
+[part details]
+let want {value}
+let span ,"availability":null
+let start
+let until
+use login
+use place
+use all
+let found {data.allVehicles.edges|json}
+nothing No such vehicle
+each data.allVehicles.edges
+  when node.id = {want}
+    use far
+    section {node.label, node.model}
+    use vehicle
+    section Details
+    when node.condition
+      row Condition
+      beside {node.condition|replace:_= |lower|capital}
+      icon info
+    end
+    when node.zoneObject.label
+      row Zone
+      beside {node.zoneObject.label}
+      icon globe
+    end
+    when node.captions.0
+      row Equipment
+      beside {node.captions.0}
+      note {node.captions.1} {node.captions.2}
+      icon list
+    end
+    when node.description
+      row Description
+      beside {node.description|plain|line}
+      icon note
+    end
+    when node.customText
+      row Hint
+      beside {node.customText|plain|line}
+      icon note
+    end
+    section Booked
+    each node.reservations.edges
+      row {node.start|date} {node.start|clock}
+      beside to {node.end|date} {node.end|clock}
+      icon clock
+    end
+    section Contact
+    each node.supporters
+      row {fullName, email}
+      beside {phoneNumberMobile, phoneNumber}
+      note {email}
+      icon user
+      copy {phoneNumberMobile, phoneNumber, email}
+      label Copy Contact
+    end
+  end
+end
+
+[vehicles details]
+use details
+
+[free details]
+use details
+
+[do vehicles book]
+use book
+
+[do free book]
+use book
+
+[part book]
+let vid {value.1}
+let car {value.2}
+let zero {value.3|before: }
+let a {answer.from}
+let b {answer.to}
+let day {value.3|word:1}
+when !(a has -) && day has -
+  let a {day} {a}
+end
+when !(b has -) && a has -
+  let b {a|word:1} {b}
+end
+let start {a|unix}
+let until {b|unix}
+when !start || !until || =until <= start
+  say Not a time span: write such as 18:00 and 20:00
+else
+use login
+fetch {base}/graphql
+  method POST
+  header Content-Type: application/json
+  header Authorization: JWT {token}
+  body {"query":"mutation($input: CreateReservationInput!) { createReservation(input: $input) { reservation { id state __typename } userErrors { field messages } } }","variables":{"input":{"reservation":{"vehicleId":"{vid}","start":"{start|iso}","end":"{until|iso}","note":"{answer.note}","purpose":"{answer.purpose}","liftOffer":false}}}}
+when errors.0.message
+  say {errors.0.message}
+else when data.createReservation.userErrors.0.messages.0
+  say {data.createReservation.userErrors.0.messages.0}
+else
+  say Booked {car}
+end
+end
+
+[part reservations]
+fetch {base}/graphql
+  method POST
+  header Content-Type: application/json
+  header Authorization: JWT {token}
+  body {"query":"query($first: Int!) { allReservations(first: $first, isUnexpiredOnly: true, isCurrentUserOnly: true, state: [OPENED, PROTECTED], orderBy: \"start\") { edges { node { id start end state fishingPin note purpose vehicle { id label brand model licensePlate address city zip } } } } }","variables":{"first":50}}
+
+[mine]
+use login
+use reservations
+nothing No reservations ahead
+section Reservations
+each data.allReservations.edges
+  row {node.vehicle.label, node.vehicle.model}
+  beside {node.start|date} {node.start|clock} to {node.end|clock}
+  note {node.vehicle.city} · {node.vehicle.licensePlate}
+  icon calendar
+  go one {node.id}
+  label Show Details
+  when node.fishingPin
+    copy {node.fishingPin}
+    label Copy PIN
+  end
+  open {base}/reservations/{node.id}
+  label Open in Browser
+  do edit {node.id}
+  label Edit Reservation
+  question from From
+  about Such as 2027-01-05 18:00
+  start {node.start|date}
+  question to Until
+  question purpose Trip
+  kind choice
+  choice PERSONAL Private
+  choice BUSINESS Business
+  question note Note
+  start {node.note}
+  ask drop {node.id} Delete the reservation of {node.vehicle.label, node.vehicle.model}?
+  label Delete Reservation
+  copy {node.id}
+  label Copy Reservation ID
+end
+
+[mine one]
+let want {value}
+use login
+use reservations
+nothing No such reservation
+each data.allReservations.edges
+  when node.id = {want}
+    section {node.vehicle.label, node.vehicle.model}
+    row {node.start|date} {node.start|clock}
+    beside to {node.end|date} {node.end|clock}
+    icon clock
+    copy {node.vehicle.label} {node.vehicle.licensePlate}, {node.start|date} {node.start|clock} to {node.end|date} {node.end|clock}, {node.vehicle.address}, {node.vehicle.zip} {node.vehicle.city}, PIN {node.fishingPin}
+    label Copy All Details
+    when node.fishingPin
+      row {node.fishingPin}
+      beside Fishing PIN
+      icon lock
+      copy {node.fishingPin}
+      label Copy PIN
+    end
+    row {node.vehicle.licensePlate}
+    beside {node.vehicle.brand} {node.vehicle.model}
+    icon car
+    copy {node.vehicle.licensePlate}
+    label Copy License Plate
+    row {node.vehicle.address}
+    beside {node.vehicle.zip} {node.vehicle.city}
+    icon pin
+    open https://www.google.com/maps/search/?api=1&query={node.vehicle.address}, {node.vehicle.city}
+    label Open in Maps
+    copy {node.vehicle.address}, {node.vehicle.zip} {node.vehicle.city}
+    label Copy Address
+    when node.note
+      row {node.note}
+      beside Note
+      icon note
+    end
+  end
+end
+
+[do mine drop]
+use login
+fetch {base}/graphql
+  method POST
+  header Content-Type: application/json
+  header Authorization: JWT {token}
+  body {"query":"mutation($input: DeleteReservationInput!) { deleteReservation(input: $input) { reservation { id __typename } userErrors { field messages } } }","variables":{"input":{"reservation":{"id":"{value}"},"clientMutationId":"delete-reservation"}}}
+when errors.0.message
+  say {errors.0.message}
+else when data.deleteReservation.userErrors.0.messages.0
+  say {data.deleteReservation.userErrors.0.messages.0}
+else
+  say Reservation deleted
+end
+
+[do mine edit]
+let start {answer.from|unix}
+let until {answer.to|unix}
+when !start || !until || =until <= start
+  say Not a time span: write such as 2027-01-05 18:00
+else
+use login
+fetch {base}/graphql
+  method POST
+  header Content-Type: application/json
+  header Authorization: JWT {token}
+  body {"query":"mutation($input: UpdateReservationInput!) { updateReservation(input: $input) { reservation { id state __typename } userErrors { field messages } } }","variables":{"input":{"reservation":{"id":"{value}","start":"{start|iso}","end":"{until|iso}","note":"{answer.note}","purpose":"{answer.purpose}"}}}}
+when errors.0.message
+  say {errors.0.message}
+else when data.updateReservation.userErrors.0.messages.0
+  say {data.updateReservation.userErrors.0.messages.0}
+else
+  say Reservation changed
+end
+end
+
+[check]
+row {set.url}
+beside Zemtu address
+icon link
+use login
+row {set.username}
+beside Signed in
+icon check #30d158
+use place
+when set.location && !lat
+  row Location Not Found
+  beside {set.location}
+  icon warning
+else when set.location
+  row {set.location}
+  beside Location found
+  icon check #30d158
+end
+let span ,"availability":null
+use all
+let found {data.allVehicles.edges|json}
+row {data.allVehicles.edges|count|plural:vehicle/vehicles}
+beside You may see them
+icon car

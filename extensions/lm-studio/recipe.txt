@@ -1,0 +1,347 @@
+[ask]
+when typed
+  row {typed}
+  beside Ask the model on this computer
+  go answer {typed}
+  label Ask
+else
+  nothing Type your question
+end
+
+[ask answer]
+when set.usetoken = yes
+  fetch {set.server|or:http://localhost:1234|site}/v1/models
+  header Authorization: Bearer {secret:token}
+  failed * LM Studio is not answering. Start its local server
+else
+  fetch {set.server|or:http://localhost:1234|site}/v1/models
+  failed * LM Studio is not answering. Start its local server
+end
+let model {set.model, data.0.id}
+let system {set.system|or:You are a helpful assistant.}
+let think {set.reasoning|map:model=,*=*}
+when think = *
+  let think {set.reasoning}
+end
+when think
+  when set.usetoken = yes
+    fetch {set.server|or:http://localhost:1234|site}/api/v1/chat
+    method POST
+    header Content-Type: application/json
+    header Authorization: Bearer {secret:token}
+    body {"model":"{model}","input":"{value}","system_prompt":"{system}","reasoning":"{think}"}
+    failed * The model did not answer
+  else
+    fetch {set.server|or:http://localhost:1234|site}/api/v1/chat
+    method POST
+    header Content-Type: application/json
+    body {"model":"{model}","input":"{value}","system_prompt":"{system}","reasoning":"{think}"}
+    failed * The model did not answer
+  end
+else
+  when set.usetoken = yes
+    fetch {set.server|or:http://localhost:1234|site}/api/v1/chat
+    method POST
+    header Content-Type: application/json
+    header Authorization: Bearer {secret:token}
+    body {"model":"{model}","input":"{value}","system_prompt":"{system}"}
+    failed * The model did not answer
+  else
+    fetch {set.server|or:http://localhost:1234|site}/api/v1/chat
+    method POST
+    header Content-Type: application/json
+    body {"model":"{model}","input":"{value}","system_prompt":"{system}"}
+    failed * The model did not answer
+  end
+end
+let text 
+let thought 
+each output
+  when type = message
+    set text {content}
+  end
+  when type = reasoning
+    set thought {content}
+  end
+end
+when text has </think>
+  let text {text|after:</think>|trim}
+end
+when text
+  page {text}
+  copy {text}
+  label Copy Answer
+  paste {text}
+  go reply {response_id}
+  label Reply
+  copy {thought}
+  label Copy Reasoning
+end
+nothing No answer came back
+
+[ask reply]
+when typed
+  row {typed}
+  beside Say this next
+  go followup {value} {typed}
+  label Send
+else
+  nothing Type what you say next
+end
+
+[ask followup]
+when set.usetoken = yes
+  fetch {set.server|or:http://localhost:1234|site}/v1/models
+  header Authorization: Bearer {secret:token}
+  failed * LM Studio is not answering. Start its local server
+else
+  fetch {set.server|or:http://localhost:1234|site}/v1/models
+  failed * LM Studio is not answering. Start its local server
+end
+let model {set.model, data.0.id}
+let system {set.system|or:You are a helpful assistant.}
+let think {set.reasoning|map:model=,*=*}
+when think = *
+  let think {set.reasoning}
+end
+when think
+  when set.usetoken = yes
+    fetch {set.server|or:http://localhost:1234|site}/api/v1/chat
+    method POST
+    header Content-Type: application/json
+    header Authorization: Bearer {secret:token}
+    body {"model":"{model}","input":"{value|after: }","system_prompt":"{system}","previous_response_id":"{value|before: }","reasoning":"{think}"}
+    failed * The model did not answer
+  else
+    fetch {set.server|or:http://localhost:1234|site}/api/v1/chat
+    method POST
+    header Content-Type: application/json
+    body {"model":"{model}","input":"{value|after: }","system_prompt":"{system}","previous_response_id":"{value|before: }","reasoning":"{think}"}
+    failed * The model did not answer
+  end
+else
+  when set.usetoken = yes
+    fetch {set.server|or:http://localhost:1234|site}/api/v1/chat
+    method POST
+    header Content-Type: application/json
+    header Authorization: Bearer {secret:token}
+    body {"model":"{model}","input":"{value|after: }","system_prompt":"{system}","previous_response_id":"{value|before: }"}
+    failed * The model did not answer
+  else
+    fetch {set.server|or:http://localhost:1234|site}/api/v1/chat
+    method POST
+    header Content-Type: application/json
+    body {"model":"{model}","input":"{value|after: }","system_prompt":"{system}","previous_response_id":"{value|before: }"}
+    failed * The model did not answer
+  end
+end
+let text 
+let thought 
+each output
+  when type = message
+    set text {content}
+  end
+  when type = reasoning
+    set thought {content}
+  end
+end
+when text has </think>
+  let text {text|after:</think>|trim}
+end
+when text
+  page {text}
+  copy {text}
+  label Copy Answer
+  paste {text}
+  go reply {response_id}
+  label Reply
+  copy {thought}
+  label Copy Reasoning
+end
+nothing No answer came back
+
+[models]
+when typed has /
+  row Download {typed}
+  beside LM Studio fetches it, which can be several gigabytes
+  ask download {typed}
+  label Download
+end
+when set.usetoken = yes
+  fetch {set.server|or:http://localhost:1234|site}/api/v1/models
+  header Authorization: Bearer {secret:token}
+  failed * LM Studio is not answering. Start its local server
+else
+  fetch {set.server|or:http://localhost:1234|site}/api/v1/models
+  failed * LM Studio is not answering. Start its local server
+end
+let want {filter|map:llm=llm,embedding=embedding,*=}
+each models
+  match {display_name} {key}
+  when !want
+    row {display_name|or:{key}}
+    beside {type|map:llm=Language Model,embedding=Embedding Model}
+    note {params_string} · {quantization.name} · {loaded_instances.0.id|then:Loaded}
+    copy {key}
+    label Copy Name
+    ask load {key}
+    label Load
+    ask unload {loaded_instances.0.id}
+    label Unload
+  else
+    when type = {want}
+      row {display_name|or:{key}}
+      beside {type|map:llm=Language Model,embedding=Embedding Model}
+      note {params_string} · {quantization.name} · {loaded_instances.0.id|then:Loaded}
+      copy {key}
+      label Copy Name
+      ask load {key}
+      label Load
+      ask unload {loaded_instances.0.id}
+      label Unload
+    end
+  end
+end
+nothing No model is there
+
+[transform]
+let text {selection|or:{clipboard}}
+when text
+  when typed
+    row {typed}
+    beside {text|line}
+    go done {typed}
+    label Run
+  end
+  data operations
+  each lines
+    row {1}
+    beside {text|line}
+    go done {2}
+    label Run
+  end
+else
+  nothing Mark or copy some text first
+end
+
+[transform done]
+let text {selection|or:{clipboard}}
+when set.usetoken = yes
+  fetch {set.server|or:http://localhost:1234|site}/v1/models
+  header Authorization: Bearer {secret:token}
+  failed * LM Studio is not answering. Start its local server
+else
+  fetch {set.server|or:http://localhost:1234|site}/v1/models
+  failed * LM Studio is not answering. Start its local server
+end
+let model {set.model, data.0.id}
+let system {set.system|or:You are a helpful assistant.}
+let think {set.reasoning|map:model=,*=*}
+when think = *
+  let think {set.reasoning}
+end
+when think
+  when set.usetoken = yes
+    fetch {set.server|or:http://localhost:1234|site}/api/v1/chat
+    method POST
+    header Content-Type: application/json
+    header Authorization: Bearer {secret:token}
+    body {"model":"{model}","input":"{value}\n\n{text}","system_prompt":"{system}","reasoning":"{think}"}
+    failed * The model did not answer
+  else
+    fetch {set.server|or:http://localhost:1234|site}/api/v1/chat
+    method POST
+    header Content-Type: application/json
+    body {"model":"{model}","input":"{value}\n\n{text}","system_prompt":"{system}","reasoning":"{think}"}
+    failed * The model did not answer
+  end
+else
+  when set.usetoken = yes
+    fetch {set.server|or:http://localhost:1234|site}/api/v1/chat
+    method POST
+    header Content-Type: application/json
+    header Authorization: Bearer {secret:token}
+    body {"model":"{model}","input":"{value}\n\n{text}","system_prompt":"{system}"}
+    failed * The model did not answer
+  else
+    fetch {set.server|or:http://localhost:1234|site}/api/v1/chat
+    method POST
+    header Content-Type: application/json
+    body {"model":"{model}","input":"{value}\n\n{text}","system_prompt":"{system}"}
+    failed * The model did not answer
+  end
+end
+let text 
+each output
+  when type = message
+    set text {content}
+  end
+end
+when text has </think>
+  let text {text|after:</think>|trim}
+end
+when text
+  page {text}
+  copy {text}
+  label Copy Answer
+  paste {text}
+end
+nothing No answer came back
+
+[do models load]
+when set.usetoken = yes
+  fetch {set.server|or:http://localhost:1234|site}/api/v1/models/load
+  method POST
+  header Content-Type: application/json
+  header Authorization: Bearer {secret:token}
+  body {"model":"{value}"}
+  say Loaded
+else
+  fetch {set.server|or:http://localhost:1234|site}/api/v1/models/load
+  method POST
+  header Content-Type: application/json
+  body {"model":"{value}"}
+  say Loaded
+end
+
+[do models unload]
+when set.usetoken = yes
+  fetch {set.server|or:http://localhost:1234|site}/api/v1/models/unload
+  method POST
+  header Content-Type: application/json
+  header Authorization: Bearer {secret:token}
+  body {"instance_id":"{value}"}
+  say Unloaded
+else
+  fetch {set.server|or:http://localhost:1234|site}/api/v1/models/unload
+  method POST
+  header Content-Type: application/json
+  body {"instance_id":"{value}"}
+  say Unloaded
+end
+
+[do models download]
+when set.usetoken = yes
+  fetch {set.server|or:http://localhost:1234|site}/api/v1/models/download
+  method POST
+  header Content-Type: application/json
+  header Authorization: Bearer {secret:token}
+  body {"model":"{value}"}
+  say The download started
+else
+  fetch {set.server|or:http://localhost:1234|site}/api/v1/models/download
+  method POST
+  header Content-Type: application/json
+  body {"model":"{value}"}
+  say The download started
+end
+
+[data operations]
+Fix Spelling and Grammar	Fix the spelling and grammar. Answer with the corrected text only.
+Rewrite	Rewrite this. Answer with the new text only.
+Improve the Writing	Improve the writing. Answer with the new text only.
+Make It Shorter	Make this shorter. Answer with the new text only.
+Summarize	Summarize this in a few points.
+Explain	Explain this simply.
+Explain Code	Explain what this code does.
+Translate to English	Translate this to English. Answer with the translation only.

@@ -1,0 +1,584 @@
+[part lang]
+# `lang` is the language, `host` its site: the Chinese of a country is only another way to write
+let lang {set.language|or:en}
+when filter && filter != own
+  set lang {filter}
+end
+use site
+
+[part own]
+let lang {set.language|or:en}
+use site
+
+[part site]
+let host {lang|before:-}
+let way_ {none}
+when lang has -
+  let way_ &variant={lang}
+end
+let api_ https://{host}.wikipedia.org/w/api.php?format=json&formatversion=2{way_}
+let rest_ https://{host}.wikipedia.org/api/rest_v1
+
+[part article]
+# What there is to do with the article `title_` at `url_`, which is `what_`
+when set.open = browser
+  open {url_}
+  label Open in Browser
+  go read {lang}\t{title_}
+  label Read Here
+else
+  go read {lang}\t{title_}
+  label Read Here
+  open {url_}
+  label Open in Browser
+end
+go facts {lang}\t{title_}
+label Show the Facts
+go pictures {lang}\t{title_}
+label Show Its Pictures
+go links {lang}\t{title_}
+label Show Linked Articles
+go langs {lang}\t{title_}
+label Other Languages
+copy {url_}
+label Copy Link
+copy [{title_}]({url_})
+label Copy Markdown Link
+copy {title_}
+label Copy Title
+copy {what_}
+label Copy Description
+do save {url_}\t{title_}\t{what_|or:-}\t{lang}
+label Save Article
+
+[part summary]
+# An article as the feeds tell it
+let title_ {normalizedtitle, titles.normalized}
+let url_ {content_urls.desktop.page}
+let what_ {description}
+row {title_}
+beside {what_}
+icon file-text
+picture {thumbnail.source}
+
+[part feed]
+let today_ {=now + zone|iso|cut:0,10}
+fetch {rest_|raw}/feed/featured/{today_|replace:-=/|raw}
+  header Accept-Language: {lang}
+  failed * go on
+  as feed_
+
+[part day]
+let first 1970-01-02
+let zone {=86400 - {first|unix}}
+
+[search]
+use lang
+when set.view = tiles
+  tiles
+end
+when typed
+  fetch {api_|raw}&action=query&generator=search&gsrsearch={typed}&gsrlimit=30&gsroffset={more|or:0}&prop=description%7Cpageimages%7Cinfo&inprop=url&piprop=thumbnail&pithumbsize=320&pilimit=30&converttitles=1
+    as found_
+  each found_.query.pages
+    sort index
+    let title_ {.title}
+    let url_ {fullurl}
+    let what_ {description}
+    row {title_}
+    beside {what_|capital}
+    icon file-text
+    picture {thumbnail.source}
+    use article
+    open https://{host}.wikipedia.org/w/index.php?title=Special%3ASearch&fulltext=1&ns0=1&search={typed}
+    label Search in Browser
+  end
+  when found_.continue.gsroffset
+    more {found_.continue.gsroffset}
+  end
+  nothing No article is about that
+else
+  kept saved
+  each lines
+    section Saved Articles
+    let title_ {2}
+    let url_ {1}
+    let what_ {3|map:-=}
+    let lang {4|or:en}
+    row {title_}
+    beside {what_|capital}
+    icon bookmark
+    when lang != en
+      note {lang|look:names}
+    end
+    use article
+    do drop {1}
+    label Remove from Saved
+    ask empty all
+    label Remove All
+  end
+  use day
+  use feed
+  when feed_.tfa.content_urls.desktop.page
+    read one_ [{feed_.tfa|json}]
+    each one_
+      section Article of the Day
+      use summary
+      use article
+    end
+  end
+  each feed_.mostread.articles
+    take 30
+    section Most Read Yesterday
+    use summary
+    note {views|short} views
+    use article
+  end
+  nothing Type what you want to know about
+end
+
+[part others]
+let other_ {normalizedtitle, titles.normalized}
+when other_ != {title_}
+  go read {lang}\t{other_}
+  label Read “{other_|clip:50}”
+end
+
+[part line]
+# `all_` has the articles of the line `text_`
+picture {all_.0.thumbnail.source}
+let title_ {all_.0.normalizedtitle, all_.0.titles.normalized}
+let url_ {all_.0.content_urls.desktop.page}
+let what_ {all_.0.description}
+when title_
+  words {title_}
+  use article
+end
+each all_
+  use others
+end
+copy {text_}
+label Copy the Text
+
+[today]
+use own
+use day
+use feed
+let only_ {filter|or:all}
+when only_ = all
+  when feed_.tfa.content_urls.desktop.page
+    read one_ [{feed_.tfa|json}]
+    each one_
+      section Article of the Day
+      use summary
+      use article
+    end
+  end
+  when feed_.image.file_page
+    section Picture of the Day
+    row {feed_.image.description.text|line|or:{feed_.image.title|after::}}
+    beside {feed_.image.artist.text|line}
+    icon image
+    picture {feed_.image.thumbnail.source}
+    open {feed_.image.file_page}
+    label Open in Browser
+    open {feed_.image.image.source}
+    label Open the Whole Picture
+    copy {feed_.image.file_page}
+    label Copy Link
+    copy {feed_.image.description.text}
+    label Copy Description
+  end
+end
+when only_ = all || only_ = news
+  each feed_.news
+    section In the News
+    let text_ {story|plain|trim}
+    read all_ {links|json}
+    row {text_}
+    icon newspaper
+    use line
+  end
+end
+when only_ = all || only_ = day
+  each feed_.onthisday
+    section On This Day
+    let text_ {.text|plain|trim}
+    row {text_}
+    icon history
+    note {year}
+    read all_ {pages|json}
+    use line
+  end
+end
+when only_ = all || only_ = know
+  each feed_.dyk
+    section Did You Know
+    let text_ {.text|trim|after:... |after:…|trim|capital}
+    row {text_}
+    icon idea
+    let one_ {html|inside:b}
+    let title_ {one_|attribute:title}
+    let url_ {one_|attribute:href}
+    let what_ {none}
+    when title_
+      use article
+    end
+    copy {text_}
+    label Copy the Text
+  end
+end
+when only_ = all || only_ = most
+  each feed_.mostread.articles
+    section Most Read Yesterday
+    use summary
+    note {views|short} views
+    use article
+  end
+end
+nothing Wikipedia in this language has no news today
+
+[part daily]
+let text_ {.text|plain|trim}
+row {text_}
+icon {kind_|map:births=star,deaths=flag,holidays=gift,*=history}
+when kind_ != holidays
+  note {year}
+end
+read all_ {pages|json}
+use line
+
+[day]
+use own
+use day
+let kind_ {filter|or:events}
+let today_ {=now + zone|iso|cut:0,10}
+fetch {rest_|raw}/feed/onthisday/{kind_}/{today_|after:-|replace:-=/|raw}
+  header Accept-Language: {lang}
+  failed 404 Wikipedia in this language does not keep this. Choose another one in the settings
+when kind_ = events
+  each events
+    use daily
+  end
+end
+when kind_ = births
+  each births
+    use daily
+  end
+end
+when kind_ = deaths
+  each deaths
+    use daily
+  end
+end
+when kind_ = holidays
+  each holidays
+    use daily
+  end
+end
+nothing Nothing is known about this day
+
+[surprise]
+use own
+when set.view = tiles
+  tiles
+end
+fetch {api_|raw}&action=query&generator=random&grnnamespace=0&grnlimit=20&prop=description%7Cpageimages%7Cinfo%7Cextracts&exintro=1&explaintext=1&exsentences=1&exlimit=20&inprop=url&piprop=thumbnail&pithumbsize=320&pilimit=20
+each query.pages
+  let title_ {.title}
+  let url_ {fullurl}
+  let what_ {description, extract}
+  row {title_}
+  beside {what_|line|capital}
+  icon dice
+  picture {thumbnail.source}
+  use article
+end
+
+[do random]
+use own
+fetch {rest_|raw}/page/random/summary
+open {content_urls.desktop.page}
+
+[do featured]
+use own
+use day
+use feed
+when feed_.tfa.content_urls.desktop.page
+  open {feed_.tfa.content_urls.desktop.page}
+else
+  open https://{host}.wikipedia.org/
+end
+
+[* read]
+let lang {value.1}
+use site
+fetch {api_|raw}&action=query&prop=extracts%7Cinfo%7Cdescription&inprop=url&redirects=1&titles={value.2}
+each query.pages
+  let title_ {.title}
+  let text_ {extract|before:<h2 data-mw-anchor="See_also"|before:<h2 data-mw-anchor="References"|before:<h2 data-mw-anchor="Notes"|before:<h2 data-mw-anchor="External_links"|before:<h2 data-mw-anchor="Further_reading"|before:<h2 data-mw-anchor="Siehe_auch"|before:<h2 data-mw-anchor="Literatur"|before:<h2 data-mw-anchor="Weblinks"|before:<h2 data-mw-anchor="Einzelnachweise"|before:<h2 data-mw-anchor="Voir_aussi"|before:<h2 data-mw-anchor="Notes_et_références"|before:<h2 data-mw-anchor="Véase_también"|before:<h2 data-mw-anchor="Referencias"|before:<h2 data-mw-anchor="Voci_correlate"|before:<h2 data-mw-anchor="Note"|before:<h2 data-mw-anchor="Ver_também"|before:<h2 data-mw-anchor="Referências"|before:<h2 data-mw-anchor="Zie_ook"|before:<h2 data-mw-anchor="Zobacz_też"|before:<h2 data-mw-anchor="Przypisy"|before:<h2 data-mw-anchor="Se_även"|before:<h2 data-mw-anchor="Se_også"|before:<h2 data-mw-anchor="См._также"|before:<h2 data-mw-anchor="Примечания"|before:<h2 data-mw-anchor="Див._також"|before:<h2 data-mw-anchor="Примітки"|before:<h2 data-mw-anchor="Ayrıca_bakınız"|before:<h2 data-mw-anchor="Kaynakça"|before:<h2 data-mw-anchor="脚注"|before:<h2 data-mw-anchor="関連項目"|before:<h2 data-mw-anchor="参考文献"|before:<h2 data-mw-anchor="參考文獻"|before:<h2 data-mw-anchor="相关条目"}
+  page # {title_}
+  page *{description|capital}*
+  page
+  page {text_|markdown}
+  when missing
+    page
+    page This article does not exist
+  end
+  open {fullurl}
+  label Open in Browser
+  go chapters {value}
+  label Show the Chapters
+  go facts {value}
+  label Show the Facts
+  go pictures {value}
+  label Show Its Pictures
+  go links {value}
+  label Show Linked Articles
+  go langs {value}
+  label Other Languages
+  copy {fullurl}
+  label Copy Link
+  copy {text_|before:<h2|plain}
+  label Copy Summary
+  copy {text_|markdown}
+  label Copy the Whole Text
+  do save {fullurl}\t{title_}\t{description|or:-}\t{lang}
+  label Save Article
+end
+
+[* chapters]
+let lang {value.1}
+use site
+fetch {api_|raw}&action=query&prop=extracts%7Cinfo%7Cdescription&inprop=url&redirects=1&titles={value.2}
+let url_ {query.pages.0.fullurl}
+let over_ {none}
+each part query.pages.0.extract
+  each tags h2
+    let name_ {in|plain|trim}
+    let end_ {name_|look:ends}
+    when end_
+      set over_ yes
+    end
+    when !over_
+      row {name_}
+      icon align-left
+      go chapter {value.1}\t{value.2}\t{said|attribute:data-mw-anchor}
+      label Read This Chapter
+      open {url_}#{said|attribute:data-mw-anchor|raw}
+      label Open in Browser
+    end
+  end
+end
+nothing This article has no chapters
+
+[* chapter]
+let lang {value.1}
+use site
+fetch {api_|raw}&action=query&prop=extracts%7Cinfo%7Cdescription&inprop=url&redirects=1&titles={value.2}
+let text_ {query.pages.0.extract|replace:"{value.3}" data-mw-=¦|after:¦|after:</h2>|before:<h2}
+page # {value.3|replace:_= }
+page {text_|markdown}
+page
+page *{value.2}*
+open {query.pages.0.fullurl}#{value.3|raw}
+label Open in Browser
+go read {value.1}\t{value.2}
+label Read the Whole Article
+copy {text_|plain}
+label Copy This Chapter
+
+[* links]
+let lang {value.1}
+use site
+fetch {api_|raw}&action=query&prop=links&plnamespace=0&pllimit=500&redirects=1&titles={value.2}{more|then:&plcontinue=}{more}
+  as found_
+each found_.query.pages.0.links
+  let title_ {.title}
+  let url_ https://{host}.wikipedia.org/wiki/{title_|replace: =_|encode}
+  let what_ {none}
+  row {title_}
+  icon link
+  use article
+end
+when found_.continue.plcontinue
+  more {found_.continue.plcontinue}
+end
+nothing This article leads to no others
+
+[* langs]
+let lang {value.1}
+use site
+fetch {api_|raw}&action=query&prop=langlinks&redirects=1&titles={value.2}&lllimit=500&llprop=url%7Cautonym%7Clangname&llinlanguagecode=en
+each query.pages.0.langlinks
+  row {.title}
+  beside {autonym}
+  note {langname}
+  words {.lang}
+  icon globe
+  go read {.lang}\t{.title}
+  label Read Here
+  open {.url}
+  label Open in Browser
+  copy {.url}
+  label Copy Link
+  copy {.title}
+  label Copy Title
+end
+nothing No other language has this article
+
+[part bare]
+# Without the numbers of the notes
+let bare_ {raw_|replace:</span>)</span>=</span></span>|replace:display:none">(<span class="><!--(|replace:"bday">="bday" |replace:display:none">(="><!--(|replace:)</span>=)--></span>|replace:<br=, <br|replace:</li>\n<li=</li>, <li|replace:</li><li=</li>, <li|plain|replace:-->=|replace: = |replace: ,=,|replace:[1]=|replace:[2]=|replace:[3]=|replace:[4]=|replace:[5]=|replace:[6]=|replace:[7]=|replace:[8]=|replace:[9]=|replace:[10]=|replace:[11]=|replace:[12]=|replace:[13]=|replace:[14]=|replace:[15]=|replace:[16]=|replace:[17]=|replace:[18]=|replace:[19]=|replace:[20]=|replace:[21]=|replace:[22]=|replace:[23]=|replace:[24]=|replace:[25]=|replace:[26]=|replace:[27]=|replace:[28]=|replace:[29]=|replace:[a]=|replace:[b]=|replace:[c]=|replace:[d]=|replace:[e]=|replace:[f]=|trim}
+
+[* facts]
+let lang {value.1}
+use site
+fetch {api_|raw}&action=parse&page={value.2}&prop=text&section=0&redirects=1&disablelimitreport=1
+each part parse.text
+  each tags tr
+    let name_ {none}
+    let is_ {none}
+    each part in
+    each tags th
+      take 1
+      let raw_ {in}
+      use bare
+      set name_ {bare_|replace:• =|replace:•=|trim}
+    end
+    each tags td
+      take 1
+      let raw_ {in}
+      use bare
+      set is_ {bare_}
+    end
+    end
+    when name_ && is_
+      row {name_}
+      beside {is_|line}
+      icon info
+      copy {is_}
+      label Copy
+      copy {name_}: {is_}
+      label Copy With Its Name
+      large {is_}
+      label Show Large
+    else
+      when name_
+        section {name_}
+      end
+    end
+  end
+end
+nothing This article has no box with facts
+
+[* pictures]
+let lang {value.1}
+use site
+tiles
+fetch {rest_|raw}/page/media-list/{value.2|replace: =_}
+each items
+  when .type = image
+    let file_ {.title|after::}
+    row {caption.text|line|or:{file_|before:.|replace:_= }}
+    icon image
+    picture https:{srcset.0.src|before:?|raw}
+    open https://commons.wikimedia.org/wiki/File:{file_|encode}
+    label Open in Browser
+    copy https://commons.wikimedia.org/wiki/Special:FilePath/{file_|encode}
+    label Copy the Address of the Picture
+    copy {caption.text}
+    label Copy What It Shows
+  end
+end
+nothing This article has no pictures
+
+[do * save]
+keep saved {value}
+say Saved
+
+[do * drop]
+forget saved {value}
+say Removed
+
+[do * empty]
+forget saved
+say The list is empty
+
+[data names]
+en	English
+simple	Simple English
+de	Deutsch
+fr	Français
+es	Español
+it	Italiano
+pt	Português
+nl	Nederlands
+pl	Polski
+sv	Svenska
+da	Dansk
+no	Norsk
+fi	Suomi
+ru	Русский
+uk	Українська
+cs	Čeština
+hu	Magyar
+ro	Română
+el	Ελληνικά
+tr	Türkçe
+ar	العربية
+fa	فارسی
+he	עברית
+hi	हिन्दी
+id	Bahasa Indonesia
+vi	Tiếng Việt
+ja	日本語
+ko	한국어
+zh	中文
+zh-cn	中文（中国大陆）
+zh-hk	中文（香港）
+zh-mo	中文（澳門）
+zh-my	中文（马来西亚）
+zh-sg	中文（新加坡）
+zh-tw	中文（臺灣）
+ca	Català
+eu	Euskara
+gl	Galego
+oc	Occitan
+an	Aragonés
+ast	Asturianu
+
+[data ends]
+See also	yes
+References	yes
+Notes	yes
+External links	yes
+Further reading	yes
+Siehe auch	yes
+Literatur	yes
+Weblinks	yes
+Einzelnachweise	yes
+Voir aussi	yes
+Notes et références	yes
+Véase también	yes
+Referencias	yes
+Voci correlate	yes
+Note	yes
+Ver também	yes
+Referências	yes
+Zie ook	yes
+Zobacz też	yes
+Przypisy	yes
+Se även	yes
+Se også	yes
+См. также	yes
+Примечания	yes
+Див. також	yes
+Примітки	yes
+Ayrıca bakınız	yes
+Kaynakça	yes
+脚注	yes
+関連項目	yes
+参考文献	yes
+參考文獻	yes
+相关条目	yes

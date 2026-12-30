@@ -1,0 +1,29 @@
+namespace in_the_time_zone
+
+test "a time is read as people write it" {
+    let all: Vec<(str, i64, str)> = [("15", 54000, ""), ("15:30", 55800, ""), ("9.15 paris", 33300, "paris"), ("3pm", 54000, ""), ("12 am new york", 0, "new york"), ("12pm", 43200, ""), ("0:05", 300, "")]
+    for (typed, seconds, rest) in all { assert time_in(typed) is .Some(got) && got.0 == seconds && got.1 == rest }
+    for typed in ["", "tokyo", "25", "15:7", "13pm", "0am", "9:99", "123", "15:ä"] { assert time_in(typed) is .None }
+}
+
+test "the time and the day are those of the city" {
+    // 30 December 2026, 14:30 UTC
+    let at: i64 = 1798641000
+    assert shown(at, 32400, false) == "23:30" && shown(at, 32400, true) == "11:30 pm" && shown(at, 0 - 52200, true) == "12:00 am"
+    assert apart(City { name: "Kiritimati", zone: "x", off: 50400, short: "GMT+14" }, 0 - 28800, at) == "Next day · 22 hours ahead · GMT+14"
+    assert apart(City { name: "Kolkata", zone: "x", off: 19800, short: "IST" }, 3600, at) == "4:30 hours ahead · IST"
+    assert iso_at(at, 19800) == "2026-12-30T20:00:00+05:30" && iso_at(at, 0 - 12600) == "2026-12-30T11:00:00-03:30"
+}
+
+test "a city is found by its beginning, the exact one first" {
+    let zones: Vec<(str, str)> = [("DE", "Europe/Berlin"), ("AR", "America/Argentina/Buenos_Aires"), ("US", "America/New_York")]
+    assert cities_like("ber", zones) == [("Berlin", "Europe/Berlin")] && cities_like("aires", zones)[0u64].1 == "America/Argentina/Buenos_Aires" && cities_like("utc", zones)[0u64].0 == "UTC"
+    assert cities_like("delhi", zones)[0u64].0 == "Delhi" && cities_like("zz", zones).len() == 0u64 && cities_like("", zones).len() == 0u64
+}
+
+test "the hours that suit everybody are said" {
+    let berlin = City { name: "Berlin", zone: "x", off: 3600, short: "CET" }
+    let page = day_page([berlin.clone(), City { name: "London", zone: "x", off: 0, short: "GMT" }], berlin, 1798641000, false)
+    assert page.contains("All are at work at 10:00, 11:00, 12:00, 13:00, 14:00, 15:00, 16:00.") && page.contains("* 10:00     09:00")
+    assert day_page([berlin.clone(), City { name: "Auckland", zone: "x", off: 46800, short: "NZDT" }], berlin, 1798641000, false).contains("There is no hour")
+}

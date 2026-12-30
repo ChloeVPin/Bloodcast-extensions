@@ -1,0 +1,128 @@
+[collections]
+fetch {set.url|site}/api/collections/_superusers/auth-with-password
+method POST
+header Content-Type: application/json
+body {"identity":"{set.email}","password":"{secret:password}"}
+failed 400 PocketBase did not take this email and password
+fetch {set.url|site}/api/collections?perPage=200&sort=name
+header Authorization: {token}
+each items
+  match {name}
+  row {name}
+  beside {type|capital}
+  go records {name}
+  label View Records
+  open {set.url|site}/_/#/collections?collection={name}
+  label Open in PocketBase
+  copy {name}
+  label Copy Name
+end
+nothing No collection is called that
+
+[collections records]
+let coll {value}
+fetch {set.url|site}/api/collections/_superusers/auth-with-password
+method POST
+header Content-Type: application/json
+body {"identity":"{set.email}","password":"{secret:password}"}
+failed 400 PocketBase did not take this email and password
+fetch {set.url|site}/api/collections/{coll}/records?perPage=30&page={more|or:1}
+header Authorization: {token}
+each items
+  row {name,title,email,username,id}
+  beside {id}
+  note {updated,created|date}
+  go record {coll} {id}
+  label Show Record
+  copy {id}
+  label Copy ID
+  open {set.url|site}/_/#/collections?collection={coll}&recordId={id}
+  label Open in PocketBase
+end
+when totalPages > {page}
+  more {page|plus:1}
+end
+nothing This collection has no records
+
+[collections record]
+let coll {value|word:1}
+let id {value|word:2}
+fetch {set.url|site}/api/collections/_superusers/auth-with-password
+method POST
+header Content-Type: application/json
+body {"identity":"{set.email}","password":"{secret:password}"}
+failed 400 PocketBase did not take this email and password
+fetch {set.url|site}/api/collections/{coll}/records/{id}
+header Authorization: {token}
+page # {coll} {id}
+each pairs .
+  page - **{key}**: {is}
+end
+open {set.url|site}/_/#/collections?collection={coll}&recordId={id}
+label Open in PocketBase
+copy {id}
+label Copy ID
+
+[backups]
+fetch {set.url|site}/api/collections/_superusers/auth-with-password
+method POST
+header Content-Type: application/json
+body {"identity":"{set.email}","password":"{secret:password}"}
+failed 400 PocketBase did not take this email and password
+fetch {set.url|site}/api/backups
+header Authorization: {token}
+also {set.url|site}/api/files/token
+method POST
+header Authorization: {token}
+as files
+each .
+  match {key}
+  sort modified down
+  row {key}
+  beside {size|size}
+  note {modified|date}
+  open {set.url|site}/api/backups/{key}?token={files.token}
+  label Open Download URL
+  copy {key}
+  label Copy Name
+  ask delete {key}
+  label Delete
+  do backup
+  label Initialize New Backup
+  question name Backup name
+  about Empty: PocketBase chooses one
+end
+when !typed
+  row Initialize New Backup
+    do backup
+    label Start Backup
+    question name Backup name
+    about Empty: PocketBase chooses one
+end
+nothing No backups yet
+
+[do backups backup]
+fetch {set.url|site}/api/collections/_superusers/auth-with-password
+method POST
+header Content-Type: application/json
+body {"identity":"{set.email}","password":"{secret:password}"}
+failed 400 PocketBase did not take this email and password
+fetch {set.url|site}/api/backups
+method POST
+header Authorization: {token}
+header Content-Type: application/json
+body {"name":"{answer.name|replace: =_|lower|then:{answer.name|replace: =_|lower}.zip}"}
+failed 400 {refusal.message}
+say Backup started
+
+[do backups delete]
+fetch {set.url|site}/api/collections/_superusers/auth-with-password
+method POST
+header Content-Type: application/json
+body {"identity":"{set.email}","password":"{secret:password}"}
+failed 400 PocketBase did not take this email and password
+fetch {set.url|site}/api/backups/{value}
+method DELETE
+header Authorization: {token}
+failed 400 {refusal.message}
+say Deleted

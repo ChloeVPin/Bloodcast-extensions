@@ -1,0 +1,75 @@
+[search]
+let back {filter|map:3m=7776000,6m=15552000,*=31536000|or:31536000}
+let from {=now - back|iso|clip:10}
+let to {now|iso|clip:10}
+fetch https://api.chartmogul.com/v1/metrics/all?start-date={from|cut:0,10}&end-date={to|cut:0,10}&interval=month
+header Authorization: Basic {base64:{secret:key}:}
+each entries
+  sort date down
+  match {date}
+  section {date|date}
+  let mrr {=mrr / 100}
+  let arr {=arr / 100}
+  row MRR
+  beside {date|date}
+  note {mrr|thousands}
+  icon dollar
+  copy {mrr}
+  label Copy MRR
+  go movements {date}
+  label Movements of This Month
+  row ARR
+  beside {date|date}
+  note {arr|thousands}
+  icon dollar
+  copy {arr}
+  label Copy ARR
+  row Customers
+  beside {date|date}
+  note {customers|thousands}
+  icon users
+  copy {customers}
+  label Copy Customer Count
+  row Churn
+  beside {date|date} · of customers
+  note {customer-churn-rate|decimal:1}%
+  icon users
+  copy {customer-churn-rate}
+  label Copy Churn Rate
+  copy {date}
+  label Copy Date
+end
+when typed
+  nothing No month is called that
+else
+  row Recent Movements
+  icon list
+  go movements all
+end
+
+[search movements]
+let since {value}
+when value = all
+  let since {=now - 7776000|iso|cut:0,10}
+else
+  let since {value|cut:0,7}-01
+end
+fetch https://api.chartmogul.com/v1/activities?start-date={since}&per-page=100&order=-date
+header Authorization: Basic {base64:{secret:key}:}
+each entries
+  match {customer-name} {type|replace:_= } {description}
+  let amount {=activity-mrr-movement / 100}
+  row {customer-name}
+  beside {type|map:new_biz=New business,reactivation=Reactivation,expansion=Expansion,contraction=Contraction,churn=Churn} · {date|date}
+  note {currency} {amount|thousands}
+  icon {type|map:churn=dot #e5484d,contraction=dot #f5a623,*=dot #30a46c}
+  copy {customer-uuid}
+  label Copy Customer ID
+  copy {customer-name}
+  label Copy Customer Name
+  copy {amount}
+  label Copy Amount
+  open https://app.chartmogul.com/#/customers/{customer-uuid}
+  label Open Customer
+end
+nothing No movement in this time

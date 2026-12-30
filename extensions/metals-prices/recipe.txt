@@ -1,0 +1,206 @@
+[prices]
+let metal {filter|or:mine}
+when metal = mine
+  let metal {set.metal|or:gold}
+end
+let currency {set.currency|or:SAR}
+use latest
+let spot {got.metals.{metal}}
+when spot
+  use digits
+  section {metal|capital} per gram
+  when metal = gold
+    data gold
+    use grades
+  end
+  when metal = silver
+    data silver
+    use grades
+  end
+  when metal = platinum
+    data platinum
+    use grades
+  end
+  when metal = palladium
+    data palladium
+    use grades
+  end
+  section Against the last closes
+  row 1 Month Average
+  beside With the change since the last close
+  icon bar-chart
+  go average {metal} 30
+  label Show
+  row 3 Months Average
+  beside Asks metals.dev four times
+  icon bar-chart
+  go average {metal} 90
+  label Show
+  row Get API Key
+  icon key
+  open https://metals.dev/pricing
+  label Open
+end
+nothing metals.dev gave no price for this metal
+
+[part latest]
+fetch https://api.metals.dev/v1/latest?api_key={secret:key}&currency={currency}&unit=toz
+  as got
+  failed 401 metals.dev does not accept this key
+  failed 429 The requests of this month are used up
+
+[part digits]
+let gram {=spot / 31.1034768}
+let digits 5
+when =gram >= 0.1
+  let digits 4
+end
+when =gram >= 1
+  let digits 3
+end
+when =gram >= 10
+  let digits 2
+end
+
+[part grades]
+each lines
+  match {1} {3}
+  let price {=round(spot / 31.1034768 * {2}, digits)}
+  row {1}
+  beside {3}
+  note {price} {currency}
+  icon dollar
+  copy {metal|capital} price today ({1}): {price} {currency} per gram
+  label Copy {1} Price
+  copy {price}
+  label Copy Number
+end
+
+[prices average]
+let metal {value.1}
+let days {value.2}
+let currency {set.currency|or:SAR}
+use latest
+let rate {got.currencies.USD}
+when currency = USD
+  let rate 1
+end
+when !rate
+  when currency = SAR
+    let rate 3.75
+  end
+end
+let today {now|iso|before:T}
+let day1 {=now - 29 * 86400|iso|before:T}
+fetch https://api.metals.dev/v1/timeseries?api_key={secret:key}&start_date={day1}&end_date={today}
+  as a
+when days = 90
+  let day2 {=now - 59 * 86400|iso|before:T}
+  let end2 {=now - 30 * 86400|iso|before:T}
+  fetch https://api.metals.dev/v1/timeseries?api_key={secret:key}&start_date={day2}&end_date={end2}
+    as b
+  let day3 {=now - 89 * 86400|iso|before:T}
+  let end3 {=now - 60 * 86400|iso|before:T}
+  fetch https://api.metals.dev/v1/timeseries?api_key={secret:key}&start_date={day3}&end_date={end3}
+    as c
+end
+let sum 0
+let count 0
+let close 0
+each pairs a.rates
+  let v {is.metals.{metal}}
+  when v
+    set sum {=sum + v}
+    set count {=count + 1}
+    when key != {today}
+      set close {v}
+    end
+  end
+end
+each pairs b.rates
+  let v {is.metals.{metal}}
+  when v
+    set sum {=sum + v}
+    set count {=count + 1}
+  end
+end
+each pairs c.rates
+  let v {is.metals.{metal}}
+  when v
+    set sum {=sum + v}
+    set count {=count + 1}
+  end
+end
+when rate
+  let spot {got.metals.{metal}}
+  use digits
+  when =close > 0 && spot > 0
+    let change {=round((spot - close * rate) / 31.1034768, digits)}
+    let percent {=round((spot / (close * rate) - 1) * 100, 2)}
+    row {metal|capital}: {change} {currency} a gram
+    beside {percent}% since the last close
+    when =change > 0
+      icon dot #30a46c
+    else
+      when =change < 0
+        icon dot #e5484d
+      end
+    end
+    copy {change}
+    label Copy
+  end
+  when =count > 0
+    section Average of {count} days
+    let mean {=sum / count * rate}
+    when metal = gold
+      data gold
+      use means
+    end
+    when metal = silver
+      data silver
+      use means
+    end
+    when metal = platinum
+      data platinum
+      use means
+    end
+    when metal = palladium
+      data palladium
+      use means
+    end
+  end
+else
+  nothing metals.dev gave no rate to turn dollars into {currency}
+end
+nothing No days with a price
+
+[part means]
+each lines
+  let price {=round(mean / 31.1034768 * {2}, digits)}
+  row {1}
+  beside {3}
+  note {price} {currency}
+  icon dollar
+  copy {metal|capital} price {days}-day average ({1}): {price} {currency} per gram
+  label Copy Average
+end
+
+[data gold]
+24K	1	Pure gold
+22K	0.9166667	22/24 purity
+21K	0.875	21/24 purity
+18K	0.75	18/24 purity
+[data silver]
+999	0.999	Fine silver
+958	0.958	Britannia silver
+925	0.925	Sterling silver
+900	0.9	Coin silver
+[data platinum]
+999	0.999	Fine platinum
+950	0.95	Jewelry standard
+900	0.9	900 platinum
+850	0.85	850 platinum
+[data palladium]
+999	0.999	Fine palladium
+950	0.95	Jewelry standard
+500	0.5	500 palladium

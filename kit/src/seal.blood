@@ -1,0 +1,31 @@
+/// Locks a text here, for sites that only ever see it locked: the key goes into the link that one hands on, and never to the site.
+namespace kit
+
+/// `plain` locked with AES-256-GCM, its mark at the end. `key` has 32 bytes and `nonce` 12. `beside` is not locked, but can't be changed.
+pub fn sealed(key: [u8], nonce: [u8], beside: [u8], plain: [u8]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    let done = try std.crypto.aes_gcm_seal(key, nonce, beside, plain, mut out)
+    if done is .Ok(_) { out.into_vec() } else { [] }
+}
+
+pub fn base64(all: [u8]) -> str { std.enc.base64_str(all, .Standard) }
+
+priv const HELD: str = "held.txt"
+
+/// Keeps `text` until the answer to a request is there. A program starts anew for it, and a key that it made is known to nobody else.
+pub fn hold_text(text: str) -> bool needs { std.sys.Fs } { (try std.sys.Fs.write_atomic(HELD, std.bytes.of_str(text))) is .Ok(_) }
+
+/// What was kept with `hold`. It is gone then.
+pub fn held_text() -> str needs { std.sys.Fs } {
+    let text = std.text.from_utf8_lossy((std.sys.Fs.read(HELD) catch { _ => [] }).view_of())
+    let _ = try std.sys.Fs.remove(HELD)
+    text
+}
+
+/// What a file is, by the end of its name, as sites want to know it: `image/png`.
+pub fn kind_of_file(name: str) -> str {
+    let end = if last_halves(name, ".") is .Some((_, e)) { e.lower() } else { "" }
+    for (ends, kind) in FILE_KINDS { if ends.contains(" $end ") && end.len() > 0u64 { return kind.clone() } }
+    "application/octet-stream"
+}
+priv const FILE_KINDS: [(str, str); 22] = [(" png ", "image/png"), (" jpg jpeg ", "image/jpeg"), (" gif ", "image/gif"), (" webp ", "image/webp"), (" svg ", "image/svg+xml"), (" heic ", "image/heic"), (" pdf ", "application/pdf"), (" txt log ini conf ", "text/plain"), (" md markdown ", "text/markdown"), (" html htm ", "text/html"), (" css ", "text/css"), (" csv ", "text/csv"), (" js mjs ", "text/javascript"), (" json ", "application/json"), (" xml ", "application/xml"), (" zip ", "application/zip"), (" gz tgz ", "application/gzip"), (" mp3 ", "audio/mpeg"), (" wav ", "audio/wav"), (" mp4 m4v ", "video/mp4"), (" mov ", "video/quicktime"), (" docx ", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")]

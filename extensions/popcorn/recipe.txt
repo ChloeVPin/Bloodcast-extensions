@@ -1,0 +1,251 @@
+[part base]
+let base {set.addon|replace:/manifest.json=|replace:stremio://=https://}
+
+# A film or a series in a list. What is opened is remembered.
+[part choose]
+row {name}
+beside {kindname} · {year}
+icon film
+when type = series
+  do visit series~{id}~{name|replace:~=-}~{year}
+  label Show Episodes
+else
+  when set.addon
+    do visit movie~{id}~{name|replace:~=-}~{year}
+    label Show Streams
+  end
+end
+open https://www.imdb.com/title/{id}
+label Open Imdb Page
+copy https://www.imdb.com/title/{id}
+label Copy Imdb Link
+
+[part recent]
+kept recent
+section Recent
+each lines
+  when {1} = {filter|or:movie}
+    row {3}
+    beside {1|map:movie=Movie,series=TV Series} · {4}
+    note Recent
+    icon clock
+    when 1 = series
+      do visit series~{2}~{3}~{4}
+      label Show Episodes
+    else
+      when set.addon
+        do visit movie~{2}~{3}~{4}
+        label Show Streams
+      end
+    end
+    open https://www.imdb.com/title/{2}
+    label Open Imdb Page
+    do unrecent {2}
+    label Remove from Recent
+    ask clear-recent x
+    label Clear All Recent Items
+    ask clear-watched x
+    label Clear Watch History
+  end
+end
+
+[search]
+let type {filter|or:movie}
+when !typed
+  use recent
+  fetch https://v3-cinemeta.strem.io/catalog/{type}/top.json
+    failed * The Stremio catalog did not answer
+  section Trending
+  each metas
+    take 25
+    let kindname {type|map:movie=Movie,series=TV Series}
+    let year {releaseInfo, year}
+    use choose
+  end
+else
+  fetch https://v3-cinemeta.strem.io/catalog/{type}/all/search={typed}.json
+    failed * The Stremio catalog did not answer
+  section Results
+  each metas
+    let kindname {type|map:movie=Movie,series=TV Series}
+    let year {releaseInfo, year}
+    use choose
+  end
+  nothing No results found
+end
+
+[do search visit]
+let type {value|before:~}
+let rest {value|after:~}
+let id {rest|before:~}
+let tail {rest|after:~}
+forget recent {type}-{id}
+keep recent {type}-{id}\t{type}\t{id}\t{tail|before:~}\t{tail|after:~}
+when type = series
+  go show {id}~{tail}
+else
+  go streams movie~{id}~{tail}
+end
+
+[do search unrecent]
+forget recent movie-{value}
+forget recent series-{value}
+
+[do search clear-recent]
+forget recent
+
+[do search clear-watched]
+forget watched
+
+[search show]
+let sid {value|before:~}
+let rest {value|after:~}
+let show {rest|before:~}
+fetch https://v3-cinemeta.strem.io/meta/series/{sid}.json
+  failed * The Stremio catalog did not answer
+section {show}
+each meta.videos
+  sort season
+  once {season}
+  let s {season}
+  when s > 0
+    let total 0
+    let done 0
+    each meta.videos
+      when season = {s}
+        set total {=total + 1}
+        let key {id}
+        when key in watched
+          set done {=done + 1}
+        end
+      end
+    end
+    row Season {s}
+    beside {total|plural:episode}
+    note {done}/{total} watched
+    icon list
+    go season {sid}~{show}~{s}
+    label Show Episodes
+    do season-watched {sid}~{s}
+    label Mark Season as Watched
+  end
+end
+nothing No episodes
+
+[search season]
+let sid {value|before:~}
+let rest {value|after:~}
+let show {rest|before:~}
+let s {rest|after:~}
+fetch https://v3-cinemeta.strem.io/meta/series/{sid}.json
+  failed * The Stremio catalog did not answer
+section Season {s}
+each meta.videos
+  sort episode, number
+  when season = {s}
+    let key {id}
+    let ep {episode, number}
+    row {s}x{ep|pad:2} - {name, title}
+    note {released|date}
+    words {overview|line}
+    when key in watched
+      icon check #30a46c
+    else
+      icon film
+    end
+    when set.addon
+      go streams series~{key}~{name, title|replace:~=-}~{released|before:-}
+      label Show Streams
+    end
+    when key in watched
+      do unwatch {key}
+      label Mark as Unwatched
+    else
+      do watch {key}
+      label Mark as Watched
+    end
+    copy https://www.imdb.com/title/{sid}
+    label Copy Imdb Link
+  end
+end
+
+[do search watch]
+keep watched {value}
+
+[do search unwatch]
+forget watched {value}
+
+[do search season-watched]
+let sid {value|before:~}
+let s {value|after:~}
+fetch https://v3-cinemeta.strem.io/meta/series/{sid}.json
+  failed * The Stremio catalog did not answer
+each meta.videos
+  when season = {s}
+    keep watched {id}
+  end
+end
+say Season {s} marked as watched
+
+[search streams]
+let type {value|before:~}
+let rest {value|after:~}
+let key {rest|before:~}
+let heading {rest|after:~|before:~}
+let base {set.addon|replace:/manifest.json=|replace:stremio://=https://}
+fetch {base|raw}/stream/{type}/{key|raw}.json
+  failed * Your addon did not answer
+section {heading}
+each streams
+  let t {title, description, name}
+  let quality Unknown
+  when t has 480p
+    set quality 480p
+  end
+  when t has 720p
+    set quality 720p
+  end
+  when t has 1080p
+    set quality 1080p
+  end
+  when t has 2160p
+    set quality 2160p
+  end
+  let size {t|after:💾|before:⚙|before:👤|line|trim}
+  when !(t has 💾)
+    set size
+  end
+  let source {t|after:⚙️|line|trim}
+  when !(t has ⚙️)
+    set source
+  end
+  row {t|line}
+  beside {quality}
+  note {size} · {source}
+  words {t}
+  icon play
+  when url
+    when set.player
+      open {url|raw}
+      with {set.player}
+      label Open in Player
+    end
+    when set.player2
+      open {url|raw}
+      with {set.player2}
+      label Open in Second App
+    end
+    open {url|raw}
+    label Open in Browser
+    copy {url}
+    label Copy Stream URL
+  else
+    copy magnet:?xt=urn:btih:{infoHash}
+    label Copy Magnet Link
+  end
+  when type = series
+    do watch {key}
+    label Mark as Watched
+  end
+end
+nothing No streams available for this

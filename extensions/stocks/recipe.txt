@@ -1,0 +1,533 @@
+# The curve of the day as a sign, from left to right and as high as there is room. Expects a chart as what is looked at
+[part curve]
+let low_ {none}
+let high_ {none}
+let many_ 0
+each indicators.quote.0.close
+  let c_ {.}
+  when c_
+    set many_ {=many_ + 1}
+    when !low_
+      set low_ {c_}
+      set high_ {c_}
+    end
+    when =c_ < low_
+      set low_ {c_}
+    end
+    when =c_ > high_
+      set high_ {c_}
+    end
+  end
+end
+let line_ {none}
+when =many_ > 2 && high_ > low_
+  let wide_ {=12 / (many_ - 1)}
+  let tall_ {=10 / (high_ - low_)}
+  let x_ 2
+  let pen_ M
+  each indicators.quote.0.close
+    let c_ {.}
+    when c_
+      set line_ {line_}{pen_}{=x_|decimal:1} {=13 - (c_ - low_) * tall_|decimal:1}
+      set x_ {=x_ + wide_}
+      set pen_ L
+    end
+  end
+end
+
+# Up is green and down is red. Expects by_, and may have line_
+[part by]
+let sign_ {by_|cut:0,1|map:-=,*=+}
+let color_ {by_|cut:0,1|map:-=#e5484d,*=#30a46c}
+when by_ = 0.00
+  set sign_ {none}
+  set color_ #8b8d98
+end
+note {sign_}{by_} %
+icon {line_|or:dot} {color_}
+
+# What can be done with a share, on its row and on its page
+[part acts]
+when it_ in watch
+  do unwatch {it_}
+  label Take It off the Watch List
+  do top {it_}
+  label Move It to the Top
+else
+  do watch {it_}
+  label Add to the Watch List
+end
+do alert {it_}\t{name_}\t{price_}
+label Tell Me at a Price
+question at Which Price?
+start {price_}
+about Bloodcast says it when the price gets there
+open https://finance.yahoo.com/quote/{it_}
+label Open in Yahoo Finance
+copy {price_}
+label Copy the Price
+copy {it_}
+label Copy the Symbol
+
+# Prices of up to 20 at once: all_ has them with commas. They come in any order
+[part prices]
+let spark_ {none}
+when all_
+  fetch https://query1.finance.yahoo.com/v7/finance/spark?symbols={all_}&range=1d&interval=60m
+    as spark_
+    failed * go on
+end
+
+# Two places behind the point, four for what costs little
+[part digits]
+let digits_ {price_|fixed:2}
+when =price_ < 10
+  set digits_ {price_|decimal:4}
+end
+
+# One of them: it_ is its symbol
+[part one]
+each spark_.spark.result
+  when .symbol = {it_}
+    each response
+      use share
+    end
+  end
+end
+
+[part share]
+let price_ {meta.regularMarketPrice}
+let name_ {meta.shortName, meta.longName, meta.symbol|trim}
+let by_ {meta.regularMarketChangePercent|fixed:2}
+use curve
+let sign_ {by_|cut:0,1|map:-=,*=+}
+let color_ {by_|cut:0,1|map:-=#e5484d,*=#30a46c}
+when by_ = 0.00
+  set sign_ {none}
+  set color_ #8b8d98
+end
+row {name_}
+beside {it_}
+use digits
+note {digits_} {meta.currency} · {sign_}{by_} %
+icon {line_|or:dot} {color_}
+go quote {it_}
+label Show Details
+use acts
+
+[search]
+when typed
+  fetch https://query1.finance.yahoo.com/v1/finance/search?quotesCount=12&newsCount=0&q={typed}
+    as found_
+    failed * Yahoo Finance does not answer
+  let all_ {none}
+  each found_.quotes
+    when symbol
+      set all_ {all_|then:{all_},}{symbol}
+    end
+  end
+  use prices
+  each found_.quotes
+    let it_ {symbol}
+    let price_ {none}
+    let cur_ {none}
+    let by_ {none}
+    let line_ {none}
+    let name_ {shortname, longname, symbol|trim}
+    let kind_ {typeDisp}
+    let where_ {exchDisp}
+    each spark_.spark.result
+      when .symbol = {it_}
+        each response
+          set price_ {meta.regularMarketPrice}
+          set cur_ {meta.currency}
+          set by_ {meta.regularMarketChangePercent|fixed:2}
+        end
+      end
+    end
+    when it_
+      row {name_}
+      beside {it_} · {kind_} · {where_}
+      let digits_ {none}
+      when price_
+        use digits
+      end
+      note {digits_|then:{digits_} {cur_}} · {by_|then:{by_} %}
+      icon dot {by_|or:0.00|map:0.00=#8b8d98,*=#30a46c|replace:#30a46c={by_|cut:0,1|map:-=#e5484d,*=#30a46c}}
+      go quote {it_}
+      label Show Details
+      use acts
+    end
+  end
+  nothing No share, index, fund or coin is called that
+else
+  let mine_ {none}
+  let more_ {none}
+  let many_ 0
+  kept watch
+  each lines
+    set many_ {=many_ + 1}
+    when =many_ <= 20
+      set mine_ {mine_|then:{mine_},}{.}
+    else when =many_ <= 40
+      set more_ {more_|then:{more_},}{.}
+    end
+  end
+  let rest_ {none}
+  let wanted_ {set.symbols|or:^GSPC,^IXIC,^GDAXI,BTC-USD,EURUSD=X|replace: =|replace:,=\n}
+  each lines wanted_
+    when !. in watch
+      set rest_ {rest_|then:{rest_},}{.}
+    end
+  end
+  let all_ {mine_, rest_}
+  let own_ {mine_}
+  fetch https://query1.finance.yahoo.com/v7/finance/spark?symbols={all_}&range=1d&interval=60m
+    as spark_
+    failed * go on
+  when mine_ && rest_
+    also https://query1.finance.yahoo.com/v7/finance/spark?symbols={rest_}&range=1d&interval=60m
+      as rests_
+      failed * go on
+  end
+  when more_
+    also https://query1.finance.yahoo.com/v7/finance/spark?symbols={more_}&range=1d&interval=60m
+      as mores_
+      failed * go on
+  end
+  when !spark_
+    nothing Yahoo Finance does not answer
+  end
+  let mine_ {mine_|replace:,=\n}
+  each lines mine_
+    let it_ {.}
+    section Watch List
+    use one
+  end
+  when more_
+    let spark_ {mores_|json}
+    read spark_ {spark_}
+    let more_ {more_|replace:,=\n}
+    each lines more_
+      let it_ {.}
+      section Watch List
+      use one
+    end
+  end
+  when own_ && rest_
+    let spark_ {rests_|json}
+    read spark_ {spark_}
+  end
+  let rest_ {rest_|replace:,=\n}
+  each lines rest_
+    let it_ {.}
+    section Markets
+    use one
+  end
+end
+
+[* quote]
+fetch https://query1.finance.yahoo.com/v8/finance/chart/{value}?range=1d&interval=15m
+  as day_
+  failed * Yahoo Finance does not know it
+also https://query1.finance.yahoo.com/v8/finance/chart/{value}?range=5d&interval=60m
+  as week_
+  failed * go on
+also https://query1.finance.yahoo.com/v8/finance/chart/{value}?range=1mo&interval=1d
+  as month_
+  failed * go on
+also https://query1.finance.yahoo.com/v8/finance/chart/{value}?range=6mo&interval=1wk
+  as half_
+  failed * go on
+also https://query1.finance.yahoo.com/v8/finance/chart/{value}?range=1y&interval=1wk
+  as year_
+  failed * go on
+also https://query1.finance.yahoo.com/v8/finance/chart/{value}?range=5y&interval=1mo
+  as five_
+  failed * go on
+fetch https://query1.finance.yahoo.com/v1/finance/search?quotesCount=1&newsCount=8&q={value}
+  as news_
+  failed * go on
+also https://query1.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/{value}?symbol={value}&type=quarterlyPeRatio&period1={=now - 31536000}&period2={now}
+  as ratio_
+  failed * go on
+let it_ {value}
+each day_.chart.result
+  let name_ {meta.longName, meta.shortName, meta.symbol|trim}
+  let price_ {meta.regularMarketPrice}
+  let cur_ {meta.currency}
+  let by_ {meta.regularMarketChangePercent|fixed:2}
+  let state_ Closed Now
+  let open_ {meta.currentTradingPeriod.regular.start}
+  let shut_ {meta.currentTradingPeriod.regular.end}
+  when =now >= open_ && now < shut_
+    set state_ Open until {shut_|clock}
+  else when =now < open_
+    set state_ Opens at {open_|clock}
+  end
+  use curve
+  use digits
+  section Price
+  row {digits_} {cur_}
+  beside {name_} · {it_} · {meta.fullExchangeName} · {state_}
+  use by
+  use acts
+  when set.currency != own
+    when cur_ != {set.currency}
+      fetch https://query1.finance.yahoo.com/v8/finance/chart/{cur_}{set.currency}=X?range=1d&interval=1d
+        as rate_
+        failed * go on
+      each rate_.chart.result
+        section Price
+        row {=price_ * meta.regularMarketPrice|decimal:2} {set.currency}
+        beside In your currency
+        icon refresh
+        copy {=price_ * meta.regularMarketPrice|decimal:2}
+        label Copy It
+      end
+    end
+  end
+  let late_ {meta.fulldayPrice}
+  when late_
+    when =late_ != price_
+      let by_ {meta.fulldayChangePercent|fixed:2}
+      let line_ {none}
+      section Price
+      row {late_|fixed:2} {cur_}
+      beside Outside of trading hours
+      use by
+      copy {late_}
+      label Copy the Price
+    end
+  end
+end
+each week_.chart.result
+  let was_ {meta.chartPreviousClose}
+  let now_ {meta.regularMarketPrice}
+  let by_ {=(now_ - was_) / was_ * 100|fixed:2}
+  use curve
+  section Since
+  row 5 Days
+  beside {was_|fixed:2} {meta.currency} then
+  use by
+end
+each month_.chart.result
+  let was_ {meta.chartPreviousClose}
+  let now_ {meta.regularMarketPrice}
+  let by_ {=(now_ - was_) / was_ * 100|fixed:2}
+  use curve
+  section Since
+  row 1 Month
+  beside {was_|fixed:2} {meta.currency} then
+  use by
+end
+each half_.chart.result
+  let was_ {meta.chartPreviousClose}
+  let now_ {meta.regularMarketPrice}
+  let by_ {=(now_ - was_) / was_ * 100|fixed:2}
+  use curve
+  section Since
+  row 6 Months
+  beside {was_|fixed:2} {meta.currency} then
+  use by
+end
+each year_.chart.result
+  let was_ {meta.chartPreviousClose}
+  let now_ {meta.regularMarketPrice}
+  let by_ {=(now_ - was_) / was_ * 100|fixed:2}
+  use curve
+  section Since
+  row 1 Year
+  beside {was_|fixed:2} {meta.currency} then
+  use by
+end
+each five_.chart.result
+  let was_ {meta.chartPreviousClose}
+  let now_ {meta.regularMarketPrice}
+  let by_ {=(now_ - was_) / was_ * 100|fixed:2}
+  use curve
+  section Since
+  row 5 Years
+  beside {was_|fixed:2} {meta.currency} then
+  use by
+end
+each day_.chart.result
+  section Numbers
+  row Today
+  beside Lowest and highest
+  note {meta.regularMarketDayLow|fixed:2} to {meta.regularMarketDayHigh|fixed:2}
+  icon clock
+  copy {meta.regularMarketDayLow|fixed:2} to {meta.regularMarketDayHigh|fixed:2}
+  label Copy It
+  row 52 Weeks
+  beside Lowest and highest
+  note {meta.fiftyTwoWeekLow|fixed:2} to {meta.fiftyTwoWeekHigh|fixed:2}
+  icon calendar
+  copy {meta.fiftyTwoWeekLow|fixed:2} to {meta.fiftyTwoWeekHigh|fixed:2}
+  label Copy It
+  row The Day Before
+  beside Price at the end
+  note {meta.chartPreviousClose|fixed:2} {meta.currency}
+  icon history
+  copy {meta.chartPreviousClose|fixed:2}
+  label Copy It
+  when meta.regularMarketVolume > 0
+    row Volume
+    beside Traded today
+    note {meta.regularMarketVolume|short}
+    icon box
+    copy {meta.regularMarketVolume}
+    label Copy It
+  end
+end
+let ratio_now {none}
+let ratio_day {none}
+each ratio_.timeseries.result
+  each quarterlyPeRatio
+    set ratio_now {reportedValue.fmt}
+    set ratio_day {asOfDate|date}
+  end
+end
+when ratio_now
+  section Numbers
+  row Price to Earnings
+  beside On {ratio_day}
+  note {ratio_now}
+  icon info
+  copy {ratio_now}
+  label Copy It
+end
+each news_.news
+  section News
+  row {.title|unescape}
+  beside {publisher}
+  note {providerPublishTime|ago}
+  icon file-text
+  open {link}
+  label Read It
+  copy {link}
+  label Copy the Link
+end
+
+[markets]
+let screen_ {filter|or:most_actives}
+when screen_ = trending
+  fetch https://query1.finance.yahoo.com/v1/finance/trending/US?count=20
+    as hot_
+    failed * Yahoo Finance does not answer
+  let all_ {none}
+  each hot_.finance.result.0.quotes
+    set all_ {all_|then:{all_},}{symbol}
+  end
+  use prices
+  let list_ {all_|replace:,=\n}
+  each lines list_
+    let it_ {.}
+    use one
+  end
+else
+  fetch https://query1.finance.yahoo.com/v1/finance/screener/predefined/saved?count=30&scrIds={screen_}
+    failed * Yahoo Finance does not answer
+  each finance.result.0.quotes
+    let it_ {symbol}
+    let name_ {shortName, longName, symbol|trim}
+    let price_ {regularMarketPrice}
+    let by_ {regularMarketChangePercent|fixed:2}
+    let worth_ {marketCap|short}
+    use digits
+    row {name_}
+    beside {it_} · {worth_|then:worth {worth_}}
+    note {digits_} {currency} · {by_|cut:0,1|map:-=,*=+}{by_} %
+    icon dot {by_|cut:0,1|map:-=#e5484d,*=#30a46c}
+    go quote {it_}
+    label Show Details
+    use acts
+  end
+end
+nothing Nothing moves
+
+[alerts]
+kept alerts
+each lines
+  row {2}
+  beside {1}
+  note {3|map:above=At or above,below=At or below} {4}
+  icon bell
+  go quote {1}
+  label Show Details
+  do unalert {1}
+  label Take It Back
+end
+nothing Choose “Tell Me at a Price” on a share, and turn on “Run in the Background” here
+
+# Runs by itself once it was turned on, and says only what has got there
+[do alerts]
+let all_ {none}
+kept alerts
+each lines
+  set all_ {all_|then:{all_},}{1}
+end
+when all_
+  use prices
+  let news_ {none}
+  kept alerts
+  each lines
+    let it_ {1}
+    let title_ {2}
+    let way_ {3}
+    let at_ {4}
+    each spark_.spark.result
+      when .symbol = {it_}
+        each response
+          let price_ {meta.regularMarketPrice}
+          let there_ {none}
+          when way_ = above
+            when =price_ >= at_
+              set there_ yes
+            end
+          else when =price_ <= at_
+            set there_ yes
+          end
+          when there_
+            set news_ {news_|then:{news_}, }{title_} is at {price_|fixed:2} {meta.currency}
+            forget alerts {it_}
+          end
+        end
+      end
+    end
+  end
+  when news_
+    say {news_}
+  end
+end
+
+[do * watch]
+keep watch {value}
+say {value} is on the watch list
+
+[do * top]
+keep watch {value}
+say {value} stands on top
+
+[do * unwatch]
+forget watch {value}
+say {value} is off the watch list
+
+[do * alert]
+let at_ {answer.at|replace:,=.|trim}
+let now_ {value.3}
+when =at_ > 0
+  when =at_ >= now_
+    keep alerts {value.1}\t{value.2}\tabove\t{at_}
+    say Told when {value.2} is at {at_} or more. Turn on “Run in the Background” of Price Alerts
+  else
+    keep alerts {value.1}\t{value.2}\tbelow\t{at_}
+    say Told when {value.2} is at {at_} or less. Turn on “Run in the Background” of Price Alerts
+  end
+else
+  say A price is a number, such as 350
+end
+
+[do * unalert]
+forget alerts {value}
+say Taken back

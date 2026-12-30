@@ -1,0 +1,103 @@
+[tasks]
+fetch https://api.tembo.io/public-api/task/list?limit=50&page=1
+header Authorization: Bearer {secret:key}
+let needle {typed|lower|trim}
+let shown 0
+let state x
+let hay x
+let repo x
+let age 0
+each issues
+sort createdAt down
+  set state queued
+  each solutions
+    set state queued
+    when status = Success
+      set state open
+      when pullRequest.0.status = merged
+        set state merged
+      end
+      when pullRequest.0.status = closed
+        set state closed
+      end
+    end
+    when status = Failed
+      set state failed
+    end
+  end
+  set repo {issueSource.name|or:Unknown}
+  when kind = user-supplied
+    set repo User Supplied
+  end
+  set hay {title|lower} {repo|lower} {state}
+  when !needle || hay has {needle}
+    set age 0
+    let stamp {createdAt|unix}
+    set age {=now - stamp}
+    let take no
+    when !filter || filter = all || filter = {state}
+      set take yes
+    end
+    when filter = active && state = open || filter = active && state = queued
+      set take yes
+    end
+    when filter = recent && state = merged && age < 604800 || filter = recent && state = closed && age < 604800
+      set take yes
+    end
+    when take = yes
+      set shown {=shown + 1}
+      row {title}
+      beside {repo}
+      note {state} · {createdAt|ago}
+      icon dot {state|map:queued=#f5a524,open=#30a46c,merged=#8e4ec6,closed=#8b8d98,failed=#e5484d}
+      open https://app.tembo.io/tasks/{id}
+      label Open in Tembo
+      copy https://app.tembo.io/tasks/{id}
+      label Copy Link
+    end
+  end
+end
+when shown = 0
+  nothing No task is like that
+end
+
+[create]
+when typed
+  fetch https://api.tembo.io/public-api/repository/list
+  header Authorization: Bearer {secret:key}
+  section Create the Task In
+  each codeRepositories
+    row {name}
+    beside {owner}
+    note {integration.type}
+    do add {id} {typed}
+    label Create Task
+  end
+  row No Repository
+  note Tembo decides where to work
+  do add none {typed}
+  label Create Task
+  open https://app.tembo.io
+  label Open Tembo Web
+else
+  row Open Tembo Web
+  note Or type what the agent should do
+  icon globe
+  open https://app.tembo.io
+  label Open
+end
+
+[do create add]
+let task {value|after: }
+let repo {value|word:1}
+let title Task: {task|clip:50}
+let extra ,"json":"{}"
+when repo != none
+  let extra ,"json":"{}","codeRepoIds":["{repo}"]
+end
+fetch https://api.tembo.io/public-api/task/create
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"title":"{title}","prompt":"{task}","queueRightAway":true{extra|raw}}
+say Task created

@@ -1,0 +1,124 @@
+namespace eject_disk_images
+
+priv struct Image {
+    node: str
+    path: str
+    volumes: Vec<str>
+    skip: bool
+}
+
+// hdiutil can list several partitions. Only a whole disk from this image is eligible.
+priv fn whole(node: str) -> bool {
+    if !node.starts_with("/dev/disk") || node.len() <= 9u64 { return false }
+    for i in 9u64..node.len() { if node.byte(i) < 48u8 || node.byte(i) > 57u8 { return false } }
+    true
+}
+
+priv fn skip(a: kit.Ask, path: str, volumes: Vec<str>) -> bool {
+    let names = "$path\n${std.text.join(volumes, "\n")}".lower()
+    if kit.setting(a, "backups") != "no" && (names.contains(".backupbundle") || names.contains(".sparsebundle") || names.contains("time machine")) { return true }
+    for part in kit.setting(a, "exclude").lower().split(",") {
+        if part.trim().len() > 0u64 && names.contains(part.trim()) { return true }
+    }
+    false
+}
+
+priv fn images(a: kit.Ask, plist: kit.Json) -> Vec<Image> {
+    let out: Vec<Image> = []
+    for im in plist.list("images") {
+        let path = im.say("image-path")
+        if !path.starts_with("/") || path.contains("\n") || path.contains("\r") { continue }
+        let node = ""
+        let volumes: Vec<str> = []
+        for disk in im.list("system-entities") {
+            let key = disk.say("dev-entry")
+            if whole(key) && node.len() == 0u64 { node = key.clone() }
+            let mount = disk.say("mount-point")
+            if mount.starts_with("/") { volumes.push(mount) }
+        }
+        if node.len() > 0u64 {
+            out.push(Image { node, path: path.clone(), skip: skip(a, path, volumes), volumes })
+        }
+    }
+    out
+}
+
+// Keep the device and path together. A device number can belong to a different image by Return.
+priv fn token(im: Image) -> str { "${im.node} ${kit.encoded(im.path)}" }
+
+priv fn eject(a: kit.Ask, list: Vec<Image>) -> kit.Rows {
+    let r = kit.Rows {}
+    let items = a.value.split("\t")
+    let force = items[0u64] == "force"
+    let many = items[0u64] == "all"
+    let selected: Vec<str> = []
+    for im in list {
+        if many && im.skip { continue }
+        if items.contains(token(im)) && !selected.contains(im.node) { selected.push(im.node.clone()) }
+    }
+    if selected.len() + 1u64 != items.len() || selected.len() == 0u64 || (!many && selected.len() != 1u64) || (!force && !many && items[0u64] != "one") {
+        kit.say(mut r, "The disk list changed. Check the images and try again")
+        return r
+    }
+    let count = a.came.len() - 1u64
+    if count < selected.len() {
+        for i in count..std.num.min(count + 6u64, selected.len()) {
+            kit.run(mut r, "hdiutil", ["detach", selected[i].clone()])
+            if force { kit.with(mut r, "-force") }
+        }
+        return r
+    }
+    let stuck: i64 = 0
+    for i in 1u64..a.came.len() { if kit.failed(a, i) != 0 { stuck += 1 } }
+    if stuck > 0 { kit.say(mut r, "Could not eject ${stuck} of $count. Close files on those volumes and try again") }
+    else { kit.say(mut r, "Ejected ${kit.plural(count.to_i64(), "image", "")}") }
+    r
+}
+
+priv fn batch(mut r: kit.Rows, list: Vec<Image>) {
+    let keys = [token(im) for im in list if !im.skip]
+    if keys.len() == 0u64 { return }
+    let n = std.num.min(keys.len(), 36u64)
+    kit.row(mut r, "Eject ${kit.plural(n.to_i64(), "Disk Image", "")}")
+    if n < keys.len() { kit.beside(mut r, "First $n of ${keys.len()}") }
+    kit.ask_and_do(mut r, "all\t${std.text.join([keys[i].clone() for i in 0u64..n], "\t")}", "Eject Together")
+}
+
+pub fn rows_for(a: kit.Ask) -> kit.Rows {
+    let r = kit.Rows {}
+    if a.came.len() == 0u64 { kit.run(mut r, "hdiutil", ["info", "-plist"]); return r }
+    let data = kit.plist(std.bytes.of_str(kit.came(a, 0u64) ?? "").view_of())
+    if !data.at("images").there() {
+        if a.does { kit.say(mut r, "Could not check the disks. Try again") }
+        else { kit.nothing(mut r, "Could not list disk images. Try again") }
+        return r
+    }
+    let list = images(a, data)
+    if a.does { return eject(a, list) }
+    if list.len() == 0u64 { kit.nothing(mut r, "No disk images are attached"); return r }
+    if a.command == "all" { batch(mut r, list) }
+    for skipped in [false, true] {
+        let first = true
+        for im in list {
+            if im.skip != skipped { continue }
+            if first { kit.section(mut r, if skipped { "Excluded from Eject All" } else { "Disk Images" }); first = false }
+            let name = std.path.file_name(im.path) ?? im.path.clone()
+            kit.row(mut r, name)
+            if im.volumes.len() > 0u64 { kit.beside(mut r, std.text.join(im.volumes, ", ")) }
+            else { kit.beside(mut r, "Not mounted") }
+            kit.note(mut r, im.node[5u64..])
+            kit.words(mut r, im.path)
+            if !skipped { kit.ask_and_do(mut r, "one\t${token(im)}", "Eject") }
+            for path in im.volumes { kit.open(mut r, path, "Open ${std.path.file_name(path) ?? path.clone()}") }
+            kit.show(mut r, im.path, "Show Image in Finder")
+            kit.copy(mut r, im.path, "Copy Image Path")
+            if skipped { kit.ask_and_do(mut r, "one\t${token(im)}", "Eject") }
+            kit.ask_and_do(mut r, "force\t${token(im)}", "Force Eject and Risk Unsaved Changes")
+        }
+    }
+    if a.command != "all" && list.len() > 1u64 { batch(mut r, list) }
+    kit.again(mut r, 5u64)
+    r
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } { kit.answer(rows_for(kit.asked())) }

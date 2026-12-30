@@ -1,0 +1,433 @@
+[part place]
+let ok {success}
+when ok = false
+  nothing {message|or:No place is known for that}
+else
+  let coords {latitude}, {longitude}
+  when set.coordinates = lonlat
+    let coords {longitude}, {latitude}
+  end
+  let where {country}, {region}, {city}{postal|then:, ZIP }{postal}
+  let all IP: {ip}¦Location: {where}¦Coordinates: {coords}¦Timezone: {timezone.id}¦AS: AS{connection.asn}¦ISP: {connection.isp}¦Organization: {connection.org}
+  let all {all|replace:¦=\n}
+  let zone {timezone.id}
+  let asn {connection.asn|then:AS}{connection.asn}
+  let isp {connection.isp}
+  let org {connection.org}
+  data fields
+  each lines
+    let name {1}
+    let v
+    when name = IP
+      set v {ip}
+    end
+    when name = Location
+      set v {where}
+    end
+    when name = Coordinates
+      set v {coords}
+    end
+    when name = Timezone
+      set v {zone}
+    end
+    when name = AS
+      set v {asn}
+    end
+    when name = ISP
+      set v {isp}
+    end
+    when name = Organization
+      set v {org}
+    end
+    row {v}
+    beside {name}
+    icon {2}
+    copy {v}
+    label Copy
+    copy {all}
+    label Copy All Info
+    open https://www.google.com/maps?q={latitude},{longitude}
+    label Show on a Map
+  end
+end
+
+[query]
+let q {typed|trim|lower|replace:https://=|replace:http://=|before:/}
+let ip {q}
+let letters {q|replace:.=|replace::=|replace:0=|replace:1=|replace:2=|replace:3=|replace:4=|replace:5=|replace:6=|replace:7=|replace:8=|replace:9=}
+let name
+when q has .
+  when letters
+    when !q has :
+      let name yes
+    end
+  end
+end
+when name
+  fetch https://dns.google/resolve?name={q}&type=A
+  failed * The name could not be looked up
+  let ip
+  each Answer
+    when type = 1
+      set ip {data}
+    end
+  end
+end
+let go yes
+when name
+  when !ip
+    let go
+  end
+end
+when !q
+  nothing Type an IP address or a domain
+  let go
+end
+when go
+  fetch https://ipwho.is/{ip|encode|replace:%3A=:|raw}?lang={set.language|or:en}
+  failed * The place could not be looked up
+  use place
+else
+  when q
+    nothing No address is known for that name
+  end
+end
+
+[mine]
+run ifconfig
+let v4
+let v6
+each lines
+  let l {.|trim}
+  let kind {l|word:1}
+  let a {l|word:2}
+  when kind = inet
+    when !v4
+      when !a has 127.0.0.1
+        set v4 {a}
+      end
+    end
+  end
+  when kind = inet6
+    when !v6
+      when !a has ::1
+        when !a has fe80
+          set v6 {a|before:%}
+        end
+      end
+    end
+  end
+end
+fetch https://api.ipify.org?format=json
+failed * go on
+let pub {ip}
+when set.v6 = on
+  fetch https://api6.ipify.org?format=json
+  failed * go on
+  let pub6 {ip}
+end
+section Your Addresses
+when v4
+  row {v4}
+  beside Local IPv4
+  icon home
+  copy {v4}
+  label Copy
+end
+when set.v6 = on
+  when v6
+    row {v6}
+    beside Local IPv6
+    icon home
+    copy {v6}
+    label Copy
+  end
+end
+when pub
+  row {pub}
+  beside Public IPv4
+  icon globe
+  copy {pub}
+  label Copy
+end
+when pub6
+  row {pub6}
+  beside Public IPv6
+  icon globe
+  copy {pub6}
+  label Copy
+end
+section Where That Is
+fetch https://ipwho.is/{pub|raw}?lang={set.language|or:en}
+failed * go on
+use place
+
+[copy]
+run ifconfig
+let v4
+let v6
+each lines
+  let l {.|trim}
+  let kind {l|word:1}
+  let a {l|word:2}
+  when kind = inet
+    when !v4
+      when !a has 127.0.0.1
+        set v4 {a}
+      end
+    end
+  end
+  when kind = inet6
+    when !v6
+      when !a has ::1
+        when !a has fe80
+          set v6 {a|before:%}
+        end
+      end
+    end
+  end
+end
+fetch https://api.ipify.org?format=json
+failed * go on
+let pub {ip}
+fetch https://api6.ipify.org?format=json
+failed * go on
+let pub6 {ip}
+data kinds
+each lines
+  let name {.}
+  let v
+  when name = Public IPv4
+    set v {pub}
+  end
+  when name = Local IPv4
+    set v {v4}
+  end
+  when name = Public IPv6
+    set v {pub6}
+  end
+  when name = Local IPv6
+    set v {v6}
+  end
+  when v
+    row Copy {name}
+    beside {v}
+    icon copy
+    copy {v}
+    label Copy
+    paste {v}
+    label Paste
+  end
+end
+nothing No address found. Is this computer connected?
+
+[compare]
+let ip {typed|trim}
+when !ip
+  nothing Type an IP address
+else
+  fetch https://ipwho.is/{ip|encode|replace:%3A=:|raw}
+  failed * go on
+  also https://api.ipapi.is/?q={ip}
+  failed * go on
+  as b
+  also https://ipinfo.io/{ip|encode|replace:%3A=:|raw}/json
+  failed * go on
+  as c
+  also https://api.ip2location.io/?ip={ip}
+  failed * go on
+  as d
+  also https://api.internetdata.io/{ip|encode|replace:%3A=:|raw}
+  failed * go on
+  as e
+  let ca {country_code}
+  let cb {b.location.country_code}
+  let cc {c.country}
+  let cd {d.country_code}
+  let ce {e.location.country}
+  let have 0
+  let same 0
+  let first {ca, cb, cc, cd, ce}
+  when ca
+    set have {=have + 1}
+    when ca = {first}
+      set same {=same + 1}
+    end
+  end
+  when cb
+    set have {=have + 1}
+    when cb = {first}
+      set same {=same + 1}
+    end
+  end
+  when cc
+    set have {=have + 1}
+    when cc = {first}
+      set same {=same + 1}
+    end
+  end
+  when cd
+    set have {=have + 1}
+    when cd = {first}
+      set same {=same + 1}
+    end
+  end
+  when ce
+    set have {=have + 1}
+    when ce = {first}
+      set same {=same + 1}
+    end
+  end
+  section Summary
+  when first
+    row {same} of {have} say {first}
+    beside {ip}
+    note {country, c.city, d.city_name}
+    icon check
+    copy {ip}: {same} of {have} providers say {first}
+    label Copy Summary
+    copy {ip}
+    label Copy IP Address
+  else
+    row No provider knows a country for {ip}
+    icon warning-triangle
+    copy {ip}
+    label Copy IP Address
+  end
+  section Providers
+  let city {city}
+  let org {connection.org}
+  let cc {ca}
+  let title ipwho.is: {cc}
+  when city
+    let title ipwho.is: {cc}, {city}
+  end
+  when cc
+    row {title}
+    beside {org}
+    icon globe
+    open https://ipwho.is/{ip}
+    label Open in Browser
+    copy {title} {org}
+    label Copy Summary
+    copy {ip}
+    label Copy IP Address
+  else
+    row ipwho.is
+    beside no answer
+    icon globe
+    open https://ipwho.is/{ip}
+    label Open in Browser
+  end
+  let city {b.location.city, b.city}
+  let org {b.asn.org, b.company.name, b.asn}
+  let cc {cb}
+  let title ipapi.is: {cc}
+  when city
+    let title ipapi.is: {cc}, {city}
+  end
+  when cc
+    row {title}
+    beside {org}
+    icon globe
+    open https://api.ipapi.is/?q={ip}
+    label Open in Browser
+    copy {title} {org}
+    label Copy Summary
+    copy {ip}
+    label Copy IP Address
+  else
+    row ipapi.is
+    beside no answer
+    icon globe
+    open https://api.ipapi.is/?q={ip}
+    label Open in Browser
+  end
+  let city {c.city}
+  let org {c.org}
+  let cc {cc}
+  let title IPinfo: {cc}
+  when city
+    let title IPinfo: {cc}, {city}
+  end
+  when cc
+    row {title}
+    beside {org}
+    icon globe
+    open https://ipinfo.io/{ip}
+    label Open in Browser
+    copy {title} {org}
+    label Copy Summary
+    copy {ip}
+    label Copy IP Address
+  else
+    row IPinfo
+    beside no answer
+    icon globe
+    open https://ipinfo.io/{ip}
+    label Open in Browser
+  end
+  let city {d.city_name}
+  let org {d.as}
+  let cc {cd}
+  let title IP2Location.io: {cc}
+  when city
+    let title IP2Location.io: {cc}, {city}
+  end
+  when cc
+    row {title}
+    beside {org}
+    icon globe
+    open https://www.ip2location.io/{ip}
+    label Open in Browser
+    copy {title} {org}
+    label Copy Summary
+    copy {ip}
+    label Copy IP Address
+  else
+    row IP2Location.io
+    beside no answer
+    icon globe
+    open https://www.ip2location.io/{ip}
+    label Open in Browser
+  end
+  let city {e.location.city}
+  let org {e.asn.name}
+  let cc {ce}
+  let title InternetData: {cc}
+  when city
+    let title InternetData: {cc}, {city}
+  end
+  when cc
+    row {title}
+    beside {org}
+    icon globe
+    open https://api.internetdata.io/{ip}
+    label Open in Browser
+    copy {title} {org}
+    label Copy Summary
+    copy {ip}
+    label Copy IP Address
+  else
+    row InternetData
+    beside no answer
+    icon globe
+    open https://api.internetdata.io/{ip}
+    label Open in Browser
+  end
+end
+
+[data fields]
+IP	globe
+Location	home
+Coordinates	pin
+Timezone	clock
+AS	list
+ISP	wifi
+Organization	briefcase
+
+[data kinds]
+Public IPv4
+Local IPv4
+Public IPv6
+Local IPv6

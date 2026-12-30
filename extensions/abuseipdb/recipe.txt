@@ -1,0 +1,110 @@
+[search]
+let ip {typed|or:{clipboard}|line|trim}
+let dots {ip|length}
+when ip has .
+  let ok 1
+else
+  when ip has :
+    let ok 1
+  end
+end
+when ok
+  fetch https://api.abuseipdb.com/api/v2/check?ipAddress={ip}&maxAgeInDays={set.days|or:90}
+  header Key: {secret:key}
+  header Accept: application/json
+  failed 422 That is not a public IP address
+  row {data.abuseConfidenceScore}% Abuse Score
+  beside {data.ipAddress}
+  icon {data.abuseConfidenceScore|map:0=dot #30a46c,100=dot #e5484d,*=dot #f5a524}
+  go report {data.ipAddress}
+  label Show Details
+  open https://www.abuseipdb.com/check/{data.ipAddress}
+  label Open Report
+  copy {data.ipAddress}
+  label Copy Address
+  do keep {data.ipAddress} {data.abuseConfidenceScore}
+  label Save Address
+  open https://www.abuseipdb.com/report?ip={data.ipAddress}
+  label Report This Address
+  row {data.totalReports|plural:report}
+  beside From {data.numDistinctUsers} users in {set.days|or:90} days
+  note {data.lastReportedAt|ago}
+  row {data.isp}
+  beside Provider
+  note {data.countryCode}
+  copy {data.isp}
+  label Copy
+  row {data.domain}
+  beside Domain
+  copy {data.domain}
+  label Copy
+  row {data.usageType}
+  beside Kind of use
+  copy {data.usageType}
+  label Copy
+else
+  kept seen
+  section Saved
+  each lines
+    row {1}
+    beside {2}% when saved
+    icon bookmark
+    open https://www.abuseipdb.com/check/{1}
+    label Open Report
+    go report {1}
+    label Show Details
+    do drop {1}
+    label Remove
+    ask clear all
+    label Remove All Saved
+  end
+  nothing Type an IP address, or copy one first
+end
+
+[search report]
+fetch https://api.abuseipdb.com/api/v2/check?ipAddress={value}&maxAgeInDays={set.days|or:90}&verbose=true
+  header Key: {secret:key}
+  header Accept: application/json
+page # {data.ipAddress}
+page **{data.abuseConfidenceScore}% confidence of abuse** · {data.totalReports|plural:report} from {data.numDistinctUsers} users in {set.days|or:90} days
+page
+page - **Country** {data.countryName, data.countryCode}
+page - **Provider** {data.isp}
+page - **Domain** {data.domain}
+page - **Kind of use** {data.usageType}
+page - **Host names** {data.hostnames|list}
+when data.isTor = true
+  page - **Tor exit node**
+end
+when data.isWhitelisted = true
+  page - **On the allow list**
+end
+page
+page ## Latest reports
+each data.reports
+  take 10
+  page **{reportedAt|date}** {reporterCountryName}
+  page
+  page {comment|line}
+  page
+end
+open https://www.abuseipdb.com/check/{value}
+label Open Report
+copy {value}
+label Copy Address
+copy # {data.ipAddress}\n\n**{data.abuseConfidenceScore}% confidence of abuse**, {data.totalReports} reports from {data.numDistinctUsers} users in {set.days|or:90} days\n\n- Country: {data.countryCode}\n- Provider: {data.isp}\n- Domain: {data.domain}\n- Kind of use: {data.usageType}
+label Copy Report as Markdown
+copy {"ipAddress":"{data.ipAddress}","abuseConfidenceScore":{data.abuseConfidenceScore},"totalReports":{data.totalReports},"numDistinctUsers":{data.numDistinctUsers},"countryCode":"{data.countryCode}","isp":"{data.isp}","domain":"{data.domain}","usageType":"{data.usageType}","lastReportedAt":"{data.lastReportedAt}"}
+label Copy JSON
+
+[do search keep]
+keep seen {value|word:1}\t{value|word:2}
+say Saved
+
+[do search drop]
+forget seen {value}
+say Removed
+
+[do search clear]
+forget seen
+say Removed

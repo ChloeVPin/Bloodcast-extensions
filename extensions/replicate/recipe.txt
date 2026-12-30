@@ -1,0 +1,268 @@
+# The Replicate HTTP API.
+[part model]
+row {owner}/{name}
+note {run_count|short} runs
+words {description}
+when cover_image_url
+  picture {cover_image_url}
+else
+  icon sparkles
+end
+beside {description|line}
+go model {owner}/{name}
+label Show and Run
+open https://replicate.com/{owner}/{name}
+label Open on Replicate
+copy {owner}/{name}
+label Copy Model Name
+
+[part found]
+row {model.owner}/{model.name}
+note {model.run_count|short} runs
+words {model.description}
+when model.cover_image_url
+  picture {model.cover_image_url}
+else
+  icon sparkles
+end
+beside {model.description|line}
+go model {model.owner}/{model.name}
+label Show and Run
+open https://replicate.com/{model.owner}/{model.name}
+label Open on Replicate
+copy {model.owner}/{model.name}
+label Copy Model Name
+
+[part prediction]
+row {input.prompt|line|or:{model}}
+beside {model}
+let state {status}
+when status = succeeded
+  icon check #30a46c
+  note {created_at|ago}
+end
+when status = failed
+  icon dot #e5484d
+  note failed · {created_at|ago}
+end
+when status = canceled
+  icon dot #8b8d98
+  note canceled · {created_at|ago}
+end
+when status = starting || status = processing
+  icon dot #f5a524
+  note running · {created_at|ago}
+end
+go output {id}
+label View Prediction
+when status = starting || status = processing
+  do cancel {id}
+  label Cancel Prediction
+end
+when input.prompt
+  copy {input.prompt}
+  label Copy Prompt
+end
+open https://replicate.com/p/{id}
+label Open on Replicate
+
+[models]
+when !set.token
+  nothing Add your Replicate API token
+  settings
+else
+  when typed
+    fetch https://api.replicate.com/v1/search?query={typed}
+      header Authorization: Bearer {secret:token}
+      header Accept: application/json
+      failed 401 Replicate does not take this token
+      failed 402 {refusal.detail}
+      failed 422 {refusal.detail}
+      as s
+    nothing No models
+    section Models
+    each s.models
+      use found
+    end
+  else
+    fetch https://api.replicate.com/v1/collections
+      header Authorization: Bearer {secret:token}
+      header Accept: application/json
+      failed 401 Replicate does not take this token
+      failed 402 {refusal.detail}
+      failed 422 {refusal.detail}
+      as c
+    nothing No collections
+    section Collections
+    each c.results
+      row {name}
+      icon M2 3H7L8 5H14V13H2Z
+      beside {description|line}
+      go collection {slug}
+      label Show Models
+      open https://replicate.com/collections/{slug}
+      label Open on Replicate
+    end
+  end
+end
+[models collection]
+fetch https://api.replicate.com/v1/collections/{value}
+  header Authorization: Bearer {secret:token}
+  header Accept: application/json
+  failed 401 Replicate does not take this token
+  failed 402 {refusal.detail}
+  failed 422 {refusal.detail}
+  as c
+nothing No models
+section {c.name}
+each c.models
+  match {owner} {name} {description}
+  sort run_count down
+  use model
+end
+
+[models model]
+fetch https://api.replicate.com/v1/models/{value}
+  header Authorization: Bearer {secret:token}
+  header Accept: application/json
+  failed 401 Replicate does not take this token
+  failed 402 {refusal.detail}
+  failed 422 {refusal.detail}
+  as m
+let version {m.latest_version.id}
+page # {m.owner}/{m.name}
+page {m.description}
+page - **Runs** {m.run_count|thousands}
+when m.latest_version.created_at
+  page - **Updated** {m.latest_version.created_at|date}
+end
+when m.default_example.input.prompt
+  page
+  page ## Example Input
+  page ```
+  page {m.default_example.input|json}
+  page ```
+end
+do run {version}
+label Run Model
+question prompt Prompt
+  kind long
+question more Other Inputs, such as "aspect_ratio": "16:9" (empty for none)
+open https://replicate.com/{value}
+label Open on Replicate
+copy {value}
+label Copy Model Name
+
+[do models run]
+let more {none}
+when answer.more
+  set more ,{answer.more}
+end
+fetch https://api.replicate.com/v1/predictions
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Accept: application/json
+  failed 401 Replicate does not take this token
+  failed 402 {refusal.detail}
+  failed 422 {refusal.detail}
+  header Content-Type: application/json
+  body {"version":"{value}","input":{"prompt":"{answer.prompt}"{more|raw}}}
+  as p
+open https://replicate.com/p/{p.id}
+say Started: it is under View Predictions
+
+[predictions]
+when !set.token
+  nothing Add your Replicate API token
+  settings
+else
+  fetch https://api.replicate.com/v1/predictions
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    failed 401 Replicate does not take this token
+    failed 402 {refusal.detail}
+    failed 422 {refusal.detail}
+    as p
+  nothing No predictions yet
+  section Predictions
+  each p.results
+    match {input.prompt} {model} {status}
+    use prediction
+  end
+end
+[predictions output]
+fetch https://api.replicate.com/v1/predictions/{value}
+  header Authorization: Bearer {secret:token}
+  header Accept: application/json
+  failed 401 Replicate does not take this token
+  failed 402 {refusal.detail}
+  failed 422 {refusal.detail}
+  as d
+let first {d.output.0|or:{d.output}}
+when d.status = succeeded && first has https://
+  nothing No output
+  section Output
+  when d.output.0
+    each d.output
+      row File {nr}
+      picture {.}
+      note {d.model}
+      open {.}
+      label Open
+      copy {.}
+      label Copy Link
+    end
+  else
+    row Output
+    picture {d.output}
+    note {d.model}
+    open {d.output}
+    label Open
+    copy {d.output}
+    label Copy Link
+  end
+else
+  let text {none}
+  when d.output.0
+    each d.output
+      set text {text}{.}
+    end
+  else
+    set text {d.output}
+  end
+  page # {d.model}
+  page - **Status** {d.status}
+  when d.input.prompt
+    page - **Prompt** {d.input.prompt|line}
+  end
+  when d.metrics.predict_time
+    page - **Took** {d.metrics.predict_time|fixed:1} s
+  end
+  when d.error
+    page - **Error** {d.error|line}
+  end
+  when text
+    page
+    page {text}
+    copy {text}
+    label Copy Output
+  end
+  when d.status = starting || d.status = processing
+    do cancel {value}
+    label Cancel Prediction
+  end
+  open https://replicate.com/p/{value}
+  label Open on Replicate
+end
+
+[do predictions cancel]
+fetch https://api.replicate.com/v1/predictions/{value}/cancel
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Accept: application/json
+  failed 401 Replicate does not take this token
+  failed 402 {refusal.detail}
+  failed 422 {refusal.detail}
+  as c
+say Canceled
+then again

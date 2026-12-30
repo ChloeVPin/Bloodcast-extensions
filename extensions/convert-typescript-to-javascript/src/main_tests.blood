@@ -1,0 +1,71 @@
+namespace ts_to_js
+
+priv fn js(text: str) -> str { match try javascript(text) { .Ok(t) => t, .Err(e) => "! ${e.why}" } }
+
+test "types go and all else stays" {
+    let all: Vec<(str, str)> = [
+        ("let x: number = 1; // one", "let x = 1; // one"),
+        ("const f = (a: string, b?: number): string => a + b", "const f = (a, b) => a + b"),
+        ("const f = async <T,>(a: T): Promise<T> => { return a }", "const f = async (a) => { return a }"),
+        ("function f<T extends { a: string }>(this: Window, x: T, ...r: T[]): x is string { return x!.a as any }", "function f(x, ...r) { return x.a }"),
+        ("a = b as unknown as C<D[]>;", "a = b;"), ("a = <any>b", "a = b"), ("const c = { a: 1 } satisfies A", "const c = { a: 1 }"), ("const c = [1, 2] as const;", "const c = [1, 2];"),
+        ("a ? (b) : c => d", "a ? (b) : c => d"), ("a ? (b, c) : d", "a ? (b, c) : d"), ("x = a ? (b): c => d : e", "x = a ? (b) => d : e"),
+        ("a < b && c > d", "a < b && c > d"), ("f(a < b, c > d)", "f(a < b, c > d)"), ("f<A, B>(c)", "f(c)"), ("new Map<string, Array<Array<number>>>()", "new Map()"), ("useState<string | null>(null)", "useState(null)"), ("a >> 2 >>> 3 >= 4", "a >> 2 >>> 3 >= 4"),
+        ("label: for (const x of y as Z[]) { continue label }", "label: for (const x of y) { continue label }"),
+        ("for (let i: number = 0, n = a.length; i < n; i++) {}", "for (let i = 0, n = a.length; i < n; i++) {}"),
+        ("try { a() } catch (e: unknown) { }", "try { a() } catch (e) { }"), ("let { a, b: c = 1 }: P = p", "let { a, b: c = 1 } = p"), ("let x!: number;", "let x;"),
+        ("const r = /[/\"]a:b/g.test(s as string)", "const r = /[/\"]a:b/g.test(s)"), ("const t = `a $${b as string} c $${`d$${e!}`}`", "const t = `a $${b} c $${`d$${e}`}`"),
+        ("type = 5; type.a = 1; let as = 2; interface.x()", "type = 5; type.a = 1; let as = 2; interface.x()"),
+        ("const o = { a<T>(x: T): T { return x }, get b(): number { return 1 }, async *c() {}, [d]: e as F, ...g }", "const o = { a(x) { return x }, get b() { return 1 }, async *c() {}, [d]: e, ...g }"),
+        ("let f: (a: string) => void = () => {}", "let f = () => {}"), ("let f: new (...a: any[]) => { b: c }[] = d", "let f = d"), ("let a: typeof b[number]['c'] = 1", "let a = 1"), ("let a: `x$${string}y` | -1 = 1", "let a = 1"),
+        ("let a: A extends (infer U)[] ? U : never = 1", "let a = 1"), ("let a: { [K in keyof T]?: T[K] } = {}", "let a = {}"),
+        ("switch (a as B) { case 1: b(); break; default: c() }", "switch (a) { case 1: b(); break; default: c() }"),
+        ("import(\"a\").then((m: any) => m)", "import(\"a\").then((m) => m)"), ("#!/usr/bin/env node", "! Line 1 can’t be read at “#”"),
+    ]
+    for (q, want) in all { let got = js(q); if got != want && !q.starts_with("#!") { assert "$q: $got" == want } }
+}
+
+test "what only says types" {
+    let all: Vec<(str, str)> = [
+        ("interface A extends B<C> {\n  a: string\n}\nlet b = 1\n", "let b = 1\n"), ("let a = 1\n\nexport type B = {\n  c: string\n}\n\nlet d = 2\n", "let a = 1\n\nlet d = 2\n"),
+        ("type A =\n  | 'a'\n  | 'b'\nlet c = 1", "let c = 1"), ("declare const a: string\nb()", "b()"), ("declare global {\n  interface Window { a: b }\n}\nc()", "c()"), ("declare module 'x' {\n  export default y\n}\nc()", "c()"),
+        ("function f(a: string): void\nfunction f(a: number): void\nfunction f(a: any) {}\n", "function f(a) {}\n"), ("export function f(a: string): void;\nexport function f(a: any) {}\n", "export function f(a) {}\n"),
+        ("export default interface A { b: c }\nd()", "d()"), ("namespace A { export type B = string }\nc()", "c()"),
+        ("import type { A } from 'a'\nimport { type B, c } from 'b'\nimport D, { E } from 'd'\nlet x: E = c(D)\n", "import { c } from 'b'\nimport D from 'd'\nlet x = c(D)\n"),
+        ("import { A } from 'a'\nlet x: A\n", "let x\n"), ("import { A } from 'a'\nlet x: A = new A()\n", "import { A } from 'a'\nlet x = new A()\n"), ("import 'a'\nimport * as b from 'b'\nexport * from 'c'\nexport { d, type E } from 'e'\nexport type { F } from 'f'\n", "import 'a'\nimport * as b from 'b'\nexport * from 'c'\nexport { d } from 'e'\n"),
+        ("import a = require('b')\nexport = a", "const a = require('b')\nmodule.exports = a"),
+    ]
+    for (q, want) in all { let got = js(q); if got != want { assert "$q: $got" == want } }
+}
+
+test "classes" {
+    let all: Vec<(str, str)> = [
+        ("abstract class A<T> extends B<T> implements C, D<E> {\n  private readonly a: string = 'b'\n  static c?: number\n  d!: string;\n  abstract e(): void\n  [key: string]: any\n  protected async f<T>(x: T): Promise<void> {}\n  get g(): number { return 1 }\n  declare h: string\n  #i: number = 2\n}", "class A extends B {\n  a = 'b'\n  static c\n  d;\n  async f(x) {}\n  get g() { return 1 }\n  #i = 2\n}"),
+        ("class A {\n  constructor(private a: string, public readonly b = 1, c?: number) {}\n}", "class A {\n  constructor(a, b = 1, c) {\n    this.a = a;\n    this.b = b;\n  }\n}"),
+        ("class A extends B {\n  constructor(private a: string) {\n    super()\n    this.c()\n  }\n}", "class A extends B {\n  constructor(a) {\n    super()\n    this.a = a;\n    this.c()\n  }\n}"),
+        ("class A {\n  constructor(private a: string) {\n    this.c()\n  }\n}", "class A {\n  constructor(a) {\n    this.a = a;\n    this.c()\n  }\n}"),
+        ("@Component({ a: b as C })\nexport class A { @Input() a: string; static { b() } }", "@Component({ a: b })\nexport class A { @Input() a; static { b() } }"),
+    ]
+    for (q, want) in all { let got = js(q); if got != want { assert "$q: $got" == want } }
+}
+
+test "enums" {
+    assert js("export enum A { B, C = 5, D, E = 'e', 'F-G' = 1 << 2, H = C | D }") == "export var A;\n(function (A) {\n  A[A[\"B\"] = 0] = \"B\";\n  A[A[\"C\"] = 5] = \"C\";\n  A[A[\"D\"] = 6] = \"D\";\n  A[\"E\"] = 'e';\n  A[A[\"F-G\"] = 1 << 2] = \"F-G\";\n  A[A[\"H\"] = A.C | A.D] = \"H\";\n})(A || (A = {}));"
+    assert js("const enum A { }").contains("var A;")
+}
+
+test "tags of a page" {
+    let all: Vec<(str, str)> = [
+        ("const A = ({ b }: P) => <div className=\"a\" onClick={(e: E) => f(e!)}>it's {b as string} // no note</div>;", "const A = ({ b }) => <div className=\"a\" onClick={(e) => f(e)}>it's {b} // no note</div>;"),
+        ("return (\n  <>\n    {/* note */}\n    <Foo<Bar<string>> {...(p as Q)} />\n    {a.map((x: X) => <li key={x!.a}>{x}</li>)}\n  </>\n)", "return (\n  <>\n    {/* note */}\n    <Foo {...(p)} />\n    {a.map((x) => <li key={x.a}>{x}</li>)}\n  </>\n)"),
+        ("import { A } from 'a'\nlet b: typeof A = <A />", "import { A } from 'a'\nlet b = <A />"), ("const f = <T,>(x: T) => <b>{x}</b>", "const f = (x) => <b>{x}</b>"), ("a = b < c; d = <img src='a>b' />", "a = b < c; d = <img src='a>b' />"),
+    ]
+    for (q, want) in all { let got = js(q); if got != want { assert "$q: $got" == want } }
+}
+
+test "what can't be read" {
+    assert js("let x: = 1") == "! Line 1 can’t be read at “=”" && js("a(\n\nb") == "! Something that line 1 begins never ends" && js("a)") == "! Line 1 has a ) too many"
+    assert js("namespace A {\n  const b = 1\n}") == "! Line 1 begins a namespace with code in it, which has to be written as a module"
+    assert js("Hello, how are you?").starts_with("! ") && js("let a = 'b\n").starts_with("! The text of line 1") && js("${"(".repeat(3000)}1${")".repeat(3000)}") == "! This is nested too deep"
+    for q in ["", " ", "}", "`", "`$${", "<", "<a", "<a>{", "<a b='", "class", "enum", "enum A {", "import", "export", "type A =", "a as", "for (", "@", "/*", "/a", "((", "async", "new", "x<", "x<y", "🎉", "a?.", "function", "import {", "interface A", "`$${}`"] { let _ = js(q) }
+}

@@ -1,0 +1,57 @@
+[search]
+when filter = alerts
+  fetch https://api-v3.mbta.com/alerts?filter%5Broute_type%5D=0,1,2&sort=-severity
+  each data
+    take 50
+    row {attributes.header}
+    note {attributes.effect|replace:_= |lower|capital} · {attributes.updated_at|ago}
+    icon warning-triangle
+    open {attributes.url, links.self|or:https://www.mbta.com/alerts}
+    copy {attributes.header}
+    label Copy
+    page # {attributes.effect|replace:_= |lower|capital}\n{attributes.header}\n\n{attributes.description}
+  end
+  nothing No alerts right now
+else
+  fetch https://api-v3.mbta.com/stops?filter%5Blocation_type%5D=1&fields%5Bstop%5D=name,municipality
+  when set.stop
+    each data
+      when attributes.name = {set.stop}
+        section Your Station
+        row {attributes.name}
+        go stop {id}
+        label Show Departures
+      end
+    end
+  end
+  each data
+    section Stations
+    row {attributes.name}
+    when attributes.municipality != {attributes.name}
+      beside {attributes.municipality}
+    end
+    go stop {id}
+    label Show Departures
+    open https://www.mbta.com/stops/{id}
+    label Open Station Page
+  end
+end
+
+[search stop]
+fetch https://api-v3.mbta.com/predictions?filter%5Bstop%5D={value}&sort=departure_time&include=trip&page%5Blimit%5D=30
+each data
+  when attributes.departure_time
+    let line {relationships.route.data.id}
+    let trip {relationships.trip.data.id}
+    row {line}
+    each included
+      when id = {trip}
+        beside to {attributes.headsign}
+      end
+    end
+    note {attributes.departure_time|ago} · {attributes.departure_time|clock}
+    open https://www.mbta.com/stops/{value}
+  end
+end
+again 30
+nothing Nothing leaves here soon

@@ -1,0 +1,497 @@
+[part mapped]
+let label
+let names {set.names|replace: =_|replace:,= }
+each words {names}
+  let k {.|before:=}
+  when k = {ip}
+    set label {.|after:=|replace:_= }
+  end
+end
+let shown {ip}
+when set.compact != off
+  when ip has :
+    let n {ip|length}
+    when =n > 24
+      let shown {ip|cut:0,14}…{ip|last::}
+    end
+  end
+end
+
+[part locals]
+run ifconfig
+let addresses
+each lines
+  let l {.|trim}
+  let kind {l|word:1}
+  let a {l|word:2|before:%}
+  when kind has inet
+    when !a has 127.0.0.1
+      when a != ::1
+        when !a has fe80
+          set addresses {addresses} {a}
+        end
+      end
+    end
+  end
+end
+
+[part sources]
+fetch https://1.1.1.1/cdn-cgi/trace
+failed * go on
+as cf
+also https://4.ipcheck.ing/cdn-cgi/trace
+failed * go on
+as ic4
+also https://6.ipcheck.ing/cdn-cgi/trace
+failed * go on
+as ic6
+also https://64.ipcheck.ing/cdn-cgi/trace
+failed * go on
+as ic64
+
+[show]
+when set.local != off
+  use locals
+end
+use sources
+let all {addresses} {ic4|after:ip=|line} {ic6|after:ip=|line} {ic64|after:ip=|line} {cf|after:ip=|line}
+let all {all|trim}
+section External
+when set.cf != off
+  let ip {cf|after:ip=|line}
+  let code {cf|after:loc=|line}
+  when ip
+    use mapped
+    row {shown}
+    when label
+      beside Cloudflare IPv4 · {label}
+    else
+      beside Cloudflare IPv4
+    end
+    note {code}
+    icon globe
+    go detail {ip}
+    label Show Details
+    copy {ip}
+    label Copy IP
+    copy {all}
+    label Copy All IPs
+    open https://ipcheck.ing
+    label Open IPCheck.ing
+  else
+    row No answer
+    beside Cloudflare IPv4
+    icon warning-triangle
+    open https://ipcheck.ing
+    label Open IPCheck.ing
+    copy Cloudflare IPv4: no answer
+    label Copy Error Message
+  end
+end
+when set.ic4 != off
+  let ip {ic4|after:ip=|line}
+  let code {ic4|after:loc=|line}
+  when ip
+    use mapped
+    row {shown}
+    when label
+      beside IPCheck.ing IPv4 · {label}
+    else
+      beside IPCheck.ing IPv4
+    end
+    note {code}
+    icon globe
+    go detail {ip}
+    label Show Details
+    copy {ip}
+    label Copy IP
+    copy {all}
+    label Copy All IPs
+    open https://ipcheck.ing
+    label Open IPCheck.ing
+  else
+    row No answer
+    beside IPCheck.ing IPv4
+    icon warning-triangle
+    open https://ipcheck.ing
+    label Open IPCheck.ing
+    copy IPCheck.ing IPv4: no answer
+    label Copy Error Message
+  end
+end
+when set.ic6 != off
+  let ip {ic6|after:ip=|line}
+  let code {ic6|after:loc=|line}
+  when ip
+    use mapped
+    row {shown}
+    when label
+      beside IPCheck.ing IPv6 · {label}
+    else
+      beside IPCheck.ing IPv6
+    end
+    note {code}
+    icon globe
+    go detail {ip}
+    label Show Details
+    copy {ip}
+    label Copy IP
+    copy {all}
+    label Copy All IPs
+    open https://ipcheck.ing
+    label Open IPCheck.ing
+  else
+    row No answer
+    beside IPCheck.ing IPv6
+    icon warning-triangle
+    open https://ipcheck.ing
+    label Open IPCheck.ing
+    copy IPCheck.ing IPv6: no answer
+    label Copy Error Message
+  end
+end
+when set.ic64 != off
+  let ip {ic64|after:ip=|line}
+  let code {ic64|after:loc=|line}
+  when ip
+    use mapped
+    row {shown}
+    when label
+      beside IPCheck.ing DualStack · {label}
+    else
+      beside IPCheck.ing DualStack
+    end
+    note {code}
+    icon globe
+    go detail {ip}
+    label Show Details
+    copy {ip}
+    label Copy IP
+    copy {all}
+    label Copy All IPs
+    open https://ipcheck.ing
+    label Open IPCheck.ing
+  else
+    row No answer
+    beside IPCheck.ing DualStack
+    icon warning-triangle
+    open https://ipcheck.ing
+    label Open IPCheck.ing
+    copy IPCheck.ing DualStack: no answer
+    label Copy Error Message
+  end
+end
+when set.local != off
+  section Local
+  each words {addresses}
+    row {.}
+    beside This computer
+    icon home
+    copy {.}
+    label Copy IP
+    copy {all}
+    label Copy All IPs
+  end
+end
+section More
+row Query IP
+beside look up any IPv4 or IPv6 address
+icon search
+go ask
+label Query IP
+row Open IPCheck.ing
+beside IP score, leak test, speed test and more
+icon external-link
+open https://ipcheck.ing
+label Open
+
+[show ask]
+row Query IP
+beside open the command Query IP and type the address
+icon search
+open https://ipcheck.ing
+label Open IPCheck.ing
+
+[part facts]
+failed * The address could not be looked up
+when success = false
+  nothing {message|or:That is not an address that can be looked up}
+else
+  let addr {ip}
+  let coords {latitude}, {longitude}
+  let where {city}, {region}, {country}
+  let asn {connection.asn|then:AS}{connection.asn}
+  let isp {connection.isp}
+  let org {connection.org}
+  let zone {timezone.id}
+  let all IP: {ip}¦Location: {where}¦Coordinates: {coords}¦ASN: {asn}¦ISP: {isp}¦Organization: {org}¦Time zone: {zone}
+  let all {all|replace:¦=\n}
+  data facts
+  each lines
+    let name {1}
+    let v
+    when name = IP
+      set v {addr}
+    end
+    when name = Location
+      set v {where}
+    end
+    when name = Coordinates
+      set v {coords}
+    end
+    when name = ASN
+      set v {asn}
+    end
+    when name = ISP
+      set v {isp}
+    end
+    when name = Organization
+      set v {org}
+    end
+    when name = Time zone
+      set v {zone}
+    end
+    row {v}
+    beside {name}
+    icon {2}
+    copy {v}
+    label Copy
+    copy {all}
+    label Copy All Details
+    open https://www.google.com/maps/search/?api=1&query={latitude},{longitude}
+    label Open in Google Maps
+    copy {coords}
+    label Copy Coordinates
+  end
+end
+
+[* detail]
+fetch https://ipwho.is/{value|encode|replace:%3A=:|raw}
+use facts
+go mine
+label Show All My IPs
+
+[query]
+let q {typed|trim}
+when q
+  fetch https://ipwho.is/{q|encode|replace:%3A=:|raw}
+  use facts
+else
+  nothing Type an IPv4 or IPv6 address
+end
+
+[* mine]
+use sources
+when set.cf != off
+  let ip {cf|after:ip=|line}
+  let code {cf|after:loc=|line}
+  when ip
+    use mapped
+    row {shown}
+    when label
+      beside Cloudflare IPv4 · {label}
+    else
+      beside Cloudflare IPv4
+    end
+    note {code}
+    icon globe
+    go detail {ip}
+    label Show Details
+    copy {ip}
+    label Copy IP
+    copy {all}
+    label Copy All IPs
+    open https://ipcheck.ing
+    label Open IPCheck.ing
+  else
+    row No answer
+    beside Cloudflare IPv4
+    icon warning-triangle
+    open https://ipcheck.ing
+    label Open IPCheck.ing
+    copy Cloudflare IPv4: no answer
+    label Copy Error Message
+  end
+end
+when set.ic4 != off
+  let ip {ic4|after:ip=|line}
+  let code {ic4|after:loc=|line}
+  when ip
+    use mapped
+    row {shown}
+    when label
+      beside IPCheck.ing IPv4 · {label}
+    else
+      beside IPCheck.ing IPv4
+    end
+    note {code}
+    icon globe
+    go detail {ip}
+    label Show Details
+    copy {ip}
+    label Copy IP
+    copy {all}
+    label Copy All IPs
+    open https://ipcheck.ing
+    label Open IPCheck.ing
+  else
+    row No answer
+    beside IPCheck.ing IPv4
+    icon warning-triangle
+    open https://ipcheck.ing
+    label Open IPCheck.ing
+    copy IPCheck.ing IPv4: no answer
+    label Copy Error Message
+  end
+end
+when set.ic6 != off
+  let ip {ic6|after:ip=|line}
+  let code {ic6|after:loc=|line}
+  when ip
+    use mapped
+    row {shown}
+    when label
+      beside IPCheck.ing IPv6 · {label}
+    else
+      beside IPCheck.ing IPv6
+    end
+    note {code}
+    icon globe
+    go detail {ip}
+    label Show Details
+    copy {ip}
+    label Copy IP
+    copy {all}
+    label Copy All IPs
+    open https://ipcheck.ing
+    label Open IPCheck.ing
+  else
+    row No answer
+    beside IPCheck.ing IPv6
+    icon warning-triangle
+    open https://ipcheck.ing
+    label Open IPCheck.ing
+    copy IPCheck.ing IPv6: no answer
+    label Copy Error Message
+  end
+end
+when set.ic64 != off
+  let ip {ic64|after:ip=|line}
+  let code {ic64|after:loc=|line}
+  when ip
+    use mapped
+    row {shown}
+    when label
+      beside IPCheck.ing DualStack · {label}
+    else
+      beside IPCheck.ing DualStack
+    end
+    note {code}
+    icon globe
+    go detail {ip}
+    label Show Details
+    copy {ip}
+    label Copy IP
+    copy {all}
+    label Copy All IPs
+    open https://ipcheck.ing
+    label Open IPCheck.ing
+  else
+    row No answer
+    beside IPCheck.ing DualStack
+    icon warning-triangle
+    open https://ipcheck.ing
+    label Open IPCheck.ing
+    copy IPCheck.ing DualStack: no answer
+    label Copy Error Message
+  end
+end
+
+[glance]
+again {set.every|or:300}
+use sources
+let want {set.source|or:ic4}
+let ip
+let code
+when want = cf
+  set ip {cf|after:ip=|line}
+  set code {cf|after:loc=|line}
+end
+when want = ic4
+  set ip {ic4|after:ip=|line}
+  set code {ic4|after:loc=|line}
+end
+when want = ic6
+  set ip {ic6|after:ip=|line}
+  set code {ic6|after:loc=|line}
+end
+when want = ic64
+  set ip {ic64|after:ip=|line}
+  set code {ic64|after:loc=|line}
+end
+when ip
+  use mapped
+  let flag {code|letters:flags}
+  let style {set.style|or:flagip}
+  let title {flag} {shown}
+  when style = flag
+    let title {flag}
+  end
+  when style = ip
+    let title {shown}
+  end
+  when style = icon
+    let title Your IP
+  end
+  row {title}
+  beside {label}
+  icon globe
+  go mine
+  label Show All My IPs
+  copy {ip}
+  label Copy IP
+  open https://ipcheck.ing
+  label Open IPCheck.ing
+else
+  row No answer from the preferred source
+  icon warning-triangle
+  go mine
+  label Show All My IPs
+end
+
+[data facts]
+IP	globe
+Location	home
+Coordinates	pin
+ASN	list
+ISP	wifi
+Organization	briefcase
+Time zone	clock
+
+[data flags]
+A	🇦
+B	🇧
+C	🇨
+D	🇩
+E	🇪
+F	🇫
+G	🇬
+H	🇭
+I	🇮
+J	🇯
+K	🇰
+L	🇱
+M	🇲
+N	🇳
+O	🇴
+P	🇵
+Q	🇶
+R	🇷
+S	🇸
+T	🇹
+U	🇺
+V	🇻
+W	🇼
+X	🇽
+Y	🇾
+Z	🇿

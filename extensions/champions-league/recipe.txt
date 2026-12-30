@@ -1,0 +1,431 @@
+[standings]
+let year {now|iso|cut:0,4}
+let season {year}
+let month {now|iso|cut:5,2}
+when month >= 7
+  set season {=year + 1}
+end
+when filter > 2000
+  set season {filter}
+end
+fetch https://standings.uefa.com/v1/standings?competitionId=1&seasonYear={season}
+each .
+  section {group.metaData.groupName}
+  each items
+    row {rank}. {team.internationalName}
+    beside {points} pts
+    note {played} played · {won}-{drawn}-{lost} · goals {goalsFor}:{goalsAgainst}
+    picture {team.logoUrl}
+    go club {team.id}
+    label Show Club
+    open https://www.uefa.com/uefachampionsleague/clubs/{team.id}--{team.internationalName|slug}/
+    label Open on UEFA.com
+  end
+end
+nothing No table for this season yet
+
+[fixtures]
+let year {now|iso|cut:0,4}
+let season {year}
+let month {now|iso|cut:5,2}
+when month >= 7
+  set season {=year + 1}
+end
+fetch https://match.uefa.com/v5/matches?competitionId=1&seasonYear={season}&status=UPCOMING,LIVE&order=ASC&offset={more|or:0}&limit=40
+each .
+  row {homeTeam.internationalName} – {awayTeam.internationalName}
+  when status = UPCOMING
+    beside {kickOffTime.dateTime|clock}
+  else
+    beside {score.total.home} – {score.total.away}
+  end
+  when status = LIVE
+    note Live · {matchday.longName}
+  else
+    note {kickOffTime.dateTime|date} · {matchday.longName, round.metaData.name}
+  end
+  picture {homeTeam.logoUrl}
+  go match {id}
+  label Show Match
+  open https://www.uefa.com/uefachampionsleague/match/{id}/
+  label Open on UEFA.com
+  copy {homeTeam.internationalName} – {awayTeam.internationalName}, {kickOffTime.dateTime|date}
+  label Copy Match
+end
+when .39.id
+  more {=more + 40}
+end
+nothing No matches are scheduled
+
+[results]
+let year {now|iso|cut:0,4}
+let season {year}
+let month {now|iso|cut:5,2}
+when month >= 7
+  set season {=year + 1}
+end
+when filter > 2000
+  set season {filter}
+end
+fetch https://match.uefa.com/v5/matches?competitionId=1&seasonYear={season}&status=FINISHED&order=DESC&offset={more|or:0}&limit=40
+each .
+  row {homeTeam.internationalName} – {awayTeam.internationalName}
+  when status = UPCOMING
+    beside {kickOffTime.dateTime|clock}
+  else
+    beside {score.total.home} – {score.total.away}
+  end
+  when status = LIVE
+    note Live · {matchday.longName}
+  else
+    note {kickOffTime.dateTime|date} · {matchday.longName, round.metaData.name}
+  end
+  picture {homeTeam.logoUrl}
+  go match {id}
+  label Show Match
+  open https://www.uefa.com/uefachampionsleague/match/{id}/
+  label Open on UEFA.com
+  copy {homeTeam.internationalName} – {awayTeam.internationalName}, {kickOffTime.dateTime|date}
+  label Copy Match
+end
+when .39.id
+  more {=more + 40}
+end
+nothing No matches have been played yet
+
+[* match]
+fetch https://match.uefa.com/v5/matches/{value}
+as game
+also https://match.uefa.com/v5/matches/{value}/events?filter=MAIN&order=ASC&offset=0&limit=200
+as events
+failed * go on
+also https://matchstats.uefa.com/v1/team-statistics/{value}
+as teams
+failed * go on
+also https://match.uefa.com/v5/matches/{value}/lineups
+as lineups
+failed * go on
+let home {game.homeTeam.internationalName}
+let away {game.awayTeam.internationalName}
+section Match
+row {home} – {away}
+when game.status != UPCOMING
+  beside {game.score.total.home} – {game.score.total.away}
+end
+note {game.kickOffTime.dateTime|date} {game.kickOffTime.dateTime|clock}
+open https://www.uefa.com/uefachampionsleague/match/{value}/
+label Open on UEFA.com
+when game.status != UPCOMING
+  copy {home} {game.score.total.home} – {game.score.total.away} {away}
+  label Copy Score
+end
+when game.winner.match.team.id
+  row Winner
+  beside {game.winner.match.team.internationalName}
+  go club {game.winner.match.team.id}
+  label Club Profile
+end
+when game.score.penalty.home
+  row Penalties
+  beside {game.score.penalty.home} – {game.score.penalty.away}
+end
+when game.stadium.id
+  row {game.stadium.translations.officialName.EN}
+  beside {game.stadium.city.translations.name.EN}
+  when game.matchAttendance
+    note {game.matchAttendance|thousands} watched
+  end
+end
+each events
+  when type = GOAL || type = YELLOW_CARD || type = RED_CARD || type = YELLOW_RED_CARD || type = SUBSTITUTION || type = PENALTY
+    section What Happened
+    row {time.minute}' {primaryActor.person.internationalName}
+    beside {type|map:GOAL=Goal,YELLOW_CARD=Yellow card,RED_CARD=Red card,YELLOW_RED_CARD=Second yellow,SUBSTITUTION=Substitution,PENALTY=Penalty}
+    when totalScore
+      note {totalScore.home} – {totalScore.away}
+    end
+  end
+end
+each teams
+  let side {away}
+  when teamId = {game.homeTeam.id}
+    set side {home}
+  end
+  section {side}
+  each statistics
+    when name = ball_possession || name = attempts || name = attempts_on_target || name = passes_accuracy || name = corners || name = fouls_committed || name = offsides || name = saves
+      row {name|map:ball_possession=Possession %,attempts=Attempts,attempts_on_target=On Target,passes_accuracy=Pass Accuracy %,corners=Corners,fouls_committed=Fouls,offsides=Offsides,saves=Saves}
+      beside {.|json|after:"value"|after:"|before:"}
+    end
+  end
+end
+each lineups.homeTeam.field
+  section {home} Lineup
+  row {jerseyNumber}. {player.internationalName}
+  go player {player.id}
+  label Show Player
+end
+each lineups.awayTeam.field
+  section {away} Lineup
+  row {jerseyNumber}. {player.internationalName}
+  go player {player.id}
+  label Show Player
+end
+
+[clubs]
+let year {now|iso|cut:0,4}
+let season {year}
+let month {now|iso|cut:5,2}
+when month >= 7
+  set season {=year + 1}
+end
+when filter > 2000
+  set season {filter}
+end
+fetch https://comp.uefa.com/v2/teams?competitionId=1&seasonYear={season}&phase=TOURNAMENT&offset=0&limit=100
+each .
+  sort internationalName
+  when !isPlaceHolder || isPlaceHolder = false
+    row {internationalName}
+    note {translations.countryName.EN}
+    picture {logoUrl}
+    go club {id}
+    label Show Club
+    open https://www.uefa.com/uefachampionsleague/clubs/{id}--{internationalName|slug}/
+    label Open on UEFA.com
+  end
+end
+nothing No clubs for this season yet
+
+[* club]
+let year {now|iso|cut:0,4}
+let season {year}
+let month {now|iso|cut:5,2}
+when month >= 7
+  set season {=year + 1}
+end
+fetch https://comp.uefa.com/v2/teams?teamIds={value}
+as team
+also https://comp.uefa.com/v2/competitions/1/seasons/{season}/teams/{value}/squad
+as squad
+failed * go on
+also https://match.uefa.com/v5/matches?competitionId=1&seasonYear={season}&teamId={value}&order=ASC&offset=0&limit=40
+as games
+failed * go on
+also https://compstats.uefa.com/v1/team-statistics?competitionId=1&phase=TOURNAMENT&seasonYear={season}&teamId={value}&stats=matches_appearance,matches_win,matches_draw,matches_loss,goals,goals_conceded,attempts,ball_possession,passes_accuracy,clean_sheet,yellow_cards,red_cards
+as numbers
+failed * go on
+each team
+  section Club
+  row {internationalName}
+  note {translations.countryName.EN}
+  picture {logoUrl}
+  open https://www.uefa.com/uefachampionsleague/clubs/{id}--{internationalName|slug}/
+  label Open on UEFA.com
+end
+each numbers.0.statistics
+  section This Season
+  row {name|replace:matches_appearance=Matches|replace:matches_win=Wins|replace:matches_draw=Draws|replace:matches_loss=Losses|replace:goals_conceded=Goals Conceded|replace:goals=Goals|replace:attempts=Attempts|replace:ball_possession=Possession %|replace:passes_accuracy=Pass Accuracy %|replace:clean_sheet=Clean Sheets|replace:yellow_cards=Yellow Cards|replace:red_cards=Red Cards}
+  beside {.|json|after:"value"|after:"|before:"}
+end
+each games
+  section Matches
+  row {homeTeam.internationalName} – {awayTeam.internationalName}
+  when status = UPCOMING
+    beside {kickOffTime.dateTime|clock}
+  else
+    beside {score.total.home} – {score.total.away}
+  end
+  when status = LIVE
+    note Live · {matchday.longName}
+  else
+    note {kickOffTime.dateTime|date} · {matchday.longName, round.metaData.name}
+  end
+  picture {homeTeam.logoUrl}
+  go match {id}
+  label Show Match
+  open https://www.uefa.com/uefachampionsleague/match/{id}/
+  label Open on UEFA.com
+  copy {homeTeam.internationalName} – {awayTeam.internationalName}, {kickOffTime.dateTime|date}
+  label Copy Match
+end
+each squad.coaches
+  section Coach
+  row {person.translations.name.EN, person.internationalName}
+end
+each squad.squad
+  let place {fieldPosition|lower|capital}
+  each players
+    section {place}s
+    row {player.internationalName}
+    beside {jerseyNumber}
+    note {player.translations.countryName.EN, player.countryCode}
+    picture {player.imageUrl}
+    go player {player.id}
+    label Show Player
+  end
+end
+
+[players]
+let year {now|iso|cut:0,4}
+let season {year}
+let month {now|iso|cut:5,2}
+when month >= 7
+  set season {=year + 1}
+end
+fetch https://comp.uefa.com/v2/players?competitionId=1&seasonYear={season}&phase=TOURNAMENT&offset=0&limit=500
+also https://comp.uefa.com/v2/players?competitionId=1&seasonYear={season}&phase=TOURNAMENT&offset=500&limit=500
+as second
+failed * go on
+also https://comp.uefa.com/v2/players?competitionId=1&seasonYear={season}&phase=TOURNAMENT&offset=1000&limit=500
+as third
+failed * go on
+each .
+  row {internationalName}
+  note {translations.countryName.EN, countryCode} · {translations.fieldPosition.EN, fieldPosition|lower|capital}
+  picture {imageUrl}
+  go player {id}
+  label Show Player
+  open https://www.uefa.com/uefachampionsleague/clubs/players/{id}--{internationalName|slug}/
+  label Open on UEFA.com
+end
+each second
+  row {internationalName}
+  note {translations.countryName.EN, countryCode} · {translations.fieldPosition.EN, fieldPosition|lower|capital}
+  picture {imageUrl}
+  go player {id}
+  label Show Player
+  open https://www.uefa.com/uefachampionsleague/clubs/players/{id}--{internationalName|slug}/
+  label Open on UEFA.com
+end
+each third
+  row {internationalName}
+  note {translations.countryName.EN, countryCode} · {translations.fieldPosition.EN, fieldPosition|lower|capital}
+  picture {imageUrl}
+  go player {id}
+  label Show Player
+  open https://www.uefa.com/uefachampionsleague/clubs/players/{id}--{internationalName|slug}/
+  label Open on UEFA.com
+end
+nothing No players registered
+
+[* player]
+let year {now|iso|cut:0,4}
+let season {year}
+let month {now|iso|cut:5,2}
+when month >= 7
+  set season {=year + 1}
+end
+fetch https://comp.uefa.com/v2/players?playerIds={value}
+as who
+also https://compstats.uefa.com/v1/player-statistics?competitionId=1&phase=TOURNAMENT&seasonYear={season}&playerId={value}&stats=matches_appearance,minutes_played_official,goals,assists,attempts,attempts_on_target,passes_completed,passes_accuracy,distance_covered,top_speed,tackles,saves,clean_sheet,yellow_cards,red_cards
+as numbers
+failed * go on
+also https://compstats.uefa.com/v1/player-statistics/all-time?competitionIds=1&playerId={value}&stats=matches_appearance,goals,assists,minutes_played_official
+as career
+failed * go on
+each who
+  section Player
+  row {internationalName}
+  note {translations.countryName.EN, countryCode} · {translations.fieldPosition.EN}
+  picture {imageUrl}
+  open https://www.uefa.com/uefachampionsleague/clubs/players/{id}--{internationalName|slug}/
+  label Open on UEFA.com
+  row Born
+  beside {birthDate}
+  note Age {age}
+  when height
+    row Height
+    beside {height} cm
+  end
+  row Shirt Number
+  beside {clubJerseyNumber}
+end
+each numbers.0.statistics
+  section This Season
+  row {name|replace:matches_appearance=matches|replace:minutes_played_official=minutes_played|replace:_= |capital:words}
+  beside {.|json|after:"value"|after:"|before:"}
+end
+each career.competitionSeasonStatistics
+  sort seasonYear down
+  section Career
+  let line
+  each statistics
+    when line
+      set line {line} · {name|replace:matches_appearance=matches|replace:minutes_played_official=minutes} {.|json|after:"value"|after:"|before:"}
+    else
+      set line {name|replace:matches_appearance=matches|replace:minutes_played_official=minutes} {.|json|after:"value"|after:"|before:"}
+    end
+  end
+  row {=seasonYear - 1}/{seasonYear}
+  note {line}
+end
+
+[stats]
+let year {now|iso|cut:0,4}
+let season {year}
+let month {now|iso|cut:5,2}
+when month >= 7
+  set season {=year + 1}
+end
+let stat {filter|or:goals}
+fetch https://compstats.uefa.com/v1/player-ranking?competitionId=1&phase=TOURNAMENT&seasonYear={season}&stats={stat}&order=DESC&optionalFields=PLAYER,TEAM&offset=0&limit=50
+each .
+  row {nr}. {player.internationalName}
+  beside {statistics.0.value}
+  note {team.internationalName}
+  picture {player.imageUrl}
+  go player {player.id}
+  label Show Player
+  open https://www.uefa.com/uefachampionsleague/clubs/players/{player.id}--{player.internationalName|slug}/
+  label Open on UEFA.com
+end
+nothing No numbers yet this season
+
+[champions]
+fetch https://comp.uefa.com/v2/rounds?competitionId=1&mode=FINAL
+as rounds
+let ids
+each rounds
+  when metaData.type = FINAL
+    set ids {ids}{id},
+  end
+end
+fetch https://match.uefa.com/v5/matches?competitionId=1&roundId={ids}&status=FINISHED&order=DESC&offset=0&limit=100
+as finals
+when filter = titles
+  each finals
+    once {winner.match.team.internationalName}
+    let club {winner.match.team.internationalName}
+    let logo {winner.match.team.logoUrl}
+    let id_ {winner.match.team.id}
+    let n 0
+    let years
+    each finals
+      when id != 63213 && winner.match.team.internationalName = {club}
+        set n {=n + 1}
+        set years {years} {kickOffTime.date|cut:0,4}
+      end
+    end
+    row {club}
+    beside {n|plural:title/titles}
+    note {years|trim}
+    picture {logo}
+    go club {id_}
+    label Show Club
+  end
+else
+  each finals
+    row {kickOffTime.date|cut:0,4} {winner.match.team.internationalName}
+  when score.penalty.home
+    note {homeTeam.internationalName} {score.total.home} – {score.total.away} {awayTeam.internationalName} · penalties {score.penalty.home} – {score.penalty.away}
+  else
+    note {homeTeam.internationalName} {score.total.home} – {score.total.away} {awayTeam.internationalName}
+  end
+  picture {winner.match.team.logoUrl}
+    go match {id}
+    label Show Match
+    open https://www.uefa.com/uefachampionsleague/match/{id}/
+    label Open on UEFA.com
+  end
+end

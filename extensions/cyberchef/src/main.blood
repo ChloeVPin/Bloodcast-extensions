@@ -1,0 +1,290 @@
+/// A kitchen for texts: it takes what is selected, copied or typed, shows what each operation makes of it, and any result can be the
+/// text of the next one.
+namespace cyberchef
+
+/// How long a text may be for its results to be reckoned while one types.
+priv const QUICK: u64 = 20000
+
+/// The text after all operations of `chain`, or why one of them can't be done.
+pub fn cooked(text: str, chain: str, o: Around) -> Result<str, str> {
+    let t = text.clone()
+    if chain.len() == 0u64 { return .Ok(t) }
+    for step in chain.split("+") {
+        let at = std.text.find(step, ":") ?? step.len()
+        let said = if at < step.len() { url_read(step[at + 1u64..]) } else { "" }
+        match done(step[0u64..at], said, t, o) { .Ok(x) => t = x.clone(), .Err(why) => return .Err(why.clone()) }
+    }
+    .Ok(t)
+}
+
+priv fn with_step(chain: str, id: str, said: str) -> str {
+    let step = if said.len() > 0u64 { "$id:${kit.encoded(said)}" } else { id.clone() }
+    if chain.len() == 0u64 { step } else { "$chain+$step" }
+}
+
+/// What it was so far, for people: `From Base64, JSON Beautify`.
+pub fn way_of(chain: str) -> str {
+    let ops = all_ops()
+    let out: Vec<str> = []
+    for step in chain.split("+") {
+        let at = std.text.find(step, ":") ?? step.len()
+        for o in ops { if o.id == step[0u64..at] { out.push(if at < step.len() { "${o.title} ${kit.clipped(url_read(step[at + 1u64..]), 20)}" } else { o.title.clone() }) } }
+    }
+    std.text.join(out, ", ")
+}
+
+/// The page of CyberChef with the operation and the text. The text stands behind the `#`, so it is sent to nobody.
+pub fn there(site: str, op: str, text: str) -> str {
+    let home = if site.trim().starts_with("http") { site.trim().clone() } else { "https://gchq.github.io/CyberChef/" }
+    let input = if text.len() > 0u64 && text.len() < 4000u64 { "&input=${std.enc.base64_str(text, .Standard).replace("=", "").replace("+", "%2B").replace("/", "%2F")}" } else { "" }
+    "${home[0u64..std.text.rskip_bytes(home, home.len(), |b| b == 47u8)]}/#recipe=${op.replace(" ", "_")}()$input"
+}
+
+/// The things to do with a result. `chain` leads to it.
+priv fn acts(mut r: kit.Rows, a: kit.Ask, chain: str, result: str) {
+    let short = result.len() < 4000u64
+    let paste = kit.setting(a, "after") == "paste"
+    for one in if paste { ["paste", "copy"] } else { ["copy", "paste"] } {
+        let label = if one == "copy" { "Copy Result" } else { "Paste Result" }
+        if !short { kit.do_it(mut r, "$one $chain", label) } else if one == "copy" { kit.copy(mut r, result, label) } else { kit.paste(mut r, result, label) }
+    }
+    kit.go(mut r, chain, "Go On with the Result")
+    kit.go(mut r, "=$chain", "Read All of It")
+}
+
+priv fn fits(o: Op, words: Vec<str>) -> bool {
+    let all = "${o.title} ${o.id} ${o.words} ${o.group}".lower()
+    words.all(|w| all.contains(w))
+}
+
+priv fn size_of(text: str) -> str { let n = std.text.count(text, "\n") + 1u64; if n > 1u64 { "${kit.plural(n.to_i64(), "line", "")}" } else { kit.plural(std.text.char_count(text).to_i64(), "letter", "") } }
+
+priv fn op_row(mut r: kit.Rows, a: kit.Ask, op: Op, chain: str, text: str, o: Around) {
+    if op.ask.len() > 0u64 {
+        kit.row(mut r, op.title)
+        kit.beside(mut r, op.ask)
+        kit.go(mut r, "$chain?${op.id}", "Choose")
+    } else {
+        let next = with_step(chain, op.id, "")
+        if text.len() > QUICK {
+            kit.row(mut r, op.title)
+            kit.do_it(mut r, "copy $next", "Copy Result")
+            kit.do_it(mut r, "paste $next", "Paste Result")
+            kit.go(mut r, next, "Go On with the Result")
+            kit.go(mut r, "=$next", "Read All of It")
+        } else { match done(op.id, "", text, o) {
+            .Err(_) => return
+            .Ok(result) => {
+                // Chance is kept: what is seen is what is copied.
+                let next = if op.id == "shuffle" && result.len() < 3000u64 { with_step("", "text", result) } else { next }
+                if result == text && a.typed.trim().len() == 0u64 { return }
+                kit.row(mut r, op.title)
+                kit.beside(mut r, if result == text { "Stays as it is" } else { kit.clipped(result, 90) })
+                acts(mut r, a, next, result)
+            }
+        } }
+    }
+    if op.there.len() > 0u64 { kit.open(mut r, there(kit.setting(a, "site"), op.there, text), "Open Recipe in CyberChef") }
+}
+
+priv fn list(mut r: kit.Rows, a: kit.Ask, g: kit.Given, chain: str, text: str, o: Around) {
+    let words = std.text.split_whitespace(a.typed.lower())
+    let ops = all_ops()
+    if words.len() == 0u64 && text.len() <= QUICK {
+        let best = likely(text)
+        if best.len() > 0u64 {
+            kit.section(mut r, "Looks Right For It")
+            for id in best { for op in ops { if op.id == id { op_row(mut r, a, op, chain, text, o) } } }
+        }
+    }
+    let last = ""
+    let any = false
+    for op in ops {
+        if !fits(op, words) { continue }
+        any = true
+        if op.group != last { kit.section(mut r, op.group); last = op.group.clone() }
+        op_row(mut r, a, op, chain, text, o)
+    }
+    if !any && words.len() > 0u64 {
+        // A text to find can be typed at once.
+        kit.section(mut r, "With What You Typed")
+        for id in ["count", "regex", "replace"] { if done(id, a.typed, text, o) is .Ok(x) { for op in ops { if op.id == id {
+            kit.row(mut r, op.title)
+            kit.beside(mut r, kit.clipped(x, 90))
+            acts(mut r, a, with_step(chain, id, a.typed), x)
+        } } } }
+    }
+    kit.section(mut r, "More")
+    if words.len() == 0u64 || "more all operations cyberchef".contains(words[0u64]) || !any {
+        kit.row(mut r, "All Operations of CyberChef")
+        kit.beside(mut r, "They open on its page, with your text")
+        kit.icon(mut r, "globe")
+        kit.go(mut r, "/$chain", "Show Them")
+    }
+    if chain.len() == 0u64 && words.len() == 0u64 { kit.given_row(mut r, g, "Text") }
+}
+
+/// An operation that wants to be told something: what is typed is that.
+priv fn asking(mut r: kit.Rows, a: kit.Ask, chain: str, id: str, text: str, o: Around) {
+    let ops = all_ops()
+    let .Some(at) = ops.find_index(|x| x.id == id) else { kit.nothing(mut r, "This version doesn't know “$id”"); return }
+    let op = ops[at].clone()
+    if a.typed.len() == 0u64 && !(id is "distance" | "mass" | "area" | "speed") { kit.nothing(mut r, "${op.title}: ${op.ask}"); return }
+    match done(id, a.typed, text, o) {
+        .Err(why) => kit.nothing(mut r, if a.typed.len() > 0u64 { why } else { "${op.title}: ${op.ask}" })
+        .Ok(result) => {
+            kit.section(mut r, op.title)
+            kit.row(mut r, if result.len() == 0u64 { "Nothing is left" } else { kit.clipped(result, 120) })
+            kit.note(mut r, size_of(result))
+            acts(mut r, a, with_step(chain, id, a.typed), result)
+            let lines = kit.lines_of(result)
+            if lines.len() > 1u64 {
+                kit.section(mut r, "Its Lines")
+                for i in 0u64..std.num.min(lines.len(), 100u64) { if lines[i].trim().len() > 0u64 { kit.row(mut r, kit.clipped(lines[i], 160)); kit.copy(mut r, lines[i], "Copy This Line") } }
+            }
+        }
+    }
+}
+
+priv fn sign_language(chain: str) -> str {
+    if chain.ends_with("json") || chain.ends_with("jsonmin") || chain.ends_with("csvjson") || chain.ends_with("jwt") { "json" } else if chain.ends_with("js") || chain.ends_with("jsmin") || chain.ends_with("code") { "js" } else if chain.ends_with("css") || chain.ends_with("cssmin") { "css" } else if chain.ends_with("sql") || chain.ends_with("sqlmin") { "sql" } else if chain.ends_with("diff") { "diff" } else { "" }
+}
+
+/// The names of all operations that CyberChef has. They are asked for once a month.
+priv fn names(mut r: kit.Rows, a: kit.Ask) -> Vec<str> needs { std.sys.Fs } {
+    let kept = std.text.from_utf8_lossy((std.sys.Fs.read("names.txt") catch { _ => [] }).view_of())
+    let lines = kept.split("\n")
+    if lines.len() > 1u64 && kit.now(a) - (std.num.parse_i64(lines[0u64]) ?? 0) < 2592000 { return [lines[i].clone() for i in 1u64..lines.len()] }
+    let .Some(j) = kit.get_json(mut r, a, "https://raw.githubusercontent.com/gchq/CyberChef/master/src/core/config/Categories.json", "GitHub") else { return [] }
+    let out: Vec<str> = []
+    for c in j.list("") { let group = c.say("name"); for o in c.list("ops") { let n = o.text(); if n.len() > 0u64 && !n.contains("\n") && [x.clone() for x in out if x.starts_with("$n\t")].len() == 0u64 { out.push("$n\t$group") } } }
+    if out.len() > 0u64 { let _ = try std.sys.Fs.write_atomic("names.txt", std.bytes.of_str("${kit.now(a)}\n${std.text.join(out, "\n")}")) }
+    out
+}
+
+priv fn all_of_theirs(mut r: kit.Rows, a: kit.Ask, text: str) needs { std.sys.Fs } {
+    let words = std.text.split_whitespace(a.typed.lower())
+    for l in names(mut r, a) {
+        let low = l.lower()
+        if !words.all(|w| low.contains(w)) { continue }
+        let p = l.split("\t")
+        kit.row(mut r, p[0u64])
+        if p.len() > 1u64 { kit.note(mut r, p[1u64]) }
+        kit.icon(mut r, "globe")
+        kit.open(mut r, there(kit.setting(a, "site"), p[0u64], text), "Open Recipe in CyberChef")
+    }
+    if r.text.len() == 0u64 { kit.nothing(mut r, "CyberChef has no operation of that name") }
+}
+
+/// What needs no text: `chance` is 512 random bytes.
+pub fn make(mut r: kit.Rows, a: kit.Ask, chance: Vec<u8>) {
+    let typed = std.num.parse_u64(a.typed.trim()) ?? 0u64
+    if a.typed.trim() != "" && (typed == 0u64 || typed > 500u64) { kit.nothing(mut r, "Type how many, from 1 to 500"); return }
+    let many = if typed == 0u64 { 1u64 } else { std.num.min(typed, 16u64) }
+    let v4: Vec<str> = []
+    let v7: Vec<str> = []
+    let ms = kit.instant(a)
+    let ms = if ms > 0 { ms } else { kit.now(a) * 1000 }
+    for i in 0u64..many {
+        let h = std.enc.hex_str(chance[i * 16u64..i * 16u64 + 16u64])
+        let y = "89ab"[(chance[i * 16u64] % 4u8).to_u64()..(chance[i * 16u64] % 4u8).to_u64() + 1u64].clone()
+        v4.push("${h[0u64..8u64]}-${h[8u64..12u64]}-4${h[13u64..16u64]}-$y${h[17u64..20u64]}-${h[20u64..32u64]}")
+        let t = std.text.fmt_hex_u64(ms.to_u64() + i, 12u64)
+        v7.push("${t[0u64..8u64]}-${t[8u64..12u64]}-7${h[13u64..16u64]}-$y${h[17u64..20u64]}-${h[20u64..32u64]}")
+    }
+    kit.section(mut r, if many > 1u64 { "$many UUIDs" } else { "UUID" })
+    for (name, all) in [("Random, Version 4", v4), ("In the Order of Time, Version 7", v7)] {
+        kit.row(mut r, all[0u64]); kit.beside(mut r, name)
+        kit.icon(mut r, "hash")
+        let text = std.text.join(all, "\n")
+        kit.copy(mut r, text, if many > 1u64 { "Copy All $many" } else { "Copy UUID" }); kit.paste(mut r, text, "Paste")
+    }
+    let count = if typed == 0u64 { 32u64 } else { std.num.min(typed, 256u64) }
+    let some = [chance[256u64 + i] for i in 0u64..count]
+    let letters = ""
+    for b in some { let i = (b % 64u8).to_u64(); letters.push("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"[i..i + 1u64]) }
+    kit.section(mut r, "Random")
+    for (name, text) in [("${kit.plural(count.to_i64(), "byte", "")} in hex", std.enc.hex_str(some.view_of())), ("${kit.plural(count.to_i64(), "byte", "")} in Base64", std.enc.base64_str(some.view_of(), .Standard)), (kit.plural(count.to_i64(), "letter", ""), letters)] {
+        kit.row(mut r, kit.clipped(text, 70)); kit.beside(mut r, name)
+        kit.icon(mut r, "star")
+        kit.copy(mut r, text, "Copy"); kit.paste(mut r, text, "Paste")
+    }
+    let sentences = if typed == 0u64 { 5u64 } else { std.num.min(typed, 200u64) }
+    let filler = latin(sentences)
+    kit.section(mut r, "Filler Text")
+    kit.row(mut r, "Lorem Ipsum"); kit.beside(mut r, kit.plural(sentences.to_i64(), "sentence", ""))
+    kit.icon(mut r, "align-left")
+    kit.copy(mut r, filler, "Copy"); kit.paste(mut r, filler, "Paste")
+    if typed == 0u64 {
+        kit.section(mut r, "Now")
+        for (name, text) in kit.moment_forms(kit.now(a), 0, kit.zone(a)) { kit.row(mut r, text); kit.beside(mut r, name); kit.icon(mut r, "clock"); kit.copy(mut r, text, "Copy"); kit.paste(mut r, text, "Paste") }
+    }
+}
+
+priv fn code_picture(mut r: kit.Rows, a: kit.Ask) needs { std.sys.Fs } {
+    let text = if a.typed.trim() != "" { a.typed.trim().clone() } else { kit.given_outside(a).text.trim().clone() }
+    if text == "" { kit.nothing(mut r, "Type a text or a link, or copy one first"); return }
+    let .Some(q) = qr_of(text) else { kit.nothing(mut r, "That text is too long for a QR code"); return }
+    let name = "qr-${std.enc.hex_str(std.crypto.md5(text))[0u64..8u64]}.png"
+    let _ = try std.sys.Fs.write(name, png_of(q, 0u32, 0xffffffu32, 8u64, false))
+    kit.tiles(mut r)
+    kit.row(mut r, kit.clipped(text, 60))
+    kit.picture(mut r, name)
+    kit.copy_picture(mut r, name, "Copy Picture")
+    kit.show(mut r, name, "Show Picture in Finder")
+    kit.open(mut r, name, "Open Picture")
+}
+
+pub fn rows_for(a: kit.Ask, chance: Vec<u8>) -> kit.Rows needs { std.sys.Fs } {
+    let r = kit.Rows {}
+    if a.command == "make" { make(mut r, a, chance); return r }
+    if a.command == "qr" { code_picture(mut r, a); return r }
+    if kit.text_given(a) { return r }
+    let seed = 1u64
+    for i in 0u64..8u64 { seed = seed.wrapping_mul(256u64).wrapping_add(chance[i].to_u64()) }
+    let o = Around { zone: kit.zone(a), seed: seed }
+    let quick = a.command != "cook"
+    let g = if quick { kit.given_outside(a) } else { kit.given(a) }
+    if a.does {
+        if g.text.len() == 0u64 { kit.say(mut r, "Select or copy a text first"); return r }
+        let at = std.text.find(a.value, " ") ?? a.value.len()
+        let act = if quick { if kit.setting(a, "after") == "paste" { "paste" } else { "copy" } } else { a.value[0u64..at].clone() }
+        let chain = if quick { a.command.clone() } else { a.value[std.num.min(at + 1u64, a.value.len())..].clone() }
+        match cooked(g.text, chain, o) {
+            .Err(why) => kit.say(mut r, why)
+            .Ok(t) => if act == "paste" { kit.paste(mut r, t, "") } else { kit.copy(mut r, t, ""); kit.say(mut r, "${way_of(chain)}: copied") }
+        }
+        return r
+    }
+    if a.value.starts_with("/") {
+        match cooked(g.text, a.value[1u64..], o) { .Ok(t) => all_of_theirs(mut r, a, t), .Err(_) => all_of_theirs(mut r, a, "") }
+        return r
+    }
+    if g.text.len() == 0u64 { kit.given_row(mut r, g, "Text"); return r }
+    let page = a.value.starts_with("=")
+    let ask = std.text.find(a.value, "?") ?? a.value.len()
+    let chain = a.value[if page { 1u64 } else { 0u64 }..ask].clone()
+    match cooked(g.text, chain, o) {
+        .Err(why) => kit.nothing(mut r, why)
+        .Ok(t) => {
+            if page {
+                kit.page(mut r, "```${sign_language(chain)}\n${t.replace("```", "'''")}\n```")
+                kit.copy(mut r, t, "Copy Result"); kit.paste(mut r, t, "Paste Result"); kit.go(mut r, chain, "Go On with the Result")
+            } else if ask < a.value.len() { asking(mut r, a, chain, a.value[ask + 1u64..], t, o) }
+            else {
+                if chain.len() > 0u64 {
+                    kit.section(mut r, "After ${way_of(chain)}")
+                    kit.row(mut r, kit.clipped(t, 120)); kit.note(mut r, size_of(t)); kit.icon(mut r, "file-text")
+                    kit.copy(mut r, t, "Copy Result"); kit.paste(mut r, t, "Paste Result"); kit.go(mut r, "=$chain", "Read All of It")
+                }
+                list(mut r, a, g, chain, t, o)
+            }
+        }
+    }
+    r
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Random } {
+    let chance = std.sys.Random.bytes(512u64) catch { _ => return 1u8 }
+    kit.answer(rows_for(kit.asked(), chance))
+}

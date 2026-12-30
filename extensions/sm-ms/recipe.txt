@@ -1,0 +1,96 @@
+[upload]
+when selection.files.0
+  each selection.files
+    row Upload {.|last:/}
+    note {.}
+    icon image
+    do send {.}
+    label Upload Image
+  end
+end
+row Choose an Image
+note From your files
+icon folder
+do send
+label Upload Image
+question file Image
+kind file
+
+[do upload send]
+fetch https://{set.domain|or:sm.ms}/api/v2/upload
+method POST
+header Authorization: {secret:key}
+attach smfile {value|or:{answer.file}}
+failed * {message|or:{refusal}}
+when success = true
+  let url {data.url}
+else
+  let url {images}
+end
+when url
+  when set.form = markdown
+    copy ![{data.filename}]({url})
+  else
+    copy {url}
+  end
+  say Link copied
+else
+  say {message}
+end
+
+[images]
+fetch https://{set.domain|or:sm.ms}/api/v2/upload_history?page={more|or:1}
+header Authorization: {secret:key}
+failed * {message|or:{refusal}}
+each data
+  match {filename} {url}
+  row {filename}
+  note {width} × {height} · {size|size} · {created_at|date}
+  picture {url}
+  when set.form = markdown
+    copy ![{filename}]({url})
+    label Copy Markdown
+    copy {url}
+    label Copy Link
+  else
+    copy {url}
+    label Copy Link
+    copy ![{filename}]({url})
+    label Copy Markdown
+  end
+  open {url}
+  label Open Image
+  copy {hash}
+  label Copy Hash
+  ask delete {hash}
+  label Delete Image
+end
+when !typed && data.0.url
+  row Copy All Image URLs
+  note The ones shown
+  icon clipboard
+  copy {data|list:url|replace:, =\n}
+  label Copy All
+end
+when =CurrentPage < TotalPages
+  more {=CurrentPage + 1}
+end
+nothing No image was found
+
+[do images delete]
+fetch https://{set.domain|or:sm.ms}/api/v2/delete/{value}
+header Authorization: {secret:key}
+failed * {message|or:{refusal}}
+say {message|or:Image deleted}
+
+[profile]
+fetch https://{set.domain|or:sm.ms}/api/v2/profile
+method POST
+header Authorization: {secret:key}
+failed * {message|or:{refusal}}
+page # {data.username}
+page - **Email:** {data.email}
+page - **Plan:** {data.role}
+page - **Used:** {data.disk_usage} of {data.disk_limit}
+open https://{set.domain|or:sm.ms}/home
+label Go to SM.MS

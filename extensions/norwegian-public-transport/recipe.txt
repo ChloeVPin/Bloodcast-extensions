@@ -1,0 +1,306 @@
+[departures]
+let planner {set.planner|map:fram=https://reise.frammr.no,svipper=https://reise.svipper.no,atb=https://reise.atb.no,*=https://reise.reisnordland.no}
+let q {typed|trim}
+when !q
+  section Favorite Stops
+  kept stops
+  each lines
+    row {2}
+    beside {3}
+    icon star
+    go stop {1}
+    label Show Departures
+    open {planner}/departures/{1}
+    label Open in Travel Planner
+    do unstar {1}
+    label Remove from Favorites
+  end
+  nothing Type the name of a stop
+else
+  fetch https://api.entur.io/geocoder/v1/autocomplete?text={q}&size=8&lang=no&layers=venue
+    header ET-Client-Name: bloodcast-launcher
+    as geo
+  each geo.features
+    row {properties.name}
+    beside {properties.label|after:, |or:{properties.county}}
+    icon pin
+    go stop {properties.id}
+    label Show Departures
+    do star {properties.id} {properties.name}
+    label Add to Favorites
+    open {planner}/departures/{properties.id}
+    label Open in Travel Planner
+    open https://skjer.men/{geometry.coordinates.1}/{geometry.coordinates.0}
+    label Open Stop in skjer.men
+    copy {properties.id}
+    label Copy Stop ID
+  end
+  nothing No stop is called that
+end
+
+[do departures star]
+forget stops {value|word:1}
+keep stops {value|word:1}\t{value|after: }
+say {value|after: } is a favorite
+
+[do departures unstar]
+forget stops {value}
+say Removed from the favorites
+
+[departures stop]
+let planner {set.planner|map:fram=https://reise.frammr.no,svipper=https://reise.svipper.no,atb=https://reise.atb.no,*=https://reise.reisnordland.no}
+let stop {value|word:1}
+let n {value|word:2|or:6}
+let code -
+let mine -
+fetch https://api.entur.io/journey-planner/v3/graphql
+  method POST
+  header ET-Client-Name: bloodcast-launcher
+  header Content-Type: application/json
+  body {"query":"query Board($id: String!, $n: Int) { stopPlace(id: $id) { id name latitude longitude quays(filterByInUse: true) { id name publicCode estimatedCalls(numberOfDepartures: $n, timeRange: 604800) { expectedDepartureTime aimedDepartureTime realtime cancellation destinationDisplay { frontText } quay { name publicCode } serviceJourney { id line { id publicCode name transportMode authority { name url } } } } } } }","variables":{"id":"{stop}","n":{n}}}
+  as board
+kept lines
+each lines
+  when 2 = {stop}
+    set mine {mine} {1}
+  end
+end
+when mine != -
+  section Favorite Lines
+  each board.data.stopPlace.quays
+    each estimatedCalls
+      set code {serviceJourney.line.id}
+      when mine has {code}
+        row {expectedDepartureTime, aimedDepartureTime|clock} {destinationDisplay.frontText}
+        beside {serviceJourney.line.publicCode} · {expectedDepartureTime, aimedDepartureTime|ago}
+        note Platform {quay.publicCode}
+        icon star
+        go journey {serviceJourney.id}
+        label Show the Stops
+        do unline {code} {stop}
+        label Remove Line from Favorites
+      end
+    end
+  end
+end
+each board.data.stopPlace.quays
+  when estimatedCalls.0.quay.name
+    section {name} {publicCode}
+    each estimatedCalls
+    match {serviceJourney.line.publicCode} {destinationDisplay.frontText}
+      row {expectedDepartureTime, aimedDepartureTime|clock} {destinationDisplay.frontText}
+      beside {serviceJourney.line.publicCode} · {expectedDepartureTime, aimedDepartureTime|ago}
+      note {cancellation|map:true=Cancelled,*=}{realtime|map:false=timetable,*=}
+      when cancellation = true
+        icon close
+      else
+        icon {serviceJourney.line.transportMode|map:rail=train,bus=car,coach=car,water=globe,tram=train,metro=train,air=plane,foot=user,*=car}
+      end
+      go journey {serviceJourney.id}
+      label Show the Stops
+      do line {serviceJourney.line.id} {stop}
+      label Add Line to Favorites
+      open {planner}/departures/details?serviceJourneyId={serviceJourney.id}
+      label Open Trip in Travel Planner
+      open {serviceJourney.line.authority.url}
+      label Open Operator
+      copy {expectedDepartureTime, aimedDepartureTime|clock} {destinationDisplay.frontText}
+      label Copy Departure
+    end
+  end
+end
+when board.data.stopPlace.id
+  section More
+  row More Departures
+  icon refresh
+  go stop {stop} {=n + 10}
+  label Load
+  row Add {board.data.stopPlace.name} to Favorites
+  icon star
+  do star {stop} {board.data.stopPlace.name}
+  label Add
+  row Open {board.data.stopPlace.name} on a Map
+  icon pin
+  open https://skjer.men/{board.data.stopPlace.latitude}/{board.data.stopPlace.longitude}
+  open {planner}/departures/{stop}
+  label Open in Travel Planner
+end
+nothing No departures in the coming week
+
+[do departures line]
+forget lines {value|word:1}
+keep lines {value|word:1}\t{value|word:2}
+say The line is a favorite at this stop
+
+[do departures unline]
+forget lines {value|word:1}
+say The line is no favorite any more
+
+[departures journey]
+fetch https://api.entur.io/journey-planner/v3/graphql
+  method POST
+  header ET-Client-Name: bloodcast-launcher
+  header Content-Type: application/json
+  body {"query":"query Journey($id: String!) { serviceJourney(id: $id) { line { publicCode name } estimatedCalls { expectedDepartureTime aimedDepartureTime cancellation quay { name publicCode stopPlace { id } } } } }","variables":{"id":"{value}"}}
+  as one
+section {one.data.serviceJourney.line.publicCode} {one.data.serviceJourney.line.name}
+each one.data.serviceJourney.estimatedCalls
+  row {quay.name}
+  beside {expectedDepartureTime, aimedDepartureTime|clock}
+  when cancellation = true
+    note Cancelled
+  else
+    when quay.publicCode
+      note Platform {quay.publicCode}
+    end
+  end
+  icon pin
+  go stop {quay.stopPlace.id}
+  label Show Departures There
+end
+nothing That trip is gone
+
+[trips]
+let q {typed|trim}
+when !q
+  section Favorite Stops
+  kept stops
+  each lines
+    row {2}
+    beside {3}
+    icon star
+    go to {1}
+    label Start Here
+  end
+  nothing Type where the trip starts
+else
+  fetch https://api.entur.io/geocoder/v1/autocomplete?text={q}&size=8&lang=no&layers=venue
+    header ET-Client-Name: bloodcast-launcher
+    as geo
+    each geo.features
+      row {properties.name}
+      beside {properties.label|after:, |or:{properties.county}}
+      icon pin
+      go to {properties.id}
+      label Start Here
+    end
+    nothing No stop is called that
+end
+
+[trips to]
+let from {value}
+let q {typed|trim}
+when !q
+  section Favorite Stops
+  kept stops
+  each lines
+    row {2}
+    beside {3}
+    icon star
+    go plan {from} {1}
+    label Go There
+  end
+  nothing Type where the trip ends
+else
+  fetch https://api.entur.io/geocoder/v1/autocomplete?text={q}&size=8&lang=no&layers=venue
+    header ET-Client-Name: bloodcast-launcher
+    as geo
+    each geo.features
+      row {properties.name}
+      beside {properties.label|after:, |or:{properties.county}}
+      icon pin
+      go plan {from} {properties.id}
+      label Go There
+    end
+    nothing No stop is called that
+end
+
+[trips plan]
+let from {value|word:1}
+let to {value|word:2}
+let cursor null
+when more
+  set cursor "{more}"
+end
+let via -
+let nr 0
+let leg -
+fetch https://api.entur.io/journey-planner/v3/graphql
+  method POST
+  header ET-Client-Name: bloodcast-launcher
+  header Content-Type: application/json
+  body {"query":"query Plan($from: String, $to: String, $cursor: String) { trip(from: { place: $from }, to: { place: $to }, pageCursor: $cursor) { nextPageCursor tripPatterns { expectedStartTime expectedEndTime duration distance legs { mode expectedStartTime expectedEndTime distance fromPlace { quay { name publicCode } } toPlace { quay { name publicCode } } line { publicCode name } } } } }","variables":{"from":"{from}","to":"{to}","cursor":{cursor|raw}}}
+  as found
+each found.data.trip.tripPatterns
+  set via
+  each legs
+    when mode != foot
+      set leg {line.publicCode|or:{mode|capital}}
+      when via
+        set via {via} → {leg}
+      else
+        set via {leg}
+      end
+    end
+  end
+  row {expectedStartTime|clock} - {expectedEndTime|clock}
+  beside {=round(duration / 60)} min · {via|or:walk}
+  note {legs.0.fromPlace.quay.name} {legs.0.fromPlace.quay.publicCode}
+  icon train
+  go trip {from} {to} {nr} {more|or:-}
+  label Show the Trip
+  copy {expectedStartTime|clock} - {expectedEndTime|clock}, {=round(duration / 60)} min, {via|or:walk}
+  label Copy Trip
+  set nr {=nr + 1}
+end
+when found.data.trip.nextPageCursor
+  more {found.data.trip.nextPageCursor}
+end
+nothing No trip found between those stops
+
+[trips trip]
+let from {value|word:1}
+let to {value|word:2}
+let at {value|word:3}
+let page {value|word:4}
+let cursor null
+when page != -
+  set cursor "{page}"
+end
+let nr 0
+let far -
+let arrived -
+fetch https://api.entur.io/journey-planner/v3/graphql
+  method POST
+  header ET-Client-Name: bloodcast-launcher
+  header Content-Type: application/json
+  body {"query":"query Plan($from: String, $to: String, $cursor: String) { trip(from: { place: $from }, to: { place: $to }, pageCursor: $cursor) { nextPageCursor tripPatterns { expectedStartTime expectedEndTime duration distance legs { mode expectedStartTime expectedEndTime distance fromPlace { quay { name publicCode } } toPlace { quay { name publicCode } } line { publicCode name } } } } }","variables":{"from":"{from}","to":"{to}","cursor":{cursor|raw}}}
+  as found
+each found.data.trip.tripPatterns
+  when nr = {at}
+    section {expectedStartTime|date} · {=round(duration / 60)} min
+    each legs
+      row {expectedStartTime|clock} {fromPlace.quay.name}
+      beside {mode|capital} {line.publicCode}
+      when distance > 999
+        set far {=round(distance / 1000)} km
+      else
+        set far {=round(distance)} m
+      end
+      when fromPlace.quay.publicCode
+        note Platform {fromPlace.quay.publicCode} · {far}
+      else
+        note {far}
+      end
+      icon {mode|map:rail=train,bus=car,coach=car,water=globe,tram=train,metro=train,air=plane,foot=user,*=car}
+      copy {expectedStartTime|clock} {fromPlace.quay.name}
+      set arrived {toPlace.quay.name}
+    end
+    row {expectedEndTime|clock} Arrival
+    beside {arrived}
+    icon flag
+    set nr {=nr + 1}
+  else
+    set nr {=nr + 1}
+  end
+end

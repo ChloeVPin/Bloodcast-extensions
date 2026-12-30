@@ -1,0 +1,123 @@
+# Leaderboards, the calendar and season figures from ESPN.
+
+[part tour]
+let tour {filter}
+when !filter || filter = mine
+  set tour {set.tour|or:pga}
+end
+
+[part board]
+when !d.events
+  nothing No tournament this week
+end
+each d.events
+  let event {name}
+  let link {links.0.href}
+  let state {status.type.description}
+  let round {status.period}
+  let started {status.type.state}
+  let begins {date|unix}
+  section {event} · {state}
+  when started = pre
+    row {event}
+    beside starts {date|date}
+    icon clock
+    remind {begins} {event}
+    label Remind Me When It Starts
+    open {link}
+    label Open on ESPN
+  end
+  each competitions.0.competitors
+    match {athlete.displayName}
+    take 80
+    let today {linescores.last.displayValue}
+    let rounds {none}
+    each linescores
+      when .value
+        set rounds {rounds} {.value|fixed:0}
+      end
+    end
+    row {order}. {athlete.displayName}
+    beside {score}
+    note {rounds|trim}
+    picture {athlete.flag.href}
+    open {link}
+    label Open on ESPN
+    copy {order}. {athlete.displayName} {score} ({event})
+    label Copy Row
+  end
+end
+
+[leaderboard]
+use tour
+fetch https://site.api.espn.com/apis/site/v2/sports/golf/{tour}/scoreboard
+  most 8
+  as d
+use board
+
+[season]
+use tour
+let year {now|date|last: }
+when typed|length = 4 && typed > 1990
+  set year {typed}
+end
+fetch https://site.api.espn.com/apis/site/v2/sports/golf/{tour}/scoreboard?dates={year}0101
+  most 8
+  as d
+nothing No tournament of that name
+section {year} Season
+each d.leagues.0.calendar
+  match {label} {year}
+  let at {startDate|cut:10|replace:-=}
+  row {label}
+  beside {startDate|date}
+  icon M5 14V2L12 4.5L5 7M3 14H8
+  go week {tour}\t{at}
+  label Show Leaderboard
+  let begins {startDate|unix}
+  when begins > {now}
+    remind {begins} {label}
+    label Remind Me When It Starts
+  end
+end
+
+[season week]
+fetch https://site.api.espn.com/apis/site/v2/sports/golf/{value.1}/scoreboard?dates={value.2}
+  most 8
+  as d
+use board
+
+[rankings]
+let tour {set.tour|or:pga}
+let year {now|date|last: }
+when typed|length = 4 && typed > 1990
+  set year {typed}
+end
+let by {filter|or:cupPoints}
+let way desc
+let at 1
+when filter = amount
+  set at 0
+end
+when filter = wins
+  set at 6
+end
+when by = scoringAverage
+  set way asc
+  set at 7
+end
+fetch https://site.web.api.espn.com/apis/common/v3/sports/golf/{tour}/statistics/byathlete?season={year}&limit=50&sort=general.{by}:{way}
+  most 8
+  as d
+nothing No figures for that year
+section {d.league.name} {year}
+each d.athletes
+  row {nr}. {athlete.displayName}
+  beside {categories.0.totals.{at}}
+  note {categories.0.values.2|fixed:0} tournaments
+  picture {athlete.flag.href}
+  open https://www.espn.com/golf/player/_/id/{athlete.id}
+  label Open on ESPN
+  copy {nr}. {athlete.displayName} {categories.0.totals.{at}}
+  label Copy Row
+end

@@ -1,0 +1,100 @@
+[search]
+fetch https://api.nature.global/1/appliances
+  header Authorization: Bearer {secret:key}
+each .
+  match {nickname} {type} {device.name}
+  row {nickname}
+  beside {device.name}
+  note {settings.button|map:power-off=Off,*=On} · {settings.temp|then:{settings.temp}°}
+  icon power
+  go appliance {id}
+  label Show Details
+end
+nothing No appliance
+
+[search appliance]
+fetch https://api.nature.global/1/appliances
+  header Authorization: Bearer {secret:key}
+let wanted {value}
+each .
+  when id = {wanted}
+    let app {id}
+    each signals
+      section Commands
+      row {name}
+      icon next
+      do signal {id}
+      label Send Signal
+    end
+    when type = AC
+      section Air Conditioner
+      row Turn Off
+      icon power
+      do off {app}
+      label Send Signal
+      each pairs aircon.range.modes
+        let mode {key}
+        row {key|capital}
+        icon thermometer
+        do set {app} {mode}
+        label Mode
+        question temp Temperature
+        when settings.temp
+          start {settings.temp}
+        end
+        question vol Volume
+        about auto, or a step such as 1
+        start {settings.vol|or:auto}
+      end
+    end
+    when type = TV
+      each tv.buttons
+        section TV
+        row {label, name}
+        icon monitor
+        do button tv {app} {name}
+        label Send Signal
+      end
+    end
+    when type = LIGHT
+      each light.buttons
+        section Light
+        row {label, name}
+        icon idea
+        do button light {app} {name}
+        label Send Signal
+      end
+    end
+  end
+end
+nothing Nothing to send
+
+[do search signal]
+fetch https://api.nature.global/1/signals/{value}/send
+  method POST
+  header Authorization: Bearer {secret:key}
+say Signal sent
+
+[do search off]
+fetch https://api.nature.global/1/appliances/{value}/aircon_settings
+  method POST
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/x-www-form-urlencoded
+  body button=power-off
+say Turned off
+
+[do search set]
+fetch https://api.nature.global/1/appliances/{value|word:1}/aircon_settings
+  method POST
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/x-www-form-urlencoded
+  body button=&operation_mode={value|word:2}&temperature={answer.temp|encode}&air_volume={answer.vol|encode}
+say Sent
+
+[do search button]
+fetch https://api.nature.global/1/appliances/{value|word:2}/{value|word:1}
+  method POST
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/x-www-form-urlencoded
+  body button={value|word:3}
+say Sent

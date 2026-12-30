@@ -1,0 +1,695 @@
+# What is in front, as `raw` (the links) and `md` (in the templates), each on lines of their own.
+[part capture]
+let o {
+let c }
+let raw
+let md
+let n 0
+let plain
+let search
+let problem
+script tell application "System Events" to tell (first application process whose frontmost is true)\nset w to ""\nset d to ""\ntry\nset w to name of front window\nend try\ntry\nset d to value of attribute "AXDocument" of front window\nend try\nif d is missing value then set d to ""\nreturn (bundle identifier) & tab & (name) & tab & d & tab & w\nend tell
+  as front
+let app {front|before:\t}
+let appname {front|after:\t|before:\t}
+let doc {front|after:\t|after:\t|before:\t}
+let window {front|after:\t|after:\t|after:\t}
+when app = com.apple.Safari
+  script tell application "Safari" to return URL of current tab of front window & tab & name of current tab of front window
+  use web
+else
+  when app = com.google.Chrome
+    script tell application "Google Chrome" to return URL of active tab of front window & tab & title of active tab of front window
+    use web
+  else
+    when app = com.microsoft.edgemac
+      script tell application "Microsoft Edge" to return URL of active tab of front window & tab & title of active tab of front window
+      use web
+    else
+      when app = com.brave.Browser
+        script tell application "Brave Browser" to return URL of active tab of front window & tab & title of active tab of front window
+        use web
+      else
+        when app = company.thebrowser.Browser
+          script tell application "Arc" to return URL of active tab of front window & tab & title of active tab of front window
+          use web
+        else
+          use apps
+        end
+      end
+    end
+  end
+end
+
+[part web]
+let url {.|line|before:\t}
+let title {.|line|after:\t|trim}
+when !(url has ://)
+  set problem Open an HTTP or HTTPS webpage first
+end
+when url has @
+  let host {url|after:://|before:/}
+  when host has @
+    set problem Clipmark does not copy an address with login details in it
+  end
+end
+let page {url|before::~:}
+let domain {url|after:://|before:/|replace:www.=}
+when !title
+  set title {domain}
+end
+let source {title}
+when source|length > 80
+  set source {domain}
+end
+when domain = github.com
+  let path {page|after:github.com/|before:?|before:#}
+  let owner {path|before:/}
+  when path has /
+    let repo {path|after:/|before:/}
+    when repo && owner != orgs && owner != settings && owner != topics && owner != marketplace && owner != users && owner != sponsors && owner != features && owner != collections
+      set source {owner}/{repo}
+    end
+  end
+end
+let picked {selection|trim}
+when picked = url
+  set picked
+end
+when !problem && !picked
+  let t {set.page-template}
+  when !t
+    set t [{o}title{c}]({o}url{c})
+  end
+  use fill-web
+  set raw {page}
+  set md {out}
+end
+when !problem && picked
+  use fragment
+  let t {set.selection-template}
+  when !t
+    set t > {o}selection{c} -- [Quoted from {o}source{c}]({o}highlightUrl{c})
+  end
+  use fill-web
+  set raw {marked}
+  set plain {page}
+  set md {out}
+end
+
+# The address that shows the selection. A long one is named by its first and last words.
+[part fragment]
+let flat {picked|replace:\n= |replace:\t= }
+let range {flat|encode|replace:-=%2D}
+when flat|length > 240 || picked has \n
+  let first {flat}
+  let final {flat}
+  when picked has \n
+    let first {picked|before:\n}
+    let final {picked|last:\n}
+  end
+  let head
+  let tail
+  each words {first}
+    take 8
+    set head {head} {.}
+  end
+  each words {final}
+    reverse
+    take 8
+    set tail {.} {tail}
+  end
+  set range {head|trim|encode|replace:-=%2D},{tail|trim|encode|replace:-=%2D}
+end
+let join #:~:text=
+when page has #
+  set join :~:text=
+end
+let marked {page}{join}{range|raw}
+
+[part fill-web]
+let out {t}
+let v {title}
+use escape
+let p {o}title{c}
+set out {out|replace:{p}={v}}
+let v {source}
+use escape
+set p {o}source{c}
+set out {out|replace:{p}={v}}
+let v {domain}
+use escape
+set p {o}domain{c}
+set out {out|replace:{p}={v}}
+let v {appname}
+set p {o}app{c}
+set out {out|replace:{p}={v}}
+let d {page}
+use dest
+set p {o}url{c}
+set out {out|replace:{p}={d}}
+let d {marked|or:{page}}
+use dest
+set p {o}highlightUrl{c}
+set out {out|replace:{p}={d}}
+when picked
+  # A quoted passage keeps its lines inside the quotation.
+  let v {picked}
+  use escape
+  set v {v|replace:\n=\n> }
+  set p {o}selection{c}
+  set out {out|replace:{p}={v}}
+end
+
+[part escape]
+set v {v|replace:[=\[|replace:]=\]|replace:*=\*|replace:_=\_|replace:`=\`|replace:<=\<|replace:>=\>}
+
+[part dest]
+set d {d|replace:(=%28|replace:)=%29|replace: =%20|replace:<=%3C|replace:>=%3E}
+
+[part apps]
+when app = com.apple.finder
+  use finder
+else
+  when app = com.apple.mail
+    use mail
+  else
+    when app = com.apple.Notes
+      use notes
+    else
+      when app = com.apple.Photos
+        use photos
+      else
+        when app = com.apple.Music
+          use music
+        else
+          when app = com.apple.iCal
+            set problem Calendar does not say which event is selected to anything but the screen
+          else
+            when app = md.obsidian
+              use obsidian
+            else
+              use document
+            end
+          end
+        end
+      end
+    end
+  end
+end
+
+# One of several, each on a line. More than one become a list.
+[part add]
+when n = 1
+  set md - {md}
+end
+when n > 0
+  set raw {raw}\n{one}
+  set md {md}\n- {out}
+else
+  set raw {one}
+  set md {out}
+end
+set n {=n + 1}
+
+[part finder]
+script tell application "Finder"\nset s to selection\nif s is {} then\nif (count of Finder windows) is 0 then\nset end of s to insertion location\nelse\nset end of s to target of front Finder window\nend if\nend if\nset r to ""\nrepeat with i in s\ntry\nset p to POSIX path of (i as alias)\nset k to "file"\nif p ends with "/" then\nset k to "folder"\nif (length of p) > 1 then set p to text 1 thru -2 of p\nend if\nset r to r & k & tab & p & linefeed\nend try\nend repeat\nreturn r\nend tell
+let base {set.base|or:{home}}
+each lines
+  let name {2|last:/|or:/}
+  let abs {2}
+  let start ^^{2}
+  let rel {start|replace:^^{base}/=}
+  when rel has ^^
+    set rel {2}
+  end
+  when 2 = {base}
+    set rel .
+  end
+  let url file://{2|encode|replace:%2F=/|raw}
+  when 1 = folder
+    let url {url}/
+    let t {set.folder-template}
+    when !t
+      set t [{o}filename{c}]({o}url{c})
+    end
+    use fill-file
+  else
+    let t {set.file-template}
+    when !t
+      set t [{o}filename{c}]({o}url{c})
+    end
+    use fill-file
+  end
+  let one {url}
+  use add
+end
+when !n
+  set problem Open a folder in Finder or select something there
+end
+
+[part fill-file]
+let out {t}
+let v {name}
+use escape
+let p {o}filename{c}
+set out {out|replace:{p}={v}}
+set p {o}title{c}
+set out {out|replace:{p}={v}}
+let v {2}
+use escape
+set p {o}absolutePath{c}
+set out {out|replace:{p}={v}}
+let v {rel}
+use escape
+set p {o}relativePath{c}
+set out {out|replace:{p}={v}}
+let d {rel|encode|replace:%2F=/|raw}
+set p {o}relativeUrl{c}
+set out {out|replace:{p}={d}}
+set p {o}url{c}
+set out {out|replace:{p}={url}}
+set p {o}app{c}
+set out {out|replace:{p}={appname}}
+
+[part mail]
+script tell application "Mail"\nset r to ""\nrepeat with m in (get selection)\nset s to ""\nset f to ""\nset d to ""\nset i to message id of m\ntry\nset s to subject of m\nend try\ntry\nset f to sender of m\nend try\ntry\nset w to date sent of m\nset d to ((year of w) as text) & "-" & text -2 thru -1 of ("0" & ((month of w) as integer)) & "-" & text -2 thru -1 of ("0" & (day of w))\nend try\nset r to r & i & tab & s & tab & f & tab & d & linefeed\nend repeat\nreturn r\nend tell
+let total 0
+each lines
+  set total {=total + 1}
+end
+let passage
+when total = 1
+  set passage {selection|trim}
+end
+each lines
+  let id {1|replace:<=|replace:>=|trim}
+  let subject {2|trim|or:No Subject}
+  let sender {3|before: <|replace:"=|trim|or:{3}}
+  let date {4}
+  let url message://%3C{id|encode|replace:%40=@|raw}%3E
+  let t {set.mail-template}
+  when !t
+    set t [{o}title{c}]({o}url{c})
+  end
+  when passage
+    set t {set.mail-quote-template}
+    when !t
+      set t > {o}selection{c}\n>\n> **Email:** [{o}subject{c}]({o}url{c})
+    end
+  end
+  let out {t}
+  let v {passage|or:{subject}}
+  use escape
+  let p {o}title{c}
+  set out {out|replace:{p}={v}}
+  set v {subject}
+  use escape
+  set p {o}subject{c}
+  set out {out|replace:{p}={v}}
+  set v {sender}
+  use escape
+  set p {o}sender{c}
+  set out {out|replace:{p}={v}}
+  set p {o}date{c}
+  set out {out|replace:{p}={date}}
+  set p {o}url{c}
+  set out {out|replace:{p}={url}}
+  set p {o}app{c}
+  set out {out|replace:{p}=Mail}
+  when passage
+    set v {passage}
+    use escape
+    set v {v|replace:\n=\n> }
+    set p {o}selection{c}
+    set out {out|replace:{p}={v}}
+  end
+  let one {url}
+  use add
+end
+when !n
+  set problem Select a message in Apple Mail first
+end
+
+[part notes]
+script tell application "Notes"\nset r to ""\nrepeat with x in (get selection)\nset t to ""\ntry\nset t to name of x\nend try\nset r to r & (id of x) & tab & t & linefeed\nend repeat\nreturn r\nend tell
+let held
+let keys
+each lines
+  set held {held}{1}\t{2}\n
+  set keys {keys}{1|after:ICNote/p},
+end
+when !keys
+  set problem Select a note in Apple Notes first
+else
+  run sqlite3
+    with -readonly
+    with -noheader
+    with {home}/Library/Group Containers/group.com.apple.notes/NoteStore.sqlite
+    with SELECT Z_PK || char(9) || ZIDENTIFIER FROM ZICCLOUDSYNCINGOBJECT WHERE Z_PK IN ({keys|raw}0) AND ZMARKEDFORDELETION IS NOT 1;
+    failed * go on
+  each lines
+    let title {held|replace:/p{1}\t=^^|after:^^|before:\n|trim|or:Untitled Note}
+    let url applenotes://showNote?identifier={2}
+    let t {set.item-template}
+    when !t
+      set t [{o}title{c}]({o}url{c})
+    end
+    use fill-item
+    let one {url}
+    use add
+  end
+  when !n
+    set problem Notes' database could not be read. Allow Bloodcast under Full Disk Access
+  end
+end
+
+[part fill-item]
+let out {t}
+let v {title}
+use escape
+let p {o}title{c}
+set out {out|replace:{p}={v}}
+let d {url}
+use dest
+set p {o}url{c}
+set out {out|replace:{p}={d}}
+set p {o}app{c}
+set out {out|replace:{p}={appname}}
+
+[part photos]
+script tell application "Photos"\nset r to ""\nrepeat with m in (get selection)\nset t to ""\ntry\nset t to name of m\nif t is missing value then set t to ""\nend try\nset r to r & (id of m) & tab & (filename of m) & tab & t & linefeed\nend repeat\nreturn r\nend tell
+each lines
+  let filename {2}
+  let title {3|trim|or:{2}}
+  let url photos://asset?identifier={1|before:/}
+  let stem {2|before:.}
+  let found photos-navigation://search?searchTerm={stem|encode|raw}
+  let t {set.photo-template}
+  when !t
+    set t [{o}title{c}]({o}url{c})
+  end
+  use fill-item
+  set v {filename}
+  use escape
+  set p {o}filename{c}
+  set out {out|replace:{p}={v}}
+  set p {o}searchUrl{c}
+  set out {out|replace:{p}={found}}
+  let one {url}
+  use add
+  when n > 1
+    set search {search}\n{found}
+  else
+    set search {found}
+  end
+end
+when !n
+  set problem Select a photo or video in Photos first
+end
+
+[part music]
+when set.catalog != yes
+  set problem Turn on Apple Music Catalog in the settings. Music does not give out a song's web link
+else
+  script tell application "Music"\nif not running then return ""\ntry\nset s to selection\nif s is {} then set s to {current track}\nset x to item 1 of s\nreturn (name of x) & tab & (artist of x) & tab & (album of x)\nend try\nreturn ""\nend tell
+  let song {.|line|before:\t}
+  let artist {.|line|after:\t|before:\t}
+  let album {.|line|after:\t|after:\t}
+  when !song
+    set problem Play or select a song in Music first
+  else
+    fetch https://itunes.apple.com/search?entity=song&limit=25&term={song} {artist}
+    let url
+    each results
+      when !url && trackName = {song} && artistName = {artist} && collectionName = {album}
+        set url {trackViewUrl}
+      end
+    end
+    each results
+      when !url && trackName = {song} && artistName = {artist}
+        set url {trackViewUrl}
+      end
+    end
+    when !url
+      set problem The Apple Music catalog has no song of this name by this artist
+    else
+      let title {song} · {artist}
+      let t {set.item-template}
+      when !t
+        set t [{o}title{c}]({o}url{c})
+      end
+      use fill-item
+      set raw {url}
+      set md {out}
+      set n 1
+    end
+  end
+end
+
+[part obsidian]
+# The window is called `Note - Vault - Obsidian v1.2.3`.
+let head {window|before: - Obsidian}
+when head has  - 
+  let vault {head|last: - }
+  let file {head|replace:^^=|replace: - {vault}^^=}
+  let tail {head}^^
+  set file {tail|replace: - {vault}^^=}
+  let url obsidian://open?vault={vault|encode|raw}&file={file|encode|raw}
+  let title {file}
+  let t {set.item-template}
+  when !t
+    set t [{o}title{c}]({o}url{c})
+  end
+  use fill-item
+  set raw {url}
+  set md {out}
+  set n 1
+else
+  set problem Open a note in Obsidian first
+end
+
+[part document]
+when doc has file://
+  let found {doc|after:file://|replace:+=%2B}
+  let url {doc}
+  let t {set.file-template}
+  when !t
+    set t [{o}filename{c}]({o}url{c})
+  end
+  let name {doc|replace:/^^=|last:/}
+  let v {name}
+  use unpercent
+  set name {v}
+  let v {found}
+  use unpercent
+  let abs {v}
+  let base {set.base|or:{home}}
+  let start ^^{abs}
+  let rel {start|replace:^^{base}/=}
+  when rel has ^^
+    set rel {abs}
+  end
+  use fill-file
+  set raw {url}
+  set md {out}
+  set n 1
+else
+  when doc has ://
+    let url {doc}
+    let title {window|or:{appname}}
+    let domain {url|after:://|before:/}
+    let t {set.item-template}
+    when !t
+      set t [{o}title{c}]({o}url{c})
+    end
+    use fill-item
+    set raw {url}
+    set md {out}
+    set n 1
+  else
+    set problem {appname} does not say what is open in it
+  end
+end
+
+[part unpercent]
+set v {v|replace:%20= |replace:%28=(|replace:%29=)|replace:%5B=[|replace:%5D=]|replace:%2C=,|replace:%27='|replace:%26=&|replace:%23=#|replace:%C3%A4=ä|replace:%C3%B6=ö|replace:%C3%BC=ü|replace:%C3%A9=é|replace:%25=%}
+
+[do copy-link]
+use capture
+when problem
+  say {problem}
+else
+  when raw
+    copy {raw}
+    say Copied
+  end
+end
+
+[do copy-markdown-link]
+use capture
+when problem
+  say {problem}
+else
+  when md
+    copy {md}
+    say Copied
+  end
+end
+
+[copy-link-as]
+use capture
+when problem
+  nothing {problem}
+else
+  section {appname}
+  when md
+    row Markdown
+    beside {md|replace:\n= }
+    icon copy
+    copy {md}
+    paste {md}
+  end
+  when raw
+    row Link
+    beside {raw|replace:\n= }
+    icon link
+    copy {raw}
+    paste {raw}
+    open {raw}
+  end
+  when plain
+    row Original Page URL
+    beside {plain}
+    icon globe
+    copy {plain}
+    paste {plain}
+  end
+  when search
+    row Photos Search for iPad
+    beside {search|replace:\n= }
+    icon search
+    copy {search}
+    paste {search}
+  end
+end
+
+# Where the page or the message in front would go, and the rows that write it there.
+[part saveable]
+script tell application "System Events" to return bundle identifier of first application process whose frontmost is true
+let app {.|line}
+let kind
+let title
+let url
+when app = com.apple.Safari
+  script tell application "Safari" to return URL of current tab of front window & tab & name of current tab of front window
+  let kind page
+else
+  when app = com.google.Chrome
+    script tell application "Google Chrome" to return URL of active tab of front window & tab & title of active tab of front window
+    let kind page
+  else
+    when app = com.microsoft.edgemac
+      script tell application "Microsoft Edge" to return URL of active tab of front window & tab & title of active tab of front window
+      let kind page
+    else
+      when app = com.brave.Browser
+        script tell application "Brave Browser" to return URL of active tab of front window & tab & title of active tab of front window
+        let kind page
+      else
+        when app = company.thebrowser.Browser
+          script tell application "Arc" to return URL of active tab of front window & tab & title of active tab of front window
+          let kind page
+        else
+          when app = com.apple.mail
+            script tell application "Mail"\nset s to (get selection)\nif (count of s) is not 1 then return ""\nreturn "message" & tab & (subject of item 1 of s)\nend tell
+            let kind mail
+          end
+        end
+      end
+    end
+  end
+end
+when kind
+  let url {.|line|before:\t}
+  let title {.|line|after:\t|trim|or:Untitled}
+  when kind = page && !(url has ://)
+    let kind
+  end
+  when kind = mail && url != message
+    let kind
+  end
+end
+let file {title|replace:/=-|replace::=-|clip:80}
+
+[save-a-copy]
+use saveable
+when !set.savein
+  row Choose Where to Save
+  beside Save In is empty
+  icon folder
+  settings savein
+else
+  when !kind
+    nothing Open a webpage, or select one message in Mail
+  else
+    when kind = page
+      section {title}
+      row Save Website Shortcut
+      beside {file}.webloc
+      icon globe
+      do save webloc
+      label Save Website Shortcut
+      question name File Name
+        start {file}
+    else
+      section {title}
+      row Save Email Message
+      beside {file}.eml
+      icon mail
+      do save eml
+      label Save Email Message
+      question name File Name
+        start {file}
+    end
+    row Change the Folder
+    beside {set.savein}
+    icon folder
+    settings savein
+  end
+end
+
+[do save-a-copy save]
+use saveable
+when value = webloc && kind = page
+  let esc {url|replace:&=&amp;|replace:<=&lt;|replace:>=&gt;}
+  let name {answer.name|or:{file}|replace:/=-|replace::=-}
+  script set p to "{set.savein}/{name}.webloc"\ntry\nPOSIX file p as alias\nreturn "there"\nend try\nset f to open for access POSIX file p with write permission\nwrite "<?xml version=\"1.0\" encoding=\"UTF-8\"?><!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\"><plist version=\"1.0\"><dict><key>URL</key><string>{esc}</string></dict></plist>" to f as «class utf8»\nclose access f\nreturn "saved"
+  use saved
+else
+  when value = eml && kind = mail
+    let name {answer.name|or:{file}|replace:/=-|replace::=-}
+    script set p to "{set.savein}/{name}.eml"\ntry\nPOSIX file p as alias\nreturn "there"\nend try\ntell application "Mail" to set s to source of item 1 of (get selection)\nset f to open for access POSIX file p with write permission\nwrite s to f as «class utf8»\nclose access f\nreturn "saved"
+    use saved
+  else
+    say What is in front changed. Nothing was saved
+  end
+end
+
+[part saved]
+let got {.|line}
+when got = there
+  say A file with this name is there already. Nothing was overwritten
+else
+  when got = saved
+    let ext {value}
+    when set.copysaved = yes
+      copy [{name}.{ext}](file://{set.savein|encode|replace:%2F=/|raw}/{name|encode|raw}.{ext})
+      say Saved, and copied a Markdown link to {name}.{ext}
+    else
+      say Saved {name}.{ext}
+    end
+  else
+    say The file could not be written
+  end
+end

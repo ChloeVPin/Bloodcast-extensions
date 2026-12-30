@@ -1,0 +1,1350 @@
+[part workspace]
+# The one that was chosen, or the first.
+let ws_ {teams.teams.0.id}
+let me_ {who.user.id}
+kept workspace
+each lines
+  take 1
+  set ws_ {1}
+end
+
+[part days]
+# Today where the user is, as the seconds in which it began.
+let first 1970-01-02
+let zone {=86400 - {first|unix}}
+let today {=now + zone|iso|cut:0,10}
+let base {today|unix}
+
+[part face]
+let end {none}
+let days {none}
+when due_date && status.type != closed && status.type != done
+  set days {=floor((due_date / 1000 - base) / 86400)}
+  set end {due_date|date}
+  when days = 1
+    set end Tomorrow
+  end
+  when days = 0
+    set end Today
+  end
+  when days < 0
+    set end {=0 - days|plural:day/days} late
+  end
+end
+let who_ {none}
+let mine_ {none}
+each assignees
+  when id = {me_}
+    set mine_ yes
+  else
+    set who_ {who_}{who_|then:, }{username|word:1}
+  end
+end
+let level {priority.priority}
+let sign {status.type|map:closed=check,done=check,open=M8 2.5a5.5 5.5 0 1 1 0 11a5.5 5.5 0 1 1 0-11,*=M8 2.5a5.5 5.5 0 1 1 0 11a5.5 5.5 0 1 1 0-11M8 5.5a2.5 2.5 0 0 1 0 5z}
+let status_ {status.status|capital}
+when quiet_
+  set status_ {none}
+end
+row {name}
+beside {where_} · {tags|list:name}
+words {status.status} {id} {custom_id} {who_} {level}
+note {level|map:urgent=Urgent,high=High,*=} · {end} · {who_} · {status_}
+icon {sign} {status.color|lower}
+
+[part acts]
+go task {id}
+label Show Details
+
+open {url}
+label Open in ClickUp
+when status.type != closed
+  do done {id}\t{list.id}
+  label Mark as Done
+end
+go status {id}\t{list.id}
+label Change the Status
+do day {id}\t0
+label Due Today
+do day {id}\t1
+label Due Tomorrow
+do due {id}
+label Choose the Due Date
+question day Which day?
+about As 2027-01-31, or nothing for no day
+start
+do priority {id}
+label Change the Priority
+question level How urgent is it?
+kind choice
+choice 1 Urgent
+choice 2 High
+choice 3 Normal
+choice 4 Low
+choice null None
+when mine_
+  do leave {id}\t{me_}
+  label Take Me off It
+else
+  do take {id}\t{me_}
+  label Assign to Me
+end
+go people {id}\t{list.id}
+label Assign to Somebody
+do comment {id}
+label Add a Comment
+question text What do you want to say?
+kind long
+do clock {ws_}\t{id}\t{name}
+label Start the Timer
+do under {id}\t{list.id}
+label Add a Subtask
+question name What is to be done?
+when parent
+  go task {parent}
+  label Show What It Belongs To
+end
+do rename {id}
+label Rename
+question name New Name
+start {name}
+go list {list.id}\t{list.name}
+label Show Its List
+copy {url}
+label Copy the Link
+copy {name}
+label Copy the Name
+copy [{name}]({url})
+label Copy as a Markdown Link
+copy {id}
+label Copy the ID
+copy CU-{id}_{name|slug}
+label Copy a Branch Name
+ask delete {id}
+label Delete
+
+[part task]
+use face
+use acts
+
+[mine]
+use days
+fetch https://api.clickup.com/api/v2/team
+  header Authorization: {secret:token}
+  as teams
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+also https://api.clickup.com/api/v2/user
+  header Authorization: {secret:token}
+  as who
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+use workspace
+let when_ {filter|or:open}
+let page_ {more|or:0}
+let ask_ {when_|map:done=&include_closed=true&order_by=updated,*=&order_by=due_date}
+fetch https://api.clickup.com/api/v2/team/{ws_}/task?subtasks=true&assignees%5B%5D={me_}&page={page_}{ask_|raw}
+  header Authorization: {secret:token}
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+
+let any_ {none}
+when when_ = done
+  each tasks
+    when status.type = closed || status.type = done
+      set any_ yes
+      section Done
+      let quiet_ yes
+      use task
+      note {date_closed, date_done, date_updated|ago}
+    end
+  end
+else
+  each tasks
+    sort due_date
+    let show_ yes
+    when when_ = dated && !due_date
+      set show_ {none}
+    end
+    when when_ = urgent && priority.priority != urgent && priority.priority != high
+      set show_ {none}
+    end
+    when show_
+      let gap_ {=floor((due_date / 1000 - base) / 86400)}
+      let part_ No Date
+      when due_date
+        set part_ Later
+        when gap_ < 7
+          set part_ The Next Days
+        end
+        when gap_ = 0
+          set part_ Today
+        end
+        when gap_ < 0
+          set part_ Late
+        end
+      end
+      section {part_}
+      use task
+    end
+  end
+end
+let count_ {tasks|count}
+when count_ = 100
+  more {=page_ + 1}
+end
+nothing {when_|map:done=Nothing of yours is done lately,dated=No task of yours has a due date,urgent=Nothing of yours is urgent,*=No open task is yours}
+
+[search]
+use days
+fetch https://api.clickup.com/api/v2/team
+  header Authorization: {secret:token}
+  as teams
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+also https://api.clickup.com/api/v2/user
+  header Authorization: {secret:token}
+  as who
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+use workspace
+let closed_ {filter|or:open|map:all=&include_closed=true,*=}
+let one_ {none}
+when typed has clickup.com/t/
+  set one_ {typed|after:clickup.com/t/|before:?|trim}
+  when one_ has /
+    set one_ {one_|last:/}?custom_task_ids=true&team_id={ws_}
+  end
+else
+  when typed has -
+    set one_ {typed|upper|trim}?custom_task_ids=true&team_id={ws_}
+  end
+end
+let page_ {more|or:0}
+let next_ {=page_ + 1}
+let last_ {=page_ + 2}
+fetch https://api.clickup.com/api/v2/team/{ws_}/task?subtasks=true&order_by=updated&page={page_}{closed_|raw}
+  header Authorization: {secret:token}
+  as a_
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+when typed
+  also https://api.clickup.com/api/v2/team/{ws_}/task?subtasks=true&order_by=updated&page={next_}{closed_|raw}
+    header Authorization: {secret:token}
+    as b_
+    failed * go on
+  also https://api.clickup.com/api/v2/team/{ws_}/task?subtasks=true&order_by=updated&page={last_}{closed_|raw}
+    header Authorization: {secret:token}
+    as c_
+    failed * go on
+end
+when one_ && !more
+  also https://api.clickup.com/api/v2/task/{one_|raw}
+    header Authorization: {secret:token}
+    as it_
+    failed * go on
+end
+let hit_ {it_.id}
+when hit_
+  read hits_ [{it_|json}]
+  each hits_
+    section This One
+    use task
+  end
+end
+when typed
+  each a_.tasks
+    match {name} {list.name} {id} {custom_id} {tags|list:name}
+    section Tasks
+    use task
+  end
+  each b_.tasks
+    match {name} {list.name} {id} {custom_id} {tags|list:name}
+    section Tasks
+    use task
+  end
+  each c_.tasks
+    match {name} {list.name} {id} {custom_id} {tags|list:name}
+    section Tasks
+    use task
+  end
+  let count_ {c_.tasks|count}
+  when count_ = 100
+    more {=page_ + 3}
+  end
+else
+  each a_.tasks
+    section Changed Lately
+    use task
+  end
+  let count_ {a_.tasks|count}
+  when count_ = 100
+    more {next_}
+  end
+end
+nothing Nothing among the tasks that changed lately
+
+[* task]
+use days
+let id_ {value}
+fetch https://api.clickup.com/api/v2/team
+  header Authorization: {secret:token}
+  as teams
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+also https://api.clickup.com/api/v2/user
+  header Authorization: {secret:token}
+  as who
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+use workspace
+fetch https://api.clickup.com/api/v2/task/{value}?include_subtasks=true&include_markdown_description=true
+  header Authorization: {secret:token}
+  failed 404 This task is gone, or you may not see it
+  failed * {refusal.err, refusal.message}
+also https://api.clickup.com/api/v2/task/{value}/comment
+  header Authorization: {secret:token}
+  as talk
+  failed * go on
+
+let talk_ {none}
+each talk.comments
+  let answers_ {reply_count|or:0}
+  set talk_ {talk_}\n\n**{user.username}**, {date|ago}{answers_|map:0=,*= · }{answers_|map:0=,1=1 answer,*=}{resolved|map:true= · settled,*=}\n\n{comment_text|trim}
+end
+let text # {name}\n\n**{status.status|capital}**{priority.priority|then: · }{priority.priority|capital}{priority.priority|then: priority}
+let mine_ {none}
+each assignees
+  when id = {me_}
+    set mine_ yes
+  end
+end
+let who_ {assignees|list:username}
+set text {text}{who_|then: · }{who_}
+when due_date
+  set text {text}\n\nDue {due_date|date}{start_date|then:, begins }{start_date|date}
+end
+when list.name
+  set text {text}\n\nIn {folder.name|map:hidden=}{folder.name|map:hidden=|then: / }{list.name}{tags|list:name|then: · }{tags|list:name}
+end
+let about_ {markdown_description, description|trim}
+when about_
+  set text {text}\n\n{about_}
+end
+each checklists
+  set text {text}\n\n## {.name}\n
+  each items
+    set text {text}\n- {.resolved|map:true=✓ ,*=○ }{.name}
+  end
+end
+let part_ {none}
+each subtasks
+  set part_ {part_}\n- {.status.type|map:closed=✓ ,done=✓ ,*=○ }{.name}
+end
+when part_
+  set text {text}\n\n## Subtasks\n{part_}
+end
+
+let part_ {none}
+each custom_fields
+  let shows_ {none}
+  when type = short_text || type = text || type = number || type = url || type = email || type = phone || type = currency || type = formula
+    set shows_ {.value}
+  end
+  when type = date && .value
+    set shows_ {.value|date}
+  end
+  when type = checkbox
+    set shows_ {.value|or:no|map:true=yes,*=}
+  end
+  when type = drop_down
+    let nth_ {.value}
+    each type_config.options
+      when orderindex = {nth_}
+        set shows_ {.name}
+      end
+    end
+  end
+  when type = users
+    set shows_ {.value|list:username}
+  end
+  when shows_
+    set part_ {part_}\n- {.name}: {shows_|line}
+  end
+end
+when part_
+  set text {text}\n\n## Fields\n{part_}
+end
+  set part_ {none}
+each attachments
+  set part_ {part_}\n- [{title}]({.url})
+end
+when part_
+  set text {text}\n\n## Files\n{part_}
+end
+when time_spent > 0
+  set text {text}\n\nTime spent: {=floor(time_spent / 3600000)} h {=floor(time_spent / 60000) % 60} min{time_estimate|then: of }{=round(time_estimate / 3600000, 1)}{time_estimate|then: h}
+end
+when talk_
+  set text {text}\n\n## Comments{talk_}
+end
+set text {text}\n\nMade by {creator.username}, {date_created|ago}. Changed {date_updated|ago}
+page {text}
+
+open {url}
+label Open in ClickUp
+when status.type != closed
+  do done {id}\t{list.id}
+  label Mark as Done
+end
+go status {id}\t{list.id}
+label Change the Status
+do day {id}\t0
+label Due Today
+do day {id}\t1
+label Due Tomorrow
+do due {id}
+label Choose the Due Date
+question day Which day?
+about As 2027-01-31, or nothing for no day
+start
+do priority {id}
+label Change the Priority
+question level How urgent is it?
+kind choice
+choice 1 Urgent
+choice 2 High
+choice 3 Normal
+choice 4 Low
+choice null None
+when mine_
+  do leave {id}\t{me_}
+  label Take Me off It
+else
+  do take {id}\t{me_}
+  label Assign to Me
+end
+go people {id}\t{list.id}
+label Assign to Somebody
+do comment {id}
+label Add a Comment
+question text What do you want to say?
+kind long
+do clock {ws_}\t{id}\t{name}
+label Start the Timer
+do under {id}\t{list.id}
+label Add a Subtask
+question name What is to be done?
+when parent
+  go task {parent}
+  label Show What It Belongs To
+end
+do rename {id}
+label Rename
+question name New Name
+start {name}
+go list {list.id}\t{list.name}
+label Show Its List
+copy {url}
+label Copy the Link
+copy {name}
+label Copy the Name
+copy [{name}]({url})
+label Copy as a Markdown Link
+copy {id}
+label Copy the ID
+copy CU-{id}_{name|slug}
+label Copy a Branch Name
+ask delete {id}
+label Delete
+  when checklists.0.id
+  go checks {id}
+  label Tick Off Its Checklist
+end
+when subtasks.0.id
+  go subtasks {id}
+  label Show Its Subtasks
+end
+
+[* subtasks]
+use days
+fetch https://api.clickup.com/api/v2/team
+  header Authorization: {secret:token}
+  as teams
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+also https://api.clickup.com/api/v2/user
+  header Authorization: {secret:token}
+  as who
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+use workspace
+fetch https://api.clickup.com/api/v2/task/{value}?include_subtasks=true
+  header Authorization: {secret:token}
+  as it
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+each it.subtasks
+  use task
+end
+nothing It has no subtasks
+
+[* checks]
+fetch https://api.clickup.com/api/v2/task/{value}
+  header Authorization: {secret:token}
+  as it
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+each it.checklists
+  let list_ {id}
+  let of_ {name}
+  each items
+    section {of_}
+    row {.name}
+    when resolved = true
+      icon check #30a46c
+      do untick {list_}\t{.id}
+      label Not Done Yet
+    else
+      icon M8 2.5a5.5 5.5 0 1 1 0 11a5.5 5.5 0 1 1 0-11
+      do tick {list_}\t{.id}
+      label Tick Off
+    end
+    copy {.name}
+  end
+end
+nothing It has no checklist
+
+[* status]
+fetch https://api.clickup.com/api/v2/list/{value.2}
+  header Authorization: {secret:token}
+  as home
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+also https://api.clickup.com/api/v2/task/{value.1}
+  header Authorization: {secret:token}
+  as it
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+let now_ {it.status.status}
+let task_ {value.1}
+each home.statuses
+  row {status|capital}
+  icon dot {color|lower}
+  when status = {now_}
+    note Now
+  end
+  do state {task_}\t{status}
+  label Change to This
+end
+
+[* people]
+fetch https://api.clickup.com/api/v2/list/{value.2}/member
+  header Authorization: {secret:token}
+  as home
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+also https://api.clickup.com/api/v2/task/{value.1}
+  header Authorization: {secret:token}
+  as it
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+let task_ {value.1}
+let has_ {none}
+each it.assignees
+  set has_ {has_}|{id}|
+end
+each home.members
+  let key_ |{id}|
+  row {username, email}
+  when has_ has {key_}
+    icon check #30a46c
+    note Has it
+    do leave {task_}\t{id}
+    label Take Them off It
+  else
+    icon user
+    do take {task_}\t{id}
+    label Assign
+  end
+end
+nothing Nobody can see this list
+
+[part list-acts]
+do home {id}\t{name}
+label Put New Tasks Here
+open https://app.clickup.com/{ws_}/v/li/{id}
+label Open in ClickUp
+copy https://app.clickup.com/{ws_}/v/li/{id}
+label Copy the Link
+copy {id}
+label Copy the ID
+
+[lists]
+fetch https://api.clickup.com/api/v2/team
+  header Authorization: {secret:token}
+  as teams
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+also https://api.clickup.com/api/v2/user
+  header Authorization: {secret:token}
+  as who
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+use workspace
+fetch https://api.clickup.com/api/v2/team/{ws_}/space?archived=false
+  header Authorization: {secret:token}
+  as all_
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+let nth_ 0
+let free_ {none}
+each all_.spaces
+  let turn_ {=nth_ % 3}
+  set nth_ {=nth_ + 1}
+  when turn_ = 0
+    set free_ {none}
+    each words yes
+      set free_ yes
+    end
+  end
+  when free_
+    also https://api.clickup.com/api/v2/space/{id}/folder?archived=false
+      header Authorization: {secret:token}
+      as in_f
+      failed * go on
+    also https://api.clickup.com/api/v2/space/{id}/list?archived=false
+      header Authorization: {secret:token}
+      as in_l
+      failed * go on
+  end
+  let space_ {name}
+  each in_l.lists
+    section {space_}
+    let in_ {none}
+    row {name}
+    beside {in_}
+    note {task_count|plural:task/tasks}
+    icon list
+    go list {id}\t{name}
+    label Show Its Tasks
+    use list-acts
+  end
+  each in_f.folders
+    let in_ {name}
+    each lists
+      section {space_}
+      row {name}
+      beside {in_}
+      note {task_count|plural:task/tasks}
+      icon list
+      go list {id}\t{name}
+      label Show Its Tasks
+      use list-acts
+    end
+  end
+end
+nothing This workspace has no lists
+
+[* list]
+use days
+fetch https://api.clickup.com/api/v2/team
+  header Authorization: {secret:token}
+  as teams
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+also https://api.clickup.com/api/v2/user
+  header Authorization: {secret:token}
+  as who
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+use workspace
+fetch https://api.clickup.com/api/v2/list/{value.1}
+  header Authorization: {secret:token}
+  as home
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+also https://api.clickup.com/api/v2/list/{value.1}/task?subtasks=true&page={more|or:0}
+  header Authorization: {secret:token}
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+let page_ {more|or:0}
+let quiet_ yes
+let inside_ yes
+each home.statuses
+  let here_ {status}
+  each tasks
+    when status.status = {here_}
+      section {here_|capital}
+      use task
+      do new {home.id}\t{home.name}
+      label Add a Task to This List
+      question name What is to be done?
+    end
+  end
+end
+let count_ {tasks|count}
+when count_ = 100
+  more {=page_ + 1}
+end
+when !tasks.0.id && !more
+  row Add a Task to {home.name}
+  beside Nothing is open here
+  icon plus
+  do new {home.id}\t{home.name}
+  label Add It
+  question name What is to be done?
+end
+
+[add]
+let to_ {none}
+let in_ {none}
+kept places
+each lines
+  take 1
+  set to_ {1}
+  set in_ {2}
+end
+when typed && to_
+  section Into {in_}
+  row {typed}
+  beside yours
+  icon plus
+  do add {to_}\t{in_}\t{typed}\t\tyes
+  label Add
+  row {typed}
+  beside yours, due today
+  icon calendar
+  do add {to_}\t{in_}\t{typed}\t0\tyes
+  label Add
+  row {typed}
+  beside yours, due tomorrow
+  icon calendar
+  do add {to_}\t{in_}\t{typed}\t1\tyes
+  label Add
+  row {typed}
+  beside nobody's yet
+  icon users
+  do add {to_}\t{in_}\t{typed}\t\t
+  label Add
+  row {typed}
+  beside with a text, a day and how urgent it is
+  icon file-text
+  do form {to_}\t{in_}\t{typed}
+  label Fill In
+  question text Description
+  about Markdown works. Empty: none
+  kind long
+  start
+  question day Due
+  about As 2027-01-31, or nothing for no day
+  start
+  question level How urgent is it?
+  kind choice
+  choice null Not said
+  choice 1 Urgent
+  choice 2 High
+  choice 3 Normal
+  choice 4 Low
+  question who For whom?
+  kind choice
+  choice yes Me
+  choice no Nobody yet
+end
+when typed
+  kept places
+  each lines
+    take 9
+    when 1 != {to_}
+      section Into Another List
+      row {2}
+      icon list
+      do add {1}\t{2}\t{typed}\t\tyes
+      label Add It There
+    end
+  end
+  row {to_|then:Another List|or:Choose the List}
+  beside {to_|then:from all of the workspace|or:Your tasks go there from then on}
+  icon search
+  go pick {typed}
+  label Choose
+else
+  kept made
+  each lines
+    take 20
+    section Added Lately
+    row {2}
+    beside {3}
+    note {4|ago}
+    icon check #30a46c
+    go task {1}
+    label Show Details
+    open https://app.clickup.com/t/{1}
+    label Open in ClickUp
+    copy https://app.clickup.com/t/{1}
+    label Copy the Link
+  end
+end
+nothing Type what is to be done
+
+[* pick]
+fetch https://api.clickup.com/api/v2/team
+  header Authorization: {secret:token}
+  as teams
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+also https://api.clickup.com/api/v2/user
+  header Authorization: {secret:token}
+  as who
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+use workspace
+fetch https://api.clickup.com/api/v2/team/{ws_}/space?archived=false
+  header Authorization: {secret:token}
+  as all_
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+let nth_ 0
+let free_ {none}
+each all_.spaces
+  let turn_ {=nth_ % 3}
+  set nth_ {=nth_ + 1}
+  when turn_ = 0
+    set free_ {none}
+    each words yes
+      set free_ yes
+    end
+  end
+  when free_
+    also https://api.clickup.com/api/v2/space/{id}/folder?archived=false
+      header Authorization: {secret:token}
+      as in_f
+      failed * go on
+    also https://api.clickup.com/api/v2/space/{id}/list?archived=false
+      header Authorization: {secret:token}
+      as in_l
+      failed * go on
+  end
+  let space_ {name}
+  each in_l.lists
+    section {space_}
+    let in_ {none}
+    row {name}
+    beside {in_}
+    icon list
+    do add {id}\t{name}\t{value}\t\tyes
+    label Add It Here
+  end
+  each in_f.folders
+    let in_ {name}
+    each lists
+      section {space_}
+      row {name}
+      beside {in_}
+      icon list
+      do add {id}\t{name}\t{value}\t\tyes
+      label Add It Here
+    end
+  end
+end
+nothing This workspace has no lists
+
+[do * add]
+use days
+let title_ {value.3}
+let more_ {none}
+let off_ {value.4}
+let who_ {value.5}
+let day_ day{value.4}
+when day_ != day
+  # ClickUp puts a day without a time at four in the morning.
+  set more_ {more_},"due_date":{=(base + {off_} * 86400 + 14400) * 1000},"due_date_time":false
+end
+when who_ = yes
+  fetch https://api.clickup.com/api/v2/user
+    header Authorization: {secret:token}
+    as who
+    failed 404 ClickUp finds nothing here, or you may not see it
+    failed * {refusal.err, refusal.message}
+  set more_ {more_},"assignees":[{who.user.id}]
+end
+fetch https://api.clickup.com/api/v2/list/{value.1}/task
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"name":"{title_}"{more_|raw}}
+  as new_
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+keep places {value.1}\t{value.2}
+keep made {new_.id}\t{new_.name}\t{value.2}\t{now}
+say Added to {value.2}
+
+[do * form]
+let title_ {value.3}
+let more_ {none}
+let who_ {answer.who}
+when answer.day
+  set more_ {more_},"due_date":{=({answer.day|unix} + 14400) * 1000},"due_date_time":false
+end
+when who_ = yes
+  fetch https://api.clickup.com/api/v2/user
+    header Authorization: {secret:token}
+    as who
+    failed 404 ClickUp finds nothing here, or you may not see it
+    failed * {refusal.err, refusal.message}
+  set more_ {more_},"assignees":[{who.user.id}]
+end
+fetch https://api.clickup.com/api/v2/list/{value.1}/task
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"name":"{title_}","markdown_content":"{answer.text}","priority":{answer.level|or:null}{more_|raw}}
+  as new_
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+keep places {value.1}\t{value.2}
+keep made {new_.id}\t{new_.name}\t{value.2}\t{now}
+say Added to {value.2}
+
+[do * new]
+let title_ {answer.name}
+let more_ {none}
+let who_ yes
+when who_ = yes
+  fetch https://api.clickup.com/api/v2/user
+    header Authorization: {secret:token}
+    as who
+    failed 404 ClickUp finds nothing here, or you may not see it
+    failed * {refusal.err, refusal.message}
+  set more_ {more_},"assignees":[{who.user.id}]
+end
+fetch https://api.clickup.com/api/v2/list/{value.1}/task
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"name":"{title_}"{more_|raw}}
+  as new_
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+keep places {value.1}\t{value.2}
+keep made {new_.id}\t{new_.name}\t{value.2}\t{now}
+say Added to {value.2}
+
+[do * home]
+keep places {value}
+say New tasks go to {value.2}
+
+[do * under]
+fetch https://api.clickup.com/api/v2/list/{value.2}/task
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"name":"{answer.name}","parent":"{value.1}"}
+  as new_
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+say Added
+
+[do * done]
+fetch https://api.clickup.com/api/v2/list/{value.2}
+  header Authorization: {secret:token}
+  as home
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+let end_ {none}
+each home.statuses
+  when type = closed
+    set end_ {status}
+  end
+end
+fetch https://api.clickup.com/api/v2/task/{value.1}
+  method PUT
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"status":"{end_}"}
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+say Done
+
+[do * state]
+fetch https://api.clickup.com/api/v2/task/{value.1}
+  method PUT
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"status":"{value.2}"}
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+say Now {value.2}
+
+[do * day]
+use days
+fetch https://api.clickup.com/api/v2/task/{value.1}
+  method PUT
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"due_date":{=(base + {value.2} * 86400 + 14400) * 1000},"due_date_time":false}
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+say The day is changed
+
+[do * due]
+let at_ {none}
+when answer.day
+  set at_ {=({answer.day|unix} + 14400) * 1000}
+else
+  set at_ null
+end
+fetch https://api.clickup.com/api/v2/task/{value.1}
+  method PUT
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"due_date":{at_},"due_date_time":false}
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+say The day is changed
+
+[do * priority]
+fetch https://api.clickup.com/api/v2/task/{value.1}
+  method PUT
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"priority":{answer.level}}
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+say The priority is changed
+
+[do * take]
+fetch https://api.clickup.com/api/v2/task/{value.1}
+  method PUT
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"assignees":{"add":[{value.2}]}}
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+say Assigned
+
+[do * leave]
+fetch https://api.clickup.com/api/v2/task/{value.1}
+  method PUT
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"assignees":{"rem":[{value.2}]}}
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+say Taken off it
+
+[do * rename]
+fetch https://api.clickup.com/api/v2/task/{value.1}
+  method PUT
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"name":"{answer.name}"}
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+say It is called {answer.name} now
+
+[do * comment]
+fetch https://api.clickup.com/api/v2/task/{value}/comment
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"comment_markdown":"{answer.text}","notify_all":false}
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+say Said
+
+[do * delete]
+fetch https://api.clickup.com/api/v2/task/{value}
+  method DELETE
+  header Authorization: {secret:token}
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+say Deleted
+
+[do * tick]
+fetch https://api.clickup.com/api/v2/checklist/{value.1}/checklist_item/{value.2}
+  method PUT
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"resolved":true}
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+say Ticked off
+
+[do * untick]
+fetch https://api.clickup.com/api/v2/checklist/{value.1}/checklist_item/{value.2}
+  method PUT
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"resolved":false}
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+say Not done yet
+
+[docs]
+fetch https://api.clickup.com/api/v2/team
+  header Authorization: {secret:token}
+  as teams
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+also https://api.clickup.com/api/v2/user
+  header Authorization: {secret:token}
+  as who
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+use workspace
+fetch https://api.clickup.com/api/v3/workspaces/{ws_}/docs?limit=100&deleted=false&archived=false{more|then:&cursor=}{more}
+  header Authorization: {secret:token}
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+each docs
+  sort date_updated down
+  row {name|or:Without a Name}
+  note {date_updated|ago}
+  icon file-text
+  go doc {ws_}\t{id}\t{name}
+  label Show Its Pages
+  open https://app.clickup.com/{ws_}/v/dc/{id}
+  label Open in ClickUp
+  copy https://app.clickup.com/{ws_}/v/dc/{id}
+  label Copy the Link
+  copy [{name}](https://app.clickup.com/{ws_}/v/dc/{id})
+  label Copy as a Markdown Link
+end
+when next_cursor
+  more {next_cursor}
+end
+nothing This workspace has no docs
+
+[* doc]
+fetch https://api.clickup.com/api/v3/workspaces/{value.1}/docs/{value.2}/pages?max_page_depth=-1&content_format=text%2Fmd
+  header Authorization: {secret:token}
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+each .
+  section {value.3}
+  let page_ {name|or:Without a Name}
+  row {page_}
+  beside {sub_title}
+  note {date_updated|ago}
+  icon file-text
+  page # {page_}\n\n{content|or:This page is empty}
+  label Read It
+  open https://app.clickup.com/{value.1}/v/dc/{value.2}/{id}
+  label Open in ClickUp
+  copy https://app.clickup.com/{value.1}/v/dc/{value.2}/{id}
+  label Copy the Link
+  copy {content}
+  label Copy the Text
+  each .pages
+    let page_ {name|or:Without a Name}
+    row · {page_}
+    beside {sub_title}
+    note {date_updated|ago}
+    icon file-text
+    page # {page_}\n\n{content|or:This page is empty}
+    label Read It
+    open https://app.clickup.com/{value.1}/v/dc/{value.2}/{id}
+    label Open in ClickUp
+    copy https://app.clickup.com/{value.1}/v/dc/{value.2}/{id}
+    label Copy the Link
+    copy {content}
+    label Copy the Text
+    each .pages
+      let page_ {name|or:Without a Name}
+      row · · {page_}
+      beside {sub_title}
+      note {date_updated|ago}
+      icon file-text
+      page # {page_}\n\n{content|or:This page is empty}
+      label Read It
+      open https://app.clickup.com/{value.1}/v/dc/{value.2}/{id}
+      label Open in ClickUp
+      copy https://app.clickup.com/{value.1}/v/dc/{value.2}/{id}
+      label Copy the Link
+      copy {content}
+      label Copy the Text
+      each .pages
+        let page_ {name|or:Without a Name}
+        row · · · {page_}
+        beside {sub_title}
+        note {date_updated|ago}
+        icon file-text
+        page # {page_}\n\n{content|or:This page is empty}
+        label Read It
+        open https://app.clickup.com/{value.1}/v/dc/{value.2}/{id}
+        label Open in ClickUp
+        copy https://app.clickup.com/{value.1}/v/dc/{value.2}/{id}
+        label Copy the Link
+        copy {content}
+        label Copy the Text
+      end
+    end
+  end
+end
+nothing This doc has no pages
+
+[part long]
+# `long_` says how much `ms_` milliseconds are.
+let min_ {=floor(ms_ / 60000)}
+let long_ {min_} min
+when min_ > 59
+  set long_ {=floor(min_ / 60)} h {=min_ % 60} min
+end
+
+[timer]
+use days
+fetch https://api.clickup.com/api/v2/team
+  header Authorization: {secret:token}
+  as teams
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+also https://api.clickup.com/api/v2/user
+  header Authorization: {secret:token}
+  as who
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+use workspace
+fetch https://api.clickup.com/api/v2/team/{ws_}/time_entries/current
+  header Authorization: {secret:token}
+  as now_
+  failed * go on
+also https://api.clickup.com/api/v2/team/{ws_}/time_entries?start_date={=(base - 6 * 86400) * 1000}&end_date={=(now + 60) * 1000}
+  header Authorization: {secret:token}
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+
+read runs_ [{now_.data|json}]
+each runs_
+  when id
+    let ms_ {=(now - start / 1000) * 1000}
+    use long
+    section Running
+    row {task.name, description|or:Without a Task}
+    note {long_}
+    icon timer #e5484d
+    do stop {ws_}
+    label Stop
+    when task.id
+      go task {task.id}
+      label Show the Task
+    end
+  end
+end
+when !now_.data.id
+  row Start the Timer
+  beside For something that is no task. A task has it in its menu
+  icon timer
+  do clock {ws_}
+  label Start
+  question text What are you doing?
+end
+let sum_ 0
+each data
+  when start >= {=base * 1000}
+    set sum_ {=sum_ + duration}
+  end
+end
+each data
+  sort start down
+  let ago_ {=floor((base + 86399 - start / 1000) / 86400)}
+  let ms_ {duration}
+  use long
+  let mine_ {long_}
+  let day_ {start|date}
+  when ago_ = 0
+    let ms_ {sum_}
+    use long
+    set day_ Today, {long_}
+  end
+  when ago_ = 1
+    set day_ Yesterday
+  end
+  section {day_}
+  row {task.name, description|or:Without a Task}
+  beside {task_location.list_name}
+  note {start|clock} · {mine_}
+  icon timer
+  when task.id
+    do clock {ws_}\t{task.id}\t{task.name}
+    label Go On with It
+    go task {task.id}
+    label Show the Task
+  else
+    do clock {ws_}\t\t{description}
+    label Go On with It
+  end
+  copy {mine_}
+  label Copy How Long
+  ask forget-time {ws_}\t{id}
+  label Delete
+end
+
+[do * clock]
+when value.2
+  fetch https://api.clickup.com/api/v2/team/{value.1}/time_entries/start
+    method POST
+    header Authorization: {secret:token}
+    header Content-Type: application/json
+    body {"tid":"{value.2}"}
+    failed 404 ClickUp finds nothing here, or you may not see it
+    failed * {refusal.err, refusal.message}
+else
+  fetch https://api.clickup.com/api/v2/team/{value.1}/time_entries/start
+    method POST
+    header Authorization: {secret:token}
+    header Content-Type: application/json
+    body {"description":"{value.3, answer.text}"}
+    failed 404 ClickUp finds nothing here, or you may not see it
+    failed * {refusal.err, refusal.message}
+end
+say The timer runs
+
+[do * stop]
+fetch https://api.clickup.com/api/v2/team/{value}/time_entries/stop
+  method POST
+  header Authorization: {secret:token}
+  as it
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+let ms_ {it.data.duration}
+use long
+say Stopped after {long_}
+
+[do * forget-time]
+fetch https://api.clickup.com/api/v2/team/{value.1}/time_entries/{value.2}
+  method DELETE
+  header Authorization: {secret:token}
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+say Deleted
+
+[workspaces]
+fetch https://api.clickup.com/api/v2/team
+  header Authorization: {secret:token}
+  as teams
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+also https://api.clickup.com/api/v2/user
+  header Authorization: {secret:token}
+  as who
+  failed 404 ClickUp finds nothing here, or you may not see it
+  failed * {refusal.err, refusal.message}
+use workspace
+each teams.teams
+  row {name}
+  note {members|count|plural:person/people}
+  icon dot {color|lower|or:#8b8d98}
+  when id = {ws_}
+    icon check #30a46c
+  end
+  do use {id}\t{name}
+  label Use It
+  open https://app.clickup.com/{id}
+  label Open in ClickUp
+end
+
+[do * use]
+keep workspace {value}
+say Everything comes from {value.2} now

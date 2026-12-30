@@ -1,0 +1,225 @@
+# The smart home API of Yandex.
+
+[devices]
+fetch https://api.iot.yandex.net/v1.0/user/info
+  header Authorization: Bearer {secret:account}
+nothing No devices with that name
+let home {.|json}
+let loose {devices|json}
+each rooms
+  let rid {id}
+  section {name}
+  read mine {home}
+  each mine.devices
+    match {name}
+    when room = {rid}
+      use device
+    end
+  end
+end
+section No Room
+read rest {loose}
+each rest
+  match {name}
+  when !room
+    use device
+  end
+end
+
+[part device]
+let on
+let can
+each capabilities
+  when type = devices.capabilities.on_off
+    set can 1
+    when state.value = true
+      set on 1
+    end
+  end
+end
+row {name}
+let info
+each properties
+  when state.instance
+    set info {info}  {state.instance|replace:_= |capital}: {state.value}{parameters.unit|map:unit.temperature.celsius=°C,unit.percent=%,unit.illumination.lux= lx,unit.watt= W,unit.volt= V,unit.ampere= A,unit.ppm= ppm,*=}
+  end
+end
+note {info|trim}
+icon dot #8e8e93
+when can
+  beside Off
+  when on
+    beside On
+    icon dot #30d158
+  end
+  do toggle {id}\t{on|map:1=false|or:true}
+  label Turn {on|map:1=Off|or:On}
+  go device {id}
+  label Show Controls
+else
+  icon info
+  go device {id}
+  label Show Details
+end
+copy {id}
+label Copy Device ID
+
+[do devices toggle]
+let id {value.1}
+let to {value.2}
+let type devices.capabilities.on_off
+let state {"instance":"on","value":{to}}
+let done Switched
+use act
+
+[part act]
+fetch https://api.iot.yandex.net/v1.0/devices/actions
+  method POST
+  header Authorization: Bearer {secret:account}
+  header Content-Type: application/json
+  body {"devices":[{"id":"{id}","actions":[{"type":"{type}","state":{state|raw}}]}]}
+when status != ok
+  say {message|or:Yandex did not take it}
+else when devices.0.capabilities.0.state.action_result.status = ERROR
+  say {devices.0.capabilities.0.state.action_result.error_message, devices.0.capabilities.0.state.action_result.error_code}
+else
+  say {done}
+end
+
+[devices device]
+let id {value}
+fetch https://api.iot.yandex.net/v1.0/devices/{id}
+  header Authorization: Bearer {secret:account}
+let device {name}
+section {name}
+let on
+let low
+let high
+let model
+let scenes
+each capabilities
+  when type = devices.capabilities.on_off
+    row Turn On
+    icon dot #30d158
+    do set {id}\tdevices.capabilities.on_off\ton\ttrue
+    label Turn On
+    row Turn Off
+    icon dot #8e8e93
+    do set {id}\tdevices.capabilities.on_off\ton\tfalse
+    label Turn Off
+  end
+  when type = devices.capabilities.range && parameters.instance = brightness
+    section Brightness
+    each words 10 20 30 40 50 60 70 80 90 100
+      row {.}%
+      icon sliders
+      do set {id}\tdevices.capabilities.range\tbrightness\t{.}
+      label Set Brightness
+    end
+  end
+  when type = devices.capabilities.color_setting
+    set low {parameters.temperature_k.min}
+    set high {parameters.temperature_k.max}
+    set model {parameters.color_model}
+    set scenes {parameters.color_scene.scenes|json}
+  end
+end
+when low
+  section Color Temperature
+  data temperatures
+  each lines
+    when . >= {low} && . <= {high}
+      row {2}
+      beside {1} K
+      icon sliders
+      do set {id}\tdevices.capabilities.color_setting\ttemperature_k\t{1}
+      label Set Temperature
+    end
+  end
+end
+when model
+  section Color
+  data colors
+  each lines
+    row {1}
+    icon dot {2}
+    do set {id}\tdevices.capabilities.color_setting\t{model}\t{model|map:hsv={3},rgb={4}}
+    label Set Color
+  end
+end
+when scenes
+  section Scene
+  read found {scenes}
+  each found
+    row {id|replace:_= |capital}
+    icon star
+    do set {value}\tdevices.capabilities.color_setting\tscene\t"{id}"
+    label Set Scene
+  end
+end
+section Readings
+each properties
+  when state.instance
+    row {state.instance|replace:_= |capital}
+    beside {state.value}{parameters.unit|map:unit.temperature.celsius=°C,unit.percent=%,unit.illumination.lux= lx,unit.watt= W,unit.volt= V,unit.ampere= A,unit.ppm= ppm,*=}
+    icon activity
+    copy {state.value}
+  end
+end
+
+[do devices set]
+let id {value.1}
+let type {value.2}
+let state {"instance":"{value.3}","value":{value.4}}
+let done Set
+use act
+
+[scenarios]
+fetch https://api.iot.yandex.net/v1.0/user/info
+  header Authorization: Bearer {secret:account}
+nothing No scenarios
+section Scenarios
+each scenarios
+  match {name}
+  row {name}
+  icon play
+  when !is_active
+    note Switched off
+  end
+  do run {id}
+  label Run Scenario
+end
+
+[do scenarios run]
+fetch https://api.iot.yandex.net/v1.0/scenarios/{value}/actions
+  method POST
+  header Authorization: Bearer {secret:account}
+  header Content-Type: application/json
+  body {}
+when status != ok
+  say {message|or:Yandex did not run it}
+else
+  say Scenario started
+end
+
+[data temperatures]
+1500	Fire White
+2700	Soft White
+3400	Warm White
+4500	White
+5600	Day White
+6500	Cold White
+7500	Fog White
+9000	Sky White
+
+[data colors]
+Red	#ff0000	{"h":0,"s":100,"v":100}	16711680
+Orange	#ff8000	{"h":30,"s":100,"v":100}	16744448
+Yellow	#ffff00	{"h":60,"s":100,"v":100}	16776960
+Lime	#80ff00	{"h":90,"s":100,"v":100}	8453888
+Green	#00ff00	{"h":120,"s":100,"v":100}	65280
+Cyan	#00ffff	{"h":180,"s":100,"v":100}	65535
+Blue	#0000ff	{"h":240,"s":100,"v":100}	255
+Purple	#8000ff	{"h":270,"s":100,"v":100}	8388863
+Pink	#ff0080	{"h":330,"s":100,"v":100}	16711808
+White	#ffffff	{"h":0,"s":0,"v":100}	16777215

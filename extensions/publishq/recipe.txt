@@ -1,0 +1,1337 @@
+[part create]
+fetch https://publishq.com/api/v1/accounts
+header Authorization: Bearer {secret:key}
+failed 401 PublishQ refused the API key. Put a new one in the settings
+failed 403 The API key may not do this. {refusal.error.message}
+failed * {refusal.error.message|or:PublishQ did not answer}
+as acc
+let tiktok
+each acc.accounts
+  when platform = TIKTOK
+    set tiktok yes
+  end
+end
+row Create Post
+icon plus
+do post new
+label Create Post
+question content Post
+kind long
+about May be empty when there is media
+question to Accounts
+kind choice
+choice all All accounts
+each acc.accounts
+  choice {id} {platformName, platformUsername} ({platform})
+end
+question also And Also
+kind choice
+choice - Nobody else
+each acc.accounts
+  choice {id} {platformName, platformUsername} ({platform})
+end
+question also2 And Then
+kind choice
+choice - Nobody else
+each acc.accounts
+  choice {id} {platformName, platformUsername} ({platform})
+end
+question mode When
+kind choice
+choice draft Save as Draft
+choice schedule Schedule
+choice now Publish Now
+question at Schedule For
+kind text
+about Only for Schedule, such as 2027-01-05 18:30
+question link Media Address
+kind text
+about A picture or video online. May be empty
+when tiktok
+  question privacy TikTok: Who Can View
+  kind choice
+  choice - Choose, only for TikTok
+  choice PUBLIC_TO_EVERYONE Everyone
+  choice FOLLOWER_OF_CREATOR Followers
+  choice MUTUAL_FOLLOW_FRIENDS Friends
+  choice SELF_ONLY Only me
+  question allow TikTok: Allow
+  kind choice
+  choice none Nothing
+  choice c Comments
+  choice cds Comments, duets and stitches
+  choice ds Duets and stitches
+  question disclose TikTok: Disclose Content
+  kind choice
+  choice no No
+  choice own Promotes yourself, labelled Promotional content
+  choice brand Branded content, labelled Paid partnership
+  choice both Both, labelled Paid partnership
+  question extra TikTok: Extras
+  kind choice
+  about By posting you agree to TikTok’s Music Usage Confirmation, and for branded content its Branded Content Policy
+  choice none Neither
+  choice ai Video made with AI
+  choice music Add music to pictures
+end
+row Create Post with a File
+note A picture or a video from this Mac
+icon upload
+do post file
+label Create Post
+question file Media File
+kind file
+question content Post
+kind long
+about May be empty when there is media
+question to Accounts
+kind choice
+choice all All accounts
+each acc.accounts
+  choice {id} {platformName, platformUsername} ({platform})
+end
+question also And Also
+kind choice
+choice - Nobody else
+each acc.accounts
+  choice {id} {platformName, platformUsername} ({platform})
+end
+question also2 And Then
+kind choice
+choice - Nobody else
+each acc.accounts
+  choice {id} {platformName, platformUsername} ({platform})
+end
+question mode When
+kind choice
+choice draft Save as Draft
+choice schedule Schedule
+choice now Publish Now
+question at Schedule For
+kind text
+about Only for Schedule, such as 2027-01-05 18:30
+when tiktok
+  question privacy TikTok: Who Can View
+  kind choice
+  choice - Choose, only for TikTok
+  choice PUBLIC_TO_EVERYONE Everyone
+  choice FOLLOWER_OF_CREATOR Followers
+  choice MUTUAL_FOLLOW_FRIENDS Friends
+  choice SELF_ONLY Only me
+  question allow TikTok: Allow
+  kind choice
+  choice none Nothing
+  choice c Comments
+  choice cds Comments, duets and stitches
+  choice ds Duets and stitches
+  question disclose TikTok: Disclose Content
+  kind choice
+  choice no No
+  choice own Promotes yourself, labelled Promotional content
+  choice brand Branded content, labelled Paid partnership
+  choice both Both, labelled Paid partnership
+  question extra TikTok: Extras
+  kind choice
+  about By posting you agree to TikTok’s Music Usage Confirmation, and for branded content its Branded Content Policy
+  choice none Neither
+  choice ai Video made with AI
+  choice music Add music to pictures
+end
+row Connect Accounts in PublishQ
+icon link
+open https://publishq.com/app/accounts
+when tiktok
+  section TikTok
+  row Open TikTok Music Usage Confirmation
+  icon link
+  open https://www.tiktok.com/legal/page/global/music-usage-confirmation/en
+  row Open TikTok Branded Content Policy
+  icon link
+  open https://www.tiktok.com/legal/page/global/bc-policy/en
+end
+
+[part posts]
+let wanted {filter|or:ALL}
+when wanted = ALL
+  set wanted
+end
+fetch https://publishq.com/api/v1/posts?page={more|or:1}&limit=25{wanted|then:&status={wanted}}
+header Authorization: Bearer {secret:key}
+failed 401 PublishQ refused the API key. Put a new one in the settings
+failed 403 The API key may not do this. {refusal.error.message}
+failed * {refusal.error.message|or:PublishQ did not answer}
+also https://publishq.com/api/v1/accounts
+header Authorization: Bearer {secret:key}
+failed * go on
+as acc
+let tiktok
+each acc.accounts
+  when platform = TIKTOK
+    set tiktok yes
+  end
+end
+each posts
+  match {content} {status}
+  let text {content|line}
+  when !text
+    set text Untitled post
+    when mediaIds.0
+      set text Media post
+    end
+  end
+  let nets
+  each accounts
+    let net {platform|map:TWITTER=X,INSTAGRAM=Instagram,FACEBOOK=Facebook,LINKEDIN=LinkedIn,YOUTUBE=YouTube,TIKTOK=TikTok,THREADS=Threads,BLUESKY=Bluesky,*=*}
+    set nets {nets}{nets|then:, }{net}
+  end
+  let day {createdAt}
+  when scheduledAt && status != PUBLISHED
+    set day {scheduledAt}
+  end
+  when publishedAt
+    set day {publishedAt}
+  end
+  row {text}
+  beside {status|map:DRAFT=Draft,SCHEDULED=Scheduled,PUBLISHING=Publishing,PUBLISHED=Published,FAILED=Failed,*=*}
+  note {nets} · {day|date} {day|clock}
+  icon {status|map:PUBLISHED=check,SCHEDULED=clock,DRAFT=note,FAILED=close,*=refresh}
+  go post {id}
+  label View Post
+  open https://publishq.com/app/posts?post={id}
+  label Open in PublishQ
+  when source != IMPORTED && status = DRAFT || source != IMPORTED && status = SCHEDULED
+    do edit {id}
+    label Edit Post
+    question content Post
+    kind long
+    when content
+      start {content}
+    end
+    question mode When
+    kind choice
+    choice keep Keep as it is
+    choice schedule Schedule or move
+    when status = DRAFT
+      choice now Publish Now
+    end
+    question at Schedule For
+    kind text
+    about Only for Schedule, such as 2027-01-05 18:30
+  end
+  when source != IMPORTED && status = DRAFT
+    ask publish {id}
+    label Publish Now
+  end
+  each accounts
+    let net {platform|map:TWITTER=X,INSTAGRAM=Instagram,FACEBOOK=Facebook,LINKEDIN=LinkedIn,YOUTUBE=YouTube,TIKTOK=TikTok,THREADS=Threads,BLUESKY=Bluesky,*=*}
+    when externalUrl
+      open {externalUrl|raw}
+      label Open on {net}
+    end
+    when status = FAILED && failure.canRetry != false
+      ask retry {id} {accountId}
+      when failure.checkPlatformFirst
+        label Check {net} First, Then Retry
+      else
+        label Retry on {net}
+      end
+    end
+  end
+  copy {content}
+  label Copy Text
+  copy https://publishq.com/app/posts?post={id}
+  label Copy PublishQ Link
+  let live
+  each accounts
+    when status = PUBLISHED || status = PUBLISHING
+      set live yes
+    end
+  end
+  when source != IMPORTED && !live
+    ask delete {id}
+    label Delete Post
+  end
+end
+when pagination.hasNext
+  more {=pagination.page + 1}
+end
+let further {more}
+let asked {typed}
+when !further && !asked
+  section New
+  row Create Post
+  icon plus
+  do post new
+  label Create Post
+  question content Post
+  kind long
+  about May be empty when there is media
+  question to Accounts
+  kind choice
+  choice all All accounts
+  each acc.accounts
+    choice {id} {platformName, platformUsername} ({platform})
+  end
+  question also And Also
+  kind choice
+  choice - Nobody else
+  each acc.accounts
+    choice {id} {platformName, platformUsername} ({platform})
+  end
+  question also2 And Then
+  kind choice
+  choice - Nobody else
+  each acc.accounts
+    choice {id} {platformName, platformUsername} ({platform})
+  end
+  question mode When
+  kind choice
+  choice draft Save as Draft
+  choice schedule Schedule
+  choice now Publish Now
+  question at Schedule For
+  kind text
+  about Only for Schedule, such as 2027-01-05 18:30
+  question link Media Address
+  kind text
+  about A picture or video online. May be empty
+  when tiktok
+    question privacy TikTok: Who Can View
+    kind choice
+    choice - Choose, only for TikTok
+    choice PUBLIC_TO_EVERYONE Everyone
+    choice FOLLOWER_OF_CREATOR Followers
+    choice MUTUAL_FOLLOW_FRIENDS Friends
+    choice SELF_ONLY Only me
+    question allow TikTok: Allow
+    kind choice
+    choice none Nothing
+    choice c Comments
+    choice cds Comments, duets and stitches
+    choice ds Duets and stitches
+    question disclose TikTok: Disclose Content
+    kind choice
+    choice no No
+    choice own Promotes yourself, labelled Promotional content
+    choice brand Branded content, labelled Paid partnership
+    choice both Both, labelled Paid partnership
+    question extra TikTok: Extras
+    kind choice
+    about By posting you agree to TikTok’s Music Usage Confirmation, and for branded content its Branded Content Policy
+    choice none Neither
+    choice ai Video made with AI
+    choice music Add music to pictures
+  end
+  row Create Post with a File
+  note A picture or a video from this Mac
+  icon upload
+  do post file
+  label Create Post
+  question file Media File
+  kind file
+  question content Post
+  kind long
+  about May be empty when there is media
+  question to Accounts
+  kind choice
+  choice all All accounts
+  each acc.accounts
+    choice {id} {platformName, platformUsername} ({platform})
+  end
+  question also And Also
+  kind choice
+  choice - Nobody else
+  each acc.accounts
+    choice {id} {platformName, platformUsername} ({platform})
+  end
+  question also2 And Then
+  kind choice
+  choice - Nobody else
+  each acc.accounts
+    choice {id} {platformName, platformUsername} ({platform})
+  end
+  question mode When
+  kind choice
+  choice draft Save as Draft
+  choice schedule Schedule
+  choice now Publish Now
+  question at Schedule For
+  kind text
+  about Only for Schedule, such as 2027-01-05 18:30
+  when tiktok
+    question privacy TikTok: Who Can View
+    kind choice
+    choice - Choose, only for TikTok
+    choice PUBLIC_TO_EVERYONE Everyone
+    choice FOLLOWER_OF_CREATOR Followers
+    choice MUTUAL_FOLLOW_FRIENDS Friends
+    choice SELF_ONLY Only me
+    question allow TikTok: Allow
+    kind choice
+    choice none Nothing
+    choice c Comments
+    choice cds Comments, duets and stitches
+    choice ds Duets and stitches
+    question disclose TikTok: Disclose Content
+    kind choice
+    choice no No
+    choice own Promotes yourself, labelled Promotional content
+    choice brand Branded content, labelled Paid partnership
+    choice both Both, labelled Paid partnership
+    question extra TikTok: Extras
+    kind choice
+    about By posting you agree to TikTok’s Music Usage Confirmation, and for branded content its Branded Content Policy
+    choice none Neither
+    choice ai Video made with AI
+    choice music Add music to pictures
+  end
+end
+when typed
+  nothing No post matches
+else
+  nothing No posts yet
+end
+
+[part post]
+fetch https://publishq.com/api/v1/posts/{value}
+header Authorization: Bearer {secret:key}
+failed 401 PublishQ refused the API key. Put a new one in the settings
+failed 403 The API key may not do this. {refusal.error.message}
+failed * {refusal.error.message|or:PublishQ did not answer}
+also https://publishq.com/api/v1/posts/{value}/analytics
+header Authorization: Bearer {secret:key}
+failed * go on
+as numbers
+let pid {id}
+let ids
+each mediaIds
+  set ids {ids}&ids={.}
+end
+section Post
+row {content|line|or:(no text)}
+beside {status|map:DRAFT=Draft,SCHEDULED=Scheduled,PUBLISHING=Publishing,PUBLISHED=Published,FAILED=Failed,*=*}
+icon note
+go text {pid}
+label Read Whole Post
+open https://publishq.com/app/posts?post={pid}
+label Open in PublishQ
+copy {content}
+label Copy Text
+when scheduledAt
+  row Scheduled
+  beside {scheduledAt|date} {scheduledAt|clock}
+  icon clock
+end
+when publishedAt
+  row Published
+  beside {publishedAt|date} {publishedAt|clock}
+  icon check
+end
+row Created
+beside {createdAt|date} {createdAt|clock}
+icon calendar
+when numbers.totals.views || numbers.totals.views = 0
+  section Performance
+  row Views
+  beside {numbers.totals.views|thousands}
+  icon bar-chart
+  row Likes
+  beside {numbers.totals.likes|thousands}
+  icon bar-chart
+  row Comments
+  beside {numbers.totals.comments|thousands}
+  icon bar-chart
+  row Shares
+  beside {numbers.totals.shares|thousands}
+  icon bar-chart
+  each pairs numbers.totals.extraMetrics
+    row {key|replace:_= |capital}
+    beside {is|thousands}
+    icon bar-chart
+  end
+end
+section Accounts
+each accounts
+  let net {platform|map:TWITTER=X,INSTAGRAM=Instagram,FACEBOOK=Facebook,LINKEDIN=LinkedIn,YOUTUBE=YouTube,TIKTOK=TikTok,THREADS=Threads,BLUESKY=Bluesky,*=*}
+  row {accountName}
+  beside {status|map:DRAFT=Draft,SCHEDULED=Scheduled,PUBLISHING=Publishing,PUBLISHED=Published,FAILED=Failed,*=*}
+  note {net} · {failure.title, errorMessage} · {failure.whatToDo}
+  icon {status|map:PUBLISHED=check,FAILED=close,*=clock}
+  when externalUrl
+    open {externalUrl|raw}
+    label Open on {net}
+    copy {externalUrl}
+    label Copy Link
+  end
+  when status = FAILED && failure.canRetry != false
+    ask retry {pid} {accountId}
+    label Retry
+  end
+end
+when ids
+  fetch https://publishq.com/api/v1/media?limit=100{ids|raw}
+  header Authorization: Bearer {secret:key}
+  failed * go on
+  as files
+  section Media
+  each files.media
+    row {type|map:VIDEO=Video,*=Image} {nr}
+    icon {type|map:VIDEO=video,*=image}
+    open {url|raw}
+    label Open Media
+    copy {url}
+    label Copy URL
+  end
+end
+
+[part text]
+fetch https://publishq.com/api/v1/posts/{value}
+header Authorization: Bearer {secret:key}
+failed 401 PublishQ refused the API key. Put a new one in the settings
+failed 403 The API key may not do this. {refusal.error.message}
+failed * {refusal.error.message|or:PublishQ did not answer}
+page # Post
+page
+page {content|or:(no text)}
+copy {content}
+label Copy Text
+open https://publishq.com/app/posts?post={value}
+label Open in PublishQ
+
+[part media]
+let type_ {filter|or:all}
+when type_ = all
+  set type_
+end
+fetch https://publishq.com/api/v1/media?page={more|or:1}&limit=40{type_|then:&mediaTypes={type_}}
+header Authorization: Bearer {secret:key}
+failed 401 PublishQ refused the API key. Put a new one in the settings
+failed 403 The API key may not do this. {refusal.error.message}
+failed * {refusal.error.message|or:PublishQ did not answer}
+also https://publishq.com/api/v1/accounts
+header Authorization: Bearer {secret:key}
+failed * go on
+as acc
+let tiktok
+each acc.accounts
+  when platform = TIKTOK
+    set tiktok yes
+  end
+end
+let further {more}
+each media
+  match {type} {folderPath}
+  let kind {type|map:VIDEO=Video,*=Image}
+  let where_ {folderPath|last:/}
+  row {kind}{where_|then: in }{where_}
+  when usageCount > 0
+    note In {usageCount|plural:post/posts} · {createdAt|date}
+  else
+    note {createdAt|date}
+  end
+  icon {type|map:VIDEO=video,*=image}
+  when type != VIDEO
+    picture {url|raw}
+  end
+  open {url|raw}
+  label Open {kind}
+  do post media:{id}
+  label Create Post with This Media
+  question content Post
+  kind long
+  about May be empty when there is media
+  question to Accounts
+  kind choice
+  choice all All accounts
+  each acc.accounts
+    choice {id} {platformName, platformUsername} ({platform})
+  end
+  question also And Also
+  kind choice
+  choice - Nobody else
+  each acc.accounts
+    choice {id} {platformName, platformUsername} ({platform})
+  end
+  question also2 And Then
+  kind choice
+  choice - Nobody else
+  each acc.accounts
+    choice {id} {platformName, platformUsername} ({platform})
+  end
+  question mode When
+  kind choice
+  choice draft Save as Draft
+  choice schedule Schedule
+  choice now Publish Now
+  question at Schedule For
+  kind text
+  about Only for Schedule, such as 2027-01-05 18:30
+  when tiktok
+    question privacy TikTok: Who Can View
+    kind choice
+    choice - Choose, only for TikTok
+    choice PUBLIC_TO_EVERYONE Everyone
+    choice FOLLOWER_OF_CREATOR Followers
+    choice MUTUAL_FOLLOW_FRIENDS Friends
+    choice SELF_ONLY Only me
+    question allow TikTok: Allow
+    kind choice
+    choice none Nothing
+    choice c Comments
+    choice cds Comments, duets and stitches
+    choice ds Duets and stitches
+    question disclose TikTok: Disclose Content
+    kind choice
+    choice no No
+    choice own Promotes yourself, labelled Promotional content
+    choice brand Branded content, labelled Paid partnership
+    choice both Both, labelled Paid partnership
+    question extra TikTok: Extras
+    kind choice
+    about By posting you agree to TikTok’s Music Usage Confirmation, and for branded content its Branded Content Policy
+    choice none Neither
+    choice ai Video made with AI
+    choice music Add music to pictures
+  end
+  copy {url}
+  label Copy URL
+  copy {id}
+  label Copy Media ID
+  open https://publishq.com/app/media
+  label Open Media Library
+end
+when pagination.hasNext
+  more {=pagination.page + 1}
+end
+when !further
+  fetch https://publishq.com/api/v1/media/folders
+  header Authorization: Bearer {secret:key}
+  failed * go on
+  as dirs
+  section Folders
+  each dirs.folders
+    match {path}
+    row {path}
+    beside {fileCount|plural:file/files}
+    icon folder
+    go folder {path}
+    label Open Folder
+  end
+end
+nothing No media
+
+[part folder]
+fetch https://publishq.com/api/v1/media?page={more|or:1}&limit=40&folderPath={value}&includeSubfolders=true
+header Authorization: Bearer {secret:key}
+failed 401 PublishQ refused the API key. Put a new one in the settings
+failed 403 The API key may not do this. {refusal.error.message}
+failed * {refusal.error.message|or:PublishQ did not answer}
+also https://publishq.com/api/v1/accounts
+header Authorization: Bearer {secret:key}
+failed * go on
+as acc
+let tiktok
+each acc.accounts
+  when platform = TIKTOK
+    set tiktok yes
+  end
+end
+let further {more}
+each media
+  match {type} {folderPath}
+  let kind {type|map:VIDEO=Video,*=Image}
+  let where_ {folderPath|last:/}
+  row {kind}{where_|then: in }{where_}
+  when usageCount > 0
+    note In {usageCount|plural:post/posts} · {createdAt|date}
+  else
+    note {createdAt|date}
+  end
+  icon {type|map:VIDEO=video,*=image}
+  when type != VIDEO
+    picture {url|raw}
+  end
+  open {url|raw}
+  label Open {kind}
+  do post media:{id}
+  label Create Post with This Media
+  question content Post
+  kind long
+  about May be empty when there is media
+  question to Accounts
+  kind choice
+  choice all All accounts
+  each acc.accounts
+    choice {id} {platformName, platformUsername} ({platform})
+  end
+  question also And Also
+  kind choice
+  choice - Nobody else
+  each acc.accounts
+    choice {id} {platformName, platformUsername} ({platform})
+  end
+  question also2 And Then
+  kind choice
+  choice - Nobody else
+  each acc.accounts
+    choice {id} {platformName, platformUsername} ({platform})
+  end
+  question mode When
+  kind choice
+  choice draft Save as Draft
+  choice schedule Schedule
+  choice now Publish Now
+  question at Schedule For
+  kind text
+  about Only for Schedule, such as 2027-01-05 18:30
+  when tiktok
+    question privacy TikTok: Who Can View
+    kind choice
+    choice - Choose, only for TikTok
+    choice PUBLIC_TO_EVERYONE Everyone
+    choice FOLLOWER_OF_CREATOR Followers
+    choice MUTUAL_FOLLOW_FRIENDS Friends
+    choice SELF_ONLY Only me
+    question allow TikTok: Allow
+    kind choice
+    choice none Nothing
+    choice c Comments
+    choice cds Comments, duets and stitches
+    choice ds Duets and stitches
+    question disclose TikTok: Disclose Content
+    kind choice
+    choice no No
+    choice own Promotes yourself, labelled Promotional content
+    choice brand Branded content, labelled Paid partnership
+    choice both Both, labelled Paid partnership
+    question extra TikTok: Extras
+    kind choice
+    about By posting you agree to TikTok’s Music Usage Confirmation, and for branded content its Branded Content Policy
+    choice none Neither
+    choice ai Video made with AI
+    choice music Add music to pictures
+  end
+  copy {url}
+  label Copy URL
+  copy {id}
+  label Copy Media ID
+  open https://publishq.com/app/media
+  label Open Media Library
+end
+when pagination.hasNext
+  more {=pagination.page + 1}
+end
+nothing No media in this folder
+
+[part accounts]
+fetch https://publishq.com/api/v1/accounts
+header Authorization: Bearer {secret:key}
+failed 401 PublishQ refused the API key. Put a new one in the settings
+failed 403 The API key may not do this. {refusal.error.message}
+failed * {refusal.error.message|or:PublishQ did not answer}
+also https://publishq.com/api/v1/accounts
+header Authorization: Bearer {secret:key}
+failed * go on
+as acc
+also https://publishq.com/api/v1/workspaces
+header Authorization: Bearer {secret:key}
+failed * go on
+as spaces
+let tiktok
+each acc.accounts
+  when platform = TIKTOK
+    set tiktok yes
+  end
+end
+each accounts
+  match {platformName} {platformUsername} {platform}
+  sort platform
+  section {platform|map:TWITTER=X,INSTAGRAM=Instagram,FACEBOOK=Facebook,LINKEDIN=LinkedIn,YOUTUBE=YouTube,TIKTOK=TikTok,THREADS=Threads,BLUESKY=Bluesky,*=*}
+  row {platformName, platformUsername}
+  note @{platformUsername}
+  icon user
+  when platformPicture
+    picture {platformPicture|raw}
+  end
+  go account {id}
+  label View Account
+  do post to:{id}
+  label Create Post
+  question content Post
+  kind long
+  about May be empty when there is media
+  question mode When
+  kind choice
+  choice draft Save as Draft
+  choice schedule Schedule
+  choice now Publish Now
+  question at Schedule For
+  kind text
+  about Only for Schedule, such as 2027-01-05 18:30
+  question link Media Address
+  kind text
+  about A picture or video online. May be empty
+  when tiktok
+    question privacy TikTok: Who Can View
+    kind choice
+    choice - Choose, only for TikTok
+    choice PUBLIC_TO_EVERYONE Everyone
+    choice FOLLOWER_OF_CREATOR Followers
+    choice MUTUAL_FOLLOW_FRIENDS Friends
+    choice SELF_ONLY Only me
+    question allow TikTok: Allow
+    kind choice
+    choice none Nothing
+    choice c Comments
+    choice cds Comments, duets and stitches
+    choice ds Duets and stitches
+    question disclose TikTok: Disclose Content
+    kind choice
+    choice no No
+    choice own Promotes yourself, labelled Promotional content
+    choice brand Branded content, labelled Paid partnership
+    choice both Both, labelled Paid partnership
+    question extra TikTok: Extras
+    kind choice
+    about By posting you agree to TikTok’s Music Usage Confirmation, and for branded content its Branded Content Policy
+    choice none Neither
+    choice ai Video made with AI
+    choice music Add music to pictures
+  end
+  copy {platformUsername}
+  label Copy Username
+  copy {id}
+  label Copy Account ID
+  open https://publishq.com/app/accounts
+  label Connect Accounts in PublishQ
+end
+section Workspaces
+each spaces.workspaces
+  match {name}
+  row {name}
+  beside {accountCount|plural:account/accounts}
+  note {description}
+  icon folder
+  go workspace {id}
+  label Show Its Accounts
+end
+nothing No connected accounts. Connect them in PublishQ
+
+[part workspace]
+fetch https://publishq.com/api/v1/accounts?workspaceId={value}
+header Authorization: Bearer {secret:key}
+failed 401 PublishQ refused the API key. Put a new one in the settings
+failed 403 The API key may not do this. {refusal.error.message}
+failed * {refusal.error.message|or:PublishQ did not answer}
+also https://publishq.com/api/v1/accounts?workspaceId={value}
+header Authorization: Bearer {secret:key}
+failed * go on
+as acc
+let tiktok
+each acc.accounts
+  when platform = TIKTOK
+    set tiktok yes
+  end
+end
+each accounts
+  match {platformName} {platformUsername} {platform}
+  sort platform
+  section {platform|map:TWITTER=X,INSTAGRAM=Instagram,FACEBOOK=Facebook,LINKEDIN=LinkedIn,YOUTUBE=YouTube,TIKTOK=TikTok,THREADS=Threads,BLUESKY=Bluesky,*=*}
+  row {platformName, platformUsername}
+  note @{platformUsername}
+  icon user
+  when platformPicture
+    picture {platformPicture|raw}
+  end
+  go account {id}
+  label View Account
+  do post to:{id}
+  label Create Post
+  question content Post
+  kind long
+  about May be empty when there is media
+  question mode When
+  kind choice
+  choice draft Save as Draft
+  choice schedule Schedule
+  choice now Publish Now
+  question at Schedule For
+  kind text
+  about Only for Schedule, such as 2027-01-05 18:30
+  question link Media Address
+  kind text
+  about A picture or video online. May be empty
+  when tiktok
+    question privacy TikTok: Who Can View
+    kind choice
+    choice - Choose, only for TikTok
+    choice PUBLIC_TO_EVERYONE Everyone
+    choice FOLLOWER_OF_CREATOR Followers
+    choice MUTUAL_FOLLOW_FRIENDS Friends
+    choice SELF_ONLY Only me
+    question allow TikTok: Allow
+    kind choice
+    choice none Nothing
+    choice c Comments
+    choice cds Comments, duets and stitches
+    choice ds Duets and stitches
+    question disclose TikTok: Disclose Content
+    kind choice
+    choice no No
+    choice own Promotes yourself, labelled Promotional content
+    choice brand Branded content, labelled Paid partnership
+    choice both Both, labelled Paid partnership
+    question extra TikTok: Extras
+    kind choice
+    about By posting you agree to TikTok’s Music Usage Confirmation, and for branded content its Branded Content Policy
+    choice none Neither
+    choice ai Video made with AI
+    choice music Add music to pictures
+  end
+  copy {platformUsername}
+  label Copy Username
+  copy {id}
+  label Copy Account ID
+  open https://publishq.com/app/accounts
+  label Connect Accounts in PublishQ
+end
+nothing No accounts in this workspace
+
+[part account]
+fetch https://publishq.com/api/v1/accounts/{value}/analytics
+header Authorization: Bearer {secret:key}
+failed 401 PublishQ refused the API key. Put a new one in the settings
+failed 403 The API key may not do this. {refusal.error.message}
+failed * {refusal.error.message|or:PublishQ did not answer}
+also https://publishq.com/api/v1/accounts
+header Authorization: Bearer {secret:key}
+failed * go on
+as acc
+let aid {value}
+let net {platform|map:TWITTER=X,INSTAGRAM=Instagram,FACEBOOK=Facebook,LINKEDIN=LinkedIn,YOUTUBE=YouTube,TIKTOK=TikTok,THREADS=Threads,BLUESKY=Bluesky,*=*}
+each acc.accounts
+  when id = {aid}
+    section {platformName, platformUsername}
+    row @{platformUsername}
+    beside {net}
+    icon user
+    copy {platformUsername}
+    label Copy Username
+  end
+end
+section Over the Last 30 Days
+let all_ {metrics|json}
+read found {all_|replace:"value"="now_"|or:[]}
+each found
+  let change
+  when now_ && valueAtStart
+    let moved {=now_ - valueAtStart}
+    when moved > 0
+      set change +{moved} over the period
+    end
+    when moved < 0
+      set change {moved} over the period
+    end
+  end
+  row {label}
+  beside {now_|thousands|or:No data yet}
+  note {change}
+  icon bar-chart
+end
+row Synced
+beside {lastSyncedAt|ago|or:not yet}
+icon refresh
+
+[part usage]
+fetch https://publishq.com/api/v1/usage
+header Authorization: Bearer {secret:key}
+failed 401 PublishQ refused the API key. Put a new one in the settings
+failed 403 The API key may not do this. {refusal.error.message}
+failed * {refusal.error.message|or:PublishQ did not answer}
+section {plan|lower|capital} plan, {cycle.start|date} to {cycle.end|date}
+let limit_ {posts.limit}
+when limit_ = unlimited
+  set limit_ unlimited
+end
+row Posts This Cycle
+beside {posts.current|thousands} of {limit_}
+icon upload
+open https://publishq.com/app/billing
+label Open Plan in PublishQ
+let limit_ {drafts.limit}
+when limit_ = unlimited
+  set limit_ unlimited
+end
+row Drafts
+beside {drafts.current|thousands} of {limit_}
+icon note
+open https://publishq.com/app/billing
+label Open Plan in PublishQ
+let limit_ {socialAccounts.limit}
+when limit_ = unlimited
+  set limit_ unlimited
+end
+row Social Accounts
+beside {socialAccounts.current|thousands} of {limit_}
+icon user
+open https://publishq.com/app/billing
+label Open Plan in PublishQ
+let limit_ {workspaces.limit}
+when limit_ = unlimited
+  set limit_ unlimited
+end
+row Workspaces
+beside {workspaces.current|thousands} of {limit_}
+icon folder
+open https://publishq.com/app/billing
+label Open Plan in PublishQ
+let limit_ {teamMembers.limit}
+when limit_ = unlimited
+  set limit_ unlimited
+end
+row Team Members
+beside {teamMembers.current|thousands} of {limit_}
+icon users
+open https://publishq.com/app/billing
+label Open Plan in PublishQ
+let cap {storage.limitBytes}
+let cap_ unlimited
+when cap > 0
+  set cap_ {cap|size}
+end
+row Storage
+beside {storage.usedBytes|size} of {cap_}
+icon database
+open https://publishq.com/app/billing
+label Open Plan in PublishQ
+row Posts with Unpublished Media
+beside {storage.unpublishedMediaPosts.current} of {storage.unpublishedMediaPosts.limit}
+icon image
+when tiktokActiveAccounts
+  row Active TikTok Accounts ({tiktokActiveAccounts.windowHours}h)
+  beside {tiktokActiveAccounts.current} of {tiktokActiveAccounts.limit}
+  note Next place: {tiktokActiveAccounts.nextSlotAt|date}
+  icon user
+end
+section Posts Today, per Platform
+each platforms
+  let net {platform|map:TWITTER=X,INSTAGRAM=Instagram,FACEBOOK=Facebook,LINKEDIN=LinkedIn,YOUTUBE=YouTube,TIKTOK=TikTok,THREADS=Threads,BLUESKY=Bluesky,*=*}
+  row {net}
+  beside {used, current, count} of {limit}
+  icon globe
+end
+
+[part workspaces]
+row New Workspace
+icon plus
+do workspace
+label Create Workspace
+question name Name
+kind text
+about Such as Client A, at most 50 characters
+question description Description
+kind long
+about Optional
+question color Color
+kind choice
+choice #6366f1 Indigo
+choice #2563eb Blue
+choice #16a34a Green
+choice #ea580c Orange
+choice #dc2626 Red
+choice #db2777 Pink
+choice #4b5563 Gray
+row Move Accounts into It in PublishQ
+icon link
+open https://publishq.com/app/workspaces
+
+[part act-post]
+fetch https://publishq.com/api/v1/accounts
+header Authorization: Bearer {secret:key}
+failed 401 PublishQ refused the API key. Put a new one in the settings
+failed 403 The API key may not do this. {refusal.error.message}
+failed * {refusal.error.message|or:PublishQ did not answer}
+as acc
+let preset {value}
+let media_
+let problem
+when preset has media:
+  set media_ {preset|after:media:}
+end
+let chosen {answer.to}
+when preset has to:
+  set chosen {preset|after:to:}
+end
+let ids
+let tik
+let t_ {answer.allow}
+let comment true
+let duet true
+let stitch true
+when t_ = c || t_ = cds
+  set comment false
+end
+when t_ = ds || t_ = cds
+  set duet false
+  set stitch false
+end
+let own false
+let brand false
+when answer.disclose = own || answer.disclose = both
+  set own true
+end
+when answer.disclose = brand || answer.disclose = both
+  set brand true
+end
+let tail
+when answer.extra = ai
+  set tail ,"videoMadeWithAi":true
+end
+when answer.extra = music
+  set tail ,"autoAddMusic":true
+end
+let o {
+let c }
+each acc.accounts
+  when chosen = all || id = {chosen} || id = {answer.also} || id = {answer.also2}
+    let extra_
+    when platform = TIKTOK
+      set tik yes
+      set extra_ ,"platformSpecificSettings":{o}"privacyLevel":"{answer.privacy}","disableComment":{comment},"disableDuet":{duet},"disableStitch":{stitch},"brandOrganicToggle":{own},"brandContentToggle":{brand}{tail|raw}{c}
+    end
+    set ids {ids}{ids|then:,}{o}"accountId":"{id}"{extra_|raw}{c}
+  end
+end
+when !ids
+  set problem Pick at least one account
+end
+when tik && !answer.privacy || tik && answer.privacy = -
+  set problem Choose who can view this post on TikTok
+end
+when tik && answer.disclose = brand && answer.privacy = SELF_ONLY || tik && answer.disclose = both && answer.privacy = SELF_ONLY
+  set problem Branded content cannot be private
+end
+let at
+when answer.mode = schedule
+  set at {answer.at|unix}
+  when !at
+    set problem Give the time as 2027-01-05 18:30
+  else
+    when =at < now + 60
+      set problem Pick a time at least a minute from now
+    end
+  end
+end
+let text {answer.content|trim}
+when !text && !media_ && !answer.file && !answer.link
+  set problem Write something or attach media
+end
+when problem
+  say {problem}
+else
+  when preset = file
+    fetch https://publishq.com/api/v1/media
+    method POST
+    header Authorization: Bearer {secret:key}
+    attach file {answer.file}
+    failed 401 PublishQ refused the API key. Put a new one in the settings
+    failed 403 The API key may not do this. {refusal.error.message}
+    failed * {refusal.error.message|or:PublishQ did not answer}
+    as sent
+    set media_ {sent.id}
+  end
+  when answer.link
+    fetch https://publishq.com/api/v1/media/import
+    method POST
+    header Authorization: Bearer {secret:key}
+    header Content-Type: application/json
+    body {"url":"{answer.link}"}
+    failed 401 PublishQ refused the API key. Put a new one in the settings
+    failed 403 The API key may not do this. {refusal.error.message}
+    failed * {refusal.error.message|or:PublishQ did not answer}
+    as brought
+    set media_ {brought.id}
+  end
+  let more_
+  when media_
+    set more_ ,"mediaIds":["{media_}"]
+  end
+  when at
+    let stamp {at|iso}
+    set more_ {more_|raw},"scheduledAt":"{stamp}"
+  end
+  when answer.mode = now
+    set more_ {more_|raw},"publishNow":true
+  end
+  fetch https://publishq.com/api/v1/posts
+  method POST
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/json
+  body {"content":"{answer.content}","accounts":[{ids|raw}]{more_|raw}}
+  failed 401 PublishQ refused the API key. Put a new one in the settings
+  failed 403 The API key may not do this. {refusal.error.message}
+  failed * {refusal.error.message|or:PublishQ did not answer}
+  say {answer.mode|map:now=Publishing,schedule=Scheduled,*=Draft saved}
+end
+
+[part act-edit]
+fetch https://publishq.com/api/v1/posts/{value}
+header Authorization: Bearer {secret:key}
+failed 401 PublishQ refused the API key. Put a new one in the settings
+failed 403 The API key may not do this. {refusal.error.message}
+failed * {refusal.error.message|or:PublishQ did not answer}
+let old {content|trim}
+let new_ {answer.content|trim}
+let more_
+let at
+let problem
+when answer.mode = now
+  set more_ "publishNow":true
+end
+when answer.mode = schedule
+  set at {answer.at|unix}
+  when !at
+    set problem Give the time as 2027-01-05 18:30
+  else
+    let stamp {at|iso}
+    set more_ "scheduledAt":"{stamp}"
+  end
+end
+when problem
+  say {problem}
+else
+  when new_ != {old}
+    fetch https://publishq.com/api/v1/posts/{value}
+    method PATCH
+    header Authorization: Bearer {secret:key}
+    header Content-Type: application/json
+    body {"content":"{answer.content}"{more_|then:,}{more_|raw}}
+    failed 401 PublishQ refused the API key. Put a new one in the settings
+    failed 403 The API key may not do this. {refusal.error.message}
+    failed * {refusal.error.message|or:PublishQ did not answer}
+    say Saved
+  else
+    when !more_
+      say Nothing was changed
+    else
+      fetch https://publishq.com/api/v1/posts/{value}
+      method PATCH
+      header Authorization: Bearer {secret:key}
+      header Content-Type: application/json
+      body {{more_|raw}}
+      failed 401 PublishQ refused the API key. Put a new one in the settings
+      failed 403 The API key may not do this. {refusal.error.message}
+      failed * {refusal.error.message|or:PublishQ did not answer}
+      say Saved
+    end
+  end
+end
+
+[part act-publish]
+fetch https://publishq.com/api/v1/posts/{value}
+method PATCH
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"publishNow":true}
+failed 401 PublishQ refused the API key. Put a new one in the settings
+failed 403 The API key may not do this. {refusal.error.message}
+failed * {refusal.error.message|or:PublishQ did not answer}
+say Publishing
+
+[part act-delete]
+fetch https://publishq.com/api/v1/posts/{value}
+method DELETE
+header Authorization: Bearer {secret:key}
+failed 401 PublishQ refused the API key. Put a new one in the settings
+failed 403 The API key may not do this. {refusal.error.message}
+failed * {refusal.error.message|or:PublishQ did not answer}
+say Deleted
+
+[part act-retry]
+let pid {value|word:1}
+let aid {value|word:2}
+fetch https://publishq.com/api/v1/posts/{pid}/accounts/{aid}/retry
+method POST
+header Authorization: Bearer {secret:key}
+failed 401 PublishQ refused the API key. Put a new one in the settings
+failed 403 The API key may not do this. {refusal.error.message}
+failed * {refusal.error.message|or:PublishQ did not answer}
+say Retrying in a few seconds
+
+[part act-workspace]
+let name {answer.name|trim}
+when !name
+  say Give the workspace a name
+else
+  fetch https://publishq.com/api/v1/workspaces
+  method POST
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/json
+  body {"name":"{answer.name}","color":"{answer.color}","description":"{answer.description}"}
+  failed 401 PublishQ refused the API key. Put a new one in the settings
+  failed 403 The API key may not do this. {refusal.error.message}
+  failed * {refusal.error.message|or:PublishQ did not answer}
+  as made
+  say Workspace {made.name} created
+  open https://publishq.com/app/workspaces
+end
+
+[create]
+use create
+
+[do create post]
+use act-post
+
+[posts]
+use posts
+
+[posts post]
+use post
+
+[posts text]
+use text
+
+[do posts post]
+use act-post
+
+[do posts edit]
+use act-edit
+
+[do posts publish]
+use act-publish
+
+[do posts delete]
+use act-delete
+
+[do posts retry]
+use act-retry
+
+[media]
+use media
+
+[media folder]
+use folder
+
+[do media post]
+use act-post
+
+[accounts]
+use accounts
+
+[accounts account]
+use account
+
+[accounts workspace]
+use workspace
+
+[do accounts post]
+use act-post
+
+[workspace]
+use workspaces
+
+[do workspace workspace]
+use act-workspace
+
+[usage]
+use usage

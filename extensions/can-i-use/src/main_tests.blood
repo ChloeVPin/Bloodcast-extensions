@@ -1,0 +1,64 @@
+namespace caniuse
+
+test "features are read from the data" {
+    let f = read_features("flexbox\tCSS Flexible Box Layout Module\tcr\t97.37\t0.17\ty29|Y|a9\tPopular\thttps://example.org/spec\tflex-box displayflex\nnot a line\n")
+    assert f.len() == 1u64 && f[0u64].id == "flexbox" && f[0u64].full == 97.37 && f[0u64].partial == 0.17
+    assert f[0u64].codes.len() == 3u64 && f[0u64].codes[0u64] == "y29" && f[0u64].codes[2u64] == "a9" && f[0u64].category == "Popular" && f[0u64].spec == "https://example.org/spec" && f[0u64].keywords == "flex-box displayflex"
+    assert read_features("").len() == 0u64
+    assert status_name("cr") == "W3C Candidate Recommendation" && status_name("ls") == "WHATWG Living Standard" && status_name("what") == "Specification"
+}
+
+test "the note says how many users are supported, and the sign by that" {
+    assert support_note(Feature { full: 97.37, partial: 0.17 }) == "97.4% of users"
+    assert support_note(Feature { full: 96.04 }) == "96% of users"
+    assert support_note(Feature { full: 0.0, partial: 34.75 }) == "34.8% partial"
+    assert support_note(Feature { full: 0.0, partial: 0.0 }) == "Under 0.1% of users"
+    assert usage_tone(Feature { full: 97.37 }) == "dot #30a46c" && usage_tone(Feature { full: 93.44 }) == "dot #f5a524" && usage_tone(Feature { full: 11.03 }) == "dot #e5484d"
+}
+
+test "a browser says only what the data knows" {
+    assert release_date("chrome", "105") == "Aug 2022" && release_date("ie", "11") == "Oct 2013" && release_date("chrome", "999") == ""
+    match find_feature("css-has") {
+        .Some(has) => {
+            assert browser_note(has, 0u64) == "Supported since 105 (Aug 2022)"
+            assert browser_note(has, 1u64) == "Supported since 15.4 (Mar 2022)"
+            assert browser_note(has, 4u64) == "Supported since 121 (Dec 2023)"
+            // Only the newest version is known of these, so no version is said.
+            assert browser_note(has, 6u64) == "Supported" && browser_note(has, 7u64) == "Supported" && browser_note(has, 9u64) == "Supported"
+            assert browser_note(has, 13u64) == "Not supported" && browser_note(has, 99u64) == ""
+            assert browser_tone(has, 0u64) == "dot #30a46c" && browser_tone(has, 13u64) == "dot #e5484d"
+        }
+        .None => assert false
+    }
+    match find_feature("flexbox") {
+        .Some(flex) => assert browser_note(flex, 13u64) == "Partial support since 11 (Oct 2013)" && browser_tone(flex, 13u64) == "dot #f5a524"
+        .None => assert false
+    }
+    match find_feature("css-grid") {
+        .Some(grid) => assert browser_note(grid, 13u64) == "Partial support with a prefix since 10 (Sep 2012)"
+        .None => assert false
+    }
+    match find_feature("css-canvas") {
+        .Some(canvas) => assert browser_note(canvas, 1u64) == "Supported with a prefix since 4 (Jun 2009)" && browser_note(canvas, 0u64) == "No longer supported"
+        .None => assert false
+    }
+    match find_feature("ambient-light") {
+        .Some(light) => assert browser_note(light, 3u64) == "No longer supported" && browser_note(light, 9u64) == "Supported"
+        .None => assert false
+    }
+    assert browser_note(Feature { codes: ["u"] }, 0u64) == "Support unknown" && browser_note(Feature { codes: ["y999"] }, 0u64) == "Supported since 999"
+    assert browser_note(Feature { codes: ["Y"] }, 0u64) == "Supported" && browser_note(Feature { codes: ["B"] }, 0u64) == "Partial support with a prefix"
+    assert browser_note(Feature { codes: ["y1"] }, 5u64) == "Not supported"
+}
+
+test "the list starts with the popular features, and a feature shows the answer first" {
+    let list = rows_for(kit.Ask {}).text
+    assert list.starts_with("section Popular\nrow CSS Flexible Box Layout Module\nbeside flexbox\nnote 97.4% of users\nicon dot #30a46c\nwords flexbox ")
+    assert list.contains("section CSS\nrow ") && list.contains("section JavaScript\nrow ") && list.contains("section SVG\nrow ") && list.contains("section Other\nrow ")
+    assert list.contains("go f/flexbox\nlabel Show Support\nopen https://caniuse.com/flexbox\nlabel Open on Can I Use\n")
+    let detail = rows_for(kit.Ask { value: "f/css-has" }).text
+    assert detail.starts_with("section :has() CSS relational pseudo-class\nrow 96% of users\nnote W3C Working Draft\nicon dot #30a46c\nopen https://caniuse.com/css-has\nlabel Open on Can I Use\nopen https://w3c.github.io/csswg-drafts/selectors-4/#relational\nlabel Open Specification\ncopy css-has\nlabel Copy Feature ID\nrow Chrome\nnote Supported since 105 (Aug 2022)\nicon dot #30a46c\nopen https://caniuse.com/css-has\nlabel Open on Can I Use\n")
+    assert detail.contains("row Internet Explorer\nnote Not supported\nicon dot #e5484d\n")
+    assert detail.contains("row Android Browser\nnote Supported\nicon dot #30a46c\n")
+    assert rows_for(kit.Ask { value: "f/nonsense" }).text == "nothing No feature is called that\n"
+}

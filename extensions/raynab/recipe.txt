@@ -1,0 +1,878 @@
+# The YNAB API with a personal access token. Amounts are in thousandths.
+
+[part budget]
+let b last-used
+kept budget
+each lines
+  set b {1}
+end
+
+[part money]
+let shown {milli|over:1000|fixed:2}
+
+[budgets]
+when !set.token
+  nothing Add your YNAB access token
+  settings
+else
+  use budget
+  fetch https://api.ynab.com/v1/budgets
+    header Authorization: Bearer {secret:token}
+    failed 401 YNAB does not take this token
+    failed 400 {refusal.error.detail}
+    failed 404 Not found in this budget
+    as d
+  nothing No budgets
+  section Budgets
+  each d.data.budgets
+    match {name}
+    row {name}
+    note {currency_format.iso_code} · changed {last_modified_on|ago}
+    when id = {b}
+      icon check #30a46c
+    else
+      icon M2 4H14V12H2ZM2 7H14
+    end
+    do use {id}
+    label Use This Budget
+    open https://app.ynab.com/{id}
+    label Open in YNAB
+  end
+end
+
+[do budgets use]
+forget budget
+keep budget {value}
+say Budget selected
+then again
+
+[part txrow]
+let milli {amount}
+use money
+let who {payee_name|or:No payee}
+row {who}
+beside {shown}
+when approved = false
+  icon dot #f5a524
+  note {category_name|or:No category} · {date|date} · unreviewed
+else
+  when amount > 0
+    icon dot #30a46c
+  else
+    icon M3 6H13M10 3L13 6L10 9M13 11H3
+  end
+  note {category_name|or:No category} · {date|date}
+end
+words {account_name} {memo} {shown} {flag_color}
+go detail {id}
+label Show Transaction
+when approved = false
+  do approve {id}
+  label Approve
+end
+go edit {id}
+label Edit
+copy {shown}
+label Copy Amount
+open https://app.ynab.com/{b}/accounts/{account_id}
+label Open in YNAB
+do delete {id}
+label Delete
+question sure Delete this transaction of {shown}?
+  kind choice
+  choice no No
+  choice yes Yes, Delete It
+  start no
+
+[part txlist]
+nothing No transactions
+section Transactions
+each d.data.transactions
+  match {payee_name} {category_name} {account_name} {memo} {amount|over:1000|fixed:2}
+  sort date down
+  use txrow
+end
+
+[transactions]
+when !set.token
+  nothing Add your YNAB access token
+  settings
+else
+  use budget
+  when filter = scheduled
+    fetch https://api.ynab.com/v1/budgets/{b}/scheduled_transactions
+      header Authorization: Bearer {secret:token}
+      failed 401 YNAB does not take this token
+      failed 400 {refusal.error.detail}
+      failed 404 Not found in this budget
+      as s
+    nothing Nothing is scheduled
+    section Scheduled
+    each s.data.scheduled_transactions
+      match {payee_name} {category_name} {account_name} {memo}
+      let milli {amount}
+      use money
+      row {payee_name|or:No payee}
+      beside {shown}
+      icon M8 2A6 6 0 1 0 8 14A6 6 0 1 0 8 2ZM8 5V8L10 10
+      note {category_name|or:No category} · {account_name} · {date_next|date} · {frequency}
+      copy {shown}
+      label Copy Amount
+      open https://app.ynab.com/{b}/accounts/{account_id}
+      label Open in YNAB
+      do unschedule {id}
+      label Delete
+      question sure Delete this scheduled transaction?
+        kind choice
+        choice no No
+        choice yes Yes, Delete It
+        start no
+    end
+  else
+    let days 31
+    when filter = week
+      set days 7
+    end
+    when filter = quarter
+      set days 92
+    end
+    when filter = year
+      set days 366
+    end
+    let since {=now - days * 86400}
+    let from {since|iso|before:T}
+    let type {none}
+    when filter = unreviewed
+      set from 2000-01-01
+      set type &type=unapproved
+    end
+    fetch https://api.ynab.com/v1/budgets/{b}/transactions?since_date={from}{type|raw}
+      header Authorization: Bearer {secret:token}
+      failed 401 YNAB does not take this token
+      failed 400 {refusal.error.detail}
+      failed 404 Not found in this budget
+      as d
+    use txlist
+  end
+end
+
+[transactions detail]
+use budget
+fetch https://api.ynab.com/v1/budgets/{b}/transactions/{value}
+  header Authorization: Bearer {secret:token}
+  failed 401 YNAB does not take this token
+  failed 400 {refusal.error.detail}
+  failed 404 Not found in this budget
+  as t
+let x {t.data.transaction.amount}
+page # {t.data.transaction.payee_name|or:No payee}
+page - **Amount** {x|over:1000|fixed:2}
+page - **Date** {t.data.transaction.date|date}
+page - **Account** {t.data.transaction.account_name}
+page - **Category** {t.data.transaction.category_name|or:none}
+page - **Cleared** {t.data.transaction.cleared}
+when t.data.transaction.approved = false
+  page - **Reviewed** no
+end
+when t.data.transaction.flag_color
+  page - **Flag** {t.data.transaction.flag_color}
+end
+when t.data.transaction.memo
+  page - **Memo** {t.data.transaction.memo}
+end
+when t.data.transaction.subtransactions.0.id
+  page
+  page ## Split
+  each t.data.transaction.subtransactions
+    page - **{category_name}** {amount|over:1000|fixed:2} {memo}
+  end
+end
+when t.data.transaction.approved = false
+  do approve {value}
+  label Approve
+end
+go edit {value}
+label Edit
+copy {x|over:1000|fixed:2}
+label Copy Amount
+open https://app.ynab.com/{b}/accounts/{t.data.transaction.account_id}
+label Open in YNAB
+
+[transactions edit]
+use budget
+fetch https://api.ynab.com/v1/budgets/{b}/transactions/{value}
+  header Authorization: Bearer {secret:token}
+  failed 401 YNAB does not take this token
+  failed 400 {refusal.error.detail}
+  failed 404 Not found in this budget
+  as t
+fetch https://api.ynab.com/v1/budgets/{b}/categories
+  header Authorization: Bearer {secret:token}
+  failed 401 YNAB does not take this token
+  failed 400 {refusal.error.detail}
+  failed 404 Not found in this budget
+  as c
+let tx_amount {t.data.transaction.amount|over:1000|fixed:2}
+section Change
+row Category
+beside {t.data.transaction.category_name|or:none}
+icon M2 3H7L14 10L10 14L3 7V3
+do category {value}
+label Change Category
+question category Category
+  kind choice
+  each c.data.category_groups
+    each categories
+      when hidden = false && deleted = false
+        choice {id} {name}
+      end
+    end
+  end
+  start {t.data.transaction.category_id}
+row Amount
+beside {tx_amount}
+icon M8 2V14M11 4H6.5A2 2 0 0 0 6.5 8H9.5A2 2 0 0 1 9.5 12H5
+do amount {value}
+label Change Amount
+question amount Amount, with a minus for money out
+  start {tx_amount}
+row Memo
+beside {t.data.transaction.memo|or:none}
+icon note
+do memo {value}
+label Change Memo
+question memo Memo
+  start {t.data.transaction.memo}
+row Flag
+beside {t.data.transaction.flag_color|or:none}
+icon M4 14V2H12L10 5L12 8H4
+do flag {value}
+label Change Flag
+question flag Flag
+  kind choice
+  choice null No Flag
+  choice "red" Red
+  choice "orange" Orange
+  choice "yellow" Yellow
+  choice "green" Green
+  choice "blue" Blue
+  choice "purple" Purple
+
+[do transactions approve]
+use budget
+fetch https://api.ynab.com/v1/budgets/{b}/transactions/{value}
+  method PUT
+  header Authorization: Bearer {secret:token}
+  failed 401 YNAB does not take this token
+  failed 400 {refusal.error.detail}
+  failed 404 Not found in this budget
+  header Content-Type: application/json
+  body {"transaction":{"approved":true}}
+  as r
+say Approved
+then again
+
+[do transactions category]
+use budget
+fetch https://api.ynab.com/v1/budgets/{b}/transactions/{value}
+  method PUT
+  header Authorization: Bearer {secret:token}
+  failed 401 YNAB does not take this token
+  failed 400 {refusal.error.detail}
+  failed 404 Not found in this budget
+  header Content-Type: application/json
+  body {"transaction":{"category_id":"{answer.category}"}}
+  as r
+say Category changed
+then again
+
+[do transactions amount]
+use budget
+let milli {answer.amount|replace:,=.|times:1000}
+fetch https://api.ynab.com/v1/budgets/{b}/transactions/{value}
+  method PUT
+  header Authorization: Bearer {secret:token}
+  failed 401 YNAB does not take this token
+  failed 400 {refusal.error.detail}
+  failed 404 Not found in this budget
+  header Content-Type: application/json
+  body {"transaction":{"amount":{milli|raw}}}
+  as r
+say Amount changed
+then again
+
+[do transactions memo]
+use budget
+fetch https://api.ynab.com/v1/budgets/{b}/transactions/{value}
+  method PUT
+  header Authorization: Bearer {secret:token}
+  failed 401 YNAB does not take this token
+  failed 400 {refusal.error.detail}
+  failed 404 Not found in this budget
+  header Content-Type: application/json
+  body {"transaction":{"memo":"{answer.memo}"}}
+  as r
+say Memo changed
+then again
+
+[do transactions flag]
+use budget
+fetch https://api.ynab.com/v1/budgets/{b}/transactions/{value}
+  method PUT
+  header Authorization: Bearer {secret:token}
+  failed 401 YNAB does not take this token
+  failed 400 {refusal.error.detail}
+  failed 404 Not found in this budget
+  header Content-Type: application/json
+  body {"transaction":{"flag_color":{answer.flag|raw}}}
+  as r
+say Flag changed
+then again
+
+[do transactions delete]
+when answer.sure = yes
+  use budget
+  fetch https://api.ynab.com/v1/budgets/{b}/transactions/{value}
+    method DELETE
+    header Authorization: Bearer {secret:token}
+    failed 401 YNAB does not take this token
+    failed 400 {refusal.error.detail}
+    failed 404 Not found in this budget
+    header Content-Type: application/json
+    as r
+  say Deleted
+  then again
+else
+  say Kept it
+end
+
+[do transactions unschedule]
+when answer.sure = yes
+  use budget
+  fetch https://api.ynab.com/v1/budgets/{b}/scheduled_transactions/{value}
+    method DELETE
+    header Authorization: Bearer {secret:token}
+    failed 401 YNAB does not take this token
+    failed 400 {refusal.error.detail}
+    failed 404 Not found in this budget
+    header Content-Type: application/json
+    as r
+  say Deleted
+  then again
+else
+  say Kept it
+end
+
+[accounts]
+when !set.token
+  nothing Add your YNAB access token
+  settings
+else
+  use budget
+  fetch https://api.ynab.com/v1/budgets/{b}/accounts
+    header Authorization: Bearer {secret:token}
+    failed 401 YNAB does not take this token
+    failed 400 {refusal.error.detail}
+    failed 404 Not found in this budget
+    as d
+  nothing No accounts
+  section Accounts
+  each d.data.accounts
+    match {name} {type}
+    when closed = false && deleted = false
+      let milli {balance}
+      use money
+      row {name}
+      beside {shown}
+      note {type}
+      icon M2 6L8 2L14 6ZM4 7V12M8 7V12M12 7V12M2 14H14
+      go of {id}
+      label Show Transactions
+      copy {shown}
+      label Copy Balance
+      open https://app.ynab.com/{b}/accounts/{id}
+      label Open in YNAB
+    end
+  end
+end
+
+[accounts of]
+use budget
+let since {=now - 92 * 86400}
+let from {since|iso|before:T}
+fetch https://api.ynab.com/v1/budgets/{b}/accounts/{value}/transactions?since_date={from}
+  header Authorization: Bearer {secret:token}
+  failed 401 YNAB does not take this token
+  failed 400 {refusal.error.detail}
+  failed 404 Not found in this budget
+  as d
+use txlist
+
+[budget]
+when !set.token
+  nothing Add your YNAB access token
+  settings
+else
+  use budget
+  fetch https://api.ynab.com/v1/budgets/{b}/months/current
+    header Authorization: Bearer {secret:token}
+    failed 401 YNAB does not take this token
+    failed 400 {refusal.error.detail}
+    failed 404 Not found in this budget
+    as m
+  let ready {m.data.month.to_be_budgeted|over:1000|fixed:2}
+  let month {m.data.month.month}
+  section Ready to Assign: {ready}
+  each m.data.month.categories
+    match {name} {category_group_name}
+    when hidden = false && deleted = false && category_group_name != Internal Master Category
+      let milli {balance}
+      use money
+      let assigned {budgeted|over:1000|fixed:2}
+      row {name}
+      beside {shown}
+      when balance < 0
+        icon dot #e5484d
+      else
+        when balance > 0
+          icon dot #30a46c
+        else
+          icon dot #8b8d98
+        end
+      end
+      note {category_group_name} · assigned {assigned}
+      do assign {id}
+      label Change Assigned
+      question amount Assigned this month to {name}
+        start {assigned}
+      go in {id}
+      label Show Transactions
+      copy {shown}
+      label Copy Available
+      open https://app.ynab.com/{b}/budget
+      label Open in YNAB
+    end
+  end
+end
+
+[do budget assign]
+use budget
+let milli {answer.amount|replace:,=.|times:1000}
+fetch https://api.ynab.com/v1/budgets/{b}/months/current/categories/{value}
+  method PATCH
+  header Authorization: Bearer {secret:token}
+  failed 401 YNAB does not take this token
+  failed 400 {refusal.error.detail}
+  failed 404 Not found in this budget
+  header Content-Type: application/json
+  body {"category":{"budgeted":{milli|raw}}}
+  as r
+say Assigned
+then again
+
+[budget in]
+use budget
+let since {=now - 92 * 86400}
+let from {since|iso|before:T}
+fetch https://api.ynab.com/v1/budgets/{b}/categories/{value}/transactions?since_date={from}
+  header Authorization: Bearer {secret:token}
+  failed 401 YNAB does not take this token
+  failed 400 {refusal.error.detail}
+  failed 404 Not found in this budget
+  as d
+nothing No transactions in three months
+section Transactions
+each d.data.transactions
+  match {payee_name} {memo}
+  sort date down
+  let milli {amount}
+  use money
+  row {payee_name|or:No payee}
+  beside {shown}
+  note {account_name} · {date|date}
+  copy {shown}
+  label Copy Amount
+end
+
+[transaction]
+when !set.token
+  nothing Add your YNAB access token
+  settings
+else
+  use budget
+  let amount {typed|word:1|replace:,=.}
+  when !amount|number
+    nothing Type an amount and a payee, such as 12.50 Coffee. +500 Salary is money in
+  else
+    let payee {typed|replace:{typed|word:1}=|trim}
+    fetch https://api.ynab.com/v1/budgets/{b}/accounts
+      header Authorization: Bearer {secret:token}
+      failed 401 YNAB does not take this token
+      failed 400 {refusal.error.detail}
+      failed 404 Not found in this budget
+      as a
+    fetch https://api.ynab.com/v1/budgets/{b}/categories
+      header Authorization: Bearer {secret:token}
+      failed 401 YNAB does not take this token
+      failed 400 {refusal.error.detail}
+      failed 404 Not found in this budget
+      as c
+    let sign -1
+    let way out
+    when amount has +
+      set sign 1
+      set way in
+    end
+    let milli {amount|replace:+=|times:1000|times:{sign}}
+    let shown {milli|over:1000|fixed:2}
+    section Add {shown} {payee}
+    each a.data.accounts
+      when closed = false && deleted = false
+        row Add to {name}
+        beside {shown}
+        icon plus
+        do add {id}~{milli}~{payee}
+        label Add Transaction
+        question category Category
+          kind choice
+          choice none No Category
+          each c.data.category_groups
+            each categories
+              when hidden = false && deleted = false
+                choice {id} {name}
+              end
+            end
+          end
+        question date Date, empty for today
+        question memo Memo
+      end
+    end
+  end
+end
+
+[do transaction add]
+use budget
+let account {value|before:~}
+let rest {value|after:~}
+let milli {rest|before:~}
+let name {rest|after:~}
+let payee null
+when name
+  set payee "{name|replace:"=}"
+end
+let cat null
+when answer.category != none
+  set cat "{answer.category}"
+end
+let today {now|iso|before:T}
+let date {answer.date|or:{today}}
+fetch https://api.ynab.com/v1/budgets/{b}/transactions
+  method POST
+  header Authorization: Bearer {secret:token}
+  failed 401 YNAB does not take this token
+  failed 400 {refusal.error.detail}
+  failed 404 Not found in this budget
+  header Content-Type: application/json
+  body {"transaction":{"account_id":"{account}","date":"{date}","amount":{milli|raw},"payee_name":{payee|raw},"category_id":{cat|raw},"memo":"{answer.memo}"}}
+  as r
+say Added
+
+[schedule]
+when !set.token
+  nothing Add your YNAB access token
+  settings
+else
+  use budget
+  let amount {typed|word:1|replace:,=.}
+  when !amount|number
+    nothing Type an amount and a payee, such as 12.50 Coffee. +500 Salary is money in
+  else
+    let payee {typed|replace:{typed|word:1}=|trim}
+    fetch https://api.ynab.com/v1/budgets/{b}/accounts
+      header Authorization: Bearer {secret:token}
+      failed 401 YNAB does not take this token
+      failed 400 {refusal.error.detail}
+      failed 404 Not found in this budget
+      as a
+    fetch https://api.ynab.com/v1/budgets/{b}/categories
+      header Authorization: Bearer {secret:token}
+      failed 401 YNAB does not take this token
+      failed 400 {refusal.error.detail}
+      failed 404 Not found in this budget
+      as c
+    let sign -1
+    let way out
+    when amount has +
+      set sign 1
+      set way in
+    end
+    let milli {amount|replace:+=|times:1000|times:{sign}}
+    let shown {milli|over:1000|fixed:2}
+    section Schedule {shown} {payee}
+    each a.data.accounts
+      when closed = false && deleted = false
+        row Schedule to {name}
+        beside {shown}
+        icon plus
+        do add {id}~{milli}~{payee}
+        label Schedule Transaction
+        question category Category
+          kind choice
+          choice none No Category
+          each c.data.category_groups
+            each categories
+              when hidden = false && deleted = false
+                choice {id} {name}
+              end
+            end
+          end
+        question date Date, as 2027-01-31
+        question frequency Repeats
+          kind choice
+          choice never Never
+          choice daily Every Day
+          choice weekly Every Week
+          choice everyOtherWeek Every Other Week
+          choice monthly Every Month
+          choice yearly Every Year
+          start never
+        question memo Memo
+      end
+    end
+  end
+end
+
+[do schedule add]
+use budget
+let account {value|before:~}
+let rest {value|after:~}
+let milli {rest|before:~}
+let name {rest|after:~}
+let payee null
+when name
+  set payee "{name|replace:"=}"
+end
+let cat null
+when answer.category != none
+  set cat "{answer.category}"
+end
+let today {now|iso|before:T}
+let date {answer.date|or:{today}}
+fetch https://api.ynab.com/v1/budgets/{b}/scheduled_transactions
+  method POST
+  header Authorization: Bearer {secret:token}
+  failed 401 YNAB does not take this token
+  failed 400 {refusal.error.detail}
+  failed 404 Not found in this budget
+  header Content-Type: application/json
+  body {"scheduled_transaction":{"account_id":"{account}","date":"{date}","amount":{milli|raw},"payee_name":{payee|raw},"category_id":{cat|raw},"memo":"{answer.memo}","frequency":"{answer.frequency}"}}
+  as r
+say Scheduled
+
+[accounts detail]
+use budget
+fetch https://api.ynab.com/v1/budgets/{b}/transactions/{value}
+  header Authorization: Bearer {secret:token}
+  failed 401 YNAB does not take this token
+  failed 400 {refusal.error.detail}
+  failed 404 Not found in this budget
+  as t
+let x {t.data.transaction.amount}
+page # {t.data.transaction.payee_name|or:No payee}
+page - **Amount** {x|over:1000|fixed:2}
+page - **Date** {t.data.transaction.date|date}
+page - **Account** {t.data.transaction.account_name}
+page - **Category** {t.data.transaction.category_name|or:none}
+page - **Cleared** {t.data.transaction.cleared}
+when t.data.transaction.approved = false
+  page - **Reviewed** no
+end
+when t.data.transaction.flag_color
+  page - **Flag** {t.data.transaction.flag_color}
+end
+when t.data.transaction.memo
+  page - **Memo** {t.data.transaction.memo}
+end
+when t.data.transaction.subtransactions.0.id
+  page
+  page ## Split
+  each t.data.transaction.subtransactions
+    page - **{category_name}** {amount|over:1000|fixed:2} {memo}
+  end
+end
+when t.data.transaction.approved = false
+  do approve {value}
+  label Approve
+end
+go edit {value}
+label Edit
+copy {x|over:1000|fixed:2}
+label Copy Amount
+open https://app.ynab.com/{b}/accounts/{t.data.transaction.account_id}
+label Open in YNAB
+
+[accounts edit]
+use budget
+fetch https://api.ynab.com/v1/budgets/{b}/transactions/{value}
+  header Authorization: Bearer {secret:token}
+  failed 401 YNAB does not take this token
+  failed 400 {refusal.error.detail}
+  failed 404 Not found in this budget
+  as t
+fetch https://api.ynab.com/v1/budgets/{b}/categories
+  header Authorization: Bearer {secret:token}
+  failed 401 YNAB does not take this token
+  failed 400 {refusal.error.detail}
+  failed 404 Not found in this budget
+  as c
+let tx_amount {t.data.transaction.amount|over:1000|fixed:2}
+section Change
+row Category
+beside {t.data.transaction.category_name|or:none}
+icon M2 3H7L14 10L10 14L3 7V3
+do category {value}
+label Change Category
+question category Category
+  kind choice
+  each c.data.category_groups
+    each categories
+      when hidden = false && deleted = false
+        choice {id} {name}
+      end
+    end
+  end
+  start {t.data.transaction.category_id}
+row Amount
+beside {tx_amount}
+icon M8 2V14M11 4H6.5A2 2 0 0 0 6.5 8H9.5A2 2 0 0 1 9.5 12H5
+do amount {value}
+label Change Amount
+question amount Amount, with a minus for money out
+  start {tx_amount}
+row Memo
+beside {t.data.transaction.memo|or:none}
+icon note
+do memo {value}
+label Change Memo
+question memo Memo
+  start {t.data.transaction.memo}
+row Flag
+beside {t.data.transaction.flag_color|or:none}
+icon M4 14V2H12L10 5L12 8H4
+do flag {value}
+label Change Flag
+question flag Flag
+  kind choice
+  choice null No Flag
+  choice "red" Red
+  choice "orange" Orange
+  choice "yellow" Yellow
+  choice "green" Green
+  choice "blue" Blue
+  choice "purple" Purple
+
+[do accounts approve]
+use budget
+fetch https://api.ynab.com/v1/budgets/{b}/transactions/{value}
+  method PUT
+  header Authorization: Bearer {secret:token}
+  failed 401 YNAB does not take this token
+  failed 400 {refusal.error.detail}
+  failed 404 Not found in this budget
+  header Content-Type: application/json
+  body {"transaction":{"approved":true}}
+  as r
+say Approved
+then again
+
+[do accounts category]
+use budget
+fetch https://api.ynab.com/v1/budgets/{b}/transactions/{value}
+  method PUT
+  header Authorization: Bearer {secret:token}
+  failed 401 YNAB does not take this token
+  failed 400 {refusal.error.detail}
+  failed 404 Not found in this budget
+  header Content-Type: application/json
+  body {"transaction":{"category_id":"{answer.category}"}}
+  as r
+say Category changed
+then again
+
+[do accounts amount]
+use budget
+let milli {answer.amount|replace:,=.|times:1000}
+fetch https://api.ynab.com/v1/budgets/{b}/transactions/{value}
+  method PUT
+  header Authorization: Bearer {secret:token}
+  failed 401 YNAB does not take this token
+  failed 400 {refusal.error.detail}
+  failed 404 Not found in this budget
+  header Content-Type: application/json
+  body {"transaction":{"amount":{milli|raw}}}
+  as r
+say Amount changed
+then again
+
+[do accounts memo]
+use budget
+fetch https://api.ynab.com/v1/budgets/{b}/transactions/{value}
+  method PUT
+  header Authorization: Bearer {secret:token}
+  failed 401 YNAB does not take this token
+  failed 400 {refusal.error.detail}
+  failed 404 Not found in this budget
+  header Content-Type: application/json
+  body {"transaction":{"memo":"{answer.memo}"}}
+  as r
+say Memo changed
+then again
+
+[do accounts flag]
+use budget
+fetch https://api.ynab.com/v1/budgets/{b}/transactions/{value}
+  method PUT
+  header Authorization: Bearer {secret:token}
+  failed 401 YNAB does not take this token
+  failed 400 {refusal.error.detail}
+  failed 404 Not found in this budget
+  header Content-Type: application/json
+  body {"transaction":{"flag_color":{answer.flag|raw}}}
+  as r
+say Flag changed
+then again
+
+[do accounts delete]
+when answer.sure = yes
+  use budget
+  fetch https://api.ynab.com/v1/budgets/{b}/transactions/{value}
+    method DELETE
+    header Authorization: Bearer {secret:token}
+    failed 401 YNAB does not take this token
+    failed 400 {refusal.error.detail}
+    failed 404 Not found in this budget
+    header Content-Type: application/json
+    as r
+  say Deleted
+  then again
+else
+  say Kept it
+end
+
+[do accounts unschedule]
+when answer.sure = yes
+  use budget
+  fetch https://api.ynab.com/v1/budgets/{b}/scheduled_transactions/{value}
+    method DELETE
+    header Authorization: Bearer {secret:token}
+    failed 401 YNAB does not take this token
+    failed 400 {refusal.error.detail}
+    failed 404 Not found in this budget
+    header Content-Type: application/json
+    as r
+  say Deleted
+  then again
+else
+  say Kept it
+end
+

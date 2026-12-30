@@ -1,0 +1,311 @@
+[date]
+when typed
+let date {typed|trim}
+else
+let utcday {now|iso|before:T}
+let noon {utcday} 12:00
+let noonu {noon|unix}
+let shifted {=now + 43200 - noonu + floor(now / 86400) * 86400}
+let date {shifted|iso|before:T}
+end
+when date has -
+let sunset {filter|map:after=on,*=off|or:off}
+let plus {filter|map:after=1,*=0|or:0}
+fetch https://www.hebcal.com/converter?cfg=json&date={date}&g2h=1&strict=1&gs={sunset}
+failed 400 That is not a date. Type it as 2027-04-02
+let at {date} 12:00
+let atu {at|unix}
+let day {=(floor(atu / 86400) + 4 + plus) % 7}
+let weekday {day|map:0=Sunday,1=Monday,2=Tuesday,3=Wednesday,4=Thursday,5=Friday,6=Saturday}
+let portion
+each events
+let e {.}
+when e has Parashat
+set portion {e|replace:Parashat =}
+end
+end
+when !portion
+let portion None this week
+else
+when day != 6
+set portion {portion} (on Shabbat)
+end
+end
+section Gregorian → Hebrew
+row {hd} {hm} {hy}
+beside {hebrew}
+note Hebrew Date of {date|date}
+page # {hd} {hm} {hy}
+page **Hebrew Date:** {hd} {hm} {hy} · {hebrew}
+page
+page **Day of Week:** {weekday}
+page
+page **Torah Portion:** {portion}
+page
+page **Special Day:** {events|list}
+copy {hd} {hm} {hy}
+label Copy Hebrew Date
+copy {hd} {hm} {hy} | {weekday} | {portion}
+label Copy All
+row {weekday}
+note Day of Week
+copy {weekday}
+label Copy Day of Week
+row {portion}
+note Torah Portion
+copy {portion}
+label Copy Torah Portion
+each events
+let e {.}
+when !e has Parashat
+row {e}
+note Special Day
+copy {e}
+label Copy
+end
+end
+else
+nothing Type the date as 2027-04-02
+end
+
+[gregorian]
+let day {typed|word:1}
+let picked {filter|map:typed=}
+when !picked
+let second {typed|word:2|lower}
+let third {typed|word:3|lower}
+let month {second|map:nissan=Nisan,nisan=Nisan,iyar=Iyyar,iyyar=Iyyar,sivan=Sivan,tammuz=Tamuz,tamuz=Tamuz,av=Av,elul=Elul,tishrei=Tishrei,tishri=Tishrei,cheshvan=Cheshvan,heshvan=Cheshvan,kislev=Kislev,tevet=Tevet,teveth=Tevet,shevat=Shvat,shvat=Shvat,adar=Adar1,adar1=Adar1,adar2=Adar2}
+let year {typed|word:3}
+when third = ii
+set month Adar2
+set year {typed|word:4}
+end
+when third = i
+set month Adar1
+set year {typed|word:4}
+end
+else
+let month {filter}
+let year {typed|word:2}
+end
+when year
+fetch https://www.hebcal.com/converter?cfg=json&hy={year}&hm={month}&hd={day}&h2g=1&strict=1
+failed 400 That is not a Hebrew date: check the day (1 to 30), the month and the year
+let date {gy}-{gm|pad:2}-{gd|pad:2}
+let at {date} 12:00
+let atu {at|unix}
+let wd {=(floor(atu / 86400) + 4) % 7}
+let weekday {wd|map:0=Sunday,1=Monday,2=Tuesday,3=Wednesday,4=Thursday,5=Friday,6=Saturday}
+let midnight {date} 00:00
+let midnightu {midnight|unix}
+let portion
+each events
+let e {.}
+when e has Parashat
+set portion {e|replace:Parashat =}
+end
+end
+when !portion
+let portion None this week
+else
+when wd != 6
+set portion {portion} (on Shabbat)
+end
+end
+section Hebrew → Gregorian
+row {date|date}
+beside {hd} {hm} {hy}
+note Gregorian Date
+page # Hebrew → Gregorian
+page **Input:** {hd} {hm} {hy}
+page
+page **Gregorian Date:** {date}
+page
+page **Day of Week:** {weekday}
+page
+page **Torah Portion:** {portion}
+page
+page **Special Day:** {events|list}
+page > This is the civil date of the daytime. Hebrew days begin at sunset.
+copy {date}
+label Copy Date (Yyyy-Mm-Dd)
+copy {midnightu|iso}
+label Copy Iso Date
+row {weekday}
+note Day of Week
+copy {weekday}
+label Copy Day of Week
+row {portion}
+note Torah Portion
+copy {portion}
+label Copy Torah Portion
+each events
+let e {.}
+when !e has Parashat
+row {e}
+note Special Day
+copy {e}
+label Copy
+end
+end
+else
+nothing Type a Hebrew date, such as 15 Nisan 5787
+end
+
+[location]
+let lat {typed|word:1|replace:,=}
+let lon {typed|word:2}
+let north {=lat * 1}
+let east {=lon * 1}
+when north
+when east
+section Coordinates
+row Save {north}, {east}
+do save {north}\t{east}\t{north}, {east}
+label Save Location
+question name Location Name
+start {north}, {east}
+else
+row Search {typed}
+go found {typed}
+label Search Address
+end
+else
+when typed
+row Search {typed}
+note Return asks OpenStreetMap
+go found {typed}
+label Search Address
+end
+end
+kept place
+each lines
+section Saved Location
+row {3}
+note {1}, {2}
+icon dot #30a46c
+copy {1}, {2}
+label Copy Coordinates
+ask clear place
+label Forget Location
+end
+nothing Type an address, then press Return to search for it
+
+[location found]
+fetch https://nominatim.openstreetmap.org/search?format=json&limit=6&addressdetails=0&q={value}
+header User-Agent: Bloodcast
+header Accept-Language: {language}
+each .
+section Matching Addresses
+row {display_name}
+beside {lat}, {lon}
+do save {lat}\t{lon}\t{display_name}
+label Save Location
+question name Location Name
+start {display_name}
+copy {lat}, {lon}
+label Copy Coordinates
+end
+nothing OpenStreetMap knows no such address
+
+[do location save]
+forget place
+keep place {value}\t{value.2}\t{answer.name|or:{value.3}}
+say Location saved. Zmanim for Date uses it
+
+[do location found save]
+forget place
+keep place {value}\t{value.2}\t{answer.name|or:{value.3}}
+say Location saved. Zmanim for Date uses it
+
+[do location clear]
+forget place
+say Location forgotten
+
+[zmanim]
+let utcday {now|iso|before:T}
+let noon {utcday} 12:00
+let noonu {noon|unix}
+let shifted {=now + 43200 - noonu + floor(now / 86400) * 86400}
+let date {shifted|iso|before:T}
+let before {=shifted - 86400}
+let after {=shifted + 86400}
+use times
+when lat
+when typed has -
+let other {typed|trim}
+section Change Date
+row Zmanim on {other}
+go day {other}
+label Change Date
+end
+section Change Date
+row Zmanim of Tomorrow
+go day {after|iso|before:T}
+label Change Date
+section Change Date
+row Zmanim of Yesterday
+go day {before|iso|before:T}
+label Change Date
+end
+
+[zmanim day]
+let date {value}
+use times
+
+[part times]
+let lat
+let lon
+let place
+kept place
+each lines
+set lat {1}
+set lon {2}
+set place {3}
+end
+when lat
+fetch https://www.hebcal.com/zmanim?cfg=json&latitude={lat}&longitude={lon}&date={date}
+failed 400 Hebcal knows no times for that date and place
+fetch https://www.hebcal.com/converter?cfg=json&date={date}&g2h=1&strict=1
+as heb
+failed 400 That is not a date
+let json
+each pairs times
+match {key} {is}
+let name {key|map:chatzotNight=Midnight (Chatzos Laylah),alosBaalHatanya=Alos Baal HaTanya,alotHaShachar=Alos HaShachar,misheyakir=Misheyakir,misheyakirMachmir=Misheyakir Machmir,dawn=Civil Dawn,sunrise=Sunrise (Netz),sofZmanShmaMGA19Point8=Latest Shema MGA 19.8°,sofZmanShmaMGA16Point1=Latest Shema MGA 16.1°,sofZmanShmaMGA=Latest Shema MGA,sofZmanShmaBaalHatanya=Latest Shema Baal HaTanya,sofZmanShma=Latest Shema GRA,sofZmanTfillaMGA19Point8=Latest Tefilla MGA 19.8°,sofZmanTfillaMGA16Point1=Latest Tefilla MGA 16.1°,sofZmanTfillaMGA=Latest Tefilla MGA,sofZmanTfilaBaalHatanya=Latest Tefilla Baal HaTanya,sofZmanTfilla=Latest Tefilla GRA,chatzot=Midday (Chatzos),minchaGedola=Mincha Gedola,minchaGedolaBaalHatanya=Mincha Gedola Baal HaTanya,minchaGedolaMGA=Mincha Gedola MGA,minchaKetana=Mincha Ketana,minchaKetanaBaalHatanya=Mincha Ketana Baal HaTanya,minchaKetanaMGA=Mincha Ketana MGA,plagHaMincha=Plag HaMincha,plagHaminchaBaalHatanya=Plag HaMincha Baal HaTanya,sunset=Sunset (Shkiah),beinHaShmashos=Bein HaShmashos,dusk=Civil Dusk,tzaisBaalHatanya=Tzeis Baal HaTanya,tzeit7083deg=Tzeis 7.083°,tzeit85deg=Tzeis 8.5°,tzeit42min=Tzeis 42 Minutes,tzeit50min=Tzeis 50 Minutes,tzeit72min=Tzeis 72 Minutes}
+let time {is|after:T|cut:0,5}
+set json {json} "{name}": "{time}",
+section Zmanim of {date|date} · {place}
+row {name}
+note {time}
+copy {time}
+label Copy Time
+copy {name}: {time}
+label Copy Name + Time
+copy {name}
+label Copy Name
+copy {is}
+label Copy Full Datetime
+end
+section Metadata
+row {heb.hd} {heb.hm} {heb.hy}
+note Hebrew Date
+copy {heb.hd} {heb.hm} {heb.hy}
+label Copy Hebrew Date
+section Metadata
+row {location.tzid}
+note Time Zone
+copy timeZoneId: {location.tzid}
+label Copy
+section Metadata
+row {lat}, {lon}
+note {place}
+copy location: {lat}, {lon}
+label Copy
+section Metadata
+row Copy All as JSON
+copy { "Hebrew Date": "{heb.hd} {heb.hm} {heb.hy}",{json} "date": "{date}" }
+label Copy JSON
+else
+nothing No saved location. Open Setup Location and choose an address first
+end

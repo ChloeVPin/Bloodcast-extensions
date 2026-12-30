@@ -1,0 +1,107 @@
+# the key is the one the league's own site gives everybody
+[schedule]
+let league {filter|or:109974795266458277}
+fetch https://esports-api.lolesports.com/persisted/val/getSchedule?hl=en-US&sport=val&leagueId={league}
+header x-api-key: 0TvQnueqKa5mxJntVWt0w4LpLfEkrV1Ta8rQBb9Z
+each data.schedule.events
+  reverse
+  match {match.teams.0.name} {match.teams.1.name}
+  when type = match
+    let day {startTime|date}
+    section {day}
+    let a {match.teams.0.name}
+    let b {match.teams.1.name}
+    let wa {match.teams.0.result.gameWins}
+    let wb {match.teams.1.result.gameWins}
+    let count {match.strategy.count|or:1}
+    when state = unstarted
+      row {a} - {b}
+    else
+      row {a} {wa} - {wb} {b}
+    end
+    note {startTime|clock} · {blockName}
+    when match.strategy.type = bestOf
+      beside BO{count}
+    end
+    when state = completed
+      icon dot #30a46c
+    else
+      when state = inProgress
+        icon dot #e5484d
+      else
+        icon calendar
+      end
+    end
+    when state != completed
+      do add {startTime} {count} {a} vs {b}
+      label Add to Calendar
+    end
+    copy {a} - {b}, {day} {startTime|clock}
+    label Copy
+  end
+end
+nothing No matches
+
+[standings]
+let league {filter|or:109974795266458277}
+fetch https://esports-api.lolesports.com/persisted/val/getLeaguesForStandings?hl=en-US&sport=val
+header x-api-key: 0TvQnueqKa5mxJntVWt0w4LpLfEkrV1Ta8rQBb9Z
+let ids
+let n 0
+each data.leagues
+  when id = {league}
+    each tournaments
+      take 10
+      set ids {ids}{id},
+    end
+  end
+end
+when ids
+  fetch https://esports-api.lolesports.com/persisted/val/getStandings?hl=en-US&sport=val&tournamentId={ids|raw}
+  header x-api-key: 0TvQnueqKa5mxJntVWt0w4LpLfEkrV1Ta8rQBb9Z
+  let found
+  each data.standings
+    when !found
+      each stages
+        when !found
+          each sections
+            let size {rankings|count}
+            when size > 0
+              set found {name}
+              section {name}
+              each rankings
+                let place {ordinal}
+                each teams
+                  match {name} {code}
+                  row {name}
+                  note Place {place}
+                  beside {record.wins}W - {record.losses}L
+                  picture {image|replace:http://=https://}
+                  copy {name}
+                  label Copy
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+end
+nothing No standings for this league yet
+
+[do * add]
+let start {value|word:1}
+let count {value|word:2}
+let title {value|after: |after: |replace:"='|replace:\\=}
+let day {start|before:T}
+let clock {start|after:T}
+let cal {set.calendar|or:Calendar|replace:"='|replace:\\=}
+let year {day|cut:0,4}
+let month {day|cut:5,2}
+let date {day|cut:8,2}
+let seconds {={clock|cut:0,2} * 3600 + {clock|cut:3,2} * 60}
+let length {=count * 3600}
+script run script "set d to current date\nset day of d to 1\nset year of d to {year}\nset month of d to {month}\nset day of d to {date}\nset time of d to {seconds}\nset d to d + (time to GMT)\ntell application \"Calendar\"\nset c to first calendar whose name is \"{cal}\"\nset e to make new event at end of events of c with properties {summary:\"{title}\", start date:d, end date:d + {length}}\nshow e\nend tell"
+failed * Calendar did not take it. Is there a calendar with the name in Settings?
+say Saved {title} to the calendar

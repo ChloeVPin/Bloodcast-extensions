@@ -1,0 +1,53 @@
+[search]
+when filter = oncall
+  fetch https://api.pagerduty.com/oncalls?limit=100&include%5B%5D=users
+  header Authorization: Token token={secret:key}
+  each oncalls
+    row {user.summary, user.name}
+    beside {schedule.summary, escalation_policy.summary}
+    note {end|then:until }{end|date}
+    open {user.html_url}
+    copy {user.email}
+    label Copy Address
+  end
+  nothing Nobody is on call
+else
+  let mine &limit=100
+  when filter = mine
+    fetch https://api.pagerduty.com/users/me
+    header Authorization: Token token={secret:key}
+    let mine &limit=100&user_ids%5B%5D={user.id}
+  end
+  fetch https://api.pagerduty.com/incidents?statuses%5B%5D=triggered&statuses%5B%5D=acknowledged{mine|raw}&sort_by=created_at%3Adesc
+  header Authorization: Token token={secret:key}
+  each incidents
+    row {title}
+    beside {service.summary}
+    note {status} · {created_at|ago}
+    icon {status|map:triggered=dot #e5484d,*=dot #f5a524}
+    open {html_url}
+    ask resolve {id}
+    label Resolve
+    ask acknowledge {id}
+    label Acknowledge
+    copy {html_url}
+    label Copy Link
+  end
+  nothing No open incidents
+end
+
+[do search resolve]
+fetch https://api.pagerduty.com/incidents/{value}
+method PUT
+header Authorization: Token token={secret:key}
+header Content-Type: application/json
+body {"incident":{"type":"incident_reference","status":"resolved"}}
+say Resolved
+
+[do search acknowledge]
+fetch https://api.pagerduty.com/incidents/{value}
+method PUT
+header Authorization: Token token={secret:key}
+header Content-Type: application/json
+body {"incident":{"type":"incident_reference","status":"acknowledged"}}
+say Acknowledged

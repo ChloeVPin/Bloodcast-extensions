@@ -1,0 +1,91 @@
+[part state]
+# `drinks` holds when the last glass was taken, `delay` how many minutes were put off since then.
+let last
+kept drinks
+each lines
+  take 1
+  set last {1}
+end
+let delayed {=0}
+kept delay
+each lines
+  take 1
+  set delayed {1}
+end
+let interval {set.interval|or:15}
+let ago
+let due
+when last
+  set ago {=max(0, floor((now - delayed * 60 - last) / 60))}
+  set due {=interval - ago}
+end
+
+[sip]
+use state
+row Take a Sip
+when !last
+  note Take your first sip to start
+end
+when last && ago = 0
+  note Last was just now · next reminder in {due|plural:minute/minutes}
+end
+when last && ago > 0 && due > 0
+  note Last was {ago} min ago · next reminder in {due|plural:minute/minutes}
+end
+when last && ago > 0 && due <= 0
+  let late {=0 - due}
+  note Last was {ago} min ago · you should have had water {late|plural:minute/minutes} ago
+end
+icon droplet
+do drink
+label Take a Sip
+when last
+  each numbers 1 to 4
+    let minutes {.|map:1=5,2=15,3=30,*=60}
+    row Delay by {minutes} Minutes
+    icon clock
+    do delay {minutes}
+    label Delay
+  end
+end
+
+[do sip drink]
+keep drinks {now}
+forget delay
+say Cheers! Next reminder in {set.interval|or:15} minutes
+
+[do sip delay]
+use state
+keep delay {=delayed + value}
+say Put off by {value} minutes
+
+[remind]
+row Check Now
+note Its menu can run it in the background
+icon bell
+do remind
+label Check Now
+
+[do remind]
+use state
+when every = yes
+  # Once for each glass that is due, not every minute.
+  when last && due <= 0
+    kept told
+    let told
+    each lines
+      take 1
+      set told {1}
+    end
+    when told != {last}
+      say Time for a sip of water
+      keep told {last}
+    end
+  end
+else
+  when last && due > 0
+    say Next reminder in {due|plural:minute/minutes}
+  else
+    say Time for a sip of water
+  end
+end

@@ -1,0 +1,218 @@
+[search]
+let api {set.server|or:app.addy.io|site}/api/v1
+let at {typed|after:@}
+when at has .
+  section Write to {typed}
+else
+  row New Alias
+  beside {typed}
+  icon plus
+  do create {typed|or:-}
+  label Create and Copy
+  go format {typed|or:-}
+  label Choose Domain and Format
+end
+let show {filter|or:all}
+when show = active
+  let which &filter%5Bactive%5D=true&filter%5Bdeleted%5D=without
+end
+when show = inactive
+  let which &filter%5Bactive%5D=false&filter%5Bdeleted%5D=without
+end
+when show = deleted
+  let which &filter%5Bdeleted%5D=only
+end
+when show = all
+  let which &filter%5Bdeleted%5D=without
+end
+let find {typed}
+when at has .
+  let find 
+end
+when find
+  fetch {api}/aliases?page%5Bsize%5D=50&filter%5Bsearch%5D={find}{which|raw}
+    header Authorization: Bearer {secret:key}
+    header X-Requested-With: XMLHttpRequest
+else
+  fetch {api}/aliases?page%5Bsize%5D=50{which|raw}
+    header Authorization: Bearer {secret:key}
+    header X-Requested-With: XMLHttpRequest
+end
+each data
+  row {email}
+  beside {description}
+  note {emails_forwarded|thousands} forwarded
+  icon {active|map:true=dot #30a46c,*=dot #8b8d98}
+  when at has .
+    let local {email|before:@}
+    let host {email|after:@}
+    let them {typed|replace:@==}
+    copy {local}+{them}@{host}
+    label Copy Address to Send From
+  end
+  when show = deleted
+    do restore {id}
+    label Restore
+    ask erase {id}
+    label Forget Forever
+  else
+    copy {email}
+    label Copy
+    paste {email}
+    label Paste
+    when active = true
+      do off {id}
+      label Switch Off
+    else
+      do on {id}
+      label Switch On
+    end
+    go edit {id}
+    label Change Note
+    do pin {id}
+    label Pin in Addy
+    ask delete {id}
+    label Delete
+    open {set.server|or:app.addy.io|site}/aliases/{id}/edit
+    label Open in Addy
+  end
+end
+nothing No alias like this
+
+[search format]
+let note {value}
+row UUID
+beside Such as 94960540-f914-42e0-9c50-6faa7a385384
+go domains uuid {note}
+label Choose
+row Random Characters
+beside Such as x481n0ex
+go domains random_characters {note}
+label Choose
+row Random Words
+beside Such as strawberry.plane
+go domains random_words {note}
+label Choose
+row Your Own Name
+beside The words you typed before, as the name
+go domains custom {note}
+label Choose
+
+[search domains]
+let format {value|word:1}
+let note {value|after: }
+let api {set.server|or:app.addy.io|site}/api/v1
+fetch {api}/domain-options
+  header Authorization: Bearer {secret:key}
+  header X-Requested-With: XMLHttpRequest
+each data
+  match {.}
+  row {.}
+  do make {.} {format} {note}
+  label Create and Copy
+end
+nothing No domain like this
+
+[search edit]
+when typed
+  row Set the Note
+  beside {typed}
+  icon check
+  do note {value} {typed}
+  label Save
+else
+  nothing Type the new note for this alias
+end
+
+[do search create]
+let note {value}
+when value = -
+  let note 
+end
+fetch {set.server|or:app.addy.io|site}/api/v1/aliases
+  method POST
+  header Authorization: Bearer {secret:key}
+  header X-Requested-With: XMLHttpRequest
+  header Content-Type: application/json
+  body {"domain":"{set.domain|or:anonaddy.me}","description":"{note}","format":"{set.format|or:uuid}"}
+copy {data.email}
+
+[do search make]
+let domain {value|word:1}
+let format {value|word:2}
+let note {value|after: |after: }
+when note = -
+  let note 
+end
+when format = custom
+  let name {note|slug:.}
+  fetch {set.server|or:app.addy.io|site}/api/v1/aliases
+    method POST
+    header Authorization: Bearer {secret:key}
+    header X-Requested-With: XMLHttpRequest
+    header Content-Type: application/json
+    body {"domain":"{domain}","description":"{note}","format":"custom","local_part":"{name}"}
+else
+  fetch {set.server|or:app.addy.io|site}/api/v1/aliases
+    method POST
+    header Authorization: Bearer {secret:key}
+    header X-Requested-With: XMLHttpRequest
+    header Content-Type: application/json
+    body {"domain":"{domain}","description":"{note}","format":"{format}"}
+end
+copy {data.email}
+
+[do search on]
+fetch {set.server|or:app.addy.io|site}/api/v1/active-aliases
+  method POST
+  header Authorization: Bearer {secret:key}
+  header X-Requested-With: XMLHttpRequest
+  header Content-Type: application/json
+  body {"id":"{value}"}
+say Done
+
+[do search off]
+fetch {set.server|or:app.addy.io|site}/api/v1/active-aliases/{value}
+  method DELETE
+  header Authorization: Bearer {secret:key}
+  header X-Requested-With: XMLHttpRequest
+say Done
+
+[do search delete]
+fetch {set.server|or:app.addy.io|site}/api/v1/aliases/{value}
+  method DELETE
+  header Authorization: Bearer {secret:key}
+  header X-Requested-With: XMLHttpRequest
+say Done
+
+[do search restore]
+fetch {set.server|or:app.addy.io|site}/api/v1/aliases/{value}/restore
+  method PATCH
+  header Authorization: Bearer {secret:key}
+  header X-Requested-With: XMLHttpRequest
+say Done
+
+[do search erase]
+fetch {set.server|or:app.addy.io|site}/api/v1/aliases/{value}/forget
+  method DELETE
+  header Authorization: Bearer {secret:key}
+  header X-Requested-With: XMLHttpRequest
+say Done
+
+[do search pin]
+fetch {set.server|or:app.addy.io|site}/api/v1/pinned-aliases
+  method POST
+  header Authorization: Bearer {secret:key}
+  header X-Requested-With: XMLHttpRequest
+  header Content-Type: application/json
+  body {"id":"{value}"}
+say Done
+
+[do search note]
+fetch {set.server|or:app.addy.io|site}/api/v1/aliases/{value|before: }
+  method PATCH
+  header Authorization: Bearer {secret:key}
+  header X-Requested-With: XMLHttpRequest
+  header Content-Type: application/json
+  body {"description":"{value|after: }"}
+say Saved

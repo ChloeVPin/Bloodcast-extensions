@@ -1,0 +1,657 @@
+[part base]
+let base {set.server|site}
+when !base
+  set base https://solidping.io
+end
+let org {set.org|trim}
+when !org
+  fetch {base}/api/v1/auth/me
+  header Authorization: Bearer {secret:token}
+  header Accept: application/json
+  failed 401 Invalid or expired API token
+  failed 403 {refusal.title|or:This token is not allowed to do that}
+  failed * {refusal.title|or:SolidPing could not be reached} {refusal.detail}
+  as me
+  set org {me.organization.slug, me.organizations.0.slug}
+end
+let api {base}/api/v1/orgs/{org|encode|raw}
+let dash {base}/d/orgs/{org|encode|raw}
+
+[part state]
+let st {status|lower|or:created}
+when enabled = false
+  set st paused
+end
+let label {st|map:up=Up,down=Down,degraded=Degraded,warning=Warning,validating=Validating,created=Pending,stale=No Data,paused=Paused,*=}
+when !label
+  set label {st|capital}
+end
+let failing
+when st = down || st = degraded || st = warning
+  set failing yes
+end
+
+[part sign]
+when st = up
+  icon check #30a46c
+end
+when st = down
+  icon close #e5484d
+end
+when st = degraded
+  icon warning-triangle #f76b15
+end
+when st = warning
+  icon warning-triangle #f5d90a
+end
+when st = paused
+  icon dot #8b8d98
+end
+when st = validating || st = created
+  icon clock #3b82f6
+end
+when st != up && st != down && st != degraded && st != warning && st != paused && st != validating && st != created
+  icon dot #8b8d98
+end
+
+[part target]
+let target {config.url, config.domain}
+when !target
+  when config.host
+    set target {config.host}
+    when config.port
+      set target {config.host}:{config.port}
+    end
+  else
+    set target {targetHost}
+  end
+end
+
+[part every]
+let hh {period|before::}
+let mm {period|after::|before::}
+let ss {period|last::}
+let dd
+when hh has .
+  set dd {hh|before:.}
+  set hh {hh|after:.}
+end
+let span
+when dd > 0
+  set span {dd}d 
+end
+when hh > 0
+  set span {span} {=hh * 1}h
+end
+when mm > 0
+  set span {span} {=mm * 1}m
+end
+when ss > 0
+  set span {span} {=ss * 1}s
+end
+
+[search]
+use base
+let after {more|or:}
+when !after
+  fetch {api}/checks?with=last_result,last_status_change&limit=100&sort=group
+  header Authorization: Bearer {secret:token}
+  header Accept: application/json
+  failed 401 Invalid or expired API token
+  failed 403 {refusal.title|or:This token is not allowed to do that}
+  failed * {refusal.title|or:SolidPing could not be reached} {refusal.detail}
+  as page
+else
+  fetch {api}/checks?with=last_result,last_status_change&limit=100&sort=group&cursor={after}
+  header Authorization: Bearer {secret:token}
+  header Accept: application/json
+  failed 401 Invalid or expired API token
+  failed 403 {refusal.title|or:This token is not allowed to do that}
+  failed * {refusal.title|or:SolidPing could not be reached} {refusal.detail}
+  as page
+end
+nothing No checks yet, or none like that. Create one with the Create Check command
+let which {filter|or:all}
+each page.data
+  use state
+  let show
+  when which = all || which = {st}
+    set show yes
+  end
+  when which = failing && failing
+    set show yes
+  end
+  when show
+    use target
+    use every
+    row {name|or:slug}
+    use sign
+    beside {target}
+    let ms
+    when lastResult.status = up && lastResult.durationMs
+      set ms {lastResult.durationMs|fixed:0} ms
+      when lastResult.durationMs >= 1000
+        set ms {=lastResult.durationMs / 1000|fixed:2} s
+      end
+    end
+    let since
+    when statusChangedAt
+      set since {statusChangedAt|ago}
+    end
+    note {type|upper} · {ms} · {label} {since}
+    words {slug} {type}
+    words {targetHost}
+    go check {uid}
+    label Show Details
+    open {dash}/checks/{uid}
+    label Open in SolidPing
+    copy {dash}/checks/{uid}
+    label Copy Check URL
+    when target
+      copy {target}
+      label Copy Target
+    end
+    copy {slug}
+    label Copy Slug
+    when target has http://
+      open {target|raw}
+      label Open Target
+    end
+    when target has https://
+      open {target|raw}
+      label Open Target
+    end
+  end
+end
+when page.pagination.cursor
+  more {page.pagination.cursor}
+end
+
+[search check]
+use base
+fetch {api}/checks/{value}
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+failed 401 Invalid or expired API token
+failed 403 {refusal.title|or:This token is not allowed to do that}
+failed * {refusal.title|or:SolidPing could not be reached} {refusal.detail}
+as check
+fetch {api}/results?checkUid={value}&periodType=raw&size=20&with=durationMs,region,output
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+failed 401 Invalid or expired API token
+failed 403 {refusal.title|or:This token is not allowed to do that}
+failed * {refusal.title|or:SolidPing could not be reached} {refusal.detail}
+as res
+nothing This check is not there any more
+read one [{check|json}]
+each one
+  use state
+  use target
+  use every
+  page # {name|or:slug}
+  page
+  page **Status:** {label}
+  page
+  let since {statusChangedAt|date}
+  when statusChangedAt
+    page **Since:** {since} {statusChangedAt|clock}
+    page
+  end
+  page **Type:** {type|upper}
+  page
+  when target
+    page **Target:** `{target}`
+    page
+  end
+  page **Interval:** {span|trim}
+  page
+  page **Slug:** {slug}
+  let head
+  each pairs labels
+    when !head
+      page
+      page **Labels:**
+      page
+      set head yes
+    end
+    page - {key}:{is}
+  end
+  when description
+    page
+    page {description}
+  end
+  page
+  page ## Recent Results
+  page
+  let region1
+  let many
+  each res.data
+    when region && !region1
+      set region1 {region}
+    end
+    when region && region != region1
+      set many yes
+    end
+  end
+  let any
+  each res.data
+    set any yes
+    let s {status|lower}
+    let dot {s|map:up=🟢,down=🔴,degraded=🟠,warning=🟡,timeout=🔴,error=🔴,*=⚪️}
+    let word {s|map:up=Up,down=Down,degraded=Degraded,warning=Warning,validating=Validating,created=Pending,stale=No Data,paused=Paused,*=}
+    when !word
+      set word {s|capital}
+    end
+    let took
+    when durationMs
+      set took · {durationMs|fixed:0} ms
+      when durationMs >= 1000
+        set took · {=durationMs / 1000|fixed:2} s
+      end
+    end
+    let where
+    when many
+      set where · {region}
+    end
+    let why {output.error, output.message, output.reason}
+    when !why
+      when output.status_code, output.statusCode
+        set why HTTP {output.status_code, output.statusCode}
+      end
+    end
+    let tail
+    when why
+      set tail · {why|line|clip:120}
+    end
+    page - {dot} **{word}** · {periodStart|date} {periodStart|clock} {took} {where} {tail}
+  end
+  when !any
+    page _No results yet._
+  end
+  open {dash}/checks/{uid}
+  label Open in SolidPing
+  copy {dash}/checks/{uid}
+  label Copy Check URL
+end
+
+[part name]
+let title {checkName, title, checkSlug}
+when !title
+  set title Incident #{number}
+end
+
+[incidents]
+use base
+let which {filter|or:active}
+when which = active
+  fetch {api}/incidents?state=active&with=check&size=100
+  header Authorization: Bearer {secret:token}
+  header Accept: application/json
+  failed 401 Invalid or expired API token
+  failed 403 {refusal.title|or:This token is not allowed to do that}
+  failed * {refusal.title|or:SolidPing could not be reached} {refusal.detail}
+  as list
+  nothing No active incidents. Everything is running fine
+else
+  fetch {api}/incidents?state=resolved&with=check&size=50
+  header Authorization: Bearer {secret:token}
+  header Accept: application/json
+  failed 401 Invalid or expired API token
+  failed 403 {refusal.title|or:This token is not allowed to do that}
+  failed * {refusal.title|or:SolidPing could not be reached} {refusal.detail}
+  as list
+  nothing No resolved incidents
+end
+each list.data
+  use name
+  let since {resolvedAt, startedAt|ago}
+  let word {kind|map:check=Outage,degraded=Degraded,slo_burn=SLO Burn,*=}
+  when !word
+    set word {kind|capital}
+  end
+  row {title}
+  beside {details.failure_reason, checkName}
+  words {checkName} {checkSlug}
+  words #{number}
+  when state != active
+    icon check #30a46c
+    note {word} · {since}
+  else
+    when acknowledgedAt
+      icon eye #f76b15
+      note Acknowledged · {word} · {since}
+    else
+      icon warning-triangle #e5484d
+      note {word} · {since}
+    end
+  end
+  open {dash}/incidents/{uid}
+  label Open in SolidPing
+  when state = active
+    when acknowledgedAt
+      do unack {uid}
+      label Remove Acknowledgement
+    else
+      do ack {uid}
+      label Acknowledge
+    end
+    ask resolve {uid}
+    label Resolve
+  end
+  when checkUid
+    open {dash}/checks/{checkUid}
+    label Open Check
+  end
+  copy {dash}/incidents/{uid}
+  label Copy Incident URL
+end
+
+[do incidents ack]
+use base
+fetch {api}/incidents/{value}/ack
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+failed 401 Invalid or expired API token
+failed 403 {refusal.title|or:This token is not allowed to do that}
+failed * {refusal.title|or:SolidPing could not be reached} {refusal.detail}
+method POST
+say Incident acknowledged
+
+[do incidents unack]
+use base
+fetch {api}/incidents/{value}/unack
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+failed 401 Invalid or expired API token
+failed 403 {refusal.title|or:This token is not allowed to do that}
+failed * {refusal.title|or:SolidPing could not be reached} {refusal.detail}
+method POST
+say Acknowledgement removed
+
+[do incidents resolve]
+use base
+fetch {api}/incidents/{value}/resolve
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+failed 401 Invalid or expired API token
+failed 403 {refusal.title|or:This token is not allowed to do that}
+failed * {refusal.title|or:SolidPing could not be reached} {refusal.detail}
+method POST
+say Incident resolved
+
+[create]
+row Create Check
+about A new check in SolidPing
+note HTTP, TCP, ping, DNS, SSL, domain
+icon plus
+do add x
+label Fill In the Check
+question type Type
+kind choice
+choice http HTTP(S)
+choice tcp TCP Port
+choice icmp Ping (ICMP)
+choice dns DNS
+choice ssl SSL Certificate
+choice domain Domain Expiry
+start http
+question target Target
+about A URL for HTTP, host:port for TCP, else a host or domain
+question name Name
+about Optional. Left empty, SolidPing names it after its target
+question period Interval
+about SSL checks need 1 hour or more, domain checks 6 hours or more
+kind choice
+choice auto The usual one for the type
+choice 00:00:30 Every 30 seconds
+choice 00:01:00 Every minute
+choice 00:05:00 Every 5 minutes
+choice 00:15:00 Every 15 minutes
+choice 01:00:00 Every hour
+choice 06:00:00 Every 6 hours
+choice 24:00:00 Every day
+start auto
+
+[do create add]
+let type {answer.type|or:http}
+let target {answer.target|trim}
+let nm {answer.name|trim}
+let per {answer.period|or:auto}
+when per = auto
+  set per {type|map:dns=00:05:00,ssl=24:00:00,domain=24:00:00,*=00:01:00}
+end
+let host {target}
+when host has ://
+  set host {host|after:://}
+end
+when host has /
+  set host {host|before:/}
+end
+let port
+let bad
+when !target
+  set bad The target is required
+end
+when type = tcp
+  set port {host|last::}
+  when !(host has :) || !(port > 0)
+    set bad Use host:port, for example example.com:443
+  end
+  set host {host|before::|replace:[=|replace:]=}
+end
+let url {target}
+when !(target has ://)
+  set url https://{target}
+end
+when bad
+  say {bad}
+else
+use base
+when type = http
+  when nm
+    fetch {api}/checks
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Content-Type: application/json
+    body {"type":"{type}","config":{"url":"{url}"},"period":"{per}","name":"{nm}"}
+    failed 401 Invalid or expired API token
+    failed * The check could not be created. {refusal.title} {refusal.detail} {refusal.fields.0.message}
+  else
+    fetch {api}/checks
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Content-Type: application/json
+    body {"type":"{type}","config":{"url":"{url}"},"period":"{per}"}
+    failed 401 Invalid or expired API token
+    failed * The check could not be created. {refusal.title} {refusal.detail} {refusal.fields.0.message}
+  end
+end
+when type = tcp
+  when nm
+    fetch {api}/checks
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Content-Type: application/json
+    body {"type":"{type}","config":{"host":"{host}","port":{port}},"period":"{per}","name":"{nm}"}
+    failed 401 Invalid or expired API token
+    failed * The check could not be created. {refusal.title} {refusal.detail} {refusal.fields.0.message}
+  else
+    fetch {api}/checks
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Content-Type: application/json
+    body {"type":"{type}","config":{"host":"{host}","port":{port}},"period":"{per}"}
+    failed 401 Invalid or expired API token
+    failed * The check could not be created. {refusal.title} {refusal.detail} {refusal.fields.0.message}
+  end
+end
+when type = icmp || type = dns || type = ssl
+  when nm
+    fetch {api}/checks
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Content-Type: application/json
+    body {"type":"{type}","config":{"host":"{host}"},"period":"{per}","name":"{nm}"}
+    failed 401 Invalid or expired API token
+    failed * The check could not be created. {refusal.title} {refusal.detail} {refusal.fields.0.message}
+  else
+    fetch {api}/checks
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Content-Type: application/json
+    body {"type":"{type}","config":{"host":"{host}"},"period":"{per}"}
+    failed 401 Invalid or expired API token
+    failed * The check could not be created. {refusal.title} {refusal.detail} {refusal.fields.0.message}
+  end
+end
+when type = domain
+  when nm
+    fetch {api}/checks
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Content-Type: application/json
+    body {"type":"{type}","config":{"domain":"{host}"},"period":"{per}","name":"{nm}"}
+    failed 401 Invalid or expired API token
+    failed * The check could not be created. {refusal.title} {refusal.detail} {refusal.fields.0.message}
+  else
+    fetch {api}/checks
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Content-Type: application/json
+    body {"type":"{type}","config":{"domain":"{host}"},"period":"{per}"}
+    failed 401 Invalid or expired API token
+    failed * The check could not be created. {refusal.title} {refusal.detail} {refusal.fields.0.message}
+  end
+end
+say Check created
+end
+
+[part loads]
+use base
+fetch {api}/incidents?state=active&with=check&size=100
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+failed 401 Invalid or expired API token
+failed 403 {refusal.title|or:This token is not allowed to do that}
+failed * {refusal.title|or:SolidPing could not be reached} {refusal.detail}
+as list
+let source {set.source|or:checks}
+when source = checks
+  fetch {api}/checks?with=last_result,last_status_change&limit=100&sort=group
+  header Authorization: Bearer {secret:token}
+  header Accept: application/json
+  failed 401 Invalid or expired API token
+  failed 403 {refusal.title|or:This token is not allowed to do that}
+  failed * {refusal.title|or:SolidPing could not be reached} {refusal.detail}
+  as page
+end
+
+[part count]
+let open {list.data|count}
+let unacked 0
+let sig ,
+each list.data
+  when !acknowledgedAt
+    set unacked {=unacked + 1}
+  end
+  set sig {sig}{uid},
+end
+let bad 0
+let total 0
+when source = checks
+  each page.data
+    use state
+    when enabled != false
+      set total {=total + 1}
+    end
+    when failing
+      set bad {=bad + 1}
+      set sig {sig}{uid},
+    end
+  end
+end
+let line All {total} checks are up
+when source = checks
+  when open > 0 || bad > 0
+    set line {open} open incidents, {bad} failing checks
+  end
+else
+  set line No incidents
+  when open > 0
+    set line {open} incidents, {unacked} not acknowledged
+  end
+end
+
+[status]
+use loads
+use count
+row {line}
+note SolidPing
+when open > 0
+  icon warning-triangle #e5484d
+else
+  when bad > 0
+    icon warning-triangle #f76b15
+  else
+    icon check #30a46c
+  end
+end
+open {dash}
+label Open Dashboard
+when open > 0
+  section Active Incidents ({open})
+end
+each list.data
+take 15
+  use name
+  row {title}
+  icon warning-triangle #e5484d
+  when acknowledgedAt
+    note acknowledged
+    icon eye #f76b15
+  end
+  open {dash}/incidents/{uid}
+  label Open Incident
+  copy {dash}/incidents/{uid}
+  label Copy Link
+end
+when bad > 0
+  section Failing Checks ({bad})
+  each page.data
+    use state
+    when failing
+      row {name|or:slug}
+      use sign
+      open {dash}/checks/{uid}
+      label Open in SolidPing
+      copy {dash}/checks/{uid}
+      label Copy Link
+    end
+  end
+end
+section SolidPing
+row Open Dashboard
+icon globe
+open {dash}
+
+[do status]
+use loads
+use count
+let was
+kept seen
+each lines
+  set was {2}
+end
+when !was
+  set was ,
+end
+when sig != was
+  when sig = ,
+    say Everything is back: {line}
+  else
+    say {line}
+  end
+  forget seen s
+  keep seen s\t{sig}
+end

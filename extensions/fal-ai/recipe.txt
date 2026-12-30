@@ -1,0 +1,306 @@
+[create]
+when !typed && !filter || !typed && filter = all
+  let first yes
+else
+  let first no
+end
+when filter = favorites || first = yes
+  kept favorites
+  section Favorite Models
+  each lines
+    match {1} {2}
+    row {2}
+    beside {1}
+    icon dot #f5a524
+    go prompt {1}
+    label Use Model
+    do unstar {1}
+    label Remove Favorite
+    open https://fal.ai/models/{1}
+    label Open Model Page
+    copy {1}
+    label Copy Endpoint ID
+  end
+end
+when filter = recent || first = yes
+  kept used
+  section Recently Used
+  each lines
+  take 12
+    match {1} {2}
+    row {2}
+    beside {1}
+    icon clock
+    go prompt {1}
+    label Use Model
+    do star {1} {2}
+    label Add Favorite
+    open https://fal.ai/models/{1}
+    label Open Model Page
+    copy {1}
+    label Copy Endpoint ID
+  end
+end
+when filter != favorites && filter != recent
+  when typed has /
+    section Endpoint ID
+    row Use {typed|trim}
+    icon plus
+    go prompt {typed|trim}
+    label Use Endpoint
+  end
+  let category -
+  let loose -
+  when filter = text-to-image || filter = image-to-image || filter = text-to-video || filter = image-to-video
+    set category &category={filter}
+  end
+  when filter = audio || filter = video || filter = 3d
+    set loose {filter}
+  end
+  let q {typed|trim|or:{loose|replace:-=}}
+  fetch https://api.fal.ai/v1/models?limit={more|then:25|or:25}&status=active{category|replace:-&=&|raw}&q={q}
+  header Authorization: Key {secret:key}
+  section Models
+  each models
+    let hay {endpoint_id} {metadata.category} {metadata.tags|list} {metadata.display_name}
+    let fits yes
+    when loose != - && !hay has {loose}
+      set fits no
+    end
+    when fits = yes
+      row {metadata.display_name|or:{endpoint_id}}
+      beside {endpoint_id}
+      note {metadata.category|replace:-= }
+      picture {metadata.thumbnail_url}
+      go prompt {endpoint_id}
+      label Use Model
+      do star {endpoint_id} {metadata.display_name|or:{endpoint_id}}
+      label Add Favorite
+      open https://fal.ai/models/{endpoint_id}
+      label Open Model Page
+      copy {endpoint_id}
+      label Copy Endpoint ID
+    end
+  end
+end
+nothing No model
+
+[create prompt]
+let prompt {typed|trim}
+let extra "sync_mode":false
+when typed has --
+  set prompt {typed|before:--|trim}
+  set extra {typed|after:--|trim}
+end
+when !prompt
+  nothing Type a prompt, then Return. After -- you can add settings as JSON
+  fetch https://api.fal.ai/v1/models?endpoint_id={value}&expand=openapi-3.0
+  header Authorization: Key {secret:key}
+  failed * go on
+  as api
+  section Settings of {value}
+  each pairs api.models.0.openapi.components.schemas
+    when key has Input
+      each pairs is.properties
+        row {key}
+        beside {is.description|line}
+        note {is.default}
+        icon dot
+        copy "{key}":
+        label Copy Name
+      end
+    end
+  end
+else
+  section {value}
+  row Generate
+  beside {prompt}
+  note Costs credits
+  icon plus
+  do submit {value} {prompt|replace: =␣} {extra}
+  label Submit Generation
+  when clipboard has https://
+    row Generate from the Picture Link on the Clipboard
+    beside {prompt}
+    note {clipboard}
+    icon image
+    do submit {value} {prompt|replace: =␣} "image_url":"{clipboard|trim}"
+    label Submit Generation
+  end
+end
+
+[do create submit]
+let model {value|word:1}
+let prompt {value|word:2|replace:␣= }
+let extra {value|after: |after: }
+fetch https://queue.fal.run/{model|raw}
+method POST
+header Authorization: Key {secret:key}
+header Content-Type: application/json
+body {"prompt":"{prompt}",{extra|raw}}
+keep used {model}\t{model}
+keep asked {request_id}\t{model}\t{prompt}\t{status_url}\t{response_url}\t{cancel_url}
+say Queued. The result is in Generated Assets
+
+[do create star]
+keep favorites {value|word:1}\t{value|after: }
+
+[do create unstar]
+forget favorites {value}
+
+[history]
+let shown {filter|or:requests}
+when shown = assets
+  let q {typed|trim}
+  fetch https://api.fal.ai/v1/assets?limit=25&section=all-media&q={q}
+  header Authorization: Key {secret:key}
+  section fal Assets
+  each assets
+    row {prompt|or:{title|or:{url|last:/}}}
+    beside {endpoint}
+    note {type} · {created_at|ago}
+    picture {url}
+    open {url}
+    label Open Asset
+    copy {url}
+    label Copy Asset URL
+    paste {url}
+    label Paste Asset URL
+    copy {request_id}
+    label Copy Request ID
+    copy ![{prompt}]({url})
+    label Copy as Markdown
+  end
+  nothing No asset found
+else
+  kept asked
+  section Generation Requests
+  let state -
+  each lines
+  take 12
+    match {2} {3}
+    set state ?
+    fetch {4|raw}
+    header Authorization: Key {secret:key}
+    failed * go on
+    as job
+    set state {job.status|map:IN_QUEUE=Queued,IN_PROGRESS=Running,COMPLETED=Completed,*=Unknown}
+    row {3}
+    beside {2}
+    note {state} · {job.queue_position|then:place {job.queue_position}}
+    icon {state|map:Completed=check,Queued=clock,Running=clock,*=warning-triangle}
+    go result {1}
+    label Show Result
+    copy {1}
+    label Copy Request ID
+    open https://fal.ai/models/{2}
+    label Open Model Page
+    when state != Completed
+      do cancel {1}
+      label Cancel Request
+    end
+    do forget {1}
+    label Delete from History
+    ask forget-all -
+    label Clear History
+  end
+  when state != -
+    when state = Queued || state = Running
+      again 5
+    end
+  end
+  nothing Nothing generated yet
+end
+
+[history result]
+let address -
+let model -
+kept asked
+each lines
+  when 1 = {value}
+    set address {5}
+    set model {2}
+  end
+end
+when address = -
+  nothing This request is no longer in the history
+else
+  fetch {address|raw}
+  header Authorization: Key {secret:key}
+  failed 400 Still working, or the model refused it
+  failed 422 The model refused it: {refusal.detail.0.msg}
+  section {model}
+  each images
+    row {url|last:/}
+    note {width|then:{width} × {height}}
+    picture {url}
+    open {url}
+    label Open Asset
+    copy {url}
+    label Copy Asset URL
+    paste {url}
+    label Paste Asset URL
+    copy ![]({url})
+    label Copy as Markdown
+  end
+  let one -
+  when video.url
+    set one {video.url}
+  end
+  when audio.url
+    set one {audio.url}
+  end
+  when image.url
+    set one {image.url}
+  end
+  when audio_file.url
+    set one {audio_file.url}
+  end
+  when model_mesh.url
+    set one {model_mesh.url}
+  end
+  when audio_url
+    set one {audio_url}
+  end
+  when one != -
+    row {one|last:/}
+    icon image
+    open {one}
+    label Open Asset
+    copy {one}
+    label Copy Asset URL
+    paste {one}
+    label Paste Asset URL
+    copy [{model}]({one})
+    label Copy as Markdown
+  end
+  row Copy Result JSON
+  icon clipboard
+  copy {.|json}
+  label Copy
+  each output
+    row {.|line}
+    copy {.}
+  end
+end
+
+[do history cancel]
+kept asked
+let address -
+each lines
+  when 1 = {value}
+    set address {6}
+  end
+end
+fetch {address|raw}
+method PUT
+header Authorization: Key {secret:key}
+failed 400 It is already done
+say Cancel asked for
+
+[do history forget]
+forget asked {value}
+
+[do history forget-all]
+forget asked
+say History cleared

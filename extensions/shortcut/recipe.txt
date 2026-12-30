@@ -1,0 +1,1223 @@
+[part story]
+let id_ {.id}
+let title_ {.name}
+let link_ {app_url}
+let at_ {workflow_state_id}
+let state_ {none}
+let how_ {none}
+let start_ {none}
+let end_ {none}
+let flow_ {workflow_id}
+each flows_
+  when id = {flow_}
+    each states
+      sort position
+      when id = {at_}
+        set state_ {.name}
+        set how_ {.type}
+      end
+      when .type = started && !start_
+        set start_ {id}
+      end
+      when .type = done && !end_
+        set end_ {id}
+      end
+    end
+  end
+end
+let mine_ {none}
+let owners_ {none}
+let others_ {none}
+let my_ {me_.id}
+each owner_ids
+  set owners_ {owners_}{owners_|then:,}{.|json}
+  when . = {my_}
+    set mine_ yes
+  else
+    set others_ {others_}{others_|then:,}{.|json}
+  end
+end
+row {title_}
+beside sc-{id_}
+note {deadline|then:due }{deadline|date}
+when !flat_
+  note {deadline|then:due }{deadline|date} · {state_}
+end
+when story_type = bug
+  icon bug
+  when how_ = started
+    icon bug #e2a336
+  end
+  when how_ = done
+    icon bug #30a46c
+  end
+end
+when story_type = chore
+  icon wrench
+  when how_ = started
+    icon wrench #e2a336
+  end
+  when how_ = done
+    icon wrench #30a46c
+  end
+end
+when story_type = feature
+  icon star
+  when how_ = started
+    icon star #e2a336
+  end
+  when how_ = done
+    icon star #30a46c
+  end
+end
+when blocked = true && how_ != done
+  icon lock #e5484d
+end
+words {id_} {state_} {story_type} {labels|list:name}
+go read {id_}
+label Read It Here
+open {link_}
+label Open in Shortcut
+when start_ && how_ != started && how_ != done
+  do set {id_}\tworkflow_state_id\t{start_}
+  label Start It
+end
+when end_ && how_ != done
+  do set {id_}\tworkflow_state_id\t{end_}
+  label Mark as Done
+end
+go state {id_}
+label Move to Another State
+do comment {id_}
+label Comment
+  question text What do you want to say?
+  kind long
+when mine_
+  do set {id_}\towner_ids\t[{others_}]
+  label Give It Up
+else
+  do set {id_}\towner_ids\t[{owners_}{owners_|then:,}{my_|json}]
+  label Take It
+end
+go more {id_}
+label Change More
+copy sc-{id_}
+label Copy the ID
+copy {link_}
+label Copy the Link
+copy [{title_}]({link_})
+label Copy as a Markdown Link
+let branch_ {formatted_vcs_branch_name}
+when !branch_
+  set branch_ {me_.mention_name}/sc-{id_}/{title_|slug|cut:0,50}
+end
+copy {branch_}
+label Copy the Branch Name
+ask delete {id_}
+label Delete This Story
+
+[part board]
+let flat_ yes
+each words started unstarted backlog done
+  let kind_ {.}
+  each flows_
+    each states
+      sort position
+      when .type = {kind_}
+        let here_ {id}
+        let head_ {.name}
+        each list_
+          when workflow_state_id = {here_} && archived != true
+            section {head_}
+            use story
+          end
+        end
+      end
+    end
+  end
+end
+
+[mine]
+fetch https://api.app.shortcut.com/api/v3/workflows
+  header Shortcut-Token: {secret:token}
+  as flows_
+  failed 404 Shortcut finds it no more
+  failed * Shortcut says: {refusal.message, refusal}
+also https://api.app.shortcut.com/api/v3/member
+  header Shortcut-Token: {secret:token}
+  as me_
+  failed 404 Shortcut finds it no more
+  failed * Shortcut says: {refusal.message, refusal}
+let how_ {filter|or:open}
+let q_ owner:{me_.mention_name} !is:done !is:archived
+when how_ = asked
+  set q_ requester:{me_.mention_name} !is:done !is:archived
+end
+when how_ = done
+  set q_ owner:{me_.mention_name} is:done !is:archived
+end
+fetch https://api.app.shortcut.com/api/v3/search/stories?page_size=250&detail=slim&query={q_}{more|then:&next=}{more|raw}
+  header Shortcut-Token: {secret:token}
+  as in_
+  failed 404 Shortcut finds it no more
+  failed * Shortcut says: {refusal.message, refusal}
+read list_ {in_.data|json}
+use board
+let next_ {in_.next|after:next=|before:&}
+when in_.next
+  more {next_}
+end
+nothing {how_|map:asked=Nothing that you asked for is open,done=Nothing is done yet,*=No open story is yours}
+
+[part epic]
+row {.name}
+icon flag
+when started = true && completed != true
+  icon flag #e2a336
+end
+when completed = true
+  icon flag #30a46c
+end
+let all_ {stats.num_stories_total}
+when all_ > 0
+  beside {stats.num_stories_done} of {all_} done
+end
+note {deadline|then:due }{deadline|date}
+go epic {.id}\t{.name}
+label Show Its Stories
+open {app_url}
+label Open in Shortcut
+copy {app_url}
+label Copy the Link
+copy {.name}
+label Copy the Name
+
+[search]
+let nr_ {typed|lower|replace:sc-=|replace:#=|trim}
+let digits_ {none}
+when =nr_ > 0
+  set digits_ yes
+end
+fetch https://api.app.shortcut.com/api/v3/workflows
+  header Shortcut-Token: {secret:token}
+  as flows_
+  failed 404 Shortcut finds it no more
+  failed * Shortcut says: {refusal.message, refusal}
+also https://api.app.shortcut.com/api/v3/member
+  header Shortcut-Token: {secret:token}
+  as me_
+  failed 404 Shortcut finds it no more
+  failed * Shortcut says: {refusal.message, refusal}
+when typed
+  when digits_
+    fetch https://api.app.shortcut.com/api/v3/stories/{nr_}
+      header Shortcut-Token: {secret:token}
+      as one_
+      failed * go on
+    when one_.id
+      read just_ [{one_|json}]
+      each just_
+        section This Number
+        use story
+      end
+    end
+  end
+  fetch https://api.app.shortcut.com/api/v3/search/stories?page_size=25&detail=slim&query={typed}{more|then:&next=}{more|raw}
+    header Shortcut-Token: {secret:token}
+    as in_
+    failed 404 Shortcut finds it no more
+    failed * Shortcut says: {refusal.message, refusal}
+  also https://api.app.shortcut.com/api/v3/search/epics?page_size=5&detail=slim&query={typed}
+    header Shortcut-Token: {secret:token}
+    as epics_
+    failed * go on
+  each in_.data
+    section Stories
+    use story
+  end
+  when !more
+    each epics_.data
+      section Epics
+      use epic
+    end
+  end
+  let next_ {in_.next|after:next=|before:&}
+  when in_.next
+    more {next_}
+  end
+  nothing No story says that
+else
+  let q_ owner:{me_.mention_name} !is:archived
+  fetch https://api.app.shortcut.com/api/v3/search/stories?page_size=25&detail=slim&query={q_}
+    header Shortcut-Token: {secret:token}
+    as in_
+    failed 404 Shortcut finds it no more
+    failed * Shortcut says: {refusal.message, refusal}
+  each in_.data
+    sort updated_at down
+    section Yours, Changed Last
+    use story
+  end
+  nothing Type a name, or a number such as sc-123
+end
+
+[iterations]
+fetch https://api.app.shortcut.com/api/v3/iterations
+  header Shortcut-Token: {secret:token}
+  as all_
+  failed 404 Shortcut finds it no more
+  failed * Shortcut says: {refusal.message, refusal}
+each all_
+  sort end_date
+  when status = started
+    section Running
+    let done_ {=stats.num_stories_done + 0}
+    let sum_ {=done_ + stats.num_stories_started + stats.num_stories_unstarted + stats.num_stories_backlog}
+    row {.name}
+    icon calendar #e2a336
+    when sum_ > 0
+      beside {done_} of {sum_} done
+    end
+    note {start_date|date} to {end_date|date}
+    go iteration {.id}\t{.name}
+    label Show Its Stories
+    open {app_url}
+    label Open in Shortcut
+    copy {app_url}
+    label Copy the Link
+  end
+end
+each all_
+  sort start_date
+  when status = unstarted
+    section Coming Next
+    let done_ {=stats.num_stories_done + 0}
+    let sum_ {=done_ + stats.num_stories_started + stats.num_stories_unstarted + stats.num_stories_backlog}
+    row {.name}
+    icon calendar
+    when sum_ > 0
+      beside {done_} of {sum_} done
+    end
+    note {start_date|date} to {end_date|date}
+    go iteration {.id}\t{.name}
+    label Show Its Stories
+    open {app_url}
+    label Open in Shortcut
+    copy {app_url}
+    label Copy the Link
+  end
+end
+each all_
+  sort end_date down
+  when status = done
+    section Over
+    let done_ {=stats.num_stories_done + 0}
+    let sum_ {=done_ + stats.num_stories_started + stats.num_stories_unstarted + stats.num_stories_backlog}
+    row {.name}
+    icon calendar #30a46c
+    when sum_ > 0
+      beside {done_} of {sum_} done
+    end
+    note {start_date|date} to {end_date|date}
+    go iteration {.id}\t{.name}
+    label Show Its Stories
+    open {app_url}
+    label Open in Shortcut
+    copy {app_url}
+    label Copy the Link
+  end
+end
+nothing There is no iteration yet
+
+[* iteration]
+fetch https://api.app.shortcut.com/api/v3/workflows
+  header Shortcut-Token: {secret:token}
+  as flows_
+  failed 404 Shortcut finds it no more
+  failed * Shortcut says: {refusal.message, refusal}
+also https://api.app.shortcut.com/api/v3/member
+  header Shortcut-Token: {secret:token}
+  as me_
+  failed 404 Shortcut finds it no more
+  failed * Shortcut says: {refusal.message, refusal}
+also https://api.app.shortcut.com/api/v3/iterations/{value.1}/stories
+  header Shortcut-Token: {secret:token}
+  as list_
+  failed 404 Shortcut finds it no more
+  failed * Shortcut says: {refusal.message, refusal}
+use board
+nothing No story is in it yet
+
+[* epic]
+fetch https://api.app.shortcut.com/api/v3/workflows
+  header Shortcut-Token: {secret:token}
+  as flows_
+  failed 404 Shortcut finds it no more
+  failed * Shortcut says: {refusal.message, refusal}
+also https://api.app.shortcut.com/api/v3/member
+  header Shortcut-Token: {secret:token}
+  as me_
+  failed 404 Shortcut finds it no more
+  failed * Shortcut says: {refusal.message, refusal}
+also https://api.app.shortcut.com/api/v3/epics/{value.1}/stories
+  header Shortcut-Token: {secret:token}
+  as list_
+  failed 404 Shortcut finds it no more
+  failed * Shortcut says: {refusal.message, refusal}
+use board
+nothing No story is in it yet
+
+[epics]
+fetch https://api.app.shortcut.com/api/v3/epics
+  header Shortcut-Token: {secret:token}
+  as all_
+  failed 404 Shortcut finds it no more
+  failed * Shortcut says: {refusal.message, refusal}
+each all_
+  sort position
+  when started = true && completed != true && archived != true
+    section Running
+    use epic
+  end
+end
+each all_
+  sort position
+  when started != true && completed != true && archived != true
+    section Not Begun
+    use epic
+  end
+end
+each all_
+  sort completed_at down
+  when completed = true && archived != true
+    section Done
+    use epic
+  end
+end
+nothing There is no epic yet
+
+[* read]
+fetch https://api.app.shortcut.com/api/v3/stories/{value}
+  header Shortcut-Token: {secret:token}
+  as one_
+  failed 404 Shortcut finds it no more
+  failed * Shortcut says: {refusal.message, refusal}
+also https://api.app.shortcut.com/api/v3/workflows
+  header Shortcut-Token: {secret:token}
+  as flows_
+  failed 404 Shortcut finds it no more
+  failed * Shortcut says: {refusal.message, refusal}
+also https://api.app.shortcut.com/api/v3/member
+  header Shortcut-Token: {secret:token}
+  as me_
+  failed 404 Shortcut finds it no more
+  failed * Shortcut says: {refusal.message, refusal}
+also https://api.app.shortcut.com/api/v3/members
+  header Shortcut-Token: {secret:token}
+  as people_
+  failed * go on
+let at_ {one_.workflow_state_id}
+let state_ {none}
+each flows_
+  each states
+    when id = {at_}
+      set state_ {.name}
+    end
+  end
+end
+let who_ {none}
+each one_.owner_ids
+  let this_ {.}
+  each people_
+    when id = {this_}
+      set who_ {who_}{who_|then:, }{profile.name}
+    end
+  end
+end
+let labels_ {one_.labels|list:name}
+page # {one_.name}
+page
+let meta_ sc-{one_.id} · {one_.story_type|capital} · {state_} · {who_|or:nobody has it}
+when one_.estimate
+  set meta_ {meta_} · {one_.estimate|plural:point/points}
+end
+when one_.deadline
+  set meta_ {meta_} · due {one_.deadline|date}
+end
+when labels_
+  set meta_ {meta_} · {labels_}
+end
+page *{meta_}*
+page
+page {one_.description}
+let tasks_ {none}
+each one_.tasks
+  sort position
+  set tasks_ {tasks_}\n- {complete|map:true=✓ ,*=}{.description|line}
+end
+when tasks_
+  page
+  page ## Tasks
+  page {tasks_}
+end
+let told_ {none}
+each one_.comments
+  when deleted != true
+    let by_ {author_id}
+    let name_ Somebody
+    each people_
+      when id = {by_}
+        set name_ {profile.name}
+      end
+    end
+    set told_ {told_}\n\n**{name_}**, {created_at|ago}\n\n{.text}
+  end
+end
+when told_
+  page
+  page ## Comments
+  page {told_}
+end
+open {one_.app_url}
+label Open in Shortcut
+do comment {one_.id}
+label Comment
+  question text What do you want to say?
+  kind long
+go state {one_.id}
+label Move to Another State
+go tasks {one_.id}
+label Tick Off Its Tasks
+go more {one_.id}
+label Change More
+do change {one_.id}
+label Change the Name and the Text
+  question title Name
+  start {one_.name}
+  question text Description
+  about Markdown works
+  kind long
+  start {one_.description}
+copy {one_.app_url}
+label Copy the Link
+copy sc-{one_.id}
+label Copy the ID
+
+[* tasks]
+fetch https://api.app.shortcut.com/api/v3/stories/{value}
+  header Shortcut-Token: {secret:token}
+  as one_
+  failed 404 Shortcut finds it no more
+  failed * Shortcut says: {refusal.message, refusal}
+each one_.tasks
+  sort position
+  section {one_.name}
+  row {.description|line}
+  when complete = true
+    icon check #30a46c
+    do tick {value}\t{.id}\tfalse
+    label Not Done Yet
+  else
+    icon M2.5 8a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0-11 0
+    do tick {value}\t{.id}\ttrue
+    label Mark as Done
+  end
+  copy {.description}
+  label Copy
+end
+section New
+row New Task
+icon plus
+do addtask {value}
+label Add a Task
+  question text What is to be done?
+
+[* state]
+fetch https://api.app.shortcut.com/api/v3/stories/{value}
+  header Shortcut-Token: {secret:token}
+  as one_
+  failed 404 Shortcut finds it no more
+  failed * Shortcut says: {refusal.message, refusal}
+also https://api.app.shortcut.com/api/v3/workflows
+  header Shortcut-Token: {secret:token}
+  as all_
+  failed 404 Shortcut finds it no more
+  failed * Shortcut says: {refusal.message, refusal}
+let now_ {one_.workflow_state_id}
+let flow_ {one_.workflow_id}
+each all_
+  when id = {flow_}
+    each states
+      sort position
+      section Where Is “{one_.name|clip:50}”?
+      row {.name}
+      icon M2.5 8a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0-11 0
+      when id = {now_}
+        icon check #30a46c
+      end
+      do set {value}\tworkflow_state_id\t{id}
+      label Choose
+    end
+  end
+end
+
+[* more]
+fetch https://api.app.shortcut.com/api/v3/stories/{value}
+  header Shortcut-Token: {secret:token}
+  as one_
+  failed 404 Shortcut finds it no more
+  failed * Shortcut says: {refusal.message, refusal}
+also https://api.app.shortcut.com/api/v3/workflows
+  header Shortcut-Token: {secret:token}
+  as flows_
+  failed 404 Shortcut finds it no more
+  failed * Shortcut says: {refusal.message, refusal}
+let now_ {one_.workflow_state_id}
+let state_ {none}
+each flows_
+  each states
+    when id = {now_}
+      set state_ {.name}
+    end
+  end
+end
+section {one_.name|clip:60}
+row State
+icon check
+note {state_}
+go state {value}
+label Choose
+row Owners
+icon users
+go owners {value}
+label Choose
+row Type
+icon bug
+note {one_.story_type|map:feature=Feature,bug=Bug,chore=Chore}
+go type {value}
+label Choose
+row Estimate
+icon dice
+note {one_.estimate}
+go points {value}
+label Choose
+row Iteration
+icon calendar
+go sprint {value}
+label Choose
+row Epic
+icon flag
+go part {value}
+label Choose
+row Team
+icon briefcase
+go team {value}
+label Choose
+row Labels
+icon tag
+note {one_.labels|list:name}
+go tags {value}
+label Choose
+row Deadline
+icon clock
+note {one_.deadline|date}
+do due {value}
+label Set the Day
+  question day Which day?
+  about Such as 2027-01-05. Empty for none
+  start {one_.deadline|cut:0,10}
+row Name and Text
+icon note
+do change {value}
+label Change
+  question title Name
+  start {one_.name}
+  question text Description
+  about Markdown works
+  kind long
+  start {one_.description}
+row Archive
+icon archive
+do set {value}\tarchived\ttrue
+label Archive It
+
+[* type]
+fetch https://api.app.shortcut.com/api/v3/stories/{value}
+  header Shortcut-Token: {secret:token}
+  as one_
+  failed 404 Shortcut finds it no more
+  failed * Shortcut says: {refusal.message, refusal}
+let now_ {one_.story_type}
+section What Kind of Story?
+row Feature
+icon M2.5 8a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0-11 0
+when now_ = feature
+  icon check #30a46c
+end
+do set {value}\tstory_type\t"feature"
+label Choose
+section What Kind of Story?
+row Bug
+icon M2.5 8a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0-11 0
+when now_ = bug
+  icon check #30a46c
+end
+do set {value}\tstory_type\t"bug"
+label Choose
+section What Kind of Story?
+row Chore
+icon M2.5 8a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0-11 0
+when now_ = chore
+  icon check #30a46c
+end
+do set {value}\tstory_type\t"chore"
+label Choose
+
+[* points]
+fetch https://api.app.shortcut.com/api/v3/stories/{value}
+  header Shortcut-Token: {secret:token}
+  as one_
+  failed 404 Shortcut finds it no more
+  failed * Shortcut says: {refusal.message, refusal}
+also https://api.app.shortcut.com/api/v3/member
+  header Shortcut-Token: {secret:token}
+  as all_
+  failed 404 Shortcut finds it no more
+  failed * Shortcut says: {refusal.message, refusal}
+let now_ {one_.estimate}
+section How Large Is It?
+each all_.workspace2.estimate_scale
+  let n_ {.}
+  row {.|plural:point/points}
+  icon M2.5 8a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0-11 0
+  when now_ = {n_}
+    icon check #30a46c
+  end
+  do set {value}\testimate\t{n_}
+  label Choose
+end
+row No Estimate
+icon M2.5 8a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0-11 0
+when !now_
+  icon check #30a46c
+end
+do set {value}\testimate\tnull
+label Choose
+
+[* sprint]
+fetch https://api.app.shortcut.com/api/v3/stories/{value}
+  header Shortcut-Token: {secret:token}
+  as one_
+  failed 404 Shortcut finds it no more
+  failed * Shortcut says: {refusal.message, refusal}
+also https://api.app.shortcut.com/api/v3/iterations
+  header Shortcut-Token: {secret:token}
+  as all_
+  failed 404 Shortcut finds it no more
+  failed * Shortcut says: {refusal.message, refusal}
+let now_ {one_.iteration_id}
+each all_
+  sort start_date
+  when status = started
+    section Running
+    row {.name}
+    icon M2.5 8a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0-11 0
+    note {start_date|date} to {end_date|date}
+    when id = {now_}
+      icon check #30a46c
+    end
+    do set {value}\titeration_id\t{id}
+    label Choose
+  end
+end
+each all_
+  sort start_date
+  when status = unstarted
+    section Coming Next
+    row {.name}
+    icon M2.5 8a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0-11 0
+    note {start_date|date} to {end_date|date}
+    when id = {now_}
+      icon check #30a46c
+    end
+    do set {value}\titeration_id\t{id}
+    label Choose
+  end
+end
+section None
+row In No Iteration
+icon M2.5 8a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0-11 0
+when !now_
+  icon check #30a46c
+end
+do set {value}\titeration_id\tnull
+label Choose
+
+[* part]
+fetch https://api.app.shortcut.com/api/v3/stories/{value}
+  header Shortcut-Token: {secret:token}
+  as one_
+  failed 404 Shortcut finds it no more
+  failed * Shortcut says: {refusal.message, refusal}
+also https://api.app.shortcut.com/api/v3/epics
+  header Shortcut-Token: {secret:token}
+  as all_
+  failed 404 Shortcut finds it no more
+  failed * Shortcut says: {refusal.message, refusal}
+let now_ {one_.epic_id}
+each all_
+  sort position
+  when completed != true && archived != true
+    section Which Epic?
+    row {.name}
+    icon M2.5 8a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0-11 0
+    when id = {now_}
+      icon check #30a46c
+    end
+    do set {value}\tepic_id\t{id}
+    label Choose
+  end
+end
+section None
+row In No Epic
+icon M2.5 8a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0-11 0
+when !now_
+  icon check #30a46c
+end
+do set {value}\tepic_id\tnull
+label Choose
+
+[* team]
+fetch https://api.app.shortcut.com/api/v3/stories/{value}
+  header Shortcut-Token: {secret:token}
+  as one_
+  failed 404 Shortcut finds it no more
+  failed * Shortcut says: {refusal.message, refusal}
+also https://api.app.shortcut.com/api/v3/groups
+  header Shortcut-Token: {secret:token}
+  as all_
+  failed 404 Shortcut finds it no more
+  failed * Shortcut says: {refusal.message, refusal}
+let now_ {one_.group_id}
+each all_
+  sort name
+  when archived != true
+    section Which Team?
+    row {.name}
+    icon M2.5 8a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0-11 0
+    when id = {now_}
+      icon check #30a46c
+    end
+    do set {value}\tgroup_id\t{id|json}
+    label Choose
+  end
+end
+section None
+row No Team
+icon M2.5 8a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0-11 0
+when !now_
+  icon check #30a46c
+end
+do set {value}\tgroup_id\tnull
+label Choose
+
+[* owners]
+fetch https://api.app.shortcut.com/api/v3/stories/{value}
+  header Shortcut-Token: {secret:token}
+  as one_
+  failed 404 Shortcut finds it no more
+  failed * Shortcut says: {refusal.message, refusal}
+also https://api.app.shortcut.com/api/v3/members
+  header Shortcut-Token: {secret:token}
+  as all_
+  failed 404 Shortcut finds it no more
+  failed * Shortcut says: {refusal.message, refusal}
+let has_ ,
+each one_.owner_ids
+  set has_ {has_}{.},
+end
+each all_
+  sort profile.name
+  when disabled != true
+    let this_ {id}
+    let on_ {none}
+    when has_ has ,{this_},
+      set on_ yes
+    end
+    let list_ {none}
+    each one_.owner_ids
+      let that_ {.}
+      when that_ != {this_}
+        set list_ {list_}{list_|then:,}{that_|json}
+      end
+    end
+    section Who Does It?
+    row {profile.name}
+    when on_
+      icon check #30a46c
+      do set {value}\towner_ids\t[{list_}]
+      label Take Away
+    else
+      icon M2.5 8a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0-11 0
+      do set {value}\towner_ids\t[{list_}{list_|then:,}{this_|json}]
+      label Add
+    end
+  end
+end
+
+[* tags]
+fetch https://api.app.shortcut.com/api/v3/stories/{value}
+  header Shortcut-Token: {secret:token}
+  as one_
+  failed 404 Shortcut finds it no more
+  failed * Shortcut says: {refusal.message, refusal}
+also https://api.app.shortcut.com/api/v3/labels
+  header Shortcut-Token: {secret:token}
+  as all_
+  failed 404 Shortcut finds it no more
+  failed * Shortcut says: {refusal.message, refusal}
+let has_ ,
+each one_.labels
+  set has_ {has_}{.id},
+end
+each all_
+  sort name
+  when archived != true
+    let this_ {id}
+    let on_ {none}
+    when has_ has ,{this_},
+      set on_ yes
+    end
+    let list_ {none}
+    each one_.labels
+      let that_ {.id}
+      when that_ != {this_}
+        set list_ {list_}{list_|then:,}{ "name":{.name|json}}
+      end
+    end
+    section Which Labels?
+    row {name}
+    when on_
+      icon check #30a46c
+      do set {value}\tlabels\t[{list_}]
+      label Take Away
+    else
+      icon M2.5 8a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0-11 0
+      do set {value}\tlabels\t[{list_}{list_|then:,}{ "name":{.name|json}}]
+      label Add
+    end
+  end
+end
+section New
+row New Label
+icon plus
+let list_ {none}
+each one_.labels
+  set list_ {list_}{list_|then:,}{ "name":{.name|json}}
+end
+do newtag {value}\t{list_}
+label Make a Label and Add It
+  question name What is it called?
+
+[new]
+when typed
+  fetch https://api.app.shortcut.com/api/v3/workflows
+    header Shortcut-Token: {secret:token}
+    as flows_
+    failed 404 Shortcut finds it no more
+    failed * Shortcut says: {refusal.message, refusal}
+  also https://api.app.shortcut.com/api/v3/member
+    header Shortcut-Token: {secret:token}
+    as me_
+    failed 404 Shortcut finds it no more
+    failed * Shortcut says: {refusal.message, refusal}
+  let first_ {me_.workspace2.default_workflow_id}
+  each flows_
+    when id = {first_}
+      section {.name}
+      let to_ {default_state_id}
+      row Add “{typed}”
+      beside for you
+      icon plus
+      do add {to_}\tfeature\t{me_.id}\t{typed}
+      label Add It for Me
+      do add {to_}\tfeature\t\t{typed}
+      label Add It for Nobody Yet
+      row As a Bug
+      icon bug
+      do add {to_}\tbug\t{me_.id}\t{typed}
+      label Add It for Me
+      row As a Chore
+      icon wrench
+      do add {to_}\tchore\t{me_.id}\t{typed}
+      label Add It for Me
+      row With More
+      icon note
+      go form {typed}
+      label Fill In the Rest
+    end
+  end
+  each flows_
+    when id != {first_}
+      section Into Another Workflow
+      row {.name}
+      icon briefcase
+      do add {default_state_id}\tfeature\t{me_.id}\t{typed}
+      label Add It for Me
+    end
+  end
+else
+  nothing Type what the story is called
+end
+
+[* form]
+fetch https://api.app.shortcut.com/api/v3/workflows
+  header Shortcut-Token: {secret:token}
+  as flows_
+  failed 404 Shortcut finds it no more
+  failed * Shortcut says: {refusal.message, refusal}
+also https://api.app.shortcut.com/api/v3/member
+  header Shortcut-Token: {secret:token}
+  as me_
+  failed 404 Shortcut finds it no more
+  failed * Shortcut says: {refusal.message, refusal}
+also https://api.app.shortcut.com/api/v3/epics
+  header Shortcut-Token: {secret:token}
+  as epics_
+  failed * go on
+also https://api.app.shortcut.com/api/v3/iterations
+  header Shortcut-Token: {secret:token}
+  as sprints_
+  failed * go on
+also https://api.app.shortcut.com/api/v3/groups
+  header Shortcut-Token: {secret:token}
+  as teams_
+  failed * go on
+section New Story
+row {value}
+icon plus
+do full
+label Fill In the Rest
+  question title Name
+  start {value}
+  question text Description
+  about Markdown works
+  kind long
+  question type Type
+  kind choice
+  start feature
+  choice feature Feature
+  choice bug Bug
+  choice chore Chore
+  question state State
+  kind choice
+  let first_ {me_.workspace2.default_workflow_id}
+  each flows_
+    when id = {first_}
+      start {default_state_id}
+    end
+  end
+  each flows_
+    let flow_ {.name}
+    each states
+      sort position
+      choice {id} {.name} ({flow_})
+    end
+  end
+  question owner For
+  kind choice
+  start me
+  choice me Me
+  choice none Nobody Yet
+  question epic Epic
+  kind choice
+  choice none None
+  each epics_
+    sort position
+    when completed != true && archived != true
+      choice {id} {.name}
+    end
+  end
+  question sprint Iteration
+  kind choice
+  choice none None
+  each sprints_
+    sort start_date
+    when status != done
+      choice {id} {.name}
+    end
+  end
+  question team Team
+  kind choice
+  choice none None
+  each teams_
+    sort name
+    when archived != true
+      choice {id} {.name}
+    end
+  end
+  question points Estimate
+  about A number, or empty
+
+[do * set]
+fetch https://api.app.shortcut.com/api/v3/stories/{value.1}
+  method PUT
+  header Shortcut-Token: {secret:token}
+  header Content-Type: application/json
+  body { "{value.2}":{value.3|raw}}
+  failed 404 Shortcut finds it no more
+  failed * Shortcut says: {refusal.message, refusal}
+say Changed
+
+[do * tick]
+fetch https://api.app.shortcut.com/api/v3/stories/{value.1}/tasks/{value.2}
+  method PUT
+  header Shortcut-Token: {secret:token}
+  header Content-Type: application/json
+  body { "complete":{value.3|raw}}
+  failed 404 Shortcut finds it no more
+  failed * Shortcut says: {refusal.message, refusal}
+say {value.3|map:true=Done,*=Not done yet}
+
+[do * addtask]
+when !answer.text
+  say Nothing was written
+else
+  fetch https://api.app.shortcut.com/api/v3/stories/{value}/tasks
+    method POST
+    header Shortcut-Token: {secret:token}
+    header Content-Type: application/json
+    body { "description":{answer.text|json}}
+    failed 404 Shortcut finds it no more
+    failed * Shortcut says: {refusal.message, refusal}
+  say Added
+end
+
+[do * comment]
+when !answer.text
+  say Nothing was written
+else
+  fetch https://api.app.shortcut.com/api/v3/stories/{value}/comments
+    method POST
+    header Shortcut-Token: {secret:token}
+    header Content-Type: application/json
+    body { "text":{answer.text|json}}
+    failed 404 Shortcut finds it no more
+    failed * Shortcut says: {refusal.message, refusal}
+  say The comment is there
+end
+
+[do * change]
+when !answer.title
+  say It needs a name
+else
+  fetch https://api.app.shortcut.com/api/v3/stories/{value}
+    method PUT
+    header Shortcut-Token: {secret:token}
+    header Content-Type: application/json
+    body { "name":{answer.title|json},"description":{answer.text|json}}
+    failed 404 Shortcut finds it no more
+    failed * Shortcut says: {refusal.message, refusal}
+  say Changed
+end
+
+[do * due]
+let when_ null
+when answer.day
+  let said_ {answer.day|unix}
+  when said_
+    set when_ "{answer.day|trim|cut:0,10}T12:00:00Z"
+  else
+    set when_ bad
+  end
+end
+when when_ = bad
+  say Say the day as in 2027-01-05
+else
+  fetch https://api.app.shortcut.com/api/v3/stories/{value}
+    method PUT
+    header Shortcut-Token: {secret:token}
+    header Content-Type: application/json
+    body { "deadline":{when_|raw}}
+    failed 404 Shortcut finds it no more
+    failed * Shortcut says: {refusal.message, refusal}
+  say Changed
+end
+
+[do * newtag]
+when !answer.name
+  say It needs a name
+else
+  fetch https://api.app.shortcut.com/api/v3/stories/{value.1}
+    method PUT
+    header Shortcut-Token: {secret:token}
+    header Content-Type: application/json
+    body { "labels":[{value.2|raw}{value.2|then:,}{ "name":{answer.name|json}}]}
+    failed 404 Shortcut finds it no more
+    failed * Shortcut says: {refusal.message, refusal}
+  say Labeled {answer.name}
+end
+
+[do * delete]
+fetch https://api.app.shortcut.com/api/v3/stories/{value}
+  method DELETE
+  header Shortcut-Token: {secret:token}
+  failed 404 Shortcut finds it no more
+  failed * Shortcut says: {refusal.message, refusal}
+say Deleted
+
+[do * add]
+let for_ {none}
+when value.3
+  set for_ {value.3|json}
+end
+fetch https://api.app.shortcut.com/api/v3/stories
+  method POST
+  header Shortcut-Token: {secret:token}
+  header Content-Type: application/json
+  body { "name":{value.4|json},"workflow_state_id":{value.1},"story_type":{value.2|json},"owner_ids":[{for_|raw}]}
+  as new_
+  failed 404 Shortcut finds it no more
+  failed * Shortcut says: {refusal.message, refusal}
+say Added as sc-{new_.id}
+
+[do * full]
+let points_ {none}
+when answer.points
+  let points_n {=answer.points + 0}
+  set points_ {points_n}
+end
+fetch https://api.app.shortcut.com/api/v3/member
+  header Shortcut-Token: {secret:token}
+  as me_
+  failed 404 Shortcut finds it no more
+  failed * Shortcut says: {refusal.message, refusal}
+let rest_ {none}
+when answer.owner = me
+  set rest_ ,"owner_ids":[{me_.id|json}]
+end
+when answer.epic && answer.epic != none
+  set rest_ {rest_},"epic_id":{answer.epic}
+end
+when answer.sprint && answer.sprint != none
+  set rest_ {rest_},"iteration_id":{answer.sprint}
+end
+when answer.team && answer.team != none
+  set rest_ {rest_},"group_id":{answer.team|json}
+end
+when points_
+  set rest_ {rest_},"estimate":{points_}
+end
+when !answer.title
+  say It needs a name
+else
+  fetch https://api.app.shortcut.com/api/v3/stories
+    method POST
+    header Shortcut-Token: {secret:token}
+    header Content-Type: application/json
+    body { "name":{answer.title|json},"description":{answer.text|json},"story_type":{answer.type|json},"workflow_state_id":{answer.state}{rest_|raw}}
+    as new_
+    failed 404 Shortcut finds it no more
+    failed * Shortcut says: {refusal.message, refusal}
+  say Added as sc-{new_.id}
+end

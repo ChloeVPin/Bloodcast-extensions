@@ -1,0 +1,112 @@
+[search]
+let base {set.server|site}
+let amount {typed|word:1|replace:,=.}
+let what {typed|after: |trim}
+let type {filter|or:withdrawal}
+when amount > 0
+  when what
+    fetch {base}/api/v1/accounts?type=asset&limit=50
+    header Authorization: Bearer {secret:key}
+    header Accept: application/vnd.api+json
+    when type != transfer
+      row {what}
+      beside from {set.account}
+      note {amount}
+      icon plus
+      when type = withdrawal
+        do add {type}~{set.account}~{what}~{amount}~{what}
+        label Add
+      end
+      when type = deposit
+        beside into {set.account}
+        do add {type}~{what}~{set.account}~{amount}~{what}
+        label Add
+      end
+    end
+    each data
+      when attributes.name != {set.account}
+        section Another Account
+        row {what}
+        icon plus
+        note {amount}
+        when type = withdrawal
+          beside from {attributes.name}
+          do add {type}~{attributes.name}~{what}~{amount}~{what}
+          label Add
+        end
+        when type = deposit
+          beside into {attributes.name}
+          do add {type}~{what}~{attributes.name}~{amount}~{what}
+          label Add
+        end
+        when type = transfer
+          beside from {set.account} to {attributes.name}
+          do add {type}~{set.account}~{attributes.name}~{amount}~{what}
+          label Add
+        end
+      end
+    end
+  else
+    nothing Say what it was for
+  end
+else
+  row Open Firefly III
+  beside or type an amount and what for
+  open {base}
+end
+
+[do search add]
+let base {set.server|site}
+let type {value|before:~}
+let rest {value|after:~}
+let from {rest|before:~}
+let rest {rest|after:~}
+let to {rest|before:~}
+let rest {rest|after:~}
+let amount {rest|before:~}
+let what {rest|after:~}
+fetch {base}/api/v1/transactions
+method POST
+header Authorization: Bearer {secret:key}
+header Accept: application/vnd.api+json
+header Content-Type: application/json
+body { "transactions":[ { "type":"{type}","date":"{now|iso}","amount":"{amount}","description":"{what}","source_name":"{from}","destination_name":"{to}" } ] }
+when data.id
+  say Added
+else
+  say Firefly III did not take it
+end
+
+[accounts]
+let base {set.server|site}
+fetch {base}/api/v1/accounts?limit=100
+header Authorization: Bearer {secret:key}
+header Accept: application/vnd.api+json
+each data
+  match {attributes.name} {attributes.type}
+  row {attributes.name}
+  beside {attributes.type|capital}
+  note {attributes.currency_symbol}{attributes.current_balance}
+  go moves {id}
+  label Show Transactions
+  open {base}/accounts/show/{id}
+  label Open
+  copy {attributes.iban}
+  label Copy IBAN
+end
+nothing No account is called that
+
+[accounts moves]
+let base {set.server|site}
+fetch {base}/api/v1/accounts/{value}/transactions?limit=50
+header Authorization: Bearer {secret:key}
+header Accept: application/vnd.api+json
+each data
+  match {attributes.transactions.0.description}
+  row {attributes.transactions.0.description}
+  beside {attributes.transactions.0.type}
+  note {attributes.transactions.0.currency_symbol}{attributes.transactions.0.amount|fixed:2}
+  open {base}/transactions/show/{id}
+  label Open
+end
+nothing No transactions yet

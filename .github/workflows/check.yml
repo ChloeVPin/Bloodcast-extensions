@@ -1,0 +1,43 @@
+name: Check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# A pull request runs a stranger's code. This token can only read what is public anyway.
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Every extension is right, and what changed has a new version
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          OUTSIDE: ${{ github.event_name == 'pull_request' && '--outside' || '' }}
+        run: |
+          git cat-file -e "$BASE^{commit}" 2>/dev/null || BASE=$(git rev-list --max-parents=0 HEAD | tail -1)
+          tools/market.py check --since "$BASE" $OUTSIDE
+      - name: The index has all of them
+        run: tools/market.py index && git diff --exit-code --stat docs/extensions.md
+
+  programs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/get-blood.sh "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+      - run: tools/build.sh test

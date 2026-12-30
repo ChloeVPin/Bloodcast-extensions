@@ -1,0 +1,33 @@
+/// Lays out the SQL that is selected, copied or typed. How it is done is in the kit.
+namespace sql_format
+
+priv fn style(a: kit.Ask) -> kit.SqlStyle {
+    let unit = match kit.setting(a, "indent") { "4" => "    ", "tab" => "\t", _ => "  " }
+    kit.SqlStyle { unit, words: match kit.setting(a, "words") { "large" => kit.SqlWords.Large, "small" => kit.SqlWords.Small, _ => kit.SqlWords.AsTheyAre } }
+}
+
+/// The result as a page, with all that can be done with it.
+pub fn laid_out(mut r: kit.Rows, a: kit.Ask, g: kit.Given) {
+    let text = kit.sql(g.text, style(a))
+    kit.page(mut r, "```sql\n${text.replace("```", "'''")}\n```")
+    if kit.setting(a, "after") == "paste" { kit.paste(mut r, text, "Paste SQL"); kit.copy(mut r, text, "Copy SQL") } else { kit.copy(mut r, text, "Copy SQL"); kit.paste(mut r, text, "Paste SQL") }
+    kit.copy(mut r, kit.sql_line(g.text), "Copy on One Line")
+    kit.offer_text(mut r, g, "SQL")
+}
+
+pub fn rows_for(a: kit.Ask) -> kit.Rows needs { std.sys.Fs } {
+    let r = kit.Rows {}
+    if kit.text_given(a) { return r }
+    if a.does {
+        let g = kit.given_outside(a)
+        if g.text.len() == 0u64 { kit.say(mut r, "Select or copy some SQL first"); return r }
+        let text = kit.sql(g.text, style(a))
+        if kit.setting(a, "after") == "paste" { kit.paste(mut r, text, "") } else { kit.copy(mut r, text, ""); kit.say(mut r, "Formatted SQL copied") }
+        return r
+    }
+    let g = if a.typed.trim().len() > 0u64 { kit.Given { text: a.typed.clone(), from: "Typed" } } else { kit.given(a) }
+    if g.text.len() == 0u64 { kit.given_row(mut r, g, "SQL") } else { laid_out(mut r, a, g) }
+    r
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } { kit.answer(rows_for(kit.asked())) }

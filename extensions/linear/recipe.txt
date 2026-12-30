@@ -1,0 +1,1996 @@
+# Linear asks for the key as it is, without a word in front. Every request goes to one address, in GraphQL.
+
+[part fields]
+let fields identifier title url branchName priority priorityLabel dueDate updatedAt completedAt state{ type name color } assignee{ displayName isMe } team{ id key name } project{ name } labels(first:8){ nodes{ name } }
+let open_ completedAt:{ null:true },canceledAt:{ null:true }
+
+[part wrong]
+# A mistake may come with an answer that looks like any other.
+when errors.0.message
+  say {errors.0.extensions.userPresentableMessage, errors.0.message}
+end
+
+[part next]
+let next_ null
+when more
+  set next_ "{more}"
+end
+
+[part days]
+# Today where the user is, as the seconds in which it began.
+let first 1970-01-02
+let zone {=86400 - {first|unix}}
+let today {=now + zone|iso|cut:0,10}
+let base {today|unix}
+
+[part due]
+# `end` says when something is due that has a `day` such as 2027-01-31.
+let end {none}
+when day
+  let days {=round(({day|unix} - base) / 86400)}
+  set end {day|date}
+  when days = 1
+    set end Tomorrow
+  end
+  when days = 0
+    set end Today
+  end
+  when days < 0
+    set end {=0 - days|plural:day/days} late
+  end
+end
+
+[part sign]
+let sign {state.type, issue.state.type|map:completed=check,canceled=close,duplicate=close,triage=import,started=M8 2.5a5.5 5.5 0 1 1 0 11a5.5 5.5 0 1 1 0-11M8 5.5a2.5 2.5 0 0 1 0 5z,*=M8 2.5a5.5 5.5 0 1 1 0 11a5.5 5.5 0 1 1 0-11}
+
+[part face]
+let day {dueDate}
+when completedAt
+  set day {none}
+end
+use due
+use sign
+let who {assignee.displayName}
+when assignee.isMe = true
+  set who {none}
+end
+let link {url}
+when set.app = app
+  set link {url|replace:https://linear.app/=linear://}
+end
+row {title}
+beside {identifier} · {project.name} · {labels.nodes|list:name}
+words {state.name} {priorityLabel} {assignee.displayName} {team.name} {team.key}
+icon {sign} {state.color}
+note {priority|map:1=Urgent,2=High,*=} · {end} · {who} · {state.name|map:Todo=,Backlog=,Triage=,In Progress=,Done=,Canceled=}
+
+[part acts]
+when state.type != completed
+  do state {identifier}\tcompleted
+  label Mark as Done
+  when state.type != started
+    do start {identifier}
+    label Start It and Copy Its Branch Name
+  end
+end
+go state {identifier}
+label Change the Status
+go priority {identifier}
+label Set the Priority
+go assign {identifier}
+label Assign to Someone
+go due {identifier}
+label Set the Due Date
+go labels {identifier}
+label Change the Labels
+go cycle {identifier}
+label Move to a Cycle
+go home {identifier}
+label Move to a Project
+go estimate {identifier}
+label Set the Estimate
+do comment {identifier}
+label Add a Comment
+question text What do you want to say?
+kind long
+do rename {identifier}
+label Rename
+question name New title
+start {title}
+do sub {identifier}
+label Add a Sub-Issue
+question name What is to be done?
+do link {identifier}
+label Add a Link
+question url Address
+question name What is it called?
+go remind {identifier}
+label Remind Me
+copy {identifier}
+label Copy the Number
+copy {url}
+label Copy the Link
+copy [{identifier}: {title}]({url})
+label Copy as a Markdown Link
+copy {branchName}
+label Copy the Branch Name
+do text {identifier}
+label Copy All of It as Text
+ask delete {identifier}
+label Delete
+
+[part issue]
+use face
+when set.first = linear
+  open {link}
+  label Open in Linear
+  go issue {identifier}
+  label Show Details
+else
+  go issue {identifier}
+  label Show Details
+  open {link}
+  label Open in Linear
+end
+use acts
+
+[part groups]
+# `found` holds the issues. What is urgent stands first, then by how far they are.
+each words 1 2 3 4 5 6
+  let turn {.}
+  each found.nodes
+    let rank {state.type|map:started=2,unstarted=3,triage=4,backlog=5,*=6}
+    when priority = 1
+      set rank {rank|map:6=6,*=1}
+    end
+    when rank = {turn}
+      section {turn|map:1=Urgent,2=In Progress,3=To Do,4=Triage,5=Backlog,*=Done}
+      use issue
+    end
+  end
+end
+
+[part document]
+row {title}
+beside {project.name, initiative.name}
+note {updatedAt|ago}
+icon file-text
+go document {id}
+label Read
+open {url}
+label Open in Linear
+copy {url}
+label Copy the Link
+copy {title}
+label Copy the Title
+ask delete-document {id}
+label Delete
+
+[part project]
+use project-face
+go project {id}
+label Show Its Issues
+use project-acts
+
+[part project-face]
+let day {targetDate}
+when status.type = completed
+  set day {none}
+end
+use due
+row {name}
+beside {teams.nodes|list:key} · {description|line}
+words {status.name} {lead.displayName}
+icon {status.type|map:completed=check,canceled=close,*=box} {color}
+note {status.name} · {=progress * 100|decimal:0} % · {end} · {lead.displayName}
+
+[part project-acts]
+open {url}
+label Open in Linear
+go news {id}
+label Read Its Updates
+do news {id}
+label Write an Update
+question text How is it going?
+kind long
+question health Health
+kind choice
+choice onTrack On track
+choice atRisk At risk
+choice offTrack Off track
+go papers {id}
+label Show Its Documents
+do add-to {id}\t{teams.nodes.0.id}
+label Add an Issue
+question name What is to be done?
+go project-status {id}
+label Change the Status
+go lead {id}
+label Choose Who Leads It
+do target {id}
+label Set the Target Date
+question day Which day?
+about As 2027-01-31
+start {targetDate}
+do milestone {id}
+label Add a Milestone
+question name What is it called?
+question day Until when?
+about As 2027-01-31, or nothing
+do rename-project {id}
+label Rename
+question name New name
+start {name}
+copy {url}
+label Copy the Link
+copy {name}
+label Copy the Name
+ask delete-project {id}
+label Delete
+
+[search]
+use days
+use fields
+when typed
+  fetch https://api.linear.app/graphql
+    method POST
+    header Authorization: {secret:token}
+    header Content-Type: application/json
+    body {"query":"query($q:String!){ searchIssues(term:$q,first:30,includeComments:true){ nodes{ {fields} } } searchProjects(term:$q,first:6){ nodes{ id name url description color progress targetDate lead{ displayName } status{ name type } teams(first:3){ nodes{ id key } } } } searchDocuments(term:$q,first:6){ nodes{ id title url updatedAt project{ name } initiative{ name } } } }","variables":{"q":"{typed}"}}
+    as all_
+  let number {typed|after:-}
+  when =number > 0
+    also https://api.linear.app/graphql
+      method POST
+      header Authorization: {secret:token}
+      header Content-Type: application/json
+      body {"query":"query($q:String!){ issue(id:$q){ {fields} } }","variables":{"q":"{typed|upper}"}}
+      as exact
+      failed * go on
+  end
+  let mine {typed|upper}
+  each part exact.data.issue
+    section This One
+    use issue
+  end
+  each all_.data.searchIssues.nodes
+    when identifier != {mine}
+      section Issues
+      use issue
+    end
+  end
+  each all_.data.searchProjects.nodes
+    section Projects
+    use project
+  end
+  each all_.data.searchDocuments.nodes
+    section Documents
+    use document
+  end
+  nothing Nothing in Linear matches that
+else
+  fetch https://api.linear.app/graphql
+    method POST
+    header Authorization: {secret:token}
+    header Content-Type: application/json
+    body {"query":"query{ viewer{ found:assignedIssues(first:50,orderBy:updatedAt,filter:{ {open_} }){ nodes{ {fields} } } } }"}
+  each part data.viewer
+    use groups
+  end
+  nothing Nothing is assigned to you. Type to search
+end
+
+[issues]
+use next
+use days
+use fields
+let what {filter|or:assigned|map:assigned=assignee:{ isMe:{ eq:true } },created=creator:{ isMe:{ eq:true } },subscribed=subscribers:{ some:{ isMe:{ eq:true } } },done=assignee:{ isMe:{ eq:true } }}
+when filter = done
+  set open_ completedAt:{ null:false }
+end
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"query($more:String){ found:issues(first:50,after:$more,orderBy:updatedAt,filter:{ {what},{open_} }){ nodes{ {fields} } pageInfo{ hasNextPage endCursor } } }","variables":{"more":{next_|raw}}}
+each part data
+  use groups
+  when found.pageInfo.hasNextPage = true
+    more {found.pageInfo.endCursor}
+  end
+end
+nothing {filter|map:created=You have created nothing that is open,subscribed=You follow nothing that is open,done=Nothing is done yet,*=Nothing is assigned to you}
+
+[cycle]
+use days
+use fields
+let mine {none}
+when filter = mine
+  set mine assignee:{ isMe:{ eq:true } }
+end
+let which {filter|or:now|map:next=isNext,*=isActive}
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"query{ cycles(first:12,filter:{ {which}:{ eq:true } }){ nodes{ number name startsAt endsAt progress team{ name key } found:issues(first:60,filter:{ {mine} }){ nodes{ {fields} } } } } }"}
+each data.cycles.nodes
+  let left {=ceil(({endsAt|unix} - now) / 86400)}
+  let named Cycle {number}
+  when name
+    set named {name}
+  end
+  section {team.name}
+  row {named}
+  beside {startsAt|date} to {endsAt|date}
+  note {=progress * 100|decimal:0} % · {left|plural:day/days} left
+  icon refresh
+  open https://linear.app/team/{team.key}/cycle/{number}
+  label Open in Linear
+  each words 1 2 3 4 5 6
+    let turn {.}
+    each found.nodes
+      let rank {state.type|map:started=2,unstarted=3,triage=4,backlog=5,*=6}
+      when priority = 1
+        set rank {rank|map:6=6,*=1}
+      end
+      when rank = {turn}
+        section {team.name} · {turn|map:1=Urgent,2=In Progress,3=To Do,4=Triage,5=Backlog,*=Done}
+        use issue
+      end
+    end
+  end
+end
+nothing {filter|map:next=No team has a next cycle,*=No team has a cycle right now}
+
+[inbox]
+let unread_ {filter|or:new|map:new=true,*=false}
+use days
+use fields
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"query($unread:Boolean!){ inboxNotifications(first:50,unreadOnly:$unread){ nodes{ id type createdAt readAt actor{ displayName } botActor{ name } ... on IssueNotification{ comment{ body url } issue{ {fields} } } ... on ProjectNotification{ project{ id name url } projectUpdate{ body url } comment{ body url } } ... on InitiativeNotification{ initiative{ name url } initiativeUpdate{ body url } } } } }","variables":{"unread":{unread_|raw}}}
+each data.inboxNotifications.nodes
+  let who {actor.displayName, botActor.name|or:Linear}
+  let kind {type|map:issueAssignedToYou=assigned it to you,issueUnassignedFromYou=took it from you,issueCommentMention=mentioned you,issueMention=mentioned you,issueNewComment=commented,issueCommentReaction=reacted to you,issueEmojiReaction=reacted to you,issueStatusChanged=changed the status,issueStatusChangedDone=finished it,issueStatusChangedAll=changed the status,issuePriorityUrgent=made it urgent,issueBlocking=says it blocks another,issueUnblocked=says it can go on,issueDue=says it is due,issueReminder=reminds you,issueCreated=created it,issueAddedToTriage=put it into triage,issueAddedToView=put it into a view,issueSubscribed=made you follow it,issueThreadResolved=closed the talk,projectUpdateCreated=wrote an update,projectUpdateMentionPrompt=wants an update,projectUpdatePrompt=wants an update,projectAddedAsMember=made you a member,projectAddedAsLead=made you lead it,*=}
+  section {readAt|then:Read|or:Unread}
+  row {issue.title, project.name, initiative.name|or:Something New}
+  let said {comment.body, projectUpdate.body, initiativeUpdate.body}
+  beside {who}{kind|then: }{kind}{said|then:: }{said|line|replace:**=}
+  words {issue.identifier}
+  note {issue.identifier} · {createdAt|ago}
+  icon {readAt|then:bell|or:dot #5e6ad2}
+  when issue.identifier
+    do read-issue {id}\t{issue.identifier}
+    label Read
+    go issue {issue.identifier}
+    label Show Details without Marking It
+  else
+    when said
+      page # {project.name, initiative.name}
+      page **{who}** · {createdAt|ago}
+      page
+      page {said}
+      label Read
+    end
+  end
+  let link {comment.url, projectUpdate.url, initiativeUpdate.url, issue.url, project.url, initiative.url}
+  when set.app = app
+    set link {link|replace:https://linear.app/=linear://}
+  end
+  do open {id}\t{link}
+  label Open in Linear
+  when issue.identifier
+    do comment {issue.identifier}
+    label Answer
+    question text What do you want to say?
+    kind long
+  end
+  when readAt
+    do mark {id}\tfalse
+    label Mark as Unread
+  else
+    do mark {id}\ttrue
+    label Mark as Read
+    do all-read
+    label Mark All as Read
+  end
+  go snooze {id}
+  label Remind Me Later
+  do archive {id}
+  label Take out of the Inbox
+  copy {link}
+  label Copy the Link
+end
+nothing {filter|map:all=Your inbox is empty,*=Nothing is unread}
+
+[projects]
+use next
+use days
+let only {none}
+when filter != all
+  set only filter:{ status:{ type:{ nin:["completed","canceled"] } } }
+end
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"query($more:String){ projects(first:50,after:$more,orderBy:updatedAt,{only}){ nodes{ id name url description color progress targetDate lead{ displayName } status{ name type } teams(first:3){ nodes{ id key } } } pageInfo{ hasNextPage endCursor } } }","variables":{"more":{next_|raw}}}
+each words started planned backlog paused completed canceled
+  let kind {.}
+  each data.projects.nodes
+    when status.type = {kind}
+      section {kind|map:started=Going On,planned=Planned,backlog=Ideas,paused=Paused,completed=Done,*=Canceled}
+      use project
+    end
+  end
+end
+when data.projects.pageInfo.hasNextPage = true
+  more {data.projects.pageInfo.endCursor}
+end
+nothing There are no projects
+
+[documents]
+when typed
+  fetch https://api.linear.app/graphql
+    method POST
+    header Authorization: {secret:token}
+    header Content-Type: application/json
+    body {"query":"query($q:String!){ searchDocuments(term:$q,first:30,includeComments:true){ nodes{ id title url updatedAt project{ name } initiative{ name } } } }","variables":{"q":"{typed}"}}
+  each data.searchDocuments.nodes
+    use document
+  end
+  nothing No document matches that
+else
+  fetch https://api.linear.app/graphql
+    method POST
+    header Authorization: {secret:token}
+    header Content-Type: application/json
+    body {"query":"query{ documents(first:50,orderBy:updatedAt){ nodes{ id title url updatedAt project{ name } initiative{ name } } } }"}
+  each data.documents.nodes
+    section Changed Last
+    use document
+  end
+  nothing There are no documents
+end
+
+[views]
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"query{ organization{ urlKey } customViews(first:100){ nodes{ id name description color shared modelName team{ name } } } }"}
+each data.customViews.nodes
+  section {shared|map:true=Shared,*=Yours}
+  row {name}
+  beside {team.name} · {description|line}
+  icon sliders {color}
+  when modelName = Issue
+    go view {id}
+    label Show Its Issues
+  end
+  when modelName = Project
+    go view {id}
+    label Show Its Projects
+  end
+  open https://linear.app/{data.organization.urlKey}/view/{id}
+  label Open in Linear
+  copy https://linear.app/{data.organization.urlKey}/view/{id}
+  label Copy the Link
+end
+nothing There are no views
+
+[* view]
+use days
+use fields
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"query($id:String!){ customView(id:$id){ name modelName found:issues(first:50){ nodes{ {fields} } } projects(first:50){ nodes{ id name url description color progress targetDate lead{ displayName } status{ name type } teams(first:3){ nodes{ id key } } } } } }","variables":{"id":"{value}"}}
+each part data.customView
+  when modelName = Project
+    each projects.nodes
+      use project
+    end
+  else
+    use groups
+  end
+  nothing Nothing is in {name}
+end
+
+[favorites]
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"query{ favorites(first:100){ nodes{ id type url folderName sortOrder customView{ id name color } cycle{ number name team{ name } } document{ id title } issue{ identifier title state{ type color } } label{ name color } project{ id name color } initiative{ name color } user{ displayName } predefinedViewType predefinedViewTeam{ name } } } }"}
+each data.favorites.nodes
+  sort sortOrder
+  when type != folder
+    use sign
+    let word {predefinedViewTeam.name} {predefinedViewType|capital}
+    row {issue.title, project.name, customView.name, document.title, initiative.name, label.name, user.displayName, cycle.name|or:{cycle.team.name}{cycle.number|then: · Cycle }{cycle.number}{word|trim}}
+    beside {issue.identifier}
+    note {type|map:customView=View,issue=Issue,project=Project,document=Document,cycle=Cycle,label=Label,user=Person,initiative=Initiative,*=}
+    when issue.identifier
+      icon {sign} {state.color, issue.state.color}
+      go issue {issue.identifier}
+      label Show Details
+    end
+    when project.id
+      icon box {project.color}
+      go project {project.id}
+      label Show Its Issues
+    end
+    when customView.id
+      icon sliders {customView.color}
+      go view {customView.id}
+      label Show What Is in It
+    end
+    when document.id
+      icon file-text
+      go document {document.id}
+      label Read
+    end
+    when label.name
+      icon tag {label.color}
+    end
+    when user.displayName
+      icon user
+    end
+    when cycle.number
+      icon refresh
+    end
+    when initiative.name
+      icon flag {initiative.color}
+    end
+    open {url}
+    label Open in Linear
+    copy {url}
+    label Copy the Link
+    do unfavorite {id}
+    label Take out of Favorites
+  end
+end
+nothing You have no favorites in Linear yet
+
+[add]
+kept made
+when !typed
+  each lines
+    section Added Lately
+    row {2}
+    beside {1}
+    note {3|ago}
+    icon check #30a46c
+    go issue {1}
+    label Show Details
+    copy {1}
+    label Copy the Number
+    copy {4}
+    label Copy the Link
+    open {4}
+    label Open in Linear
+    copy {5}
+    label Copy the Branch Name
+  end
+  nothing Type what is to be done
+end
+when typed
+  fetch https://api.linear.app/graphql
+    method POST
+    header Authorization: {secret:token}
+    header Content-Type: application/json
+    body {"query":"query{ viewer{ id } teams(first:50){ nodes{ id key name } } templates{ id name type team{ id name } } }"}
+    as all_
+  let me {all_.data.viewer.id}
+  let last {none}
+  kept teams
+  each lines
+    let one {1}
+    each all_.data.teams.nodes
+      when id = {one}
+        use into
+      end
+    end
+  end
+  each all_.data.teams.nodes
+    when !id in teams
+      use into
+    end
+  end
+  each all_.data.templates
+    when type = issue
+      section With a Template
+      row {name}
+      beside {team.name}
+      icon paste
+      go template {id}\t{team.id}\t{me}\t{typed}
+      label Use It
+    end
+  end
+end
+
+[part into]
+row Add to {name}
+beside {typed}
+icon plus
+do add {me}\t{id}\t{typed}
+label Add for Me
+go form {id}\t{typed}
+label Add with Details
+do add null\t{id}\t{typed}
+label Add without Anyone
+do add {me}\t{id}\t{typed}\topen
+label Add and Open in Linear
+
+[* template]
+# A template of the whole workspace goes into any team.
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"query{ teams(first:50){ nodes{ id name } } }"}
+let only {value.2}
+each data.teams.nodes
+  when only
+    when id = {only}
+      row Add to {name}
+    else
+      row {none}
+    end
+  else
+    row Add to {name}
+  end
+  beside {value.4}
+  icon plus
+  do add {value.3}\t{id}\t{value.4}\t\t{value.1}
+  label Add
+end
+
+[* form]
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"query($id:String!){ viewer{ id } team(id:$id){ id name states(first:30){ nodes{ id name type position } } members(first:60){ nodes{ id displayName isMe } } labels(first:60){ nodes{ id name } } projects(first:60){ nodes{ id name } } activeCycle{ id number } } }","variables":{"id":"{value.1}"}}
+each part data.team
+  row Add to {name}
+  beside {value.2}
+  icon plus
+  do form {id}
+  label Fill In and Add
+  question name Title
+  when value.2
+    start {value.2}
+  end
+  question text Description
+  kind long
+  question state Status
+  kind choice
+  choice none As usual
+  each states.nodes
+    sort position
+    choice {id} {name}
+  end
+  question priority Priority
+  kind choice
+  choice 0 None
+  choice 1 Urgent
+  choice 2 High
+  choice 3 Medium
+  choice 4 Low
+  question who Whose is it?
+  kind choice
+  choice none Nobody’s
+  each members.nodes
+    choice {id} {displayName}
+    when isMe = true
+      when id
+        start {id}
+      end
+    end
+  end
+  question label Label
+  kind choice
+  choice none None
+  each labels.nodes
+    choice {id} {name}
+  end
+  question project Project
+  kind choice
+  choice none None
+  each projects.nodes
+    choice {id} {name}
+  end
+  when activeCycle.id
+    question cycle Cycle
+    kind choice
+    choice none None
+    choice {activeCycle.id} Cycle {activeCycle.number}
+  end
+  question day Due
+  about As 2027-01-31, or nothing
+end
+
+[comment]
+let number {typed|word:1|upper}
+let text {typed|after: }
+let count {number|after:-}
+when =count > 0
+  use days
+  use fields
+  fetch https://api.linear.app/graphql
+    method POST
+    header Authorization: {secret:token}
+    header Content-Type: application/json
+    body {"query":"query($q:String!){ issue(id:$q){ {fields} } }","variables":{"q":"{number}"}}
+    failed * There is no issue {number}
+  when !data.issue
+    nothing There is no issue {number}
+  end
+  each part data.issue
+    when text
+      row Say It on {identifier}
+      beside {title}
+      icon message-circle
+      do comment {identifier}\t{text}
+      label Send
+      page {text}
+      label Read It Once More
+    else
+      use face
+      do comment {identifier}
+      label Comment
+      question text What do you want to say?
+      kind long
+      go issue {identifier}
+      label Show Details
+      open {link}
+      label Open in Linear
+    end
+  end
+else
+  when typed
+    nothing Begin with the number of the issue, such as ENG-142
+  else
+    use days
+    use fields
+    fetch https://api.linear.app/graphql
+      method POST
+      header Authorization: {secret:token}
+      header Content-Type: application/json
+      body {"query":"query{ issues(first:20,orderBy:updatedAt,filter:{ subscribers:{ some:{ isMe:{ eq:true } } } }){ nodes{ {fields} } } }"}
+    each data.issues.nodes
+      section Changed Last
+      use face
+      do comment {identifier}
+      label Comment
+      question text What do you want to say?
+      kind long
+      go issue {identifier}
+      label Show Details
+      open {link}
+      label Open in Linear
+    end
+    nothing Type the number of an issue and what you want to say
+  end
+end
+
+[add-project]
+when typed
+  fetch https://api.linear.app/graphql
+    method POST
+    header Authorization: {secret:token}
+    header Content-Type: application/json
+    body {"query":"query{ teams(first:50){ nodes{ id name } } }"}
+  each data.teams.nodes
+    row Add to {name}
+    beside {typed}
+    icon box
+    do add-project {id}\t{typed}
+    label Add
+    do add-project {id}\t{typed}
+    label Add with Details
+    question text What is it about?
+    question day Until when?
+    about As 2027-01-31, or nothing
+  end
+end
+nothing Type what the project is called
+
+[* issue]
+use days
+use fields
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"query($id:String!){ issue(id:$id){ {fields} id description createdAt estimate creator{ displayName } cycle{ number name } projectMilestone{ name } parent{ identifier title } found:children(first:50){ nodes{ {fields} } } comments(first:50){ nodes{ id body createdAt url user{ displayName isMe } botActor{ name } } } attachments(first:30){ nodes{ id title subtitle url } } relations(first:20){ nodes{ id type relatedIssue{ identifier title } } } inverseRelations(first:20){ nodes{ id type issue{ identifier title } } } subscribers(first:50){ nodes{ isMe } } favorite{ id } } }","variables":{"id":"{value.1}"}}
+each part data.issue
+  let talk {none}
+  each comments.nodes
+    sort createdAt
+    set talk {talk}\n\n**{user.displayName, botActor.name|or:Someone}** · {createdAt|ago}\n\n{body}
+  end
+  when talk
+    set talk \n\n## Comments{talk}
+  end
+  let text {description|or:Nothing is written about it.}{talk}
+  use face
+  page # {title}
+  page {identifier} · {state.name} · {creator.displayName} · {createdAt|ago}
+  page
+  page {text}
+  label Read
+  open {link}
+  label Open in Linear
+  use acts
+  do describe {identifier}
+  label Change the Description
+  question text Description
+  kind long
+  start {description}
+  when favorite.id
+    do unfavorite {favorite.id}
+    label Take out of Favorites
+  else
+    do favorite {id}
+    label Put into Favorites
+  end
+  let follows {none}
+  each subscribers.nodes
+    when isMe = true
+      set follows yes
+    end
+  end
+  when follows
+    do unfollow {identifier}
+    label Stop Following
+  else
+    do follow {identifier}
+    label Follow
+  end
+  section About It
+  row Status
+  note {state.name}
+  icon {sign} {state.color}
+  go state {identifier}
+  label Change
+  row Priority
+  note {priorityLabel}
+  icon flag {priority|map:1=#e5484d,2=#f5a524,*=#8b8d98}
+  go priority {identifier}
+  label Change
+  row Assignee
+  note {assignee.displayName|or:Nobody}
+  icon user
+  go assign {identifier}
+  label Change
+  row Due
+  note {dueDate|date|or:No day}
+  icon calendar
+  go due {identifier}
+  label Change
+  row Labels
+  note {labels.nodes|list:name|or:No labels}
+  icon tag
+  go labels {identifier}
+  label Change
+  row Project
+  note {project.name|or:No project} · {projectMilestone.name}
+  icon box
+  go home {identifier}
+  label Change
+  row Cycle
+  note {cycle.name, cycle.number|or:No cycle}
+  icon refresh
+  go cycle {identifier}
+  label Change
+  when estimate
+    row Estimate
+    note {estimate}
+    icon dice
+    go estimate {identifier}
+    label Change
+  end
+  each part parent
+    row {title}
+    beside {identifier}
+    note It is a part of this
+    icon list
+    go issue {identifier}
+    label Show Details
+  end
+  each found.nodes
+    section Sub-Issues
+    use issue
+  end
+  each relations.nodes
+    section Goes with
+    row {relatedIssue.title}
+    beside {relatedIssue.identifier}
+    note {type|map:blocks=Waits for this,duplicate=The same as this,*=Related}
+    icon link
+    go issue {relatedIssue.identifier}
+    label Show Details
+    do unrelate {id}
+    label Take It Off
+  end
+  each inverseRelations.nodes
+    section Goes with
+    row {issue.title}
+    beside {issue.identifier}
+    note {type|map:blocks=This waits for it,duplicate=The same as this,*=Related}
+    icon link
+    go issue {issue.identifier}
+    label Show Details
+    do unrelate {id}
+    label Take It Off
+  end
+  each attachments.nodes
+    section Links
+    row {title}
+    beside {subtitle|line}
+    icon link
+    open {url}
+    copy {url}
+    label Copy the Link
+    ask unlink {id}
+    label Delete
+  end
+  each comments.nodes
+    sort createdAt
+    section Comments
+    row {body|line|replace:**=}
+    beside {user.displayName, botActor.name}
+    note {createdAt|ago}
+    icon message-circle
+    page **{user.displayName, botActor.name|or:Someone}** · {createdAt|ago}
+    page
+    page {body}
+    label Read
+    do reply {data.issue.id}\t{id}
+    label Answer
+    question text What do you want to say?
+    kind long
+    open {url}
+    label Open in Linear
+    copy {body}
+    label Copy
+    when user.isMe = true
+      do edit-comment {id}
+      label Change
+      question text Comment
+      kind long
+      start {body}
+      ask delete-comment {id}
+      label Delete
+    end
+  end
+  section New
+  row Add a Comment
+  icon plus
+  do comment {identifier}
+  label Add
+  question text What do you want to say?
+  kind long
+  row Add a Sub-Issue
+  icon plus
+  do sub {identifier}
+  label Add
+  question name What is to be done?
+  do subs {identifier}
+  label Add Several
+  question text One in each line
+  kind long
+end
+
+[* project]
+use days
+use fields
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"query($id:String!){ project(id:$id){ id name url description color progress targetDate lead{ displayName } status{ name type } teams(first:3){ nodes{ id key } } content projectMilestones(first:20){ nodes{ id name targetDate progress } } found:issues(first:100,filter:{ {open_} }){ nodes{ {fields} } } } }","variables":{"id":"{value}"}}
+each part data.project
+  use project-face
+  page # {name}
+  page {status.name} · {=progress * 100|decimal:0} % · {end} · {lead.displayName}
+  page
+  page {content, description|or:Nothing is written about it.}
+  label Read
+  use project-acts
+  each projectMilestones.nodes
+    section Milestones
+    row {name}
+    note {=progress * 100|decimal:0} % · {targetDate|date}
+    icon flag
+    go milestone {id}
+    label Show Its Issues
+  end
+  use groups
+end
+
+[* milestone]
+use days
+use fields
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"query($id:String!){ projectMilestone(id:$id){ name found:issues(first:100){ nodes{ {fields} } } } }","variables":{"id":"{value}"}}
+each part data.projectMilestone
+  use groups
+  nothing Nothing is in {name}
+end
+
+[* news]
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"query($id:String!){ project(id:$id){ name projectUpdates(first:30){ nodes{ body url health createdAt user{ displayName } } } } }","variables":{"id":"{value}"}}
+each data.project.projectUpdates.nodes
+  sort createdAt down
+  row {body|line|replace:**=}
+  beside {user.displayName}
+  note {health|map:onTrack=On track,atRisk=At risk,offTrack=Off track} · {createdAt|ago}
+  icon dot {health|map:onTrack=#30a46c,atRisk=#f5a524,*=#e5484d}
+  page # {data.project.name}
+  page **{user.displayName}** · {createdAt|ago} · {health|map:onTrack=On track,atRisk=At risk,offTrack=Off track}
+  page
+  page {body}
+  label Read
+  open {url}
+  label Open in Linear
+  copy {body}
+  label Copy
+  copy {url}
+  label Copy the Link
+end
+nothing Nobody wrote an update yet
+
+[* papers]
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"query($id:ID!){ documents(first:50,orderBy:updatedAt,filter:{ project:{ id:{ eq:$id } } }){ nodes{ id title url updatedAt project{ name } initiative{ name } } } }","variables":{"id":"{value}"}}
+each data.documents.nodes
+  use document
+end
+nothing It has no documents
+
+[* document]
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"query($id:String!){ document(id:$id){ id title url content updatedAt creator{ displayName } project{ name } } }","variables":{"id":"{value}"}}
+each part data.document
+  page # {title}
+  page {project.name} · {creator.displayName} · {updatedAt|ago}
+  page
+  page {content|or:Nothing is written in it yet.}
+end
+
+[* state]
+section Status of {value.1}
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"query($id:String!){ issue(id:$id){ identifier state{ id } team{ states(first:50){ nodes{ id name type color position } } } } }","variables":{"id":"{value.1}"}}
+each words triage backlog unstarted started completed canceled duplicate
+  let kind {.}
+  each data.issue.team.states.nodes
+    sort position
+    match {name}
+    when type = {kind}
+      let state {id}
+      row {name}
+      icon {kind|map:completed=check,canceled=close,duplicate=close,triage=import,started=M8 2.5a5.5 5.5 0 1 1 0 11a5.5 5.5 0 1 1 0-11M8 5.5a2.5 2.5 0 0 1 0 5z,*=M8 2.5a5.5 5.5 0 1 1 0 11a5.5 5.5 0 1 1 0-11} {color}
+      when id = {data.issue.state.id}
+        note Now
+      end
+      do set {value.1}\tstateId\t{id}
+      label Choose
+    end
+  end
+end
+
+[* priority]
+section Priority of {value.1}
+each words 1 2 3 4 0
+  row {.|map:1=Urgent,2=High,3=Medium,4=Low,*=No Priority}
+  icon flag {.|map:1=#e5484d,2=#f5a524,3=#3b82f6,*=#8b8d98}
+  do number {value.1}\tpriority\t{.}
+  label Choose
+end
+
+[* assign]
+section Who Has {value.1}
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"query($id:String!){ issue(id:$id){ identifier assignee{ id } team{ members(first:100){ nodes{ id displayName name email isMe } } } } }","variables":{"id":"{value.1}"}}
+each data.issue.team.members.nodes
+  when isMe = true
+    row Me
+    beside {displayName}
+    icon user
+    do set {value.1}\tassigneeId\t{id}
+    label Choose
+  end
+end
+row Nobody
+icon close
+do clear {value.1}\tassigneeId
+label Choose
+each data.issue.team.members.nodes
+  sort displayName
+  match {displayName} {name} {email}
+  when isMe != true
+    section Its Team
+    row {name|or:{displayName}}
+    beside {displayName}
+    icon user
+    when id = {data.issue.assignee.id}
+      note Now
+    end
+    do set {value.1}\tassigneeId\t{id}
+    label Choose
+  end
+end
+
+[* due]
+section Due Date of {value.1}
+use days
+each words 0 1 2 7 14 30
+  let at {=base + {.} * 86400 + 43200}
+  row {.|map:0=Today,1=Tomorrow,2=In Two Days,7=In a Week,14=In Two Weeks,30=In a Month}
+  note {at|date}
+  icon calendar
+  do set {value.1}\tdueDate\t{at|iso|cut:0,10}
+  label Choose
+end
+row Another Day
+icon note
+do set {value.1}\tdueDate
+label Choose
+question day Which day?
+about As 2027-01-31
+row No Day
+icon close
+do clear {value.1}\tdueDate
+label Choose
+
+[* remind]
+section Remind Me of {value.1}
+use days
+let hour {=now + 3600}
+row In an Hour
+note {hour|clock}
+icon alarm
+do remind {value.1}\t{hour|iso}
+label Choose
+each words 1 2 7 30
+  let at {=base + {.} * 86400 + 32400}
+  row {.|map:1=Tomorrow Morning,2=In Two Days,7=In a Week,30=In a Month}
+  note {at|date}, {at|clock}
+  icon alarm
+  do remind {value.1}\t{at|iso}
+  label Choose
+end
+row Another Time
+icon note
+do remind {value.1}
+label Choose
+question time When?
+about As 2027-01-31 09:00
+
+[* snooze]
+section Remind Me
+use days
+let hour {=now + 3600}
+row In an Hour
+note {hour|clock}
+icon alarm
+do snooze {value.1}\t{hour|iso}
+label Choose
+each words 1 2 7 30
+  let at {=base + {.} * 86400 + 32400}
+  row {.|map:1=Tomorrow Morning,2=In Two Days,7=In a Week,30=In a Month}
+  note {at|date}, {at|clock}
+  icon alarm
+  do snooze {value.1}\t{at|iso}
+  label Choose
+end
+
+[* labels]
+section Labels of {value.1}
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"query($id:String!){ issue(id:$id){ identifier labels(first:50){ nodes{ id } } team{ labels(first:200){ nodes{ id name color isGroup parent{ name } } } } } }","variables":{"id":"{value.1}"}}
+let has {none}
+each data.issue.labels.nodes
+  set has {has}|{id}|
+end
+each data.issue.team.labels.nodes
+  sort name
+  match {name} {parent.name}
+  when isGroup != true
+    row {name}
+    beside {parent.name}
+    when has has |{id}|
+      icon check {color}
+      do unlabel {value.1}\t{id}
+      label Take It Off
+    else
+      icon tag {color}
+      do label {value.1}\t{id}
+      label Put It On
+    end
+  end
+end
+nothing The team has no labels
+
+[* cycle]
+section Cycle of {value.1}
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"query($id:String!){ issue(id:$id){ identifier cycle{ id } team{ cycles(first:20,filter:{ isPast:{ eq:false } }){ nodes{ id number name startsAt endsAt isActive isNext } } } } }","variables":{"id":"{value.1}"}}
+each data.issue.team.cycles.nodes
+  sort number
+  row {name|or:Cycle {number}}
+  beside {startsAt|date} to {endsAt|date}
+  icon refresh
+  let now_ {isActive|map:true=This cycle,*=}{isNext|map:true=Next cycle,*=}
+  when id = {data.issue.cycle.id}
+    set now_ It is in here
+  end
+  note {now_}
+  do set {value.1}\tcycleId\t{id}
+  label Choose
+end
+row No Cycle
+icon close
+do clear {value.1}\tcycleId
+label Choose
+
+[* home]
+section Project of {value.1}
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"query($id:String!){ issue(id:$id){ identifier project{ id projectMilestones(first:30){ nodes{ id name targetDate } } } projectMilestone{ id } team{ projects(first:100){ nodes{ id name color status{ name } } } } } }","variables":{"id":"{value.1}"}}
+each data.issue.project.projectMilestones.nodes
+  match {name}
+  section Milestones of Its Project
+  row {name}
+  icon flag
+  when id = {data.issue.projectMilestone.id}
+    note Now
+  else
+    note {targetDate|date}
+  end
+  do set {value.1}\tprojectMilestoneId\t{id}
+  label Choose
+end
+each data.issue.team.projects.nodes
+  match {name}
+  section Projects of the Team
+  row {name}
+  beside {status.name}
+  icon box {color}
+  when id = {data.issue.project.id}
+    note Now
+  end
+  do set {value.1}\tprojectId\t{id}
+  label Choose
+end
+row No Project
+icon close
+do clear {value.1}\tprojectId
+label Choose
+
+[* estimate]
+section Estimate of {value.1}
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"query($id:String!){ issue(id:$id){ identifier estimate team{ issueEstimationType issueEstimationAllowZero issueEstimationExtended } } }","variables":{"id":"{value.1}"}}
+let kind {data.issue.team.issueEstimationType}
+let steps {kind|map:exponential=1 2 4 8 16 32 64,linear=1 2 3 4 5 6 7,*=1 2 3 5 8 13 21}
+when kind = notUsed
+  nothing This team does not estimate
+else
+  each words {steps}
+    when nr < 6
+      use points
+    else
+      when data.issue.team.issueEstimationExtended = true
+        use points
+      end
+    end
+  end
+  row No Estimate
+  icon close
+  do clear {value.1}\testimate
+  label Choose
+end
+
+[part points]
+let word {.|map:1=XS,2=S,3=M,5=L,8=XL,13=XXL,21=XXXL}
+when kind != tShirt
+  set word {.|plural:point/points}
+end
+row {word}
+icon dice
+when . = {data.issue.estimate}
+  note Now
+end
+do number {value.1}\testimate\t{.}
+label Choose
+
+[* project-status]
+section Status of the Project
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"query{ projectStatuses(first:50){ nodes{ id name color position } } }"}
+each data.projectStatuses.nodes
+  sort position
+  row {name}
+  icon dot {color}
+  do set-project {value.1}\tstatusId\t{id}
+  label Choose
+end
+
+[* lead]
+section Who Leads It
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"query{ users(first:200){ nodes{ id name displayName email active isMe } } }"}
+each data.users.nodes
+  sort displayName
+  match {name} {displayName} {email}
+  when active = true
+    row {name}
+    beside {displayName}{isMe|map:true= · You,*=}
+    icon user
+    do set-project {value.1}\tleadId\t{id}
+    label Choose
+  end
+end
+
+[do * set]
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"mutation($id:String!,$input:IssueUpdateInput!){ issueUpdate(id:$id,input:$input){ success issue{ identifier title } } }","variables":{"id":"{value.1}","input":{ "{value.2}":"{value.3, answer.day}" }}}
+use wrong
+when !errors.0.message
+  say {data.issueUpdate.issue.identifier}: {value.2|map:stateId=the status is changed,assigneeId=somebody else has it now,dueDate=the day is changed,cycleId=the cycle is changed,projectId=the project is changed,projectMilestoneId=the milestone is changed,priority=the priority is changed,estimate=the estimate is changed}
+end
+
+[do * number]
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"mutation($id:String!,$input:IssueUpdateInput!){ issueUpdate(id:$id,input:$input){ success issue{ identifier title } } }","variables":{"id":"{value.1}","input":{ "{value.2}":{value.3} }}}
+use wrong
+when !errors.0.message
+  say {data.issueUpdate.issue.identifier}: {value.2|map:stateId=the status is changed,assigneeId=somebody else has it now,dueDate=the day is changed,cycleId=the cycle is changed,projectId=the project is changed,projectMilestoneId=the milestone is changed,priority=the priority is changed,estimate=the estimate is changed}
+end
+
+[do * clear]
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"mutation($id:String!,$input:IssueUpdateInput!){ issueUpdate(id:$id,input:$input){ success issue{ identifier title } } }","variables":{"id":"{value.1}","input":{ "{value.2}":null }}}
+use wrong
+when !errors.0.message
+  say {data.issueUpdate.issue.identifier}: {value.2|map:stateId=the status is changed,assigneeId=somebody else has it now,dueDate=the day is changed,cycleId=the cycle is changed,projectId=the project is changed,projectMilestoneId=the milestone is changed,priority=the priority is changed,estimate=the estimate is changed}
+end
+
+[do * rename]
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"mutation($id:String!,$input:IssueUpdateInput!){ issueUpdate(id:$id,input:$input){ success issue{ identifier title } } }","variables":{"id":"{value.1}","input":{ "title":"{answer.name}" }}}
+use wrong
+when !errors.0.message
+  say It is called {data.issueUpdate.issue.title} now
+end
+
+[do * describe]
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"mutation($id:String!,$input:IssueUpdateInput!){ issueUpdate(id:$id,input:$input){ success issue{ identifier title } } }","variables":{"id":"{value.1}","input":{ "description":"{answer.text}" }}}
+use wrong
+when !errors.0.message
+  say The description is changed
+end
+
+[do * state]
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"query($id:String!){ viewer{ id } issue(id:$id){ branchName team{ id states(first:50){ nodes{ id type position } } } } }","variables":{"id":"{value.1}"}}
+  as it
+let goal {none}
+each it.data.issue.team.states.nodes
+  sort position down
+  when type = {value.2}
+    set goal {id}
+  end
+end
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"mutation($id:String!,$input:IssueUpdateInput!){ issueUpdate(id:$id,input:$input){ success issue{ identifier title } } }","variables":{"id":"{value.1}","input":{ "stateId":"{goal}" }}}
+use wrong
+when !errors.0.message
+  say {data.issueUpdate.issue.identifier} is done
+end
+
+[do * start]
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"query($id:String!){ viewer{ id } issue(id:$id){ branchName team{ id states(first:50){ nodes{ id type position } } } } }","variables":{"id":"{value.1}"}}
+  as it
+let goal {none}
+each it.data.issue.team.states.nodes
+  sort position down
+  when type = started
+    set goal {id}
+  end
+end
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"mutation($id:String!,$input:IssueUpdateInput!){ issueUpdate(id:$id,input:$input){ success issue{ identifier title } } }","variables":{"id":"{value.1}","input":{ "stateId":"{goal}","assigneeId":"{it.data.viewer.id}" }}}
+use wrong
+when !errors.0.message
+  copy {it.data.issue.branchName}
+  say It is yours and started. Its branch name is copied
+end
+
+[do * comment]
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"mutation($id:String!,$text:String!){ commentCreate(input:{ issueId:$id,body:$text }){ success } }","variables":{"id":"{value.1}","text":"{value.2, answer.text}"}}
+use wrong
+when !errors.0.message
+  say Said on {value.1}
+end
+
+[do * reply]
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"mutation($id:String!,$to:String!,$text:String!){ commentCreate(input:{ issueId:$id,parentId:$to,body:$text }){ success } }","variables":{"id":"{value.1}","to":"{value.2}","text":"{answer.text}"}}
+use wrong
+when !errors.0.message
+  say Answered
+end
+
+[do * edit-comment]
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"mutation($id:String!,$text:String!){ commentUpdate(id:$id,input:{ body:$text }){ success } }","variables":{"id":"{value}","text":"{answer.text}"}}
+use wrong
+when !errors.0.message
+  say Changed
+end
+
+[do * delete-comment]
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"mutation($id:String!){ commentDelete(id:$id){ success } }","variables":{"id":"{value}"}}
+use wrong
+when !errors.0.message
+  say Deleted
+end
+
+[do * delete]
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"mutation($id:String!){ issueDelete(id:$id){ success } }","variables":{"id":"{value}"}}
+use wrong
+when !errors.0.message
+  say Deleted. Linear keeps it for 30 days
+end
+
+[do * delete-project]
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"mutation($id:String!){ projectDelete(id:$id){ success } }","variables":{"id":"{value}"}}
+use wrong
+when !errors.0.message
+  say Deleted
+end
+
+[do * delete-document]
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"mutation($id:String!){ documentDelete(id:$id){ success } }","variables":{"id":"{value}"}}
+use wrong
+when !errors.0.message
+  say Deleted
+end
+
+[do * unlink]
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"mutation($id:String!){ attachmentDelete(id:$id){ success } }","variables":{"id":"{value}"}}
+use wrong
+when !errors.0.message
+  say Deleted
+end
+
+[do * unrelate]
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"mutation($id:String!){ issueRelationDelete(id:$id){ success } }","variables":{"id":"{value}"}}
+use wrong
+when !errors.0.message
+  say They do not go together any more
+end
+
+[do * unfavorite]
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"mutation($id:String!){ favoriteDelete(id:$id){ success } }","variables":{"id":"{value}"}}
+use wrong
+when !errors.0.message
+  say Taken out of your favorites
+end
+
+[do * archive]
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"mutation($id:String!){ notificationArchive(id:$id){ success } }","variables":{"id":"{value}"}}
+use wrong
+when !errors.0.message
+  say Taken out of the inbox
+end
+
+[do * follow]
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"mutation($id:String!){ issueSubscribe(id:$id){ success } }","variables":{"id":"{value}"}}
+use wrong
+when !errors.0.message
+  say You follow it now
+end
+
+[do * unfollow]
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"mutation($id:String!){ issueUnsubscribe(id:$id){ success } }","variables":{"id":"{value}"}}
+use wrong
+when !errors.0.message
+  say You do not follow it any more
+end
+
+[do * favorite]
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"mutation($id:String!){ favoriteCreate(input:{ issueId:$id }){ success } }","variables":{"id":"{value}"}}
+use wrong
+when !errors.0.message
+  say It is among your favorites
+end
+
+[do * link]
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"mutation($id:String!,$url:String!,$name:String){ attachmentLinkURL(issueId:$id,url:$url,title:$name){ success } }","variables":{"id":"{value}","url":"{answer.url}","name":"{answer.name, answer.url}"}}
+use wrong
+when !errors.0.message
+  say The link is added
+end
+
+[do * label]
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"mutation($id:String!,$label:String!){ issueAddLabel(id:$id,labelId:$label){ success } }","variables":{"id":"{value.1}","label":"{value.2}"}}
+use wrong
+when !errors.0.message
+  say Put on
+end
+
+[do * unlabel]
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"mutation($id:String!,$label:String!){ issueRemoveLabel(id:$id,labelId:$label){ success } }","variables":{"id":"{value.1}","label":"{value.2}"}}
+use wrong
+when !errors.0.message
+  say Taken off
+end
+
+[do * remind]
+let own {answer.time|unix}
+let at {value.2, own|iso}
+when !at
+  say That is no time. Write it as 2027-01-31 09:00
+else
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"mutation($id:String!,$at:DateTime!){ issueReminder(id:$id,reminderAt:$at){ success } }","variables":{"id":"{value.1}","at":"{at}"}}
+use wrong
+when !errors.0.message
+  say Linear reminds you then
+end
+end
+
+[do * snooze]
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"mutation($id:String!,$at:DateTime!){ inboxNotificationUpdate(id:$id,input:{ snoozedUntilAt:$at }){ success } }","variables":{"id":"{value.1}","at":"{value.2}"}}
+use wrong
+when !errors.0.message
+  say It comes back then
+end
+
+[do * mark]
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"mutation($id:String!,$read:Boolean!){ inboxNotificationUpdate(id:$id,input:{ read:$read }){ success } }","variables":{"id":"{value.1}","read":{value.2}}}
+use wrong
+when !errors.0.message
+  say {value.2|map:true=Marked as read,*=Marked as unread}
+end
+
+[do * open]
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"mutation($id:String!,$read:Boolean!){ inboxNotificationUpdate(id:$id,input:{ read:$read }){ success } }","variables":{"id":"{value.1}","read":true}}
+use wrong
+when !errors.0.message
+  open {value.2}
+end
+
+[do * read-issue]
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"mutation($id:String!,$read:Boolean!){ inboxNotificationUpdate(id:$id,input:{ read:$read }){ success } }","variables":{"id":"{value.1}","read":true}}
+use wrong
+when !errors.0.message
+  go issue {value.2}
+end
+
+[do * all-read]
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"query{ inboxNotifications(first:50,unreadOnly:true){ nodes{ id } } }"}
+let ids {none}
+let n 0
+each data.inboxNotifications.nodes
+  set n {=n + 1}
+  set ids {ids} n{n}:inboxNotificationUpdate(id:\"{id}\",input:{ read:true }){ success }
+end
+when ids
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"mutation{ {ids|raw} }"}
+end
+forget told
+say {n|plural:thing is/things are} read now
+
+[part made]
+use wrong
+each part data.issueCreate.issue
+  keep made {identifier}\t{title}\t{=now|iso}\t{url}\t{branchName}
+  say Added as {identifier}
+end
+
+[do * add]
+let more {none}
+when value.1 != null
+  set more ,"assigneeId":"{value.1}"
+end
+when value.5
+  set more {more},"templateId":"{value.5}"
+end
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"mutation($input:IssueCreateInput!){ issueCreate(input:$input){ success issue{ identifier title url branchName } } }","variables":{"input":{ "teamId":"{value.2}","title":"{value.3}"{more|raw} }}}
+keep teams {value.2}
+use made
+when value.4 = open
+  when data.issueCreate.issue.url
+    open {data.issueCreate.issue.url}
+  end
+end
+
+[do * form]
+let more {none}
+when answer.state != none
+  set more {more},"stateId":"{answer.state}"
+end
+when answer.who != none
+  set more {more},"assigneeId":"{answer.who}"
+end
+when answer.label != none
+  set more {more},"labelIds":["{answer.label}"]
+end
+when answer.project != none
+  set more {more},"projectId":"{answer.project}"
+end
+when answer.cycle
+  when answer.cycle != none
+    set more {more},"cycleId":"{answer.cycle}"
+  end
+end
+when answer.day
+  set more {more},"dueDate":"{answer.day}"
+end
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"mutation($input:IssueCreateInput!){ issueCreate(input:$input){ success issue{ identifier title url branchName } } }","variables":{"input":{ "teamId":"{value}","title":"{answer.name}","description":"{answer.text}","priority":{answer.priority|or:0}{more|raw} }}}
+keep teams {value}
+use made
+
+[do * sub]
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"query($id:String!){ issue(id:$id){ id team{ id } project{ id } } }","variables":{"id":"{value}"}}
+  as over
+let more {none}
+when over.data.issue.project.id
+  set more ,"projectId":"{over.data.issue.project.id}"
+end
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"mutation($input:IssueCreateInput!){ issueCreate(input:$input){ success issue{ identifier title url branchName } } }","variables":{"input":{ "teamId":"{over.data.issue.team.id}","parentId":"{over.data.issue.id}","title":"{answer.name}"{more|raw} }}}
+use made
+
+[do * subs]
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"query($id:String!){ issue(id:$id){ id team{ id } } }","variables":{"id":"{value}"}}
+  as over
+let all {none}
+let n 0
+each lines answer.text
+  set n {=n + 1}
+  set all {all}{all|then:,}{ "teamId":"{over.data.issue.team.id}","parentId":"{over.data.issue.id}","title":"{.|replace:\=\\|replace:"=\"}" }
+end
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"mutation($all:[IssueCreateInput!]!){ issueBatchCreate(input:{ issues:$all }){ success } }","variables":{"all":[{all|raw}]}}
+use wrong
+when !errors.0.message
+  say {n|plural:part is/parts are} added
+end
+
+[do * add-to]
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"mutation($input:IssueCreateInput!){ issueCreate(input:$input){ success issue{ identifier title url branchName } } }","variables":{"input":{ "teamId":"{value.2}","projectId":"{value.1}","title":"{answer.name}" }}}
+use made
+
+[do * text]
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"query($id:String!){ issue(id:$id){ identifier title url branchName description state{ name } project{ name } labels(first:20){ nodes{ name } } parent{ identifier title } children(first:50){ nodes{ identifier title } } comments(first:50){ nodes{ body createdAt user{ displayName } } } } }","variables":{"id":"{value}"}}
+each part data.issue
+  let out # {identifier}: {title}\n\nStatus: {state.name}\nBranch: {branchName}\n{url}
+  when project.name
+    set out {out}\nProject: {project.name}
+  end
+  when labels.nodes.0.name
+    set out {out}\nLabels: {labels.nodes|list:name}
+  end
+  when parent.identifier
+    set out {out}\nPart of: {parent.identifier} {parent.title}
+  end
+  when description
+    set out {out}\n\n{description}
+  end
+  each children.nodes
+    when nr = 1
+      set out {out}\n\n## Sub-Issues\n
+    end
+    set out {out}\n- {identifier} {title}
+  end
+  each comments.nodes
+    sort createdAt
+    when nr = 1
+      set out {out}\n\n## Comments
+    end
+    set out {out}\n\n{user.displayName}: {body}
+  end
+  copy {out}
+end
+
+[do * set-project]
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"mutation($id:String!,$input:ProjectUpdateInput!){ projectUpdate(id:$id,input:$input){ success } }","variables":{"id":"{value.1}","input":{ "{value.2}":"{value.3}" }}}
+use wrong
+when !errors.0.message
+  say {value.2|map:statusId=The status is changed,*=Somebody else leads it now}
+end
+
+[do * target]
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"mutation($id:String!,$input:ProjectUpdateInput!){ projectUpdate(id:$id,input:$input){ success } }","variables":{"id":"{value}","input":{ "targetDate":"{answer.day}" }}}
+use wrong
+when !errors.0.message
+  say The target date is set
+end
+
+[do * rename-project]
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"mutation($id:String!,$input:ProjectUpdateInput!){ projectUpdate(id:$id,input:$input){ success } }","variables":{"id":"{value}","input":{ "name":"{answer.name}" }}}
+use wrong
+when !errors.0.message
+  say It is called {answer.name} now
+end
+
+[do * news]
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"mutation($input:ProjectUpdateCreateInput!){ projectUpdateCreate(input:$input){ success } }","variables":{"input":{ "projectId":"{value}","body":"{answer.text}","health":"{answer.health|or:onTrack}" }}}
+use wrong
+when !errors.0.message
+  say The update is out
+end
+
+[do * milestone]
+let more {none}
+when answer.day
+  set more ,"targetDate":"{answer.day}"
+end
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"mutation($input:ProjectMilestoneCreateInput!){ projectMilestoneCreate(input:$input){ success } }","variables":{"input":{ "projectId":"{value}","name":"{answer.name}"{more|raw} }}}
+use wrong
+when !errors.0.message
+  say The milestone is added
+end
+
+[do * add-project]
+let more {none}
+when answer.day
+  set more ,"targetDate":"{answer.day}"
+end
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"mutation($input:ProjectCreateInput!){ projectCreate(input:$input){ success project{ name url } } }","variables":{"input":{ "teamIds":["{value.1}"],"name":"{value.2}","description":"{answer.text}"{more|raw} }}}
+use wrong
+when !errors.0.message
+  say {data.projectCreate.project.name} is added
+end
+
+[do inbox]
+# By itself: says what came since it said something last.
+fetch https://api.linear.app/graphql
+  method POST
+  header Authorization: {secret:token}
+  header Content-Type: application/json
+  body {"query":"query{ inboxNotifications(first:20,unreadOnly:true){ nodes{ id createdAt actor{ displayName } ... on IssueNotification{ issue{ identifier title } } } } }"}
+let n 0
+let top {none}
+each data.inboxNotifications.nodes
+  when !id in told
+    set n {=n + 1}
+    when !top
+      set top {actor.displayName|or:Linear}{issue.identifier|then:: }{issue.identifier} {issue.title}
+    end
+    keep told {id}
+  end
+end
+when n = 1
+  say {top}
+end
+when n > 1
+  say {n} new things in your Linear inbox
+end

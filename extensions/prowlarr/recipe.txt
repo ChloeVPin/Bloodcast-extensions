@@ -1,0 +1,177 @@
+[search]
+when !typed
+  nothing Type what to look for, such as Linux Mint
+else
+  let ids
+  kept indexers
+  each lines
+    set ids {ids}&indexerIds={1}
+  end
+  let cats
+  kept cats
+  each lines
+    set cats {cats}&categories={1}
+  end
+  when filter > 0
+    set cats &categories={filter}
+  end
+  fetch {set.server|or:http://localhost:9696}/api/v1/search?query={typed}&type=search&limit=100{ids|raw}{cats|raw}
+  header X-Api-Key: {secret:key}
+  failed 401 Prowlarr did not take this API key
+  let by {set.sort|or:seeders}
+  when by = seeders
+    each .
+      sort seeders down
+      take {set.most|or:100}
+      use row
+    end
+  end
+  when by = fewest
+    each .
+      sort seeders
+      take {set.most|or:100}
+      use row
+    end
+  end
+  when by = biggest
+    each .
+      sort size down
+      take {set.most|or:100}
+      use row
+    end
+  end
+  when by = smallest
+    each .
+      sort size
+      take {set.most|or:100}
+      use row
+    end
+  end
+  when by = newest
+    each .
+      sort publishDate down
+      take {set.most|or:100}
+      use row
+    end
+  end
+  nothing Nothing was found
+end
+
+[part row]
+let peers
+when protocol != usenet
+  set peers {seeders|or:0} / {leechers|or:0}
+end
+row {title}
+beside {indexer}
+note {peers} · {size|size} · {categories.0.name} · {publishDate|ago}
+do add {indexerId}~{guid}
+label Add to Download Client
+copy {magnetUrl}
+label Copy Magnet URL
+copy {downloadUrl}
+label Copy Download URL
+open {infoUrl}
+label Open Info Page
+
+[do search add]
+fetch {set.server|or:http://localhost:9696}/api/v1/search
+method POST
+header X-Api-Key: {secret:key}
+failed 401 Prowlarr did not take this API key
+header Content-Type: application/json
+body {"guid":"{value|after:~}","indexerId":{value|before:~}}
+say Sent to the download client
+
+[indexers]
+let some
+kept indexers
+each lines
+  set some yes
+end
+when some
+  row Search All Again
+  beside Forget the choice
+  icon M3 8h10M8 3v10
+  do all
+  label Search All Again
+end
+fetch {set.server|or:http://localhost:9696}/api/v1/indexer
+header X-Api-Key: {secret:key}
+failed 401 Prowlarr did not take this API key
+each .
+  sort name
+  match {name} {definitionName} {protocol}
+  row {name}
+  beside {protocol|capital}
+  icon box
+  when id in indexers
+    icon check #30a46c
+  end
+  words {definitionName}
+  do toggle {id}
+  label Choose or Leave Out
+end
+nothing No indexers are set up
+
+[do indexers toggle]
+when value in indexers
+  forget indexers {value}
+  say Left out
+else
+  keep indexers {value}
+  say Chosen
+end
+
+[do indexers all]
+forget indexers
+say All of them again
+
+[categories]
+let some
+kept cats
+each lines
+  set some yes
+end
+when some
+  row Search All Again
+  beside Forget the choice
+  do all
+  label Search All Again
+end
+fetch {set.server|or:http://localhost:9696}/api/v1/indexer/categories
+header X-Api-Key: {secret:key}
+failed 401 Prowlarr did not take this API key
+each .
+  section {name}
+  row {name}
+  beside All of it
+  icon box
+  when id in cats
+    icon check #30a46c
+  end
+  do toggle {id}
+  label Choose or Leave Out
+  each subCategories
+    row {name}
+    icon box
+    when id in cats
+      icon check #30a46c
+    end
+    do toggle {id}
+    label Choose or Leave Out
+  end
+end
+
+[do categories toggle]
+when value in cats
+  forget cats {value}
+  say Left out
+else
+  keep cats {value}
+  say Chosen
+end
+
+[do categories all]
+forget cats
+say All of them again

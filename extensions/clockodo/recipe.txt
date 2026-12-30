@@ -1,0 +1,163 @@
+[search]
+fetch https://my.clockodo.com/api/v2/clock
+header X-ClockodoApiUser: {set.email}
+header X-ClockodoApiKey: {secret:token}
+header X-Clockodo-External-Application: Bloodcast;{set.email}
+when running.id
+  row {running.text|or:Clock is running}
+  beside since {running.time_since|ago}
+  icon dot #30a46c
+  do stop {running.id}
+  label Stop Clock
+else
+  row Start Clock
+  icon play
+  go customers {typed|or:-}
+  label Choose Customer
+end
+row Recent Entries
+icon list
+go entries recent
+row This Week
+icon calendar
+go week now
+row My Timetable
+icon timer
+open https://my.clockodo.com/entries/
+row My Report
+icon file-text
+open https://my.clockodo.com/userreport/userreport/
+row Project Reports
+icon folder
+open https://my.clockodo.com/projects/
+
+[search customers]
+fetch https://my.clockodo.com/api/v3/customers?filter[active]=true
+header X-ClockodoApiUser: {set.email}
+header X-ClockodoApiKey: {secret:token}
+header X-Clockodo-External-Application: Bloodcast;{set.email}
+each data
+  match {name}
+  row {name}
+  icon user
+  go projects {id} {value}
+  label Choose Project
+end
+nothing No customer is called that
+
+[search projects]
+let customer {value|word:1}
+let note {value|after: |replace:-=}
+row No Project
+icon folder
+go services {customer} 0 {note}
+label Choose Service
+fetch https://my.clockodo.com/api/v3/projects?filter[active]=true&filter[customers_id]={customer}
+header X-ClockodoApiUser: {set.email}
+header X-ClockodoApiKey: {secret:token}
+header X-Clockodo-External-Application: Bloodcast;{set.email}
+each data
+  match {name}
+  row {name}
+  icon folder
+  go services {customer} {id} {note}
+  label Choose Service
+  open https://my.clockodo.com/projects/{id}/
+  label Open Project Report
+end
+
+[search services]
+let c {value|word:1}
+let p {value|word:2}
+let note {value|after: |after: }
+fetch https://my.clockodo.com/api/v4/services?filter[active]=true
+header X-ClockodoApiUser: {set.email}
+header X-ClockodoApiKey: {secret:token}
+header X-Clockodo-External-Application: Bloodcast;{set.email}
+each data
+  match {name}
+  row {name}
+  beside {note}
+  icon play
+  do start {c} {p} {id} {note}
+  label Start Clock
+end
+nothing No service is called that
+
+[search entries]
+let from {=now - 1209600|iso}
+let to {now|iso}
+fetch https://my.clockodo.com/api/v2/entries?time_since={from}&time_until={to}&enhanced_list=1
+header X-ClockodoApiUser: {set.email}
+header X-ClockodoApiKey: {secret:token}
+header X-Clockodo-External-Application: Bloodcast;{set.email}
+each entries
+  sort time_since down
+  match {customers_name} {projects_name} {services_name} {text}
+  row {text|or:No description}
+  beside {customers_name} · {projects_name} · {services_name} · {time_since|date}
+  note {=floor(duration / 3600)}:{=floor(duration / 60) % 60|pad:2}
+  icon clock
+  do start {customers_id} {projects_id|or:0} {services_id} {text}
+  label Start Again
+  copy {text}
+  label Copy Description
+  open https://my.clockodo.com/entries/
+  label Open My Timetable
+end
+nothing No entries in the last two weeks
+
+[search week]
+let day {=floor(now / 86400)}
+let since {=(day - (day + 3) % 7) * 86400}
+let from {since|iso}
+let to {now|iso}
+fetch https://my.clockodo.com/api/v2/entries?time_since={from}&time_until={to}&enhanced_list=1
+header X-ClockodoApiUser: {set.email}
+header X-ClockodoApiKey: {secret:token}
+header X-Clockodo-External-Application: Bloodcast;{set.email}
+let total 0
+each entries
+  set total {=total + duration}
+end
+row {=floor(total / 3600)}:{=floor(total / 60) % 60|pad:2} this week
+icon timer
+copy {=floor(total / 3600)}:{=floor(total / 60) % 60|pad:2}
+section Entries
+each entries
+  row {text|or:No description}
+  beside {customers_name} · {time_since|date}
+  note {=floor(duration / 3600)}:{=floor(duration / 60) % 60|pad:2}
+  icon clock
+end
+
+[do search start]
+let c {value|word:1}
+let p {value|word:2}
+let s {value|word:3}
+let note {value|after: |after: |after: }
+when p = 0
+  fetch https://my.clockodo.com/api/v2/clock?customers_id={c}&services_id={s}&text={note}
+  method POST
+  header X-ClockodoApiUser: {set.email}
+  header X-ClockodoApiKey: {secret:token}
+  header X-Clockodo-External-Application: Bloodcast;{set.email}
+  failed * Clockodo did not start the clock
+else
+  fetch https://my.clockodo.com/api/v2/clock?customers_id={c}&projects_id={p}&services_id={s}&text={note}
+  method POST
+  header X-ClockodoApiUser: {set.email}
+  header X-ClockodoApiKey: {secret:token}
+  header X-Clockodo-External-Application: Bloodcast;{set.email}
+  failed * Clockodo did not start the clock
+end
+say Clock started
+
+[do search stop]
+fetch https://my.clockodo.com/api/v2/clock/{value}
+method DELETE
+header X-ClockodoApiUser: {set.email}
+header X-ClockodoApiKey: {secret:token}
+header X-Clockodo-External-Application: Bloodcast;{set.email}
+failed * Clockodo did not stop the clock
+say Clock stopped

@@ -1,0 +1,67 @@
+[search]
+let said {typed|trim}
+let size {said|length}
+when size = 4
+  row {said|upper}
+  beside Show This Entry
+  icon search
+  go entry {said|upper}
+  label Show
+end
+let top 
+when size = 4
+  let top {said|upper}
+end
+when size > 2
+  fetch https://search.rcsb.org/rcsbsearch/v2/query
+  method POST
+  header Content-Type: application/json
+  body { "query":{ "type":"terminal","service":"full_text","parameters":{ "value":"{said}" } },"return_type":"entry","request_options":{ "paginate":{ "start":0,"rows":20 } } }
+  failed * go on
+  let ids 
+  each result_set
+    set ids {ids},"{identifier}"
+  end
+  when ids
+    fetch https://data.rcsb.org/graphql
+    method POST
+    header Content-Type: application/json
+    body {"query":"query($ids: [String!]!) { entries(entry_ids: $ids) { rcsb_id struct { title } } }","variables":{"ids":[{ids|after:,|raw}]}}
+    failed * go on
+    each data.entries
+      when rcsb_id != {top}
+        row {struct.title|capital|or:{rcsb_id}}
+        beside {rcsb_id}
+        go entry {rcsb_id}
+        label Show
+        open https://www.rcsb.org/structure/{rcsb_id}
+        label Open
+        copy {rcsb_id}
+        label Copy ID
+      end
+    end
+  end
+  nothing No structure matches that
+else
+  nothing Type an ID such as 4HHB, or a name such as hemoglobin
+end
+
+[search entry]
+fetch https://data.rcsb.org/rest/v1/core/entry/{value}
+failed 404 There is no entry with that ID
+page # {value}: {struct.title}\n
+page - Method: {exptl.0.method}
+page - Resolution: {rcsb_entry_info.resolution_combined.0} Å
+page - Protein Chains: {rcsb_entry_info.deposited_polymer_entity_instance_count}
+page - Ligands: {rcsb_entry_info.nonpolymer_bound_components|list}
+page - Weight: {rcsb_entry_info.molecular_weight} kDa
+open https://www.rcsb.org/structure/{value}
+label Open
+open https://files.rcsb.org/download/{value}.pdb
+label Download the PDB File
+copy {value}
+label Copy ID
+copy https://www.rcsb.org/structure/{value}
+label Copy Link
+copy {struct.title}
+label Copy Title

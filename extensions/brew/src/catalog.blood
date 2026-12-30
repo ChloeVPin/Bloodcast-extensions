@@ -1,0 +1,147 @@
+/// All that Homebrew has: its names, versions, descriptions and how often each is installed. Its site has that in four lists of
+/// 3 MB together. They are read once a day into one small file, so that each letter is answered at once.
+namespace brew
+
+pub struct Package {
+    pub token: str = ""
+    /// The name of the app, such as `Firefox`. Empty for a tool.
+    pub title: str = ""
+    pub version: str = ""
+    pub about: str = ""
+    pub cask: bool = false
+    /// Installed so often in the last 30 days.
+    pub installs: i64 = 0
+}
+
+pub const SITE: str = "https://formulae.brew.sh"
+priv const DAY: i64 = 86400
+
+/// What stands between `from` and `to` behind `at`, and where it ends.
+priv fn between(text: str, at: u64, from: str, to: str) -> Option<(str, u64)> {
+    let start = std.text.find(text[at..], from) ?? text.len()
+    if start == text.len() { return .None }
+    start += at + from.len()
+    let end = std.text.find(text[start..], to) ?? text.len()
+    if end == text.len() { return .None }
+    end += start
+    .Some((text[start..end].clone(), end + to.len()))
+}
+
+/// The rows of a table on the site. One that was disabled can't be installed any more and is left out.
+pub fn table(text: str, cask: bool, counts: Map<str, i64>) -> Vec<Package> {
+    let out: Vec<Package> = []
+    let word = if cask { "cask" } else { "formula" }
+    for part in text.split("<tr>") {
+        if !part.contains("<a href=\"/$word/") || part.contains("class=\"disabled\"") { continue }
+        let cells: Vec<str> = []
+        let at: u64 = 0
+        while between(part, at, "<td>", "</td>") is .Some(found) {
+            cells.push(found.0)
+            at = found.1
+        }
+        if cells.len() < 3u64 { continue }
+        let p = Package { token: kit.plain(cells[0u64]), version: kit.unescaped(cells[1u64]), about: kit.unescaped(cells[2u64]).replace("\t", " ").replace("\n", " "), cask }
+        if cask && cells.len() > 3u64 { p.title = kit.unescaped(cells[3u64]).replace("\t", " ").replace("\n", " ") }
+        if p.token.len() == 0u64 { continue }
+        p.installs = counts.get(p.token) ?? 0
+        out.push(p)
+    }
+    out
+}
+
+/// How often each was installed: `"git":[{"formula":"git","count":"245,531"},…]`.
+pub fn counts_in(text: str) -> Map<str, i64> {
+    let out: Map<str, i64> = Map.new()
+    for part in text.split("}") {
+        let named = between(part, 0u64, "\"formula\":\"", "\"")
+        if named is .None { named = between(part, 0u64, "\"cask\":\"", "\"") }
+        let .Some(name) = named else { continue }
+        let .Some(count) = between(part, name.1, "\"count\":\"", "\"") else { continue }
+        if !name.0.contains(" ") { out.insert(name.0, std.num.parse_i64(count.0.replace(",", "")) ?? 0) }
+    }
+    out
+}
+
+/// The small file: when it was made, and a line for each, the most installed first.
+pub fn written(all: Vec<Package>, now: i64) -> str {
+    let sorted = all.clone()
+    sorted.sort_by { x, y => y.installs.cmp(x.installs) }
+    let out = "$now\n"
+    for p in sorted { out.push("${p.token}\t${if p.cask { "c" } else { "f" }}\t${p.installs}\t${p.version}\t${p.title}\t${p.about}\n") }
+    out
+}
+
+pub fn package_in(line: str) -> Option<Package> {
+    let c = line.split("\t")
+    if c.len() < 6u64 { return .None }
+    .Some(Package { token: c[0u64].clone(), cask: c[1u64] == "c", installs: std.num.parse_i64(c[2u64]) ?? 0, version: c[3u64].clone(), title: c[4u64].clone(), about: c[5u64].clone() })
+}
+
+/// Its name, with the edition that its token has behind an @, unless the name says it: two are called Claude Code.
+pub fn called(p: Package) -> str {
+    let name = if p.title.len() > 0u64 { p.title.clone() } else { p.token.clone() }
+    let parts = p.token.split("@")
+    if p.title.len() == 0u64 || parts.len() < 2u64 { return name }
+    let low = std.text.ascii_lower_str(name.clone())
+    for w in parts[1u64].split("-") { if low.contains(w) { return name } }
+    "$name (${parts[1u64]})"
+}
+
+/// Whether the file is from the last day.
+pub fn is_new(text: str, now: i64) -> bool {
+    let end = std.text.find(text, "\n") ?? 0u64
+    let made = std.num.parse_i64(text[0u64..end]) ?? 0
+    end > 0u64 && now >= made && now - made < DAY
+}
+
+/// How well a line answers what was typed: 0 is best, 9 is not at all. `low` is the line in small letters.
+pub fn rank(low: str, typed: str, words: Vec<str>) -> u64 {
+    for w in words { if !low.contains(w) { return 9u64 } }
+    let end = std.text.find(low, "\t") ?? low.len()
+    let token = low[0u64..end]
+    let cells = low.split("\t")
+    let title = if cells.len() > 4u64 { cells[4u64].clone() } else { "" }
+    let joined = typed.replace(" ", "-")
+    if token == joined || title == typed { return 0u64 }
+    if token.starts_with(joined) || title.starts_with(typed) { return 1u64 }
+    // A name that has all the words counts more than a description, unless nobody installs it.
+    for w in words { if !token.contains(w) && !title.contains(w) { return 3u64 } }
+    let often = if cells.len() > 2u64 { cells[2u64].len() } else { 0u64 }
+    if often < 3u64 { 3u64 } else { 2u64 }
+}
+
+/// The best `most` for what was typed. The lines are already sorted by how often they are installed, so each group is too.
+pub fn search(text: str, typed: str, only: str, most: u64) -> Vec<Package> {
+    let low = std.text.ascii_lower_str(typed.trim().clone())
+    let words: Vec<str> = [w.clone() for w in low.split(" ") if w.len() > 0u64]
+    let groups: Vec<Vec<str>> = [[], [], [], []]
+    let want = if only == "cask" { "\tc\t" } else if only == "formula" { "\tf\t" } else { "" }
+    let first = true
+    let taken: u64 = 0
+    for line in text.lines() {
+        if first { first = false; continue }
+        if want.len() > 0u64 && !line.contains(want) { continue }
+        if words.len() == 0u64 {
+            groups[0u64].push(line.clone())
+            taken += 1u64
+            if taken >= most { break }
+            continue
+        }
+        let r = rank(std.text.ascii_lower_str(line.clone()), low, words)
+        if r < 4u64 && groups[r].len() < most { groups[r].push(line.clone()) }
+    }
+    let out: Vec<Package> = []
+    for g in groups { for line in g { if out.len() < most { if package_in(line) is .Some(p) { out.push(p) } } } }
+    out
+}
+
+/// Those called `names`, by their token.
+pub fn known(text: str, names: Set<str>) -> Map<str, Package> {
+    let out: Map<str, Package> = Map.new()
+    for line in text.lines() {
+        let end = std.text.find(line, "\t") ?? 0u64
+        if end == 0u64 || !names.contains(line[0u64..end]) { continue }
+        if package_in(line) is .Some(p) { out.insert("${if p.cask { "c" } else { "f" }} ${p.token}", p) }
+    }
+    out
+}

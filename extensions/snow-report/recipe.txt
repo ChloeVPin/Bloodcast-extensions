@@ -1,0 +1,134 @@
+# Ski areas from OpenSkiMap, forecasts from Open-Meteo.
+
+[part resort]
+row {name_}
+beside {place}
+when set.units = imperial
+  note {=low_ * 3.281|fixed:0}–{=high_ * 3.281|fixed:0} ft
+else
+  note {low_|fixed:0}–{high_|fixed:0} m
+end
+icon M2 13L7 4L10 9L11.5 7L14 13Z
+go forecast {lat}\t{lon}\t{low_}\t{high_}\t{name_}
+label Show Forecast
+when site
+  open {site}
+  label Open Resort Website
+end
+open https://www.google.com/search?q={name_}+webcam
+label Find Webcams
+copy {lat}, {lon}
+label Copy Coordinates
+when name_ in resorts
+  do unstar {name_}
+  label Remove from Favorites
+else
+  do star {name_}\t{lat}\t{lon}\t{low_}\t{high_}
+  label Add to Favorites
+end
+
+[resorts]
+when typed
+  fetch https://api.openskimap.org/search?query={typed}
+    most 8
+    as r
+  nothing No resort of that name
+  section Resorts
+  each r
+    when properties.type = skiArea
+      let name_ {properties.name}
+      let lat {geometry.coordinates.0.0.0.1, geometry.coordinates.0.0.1, geometry.coordinates.1}
+      let lon {geometry.coordinates.0.0.0.0, geometry.coordinates.0.0.0, geometry.coordinates.0}
+      let low_ {properties.statistics.minElevation}
+      let high_ {properties.statistics.maxElevation}
+      let place {properties.places.0.localized.en.region}, {properties.places.0.localized.en.country}
+      let site {properties.websites.0}
+      use resort
+    end
+  end
+else
+  let any {none}
+  let place {none}
+  let site {none}
+  kept resorts
+  each lines
+    set any yes
+  end
+  nothing Type the name of a ski resort
+  when any
+    section Favorites
+    each lines
+      let name_ {1}
+      let lat {2}
+      let lon {3}
+      let low_ {4}
+      let high_ {5}
+      use resort
+    end
+  end
+end
+
+[do resorts star]
+keep resorts {value.1}\t{value.2}\t{value.3}\t{value.4}\t{value.5}
+say Added to favorites
+then again
+
+[do resorts unstar]
+forget resorts {value}
+say Removed from favorites
+then again
+
+[part forecast]
+let cm cm
+let deg °C
+let speed km/h
+let extra {none}
+when set.units = imperial
+  set cm in
+  set deg °F
+  set speed mph
+  set extra &temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch
+end
+fetch https://api.open-meteo.com/v1/forecast?latitude={lat},{lat}&longitude={lon},{lon}&elevation={low_},{high_}&daily=snowfall_sum,temperature_2m_max,temperature_2m_min,weather_code,wind_speed_10m_max&forecast_days=8&timezone=auto{extra|raw}
+  most 8
+  as f
+page # {name_}
+let base {f.0.daily.snowfall_sum|sum}
+let top {f.1.daily.snowfall_sum|sum}
+page **Snow in the next 8 days:** {top|decimal:1} {cm} at the summit, {base|decimal:1} {cm} at the base
+page
+each f.1.daily.time
+  let i {=nr - 1}
+  page ### {.|date}
+  page - **Summit** {f.1.daily.snowfall_sum.{i}|decimal:1} {cm} · {f.1.daily.temperature_2m_min.{i}|fixed:0} to {f.1.daily.temperature_2m_max.{i}|fixed:0} {deg} · wind {f.1.daily.wind_speed_10m_max.{i}|fixed:0} {speed}
+  page - **Base** {f.0.daily.snowfall_sum.{i}|decimal:1} {cm} · {f.0.daily.temperature_2m_min.{i}|fixed:0} to {f.0.daily.temperature_2m_max.{i}|fixed:0} {deg} · wind {f.0.daily.wind_speed_10m_max.{i}|fixed:0} {speed}
+end
+open https://openskimap.org/#13/{lat}/{lon}
+label Open Piste Map
+open https://www.google.com/search?q={name_}+webcam
+label Find Webcams
+copy {name_}: {top|decimal:1} {cm} of snow at the summit in 8 days
+label Copy Forecast
+
+[resorts forecast]
+let lat {value.1}
+let lon {value.2}
+let low_ {value.3}
+let high_ {value.4}
+let name_ {value.5}
+use forecast
+
+[add]
+row Add a Resort
+icon plus
+do save
+label Add Resort
+question name Name
+question lat Latitude
+question lon Longitude
+question low Base Elevation in Meters
+question high Summit Elevation in Meters
+
+[do add save]
+keep resorts {answer.name|trim}\t{answer.lat|trim}\t{answer.lon|trim}\t{answer.low|trim}\t{answer.high|trim}
+say Added to the favorites in Search Resorts

@@ -1,0 +1,692 @@
+/// Reads TypeScript as a program does and takes out what JavaScript doesn't know. All else stays as it was written.
+namespace ts_to_js
+
+/// Something that is changed: a part of the text, and what stands there instead.
+pub struct Edit { pub from: u64, pub to: u64, pub text: str }
+
+/// A name that is brought in from another file, and where that is said.
+struct Import { name: str, from: u64, to: u64, whole: u64, typed: bool = false }
+/// The names in braces of an import that has another one before them: where the comma is, and where the brace ends.
+struct Braces { from: u64, open: u64, to: u64, whole: u64 }
+
+struct Reader { text: str, all: Vec<Word>, at: u64, edits: Vec<Edit>, values: Vec<str>, types: Vec<str>, imports: Vec<Import>, wholes: Vec<(u64, u64)>, braces: Vec<Braces> = [], deep: u64 = 0, plain: bool = false }
+
+priv const CHANGERS: str = " public private protected readonly override abstract declare static async get set accessor in out "
+priv const ONLY_TS: str = " public private protected readonly override abstract declare "
+/// Signs that go on with what stands before them.
+priv const GOES_ON: str = " + - * / % ** & | ^ && || ?? == === != !== < <= > >= << = += -= *= /= %= **= <<= >>= &= |= ^= &&= ||= ??= >>>= in instanceof "
+
+fn Reader.word(r: Reader) -> str { let w = r.all[r.at]; r.text[w.from..w.to].clone() }
+fn Reader.word_at(r: Reader, i: u64) -> str { if i < r.all.len() { let w = r.all[i]; r.text[w.from..w.to].clone() } else { "" } }
+fn Reader.is(r: Reader, t: str) -> bool { let w = r.all[r.at]; r.text[w.from..w.to] == t && !(w.kind is .Text | .End) }
+fn Reader.is_at(r: Reader, i: u64, t: str) -> bool { if i >= r.all.len() { return false }; let w = r.all[i]; r.text[w.from..w.to] == t && !(w.kind is .Text | .End) }
+fn Reader.named(r: Reader) -> bool { r.all[r.at].kind is .Name }
+fn Reader.named_at(r: Reader, i: u64) -> bool { i < r.all.len() && r.all[i].kind is .Name }
+fn Reader.ended(r: Reader) -> bool { r.all[r.at].kind is .End }
+fn Reader.new_line(r: Reader) -> bool { r.all[r.at].line }
+fn Reader.next(mut r: Reader) { if !r.ended() { r.at += 1u64 } }
+fn Reader.start(r: Reader) -> u64 { r.all[r.at].from }
+/// Where the word before this one ends.
+fn Reader.done(r: Reader) -> u64 { if r.at == 0u64 { 0u64 } else { r.all[r.at - 1u64].to } }
+fn Reader.cut(mut r: Reader, from: u64, to: u64) { if to > from { r.edits.push(Edit { from, to, text: "" }) } }
+fn Reader.put(mut r: Reader, from: u64, to: u64, text: str) { r.edits.push(Edit { from, to, text: text.clone() }) }
+
+fn Reader.lost(r: Reader) -> str { if r.ended() { "It isn’t finished" } else { "Line ${line_of(r.text, r.start())} can’t be read at “${kit.clipped(r.word(), 16)}”" } }
+fn Reader.want(mut r: Reader, t: str) fails { Wrong } { if !r.is(t) { fail Wrong { why: r.lost() } }; r.next() }
+fn Reader.deeper(mut r: Reader) fails { Wrong } { r.deep += 1u64; if r.deep > 220u64 { fail Wrong { why: "This is nested too deep" } } }
+
+/// Takes out from `from` to here, with the line it leaves empty.
+fn Reader.cut_lines(mut r: Reader, from: u64) {
+    let to = r.done()
+    while to < r.text.len() && r.text.byte(to) is 32u8 | 9u8 { to += 1u64 }
+    let begin = from
+    while begin > 0u64 && r.text.byte(begin - 1u64) is 32u8 | 9u8 { begin -= 1u64 }
+    if (begin == 0u64 || r.text.byte(begin - 1u64) == 10u8) && to < r.text.len() && r.text.byte(to) is 10u8 | 13u8 {
+        to += if r.text.byte(to) == 13u8 { 2u64 } else { 1u64 }
+        // Of two empty lines, before it and behind it, one goes as well.
+        if (begin == 0u64 || (begin > 1u64 && r.text.byte(begin - 2u64) == 10u8)) && to < r.text.len() && r.text.byte(to) == 10u8 { to += 1u64 }
+        r.cut(begin, std.num.min(to, r.text.len()))
+    } else { r.cut(from, r.done()) }
+}
+
+pub fn javascript(text: str) -> str fails { Wrong } {
+    if text.len() > 2000000u64 { fail Wrong { why: "This is too long" } }
+    let cuts: Vec<(u64, u64)> = []
+    let r = Reader { text: text.clone(), all: words_of(text, mut cuts)?, at: 0, edits: [], values: [], types: [], imports: [], wholes: [] }
+    while !r.ended() { r.statement()? }
+    for (from, to) in cuts { r.cut(from, to) }
+    r.drop_imports()
+    r.edits.sort_by { a, b => if a.from < b.from { .Less } else if a.from > b.from { .Greater } else if a.to > b.to { .Less } else if a.to < b.to { .Greater } else { .Equal } }
+    let out = ""
+    let at = 0u64
+    for e in r.edits {
+        // What lies inside of something that is gone is gone with it.
+        if e.from < at { continue }
+        out.push(text[at..e.from]); out.push(e.text)
+        at = e.to
+    }
+    out.push(text[at..])
+    out
+}
+
+/// An import that only names a type is not there in JavaScript. One that nothing uses stays, since this may be a part of a file.
+fn Reader.drop_imports(mut r: Reader) {
+    for k in 0u64..r.wholes.len() {
+        let mine = [i for i in 0u64..r.imports.len() if r.imports[i].whole == k]
+        if mine.len() == 0u64 { continue }
+        let gone = [i for i in mine if r.imports[i].typed || (r.types.contains(r.imports[i].name) && !r.values.contains(r.imports[i].name))]
+        if gone.len() == 0u64 { continue }
+        if gone.len() == mine.len() {
+            let (from, to) = r.wholes[k]
+            let end = if to < r.text.len() && r.text.byte(to) == 10u8 { to + 1u64 } else { to }
+            r.cut(from, end)
+            continue
+        }
+        // `import D, { E }` keeps no empty braces.
+        let cleared = (0u64, 0u64)
+        for b in r.braces { if b.whole == k && [i for i in mine if r.imports[i].from > b.open && !gone.contains(i)].len() == 0u64 { cleared = (b.from, b.to) } }
+        r.cut(cleared.0, cleared.1)
+        for i in gone { let (from, to) = (r.imports[i].from, r.imports[i].to); if from < cleared.0 || from >= cleared.1 { r.cut(from, to) } }
+    }
+}
+
+fn Reader.semicolon(mut r: Reader) fails { Wrong } { if r.is(";") { r.next() } else if !r.new_line() && !r.is("}") && !r.ended() { fail Wrong { why: r.lost() } } }
+
+fn Reader.block(mut r: Reader) fails { Wrong } {
+    r.want("{")?
+    while !r.is("}") { if r.ended() { fail Wrong { why: r.lost() } }; r.statement()? }
+    r.next()
+}
+
+fn Reader.in_brackets(mut r: Reader) fails { Wrong } { r.want("(")?; r.expression(false)?; r.want(")")? }
+
+fn Reader.statement(mut r: Reader) fails { Wrong } {
+    r.deeper()?
+    r.statement_here()?
+    r.deep -= 1u64
+}
+
+priv fn Reader.statement_here(mut r: Reader) fails { Wrong } {
+    let begin = r.start()
+    if r.is("{") { return r.block()? }
+    if r.is(";") { r.next(); return }
+    if r.is("@") { r.decorators()?; return r.statement()? }
+    if !r.named() { r.expression(false)?; return r.semicolon()? }
+    let (w, next) = (r.word(), r.at + 1u64)
+    let same_line = next < r.all.len() && !r.all[next].line
+    match w.clone() {
+        "if" | "while" | "with" => { r.next(); r.in_brackets()?; r.statement()?; if w == "if" && r.is("else") { r.next(); r.statement()? }; return }
+        "do" => { r.next(); r.statement()?; r.want("while")?; r.in_brackets()?; if r.is(";") { r.next() }; return }
+        "for" => return r.for_loop()?
+        "try" => {
+            r.next(); r.block()?
+            if r.is("catch") { r.next(); if r.is("(") { r.next(); r.binding()?; r.annotation()?; r.want(")")? }; r.block()? }
+            if r.is("finally") { r.next(); r.block()? }
+            return
+        }
+        "switch" => {
+            r.next(); r.in_brackets()?; r.want("{")?
+            while !r.is("}") {
+                if r.is("case") { r.next(); r.expression(false)?; r.want(":")? } else if r.is("default") && r.is_at(r.at + 1u64, ":") { r.next(); r.next() } else if r.ended() { fail Wrong { why: r.lost() } } else { r.statement()? }
+            }
+            return r.next()
+        }
+        "return" | "throw" => { r.next(); if !r.new_line() && !r.is(";") && !r.is("}") && !r.ended() { r.expression(false)? }; return r.semicolon()? }
+        "break" | "continue" | "debugger" => { r.next(); if r.named() && !r.new_line() { r.next() }; return r.semicolon()? }
+        "var" | "let" | "const" => {
+            if w == "const" && r.is_at(next, "enum") { r.next(); return r.enumeration(begin)? }
+            if r.named_at(next) || r.is_at(next, "{") || r.is_at(next, "[") { r.next(); r.declarations(false)?; return r.semicolon()? }
+        }
+        "function" => { r.next(); return r.function(begin, true)? }
+        "async" => if r.is_at(next, "function") && same_line { r.next(); r.next(); return r.function(begin, true)? }
+        "class" => { r.next(); return r.class()? }
+        "abstract" => if r.is_at(next, "class") { r.cut(begin, r.all[next].from); r.next(); r.next(); return r.class()? }
+        "import" => if !r.is_at(next, "(") && !r.is_at(next, ".") { return r.import(begin)? }
+        "export" => return r.export(begin)?
+        "enum" => if r.named_at(next) { return r.enumeration(begin)? }
+        "interface" => if r.named_at(next) && same_line {
+            r.next(); r.next()
+            while !r.is("{") { if r.ended() { fail Wrong { why: r.lost() } }; r.names_to(r.at + 1u64); r.jump() }
+            r.names_to(r.all[r.at].pair); r.at = r.all[r.at].pair + 1u64
+            return r.cut_lines(begin)
+        }
+        "type" => if r.named_at(next) && same_line && (r.is_at(next + 1u64, "=") || r.is_at(next + 1u64, "<")) {
+            r.next(); r.next()
+            if r.is("<") { r.parameters_of_type()? }
+            r.want("=")?
+            r.type()?
+            r.semicolon()?
+            return r.cut_lines(begin)
+        }
+        "declare" => if r.named_at(next) && same_line {
+            r.next()
+            if r.is("global") { r.next() }
+            if r.is("module") || r.is("namespace") { while !r.is("{") && !r.is(";") && !r.ended() { r.next() } }
+            // What is only declared leaves nothing, whatever it is.
+            if r.is("{") { r.at = r.all[r.at].pair + 1u64 } else { r.statement()? }
+            return r.cut_lines(begin)
+        }
+        "namespace" | "module" => if (r.named_at(next) || r.all[next].kind is .Text) && same_line { return r.namespace(begin)? }
+        _ => {}
+    }
+    if r.is_at(next, ":") { r.next(); r.next(); return r.statement()? }
+    r.expression(false)?
+    r.semicolon()?
+}
+
+/// Only types in it: gone. With anything else it would have to be written anew.
+priv fn Reader.namespace(mut r: Reader, begin: u64) fails { Wrong } {
+    let line = line_of(r.text, begin)
+    r.next()
+    while !r.is("{") { if r.ended() { fail Wrong { why: r.lost() } }; r.next() }
+    let (from, end) = (r.at + 1u64, r.all[r.at].pair)
+    let i = from
+    while i < end {
+        let k = if r.is_at(i, "export") { i + 1u64 } else { i }
+        if !(r.is_at(k, "interface") || r.is_at(k, "type") || r.is_at(k, "declare")) { fail Wrong { why: "Line $line begins a namespace with code in it, which has to be written as a module" } }
+        r.at = i
+        r.statement()?
+        i = r.at
+    }
+    r.at = end + 1u64
+    r.cut_lines(begin)
+}
+
+priv fn Reader.for_loop(mut r: Reader) fails { Wrong } {
+    r.next()
+    if r.is("await") { r.next() }
+    r.want("(")?
+    if (r.is("var") || r.is("let") || r.is("const")) && !r.is_at(r.at + 1u64, "in") { r.next(); r.declarations(true)? } else if !r.is(";") { r.expression(true)? }
+    if r.is("of") || r.is("in") { r.next(); r.expression(false)? } else {
+        r.want(";")?
+        if !r.is(";") { r.expression(false)? }
+        r.want(";")?
+        if !r.is(")") { r.expression(false)? }
+    }
+    r.want(")")?
+    r.statement()?
+}
+
+priv fn Reader.declarations(mut r: Reader, looped: bool) fails { Wrong } {
+    loop {
+        r.binding()?
+        if r.is("!") { r.cut(r.start(), r.start() + 1u64); r.next() }
+        r.annotation()?
+        if r.is("=") { r.next(); r.assigned(looped)? }
+        if !r.is(",") { return }
+        r.next()
+    }
+}
+
+/// A name, or names in braces or brackets.
+fn Reader.binding(mut r: Reader) fails { Wrong } {
+    r.deeper()?
+    if r.is("{") {
+        r.next()
+        while !r.is("}") {
+            if r.is("...") { r.next(); r.binding()? } else {
+                if r.is("[") { r.next(); r.assigned(false)?; r.want("]")? } else { r.next() }
+                if r.is(":") { r.next(); r.binding()? }
+                if r.is("=") { r.next(); r.assigned(false)? }
+            }
+            if r.is(",") { r.next() } else if !r.is("}") { fail Wrong { why: r.lost() } }
+        }
+        r.next()
+    } else if r.is("[") {
+        r.next()
+        while !r.is("]") {
+            if r.is(",") { r.next(); continue }
+            if r.is("...") { r.next() }
+            r.binding()?
+            if r.is("=") { r.next(); r.assigned(false)? }
+            if !r.is(",") && !r.is("]") { fail Wrong { why: r.lost() } }
+        }
+        r.next()
+    } else { if !r.named() { fail Wrong { why: r.lost() } }; r.next() }
+    r.deep -= 1u64
+}
+
+/// `: Type`, taken out.
+fn Reader.annotation(mut r: Reader) fails { Wrong } {
+    if !r.is(":") { return }
+    let from = r.done()
+    r.next()
+    r.type()?
+    r.cut(from, r.done())
+}
+
+/// Behind `function`: its name and the rest. One without a body only says a type.
+priv fn Reader.function(mut r: Reader, begin: u64, alone: bool) fails { Wrong } {
+    if r.is("*") { r.next() }
+    if r.named() { r.next() }
+    let (body, _) = r.callable()?
+    if !body {
+        if !alone { fail Wrong { why: r.lost() } }
+        if r.is(";") { r.next() }
+        r.cut_lines(begin)
+    }
+}
+
+/// `<T>(a: A): B { … }`. Whether it has a body, and the names that a constructor keeps.
+fn Reader.callable(mut r: Reader) -> (bool, Vec<str>) fails { Wrong } {
+    if r.is("<") { let from = r.start(); r.parameters_of_type()?; r.cut(from, r.done()) }
+    let kept = r.parameters()?
+    if r.is(":") { r.annotation()? }
+    if !r.is("{") { return (false, kept) }
+    if kept.len() == 0u64 { r.block()?; return (true, kept) }
+    // public and the like in a constructor put the value into the object, behind super() if there is one.
+    r.next()
+    let place = r.done()
+    while !r.is("}") {
+        if r.ended() { fail Wrong { why: r.lost() } }
+        let first = r.is("super") && r.is_at(r.at + 1u64, "(")
+        r.statement()?
+        if first { place = r.done() }
+    }
+    let end = r.start()
+    r.next()
+    let from = place
+    while from > 0u64 && r.text.byte(from - 1u64) != 10u8 { from -= 1u64 }
+    let blanks = std.text.skip_bytes(r.text, from, |b| b is 32u8 | 9u8)
+    let indent = "${r.text[from..blanks]}${if r.text[blanks..].starts_with("super") { "" } else if r.text[from..].starts_with("\t") { "\t" } else { "  " }}"
+    let lines = std.text.join(["\n${indent}this.$k = $k;" for k in kept], "")
+    r.put(place, place, if r.text[place..end].trim().len() == 0u64 && !r.text[place..end].contains("\n") { "$lines\n${r.text[from..blanks]}" } else { lines })
+    (true, kept)
+}
+
+fn Reader.parameters(mut r: Reader) -> Vec<str> fails { Wrong } {
+    let kept: Vec<str> = []
+    r.want("(")?
+    while !r.is(")") {
+        r.decorators()?
+        let (from, keep) = (r.start(), false)
+        while r.named() && ONLY_TS.contains(" ${r.word()} ") && (r.named_at(r.at + 1u64) || r.is_at(r.at + 1u64, "{") || r.is_at(r.at + 1u64, "[")) { keep = true; r.next() }
+        if keep { r.cut(from, r.start()); kept.push(r.word()) }
+        if r.is("this") {
+            // It only says what this is.
+            r.next(); if r.is(":") { r.next(); r.type()? }
+            if r.is(",") { r.next(); r.cut(from, r.start()) } else { r.cut(from, r.done()) }
+            continue
+        }
+        if r.is("...") { r.next() }
+        r.binding()?
+        if r.is("?") { r.cut(r.start(), r.start() + 1u64); r.next() }
+        r.annotation()?
+        if r.is("=") { r.next(); r.assigned(false)? }
+        if r.is(",") { r.next() } else if !r.is(")") { fail Wrong { why: r.lost() } }
+    }
+    r.next()
+    kept
+}
+
+fn Reader.decorators(mut r: Reader) fails { Wrong } { while r.is("@") { r.next(); r.postfix()? } }
+
+/// Behind `class`.
+fn Reader.class(mut r: Reader) fails { Wrong } {
+    if r.named() && !r.is("extends") && !r.is("implements") { r.next() }
+    if r.is("<") { let from = r.start(); r.parameters_of_type()?; r.cut(from, r.done()) }
+    if r.is("extends") { r.next(); r.postfix()?; if r.is("<") { let from = r.start(); r.arguments_of_type()?; r.cut(from, r.done()) } }
+    if r.is("implements") {
+        let from = r.done()
+        r.next()
+        loop { r.type()?; if !r.is(",") { break }; r.next() }
+        r.cut(from, r.done())
+    }
+    r.want("{")?
+    while !r.is("}") { if r.ended() { fail Wrong { why: r.lost() } }; if r.is(";") { r.next() } else { r.member()? } }
+    r.next()
+}
+
+priv fn Reader.member(mut r: Reader) fails { Wrong } {
+    let begin = r.start()
+    r.decorators()?
+    if r.is("static") && r.is_at(r.at + 1u64, "{") { r.next(); return r.block()? }
+    let gone = false
+    while r.named() && CHANGERS.contains(" ${r.word()} ") {
+        let n = r.at + 1u64
+        if !(r.named_at(n) || r.is_at(n, "[") || r.is_at(n, "*") || r.is_at(n, "{") || (n < r.all.len() && r.all[n].kind is .Text | .Number)) || (r.all[n].line && !ONLY_TS.contains(" ${r.word()} ")) { break }
+        if r.is("abstract") || r.is("declare") { gone = true }
+        if ONLY_TS.contains(" ${r.word()} ") { r.cut(r.start(), r.all[n].from) }
+        r.next()
+    }
+    if r.is("*") { r.next() }
+    if r.is("[") {
+        // [key: string]: T says which keys there may be.
+        if r.named_at(r.at + 1u64) && r.is_at(r.at + 2u64, ":") { r.at = r.all[r.at].pair + 1u64; r.want(":")?; r.type()?; r.semicolon()?; return r.cut_lines(begin) }
+        r.next(); r.assigned(false)?; r.want("]")?
+    } else { if r.all[r.at].kind is .Sign | .End { fail Wrong { why: r.lost() } }; r.next() }
+    if r.is("?") || (r.is("!") && !r.new_line()) { r.cut(r.start(), r.start() + 1u64); r.next() }
+    if r.is("(") || r.is("<") {
+        let (body, _) = r.callable()?
+        if !body { if r.is(";") { r.next() }; r.cut_lines(begin) }
+        return
+    }
+    r.annotation()?
+    if r.is("=") { r.next(); r.assigned(false)? }
+    r.semicolon()?
+    if gone { r.cut_lines(begin) }
+}
+
+fn Reader.enumeration(mut r: Reader, begin: u64) fails { Wrong } {
+    r.want("enum")?
+    let name = r.word()
+    if !r.named() { fail Wrong { why: r.lost() } }
+    r.next()
+    r.want("{")?
+    let out = "var $name;\n(function ($name) {\n"
+    let (known, count, counts): (Vec<str>, i64, bool) = ([], 0, true)
+    while !r.is("}") {
+        let raw = r.word()
+        if r.ended() || r.all[r.at].kind is .Sign { fail Wrong { why: r.lost() } }
+        let key = if r.all[r.at].kind is .Text { raw[1u64..raw.len() - 1u64].clone() } else { raw }
+        r.next()
+        let (value, is_text) = ("", false)
+        if r.is("=") {
+            r.next()
+            let from = r.at
+            r.assigned(false)?
+            is_text = r.all[from].kind is .Text | .Open
+            let (at, end) = (from, r.at)
+            // Members that came before belong to the enum when another one is made of them.
+            while at < end {
+                let w = r.word_at(at)
+                if at > from { value.push(r.text[r.all[at - 1u64].to..r.all[at].from]) }
+                value.push(if known.contains(w) && r.named_at(at) && !r.is_at(at - 1u64, ".") { "$name.$w" } else { w })
+                at += 1u64
+            }
+            counts = false
+            let number: Option<i64> = try std.num.parse_i64(value)
+            if number is .Some(n) { count = n; counts = true }
+        } else { value = if counts { "$count" } else { "$name[\"${if known.len() > 0u64 { known[known.len() - 1u64].clone() } else { "" }}\"] + 1" } }
+        out.push(if is_text { "  $name[\"$key\"] = $value;\n" } else { "  $name[$name[\"$key\"] = $value] = \"$key\";\n" })
+        count += 1
+        known.push(key)
+        if r.is(",") { r.next() } else if !r.is("}") { fail Wrong { why: r.lost() } }
+    }
+    r.next()
+    out.push("})($name || ($name = {}));")
+    r.put(begin, r.done(), out)
+}
+
+priv fn Reader.import(mut r: Reader, begin: u64) fails { Wrong } {
+    r.next()
+    let only = r.is("type") && !r.is_at(r.at + 1u64, "from") && !r.is_at(r.at + 1u64, ",") && !r.is_at(r.at + 1u64, "=") || (r.is("type") && r.is_at(r.at + 1u64, "from") && r.is_at(r.at + 2u64, "from"))
+    if only { r.next() }
+    let whole = r.wholes.len()
+    if r.named() && r.is_at(r.at + 1u64, "=") {
+        // import x = require("y")
+        r.next(); r.next()
+        if !only { r.put(begin, begin + 6u64, "const") }
+        r.expression(false)?
+        r.semicolon()?
+        if only { r.cut_lines(begin) }
+        return
+    }
+    let named = r.done()
+    if r.named() && !r.is("from") || (r.is("from") && r.is_at(r.at + 1u64, "from")) {
+        let (from, name) = (r.start(), r.word())
+        r.next()
+        named = r.done()
+        let to = if r.is(",") { r.next(); r.start() } else { r.start() }
+        r.imports.push(Import { name: name.clone(), from, to, whole })
+    }
+    if r.is("*") { r.next(); r.want("as")?; let name = r.word(); r.next(); r.imports.push(Import { name, from: r.done(), to: r.done(), whole }) }
+    if r.is("{") {
+        let open = r.start()
+        r.specifiers(whole, true)?
+        if r.is_at(r.at, "from") && named > begin + 6u64 { let to = r.done(); r.braces.push(Braces { from: named, open, to, whole }) }
+    }
+    if r.is("from") { r.next() }
+    if !(r.all[r.at].kind is .Text) { fail Wrong { why: r.lost() } }
+    r.next()
+    if (r.is("with") || r.is("assert")) && r.is_at(r.at + 1u64, "{") { r.at = r.all[r.at + 1u64].pair + 1u64 }
+    r.semicolon()?
+    r.wholes.push((begin, r.done()))
+    if only { r.cut_lines(begin) }
+}
+
+/// `{ a, type B, c as d }`
+priv fn Reader.specifiers(mut r: Reader, whole: u64, brings: bool) fails { Wrong } {
+    r.next()
+    // Names of types in a row go together, with the comma before them when nothing follows.
+    let (kept, gone) = (0u64, 0u64)
+    while !r.is("}") {
+        let from = r.start()
+        let n = r.at + 1u64
+        let typed = r.is("type") && !r.is_at(n, ",") && !r.is_at(n, "}") && !(r.is_at(n, "as") && !r.is_at(n + 1u64, "as"))
+        if typed { r.next() }
+        let first = r.word()
+        let name = first.clone()
+        if r.all[r.at].kind is .Sign | .End { fail Wrong { why: r.lost() } }
+        r.next()
+        if r.is("as") { r.next(); name = r.word(); r.next() }
+        let named = r.done()
+        if r.is(",") { r.next() } else if !r.is("}") { fail Wrong { why: r.lost() } }
+        let to = r.start()
+        let end = if r.is("}") { r.done() } else { to }
+        if brings { r.imports.push(Import { name: name.clone(), from, to: end, whole, typed }) } else if typed { if gone == 0u64 { gone = from } } else {
+            if gone > 0u64 { r.cut(gone, from); gone = 0u64 }
+            kept = named
+            r.values.push(first.clone())
+        }
+    }
+    if gone > 0u64 { let end = r.done(); r.cut(if kept > 0u64 { kept } else { gone }, end) }
+    r.next()
+}
+
+priv fn Reader.export(mut r: Reader, begin: u64) fails { Wrong } {
+    r.next()
+    let n = r.at + 1u64
+    if r.is("type") && (r.is_at(n, "{") || r.is_at(n, "*")) {
+        while !r.is(";") && !(r.new_line() && !r.is("{") && !r.is("from") && r.done() > begin + 12u64) && !r.ended() { if r.is("{") { r.names_to(r.all[r.at].pair); r.at = r.all[r.at].pair }; r.next() }
+        if r.is(";") { r.next() }
+        return r.cut_lines(begin)
+    }
+    if r.is("=") { r.put(begin, r.start(), "module.exports "); r.next(); r.expression(false)?; return r.semicolon()? }
+    if r.is("as") && r.is_at(n, "namespace") { r.next(); r.next(); r.next(); r.semicolon()?; return r.cut_lines(begin) }
+    if r.is("import") { r.cut(begin, r.start()); let from = r.start(); r.import(from)?; return }
+    if r.is("*") { r.next(); if r.is("as") { r.next(); r.next() }; r.want("from")?; r.next(); return r.semicolon()? }
+    if r.is("{") {
+        let had = r.values.len()
+        r.specifiers(0, false)?
+        if r.is("from") { r.values.truncate(had); r.next(); r.next() }
+        return r.semicolon()?
+    }
+    if r.is("default") {
+        r.next()
+        if r.is("interface") || (r.is("abstract") && r.is_at(r.at + 1u64, "class")) { let inner = r.is("interface"); r.statement()?; if inner { r.cut_lines(begin) }; return }
+        if r.is("class") || r.is("function") || r.is("@") || (r.is("async") && r.is_at(r.at + 1u64, "function")) {
+            let edits = r.edits.len()
+            r.statement()?
+            // A function without a body goes together with its export.
+            for i in edits..r.edits.len() { if r.edits[i].from <= r.all[r.at - 1u64].from && r.edits[i].to >= r.done() && r.edits[i].text.len() == 0u64 && !r.is_at(r.at - 1u64, "}") { r.cut_lines(begin); return } }
+            return
+        }
+        r.expression(false)?
+        return r.semicolon()?
+    }
+    let from = r.start()
+    let edits = r.edits.len()
+    r.statement()?
+    // An export goes with what it exports.
+    for i in edits..r.edits.len() { if r.edits[i].from <= from && r.edits[i].to >= r.done() && r.edits[i].text.len() == 0u64 { r.cut_lines(begin); return } }
+}
+
+fn Reader.expression(mut r: Reader, looped: bool) fails { Wrong } { loop { r.assigned(looped)?; if !r.is(",") { return }; r.next() } }
+
+/// One expression without a comma. In the head of a loop `in` ends it.
+fn Reader.assigned(mut r: Reader, looped: bool) fails { Wrong } {
+    r.deeper()?
+    if r.is("yield") { r.next(); if r.is("*") { r.next() }; if r.new_line() || r.is(")") || r.is(";") || r.is("]") || r.is("}") || r.is(",") || r.ended() { r.deep -= 1u64; return } }
+    if !r.arrow(looped)? {
+        r.unary()?
+        loop {
+            if (r.is("as") || r.is("satisfies")) && !r.new_line() { let from = r.done(); r.next(); if r.is("const") { r.next() } else { r.type()? }; r.cut(from, r.done()); continue }
+            if r.is("?") { r.next(); r.chosen()?; r.want(":")?; r.assigned(looped)?; break }
+            if r.is("in") && looped { break }
+            let w = r.word()
+            if r.all[r.at].kind is .Text | .Regex | .Number || !GOES_ON.contains(" $w ") || (w.len() == 0u64) { break }
+            r.next()
+            // >> and >= come as signs of their own.
+            if w == ">" { while (r.is(">") || r.is("=") || r.is("==")) && r.start() == r.done() { r.next() } }
+            if r.arrow(looped)? { break }
+            r.unary()?
+        }
+    }
+    r.deep -= 1u64
+}
+
+/// What stands between `?` and `:`. In `a ? (b) : c => d` the function comes only behind the sign.
+priv fn Reader.chosen(mut r: Reader) fails { Wrong } {
+    let (at, deep, was) = (r.at, r.deep, r.plain)
+    let (edits, types, values) = (r.edits.len(), r.types.len(), r.values.len())
+    r.plain = false
+    let read = try r.assigned(false)
+    r.plain = was
+    if read is .Ok(_) && r.is(":") { return }
+    r.at = at; r.deep = deep
+    r.edits.truncate(edits); r.types.truncate(types); r.values.truncate(values)
+    r.plain = true
+    let read = try r.assigned(false)
+    r.plain = was
+    if read is .Err(e) { fail Wrong { why: e.why.clone() } }
+}
+
+/// `x => …`, `(a: A): B => …`, `<T>(a: T) => …` and `async` before them.
+priv fn Reader.arrow(mut r: Reader, looped: bool) -> bool fails { Wrong } {
+    let was = r.at
+    let edits = r.edits.len()
+    if r.is("async") && !r.is_at(r.at + 1u64, "=>") && !r.all[r.at + 1u64].line && (r.named_at(r.at + 1u64) || r.is_at(r.at + 1u64, "(") || r.is_at(r.at + 1u64, "<")) { r.next() }
+    if r.named() && r.is_at(r.at + 1u64, "=>") { r.next() } else if r.is("(") || r.is("<") {
+        if r.is("<") {
+            let from = r.start()
+            let read = try r.parameters_of_type()
+            if !(read is .Ok(_)) || !r.is("(") { r.at = was; r.edits.truncate(edits); return false }
+            r.cut(from, r.done())
+        }
+        let end = r.all[r.at].pair + 1u64
+        if !r.is_at(end, "=>") {
+            if !r.is_at(end, ":") || r.plain { r.at = was; r.edits.truncate(edits); return false }
+            // a ? (b) : c looks the same up to here.
+            let open = r.at
+            let (types, deep) = (r.types.len(), r.deep)
+            r.at = end + 1u64
+            let read = try r.type()
+            let good = read is .Ok(_) && r.is("=>")
+            r.types.truncate(types)
+            r.deep = deep
+            r.at = open
+            if !good { r.at = was; r.edits.truncate(edits); return false }
+        }
+        let _ = r.parameters()?
+        if r.is(":") { r.annotation()? }
+    } else { r.at = was; return false }
+    r.want("=>")?
+    if r.is("{") { r.block()? } else { r.assigned(looped)? }
+    true
+}
+
+priv fn Reader.unary(mut r: Reader) fails { Wrong } {
+    let many = 0u64
+    while (r.all[r.at].kind is .Sign && (r.is("!") || r.is("~") || r.is("+") || r.is("-") || r.is("++") || r.is("--"))) || (r.named() && (r.is("typeof") || r.is("void") || r.is("delete") || (r.is("await") && !r.is_at(r.at + 1u64, ")")))) { r.next(); many += 1u64 }
+    if r.is("<") {
+        // <T>x is an older way to say x as T.
+        let from = r.start()
+        r.arguments_of_type()?
+        r.cut(from, r.start())
+        return r.unary()?
+    }
+    r.postfix()?
+}
+
+fn Reader.postfix(mut r: Reader) fails { Wrong } {
+    if r.is("new") && !r.is_at(r.at + 1u64, ".") { r.next(); if r.is("new") { return r.postfix()? } }
+    r.primary()?
+    loop {
+        let same = !r.new_line()
+        if r.is(".") || r.is("?.") {
+            r.next()
+            if r.named() { r.next() } else if !(r.is("(") || r.is("[") || r.is("<")) { fail Wrong { why: r.lost() } }
+        } else if r.is("[") { r.next(); r.expression(false)?; r.want("]")? } else if r.is("(") { r.arguments()? } else if r.all[r.at].kind is .Open || (r.all[r.at].kind is .Text && r.text.byte(r.start()) == 96u8) { r.template()? } else if r.is("!") && same { r.cut(r.start(), r.start() + 1u64); r.next() } else if (r.is("++") || r.is("--")) && same { r.next() } else if r.is("<") {
+            // f<T>(x) or a < b
+            let (was, edits, types, deep) = (r.at, r.edits.len(), r.types.len(), r.deep)
+            let from = r.start()
+            let read = try r.arguments_of_type()
+            let good = read is .Ok(_) && (r.is("(") || r.all[r.at].kind is .Open | .End || (r.all[r.at].kind is .Text && r.text.byte(r.start()) == 96u8) || r.is(")") || r.is("]") || r.is(",") || r.is(";") || r.is(":") || r.is("}") || r.is(".") || r.is("?.") || r.is("=") || r.is("==") || r.is("===") || r.is("&&") || r.is("||") || r.is("??") || r.new_line())
+            if !good { r.at = was; r.edits.truncate(edits); r.types.truncate(types); r.deep = deep; return }
+            r.cut(from, r.done())
+        } else { return }
+    }
+}
+
+priv fn Reader.arguments(mut r: Reader) fails { Wrong } {
+    r.want("(")?
+    while !r.is(")") { if r.is("...") { r.next() }; r.assigned(false)?; if r.is(",") { r.next() } else if !r.is(")") { fail Wrong { why: r.lost() } } }
+    r.next()
+}
+
+priv fn Reader.template(mut r: Reader) fails { Wrong } {
+    r.tag_names()
+    if r.all[r.at].kind is .Text { return r.next() }
+    r.next()
+    loop {
+        // Between tags there may be only a note, or three points.
+        if r.is_not_shut() { if r.is("...") { r.next() }; r.expression(false)? }
+        let k = r.all[r.at].kind
+        if !(k is .Middle | .Shut) { fail Wrong { why: r.lost() } }
+        r.tag_names()
+        r.next()
+        if k is .Shut { return }
+    }
+}
+
+priv fn Reader.is_not_shut(r: Reader) -> bool { !(r.all[r.at].kind is .Middle | .Shut) }
+
+/// The names of tags are used as values.
+priv fn Reader.tag_names(mut r: Reader) {
+    let w = r.word()
+    if !w.contains("<") { return }
+    let inner = w[(w.find("<") ?? 0u64) + 1u64..].clone()
+    for piece in inner.split("<") { let end = std.text.skip_bytes(piece, 0u64, |b| is_letter(b)); if end > 0u64 { r.values.push(piece[0u64..end].clone()) } }
+}
+
+priv fn Reader.primary(mut r: Reader) fails { Wrong } {
+    match r.all[r.at].kind {
+        .Number | .Regex => return r.next()
+        .Text | .Open => return r.template()?
+        .Name => {
+            let begin = r.start()
+            if r.is("function") { r.next(); return r.function(begin, false)? }
+            if r.is("async") && r.is_at(r.at + 1u64, "function") { r.next(); r.next(); return r.function(begin, false)? }
+            if r.is("class") { r.next(); return r.class()? }
+            r.values.push(r.word())
+            return r.next()
+        }
+        _ => {}
+    }
+    if r.is("(") { r.next(); r.expression(false)?; return r.want(")")? }
+    if r.is("@") { r.decorators()?; r.want("class")?; return r.class()? }
+    if r.is("[") {
+        r.next()
+        while !r.is("]") { if r.is(",") { r.next(); continue }; if r.is("...") { r.next() }; r.assigned(false)?; if !r.is(",") && !r.is("]") { fail Wrong { why: r.lost() } } }
+        return r.next()
+    }
+    if r.is("{") {
+        r.next()
+        while !r.is("}") { r.property()?; if r.is(",") { r.next() } else if !r.is("}") { fail Wrong { why: r.lost() } } }
+        return r.next()
+    }
+    fail Wrong { why: r.lost() }
+}
+
+priv fn Reader.property(mut r: Reader) fails { Wrong } {
+    if r.is("...") { r.next(); return r.assigned(false)? }
+    while r.is("get") || r.is("set") || r.is("async") { let n = r.at + 1u64; if r.named_at(n) || r.is_at(n, "[") || r.is_at(n, "*") || r.all[n].kind is .Text | .Number { r.next() } else { break } }
+    if r.is("*") { r.next() }
+    let name = r.word()
+    if r.is("[") { r.next(); r.assigned(false)?; r.want("]")? } else { if r.all[r.at].kind is .Sign | .End { fail Wrong { why: r.lost() } }; r.next() }
+    if r.is("(") || r.is("<") { let _ = r.callable()?; return }
+    if r.is(":") { r.next(); return r.assigned(false)? }
+    r.values.push(name)
+    if r.is("=") { r.next(); r.assigned(false)? }
+}

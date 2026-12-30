@@ -1,0 +1,276 @@
+/// Controls OBS Studio over the WebSocket that it opens itself (its protocol, version 5): a greeting, the password, then requests.
+namespace obs_control
+
+/// What a quiet command asks OBS to do.
+priv const COMMANDS: [(str, str); 17] = [
+    ("toggle-stream", "ToggleStream"), ("start-stream", "StartStream"), ("stop-stream", "StopStream")
+    ("toggle-camera", "ToggleVirtualCam"), ("start-camera", "StartVirtualCam"), ("stop-camera", "StopVirtualCam")
+    ("toggle-recording", "ToggleRecord"), ("start-recording", "StartRecord"), ("stop-recording", "StopRecord")
+    ("toggle-pause", "ToggleRecordPause"), ("pause-recording", "PauseRecord"), ("resume-recording", "ResumeRecord")
+    ("toggle-studio", "ToggleStudioMode")
+    ("toggle-replay", "ToggleReplayBuffer"), ("start-replay", "StartReplayBuffer"), ("stop-replay", "StopReplayBuffer"), ("save-replay", "SaveReplayBuffer")
+]
+
+/// What can be on or off: its name, what it is called in a request, and what to say then.
+priv const OUTPUTS: [(str, str, str, str); 4] = [
+    ("Stream", "Stream", "You are live", "The stream has ended")
+    ("Recording", "Record", "OBS records", "The recording is saved")
+    ("Virtual Camera", "VirtualCam", "The virtual camera is on", "The virtual camera is off")
+    ("Replay Buffer", "ReplayBuffer", "The replay buffer is on", "The replay buffer is off")
+]
+
+pub struct Call { pub name: str, pub data: str = "" }
+
+priv fn place(a: kit.Ask) -> str {
+    let at = kit.setting(a, "server")
+    "ws://${if at.len() == 0u64 { "localhost:4455" } else { at }}"
+}
+
+/// Whether `text` is Base64 and nothing else, so that it can't ask for anything in a message with the password.
+priv fn is_plain(text: str) -> bool {
+    text.len() > 0u64 && text.len() < 200u64 && std.bytes.of_str(text).all(|b| std.text.is_ascii_alnum(b) || b == 43u8 || b == 47u8 || b == 61u8)
+}
+
+priv fn asks_for(nr: u64, c: Call) -> str {
+    "{\"op\":6,\"d\":{\"requestType\":\"${c.name}\",\"requestId\":\"n$nr\"${if c.data.len() > 0u64 { ",\"requestData\":${c.data}" } else { "" }}}}"
+}
+
+priv fn talk_about(mut r: kit.Rows, calls: Vec<Call>, from: u64) {
+    for i in 0u64..calls.len() {
+        kit.tell(mut r, asks_for(from + i, calls[i]))
+        kit.hear(mut r, "\"requestId\":\"n${from + i}\"")
+    }
+}
+
+/// Why nothing goes on: said where the rows would be, or at the bottom.
+priv fn stuck(mut r: kit.Rows, a: kit.Ask, why: str) { if a.does { kit.say(mut r, why) } else { kit.nothing(mut r, why) } }
+
+/// Ask OBS `calls`. `None` as long as something is still to come, or when it can't be: `r` says then what. The answers to `n0`, `n1` …
+/// are in `answer`.
+priv fn begun(mut r: kit.Rows, a: kit.Ask, calls: Vec<Call>) -> bool {
+    if a.came.len() == 0u64 {
+        kit.talk(mut r, place(a))
+        kit.hear(mut r, "\"op\":0")
+        return false
+    }
+    if kit.failed(a, 0u64) != 0 { not_there(mut r, a); return false }
+    if a.came.len() > 1u64 {
+        if kit.heard(a, 1u64).any(|m| kit.json(m).count("op") == 2) { return true }
+        no_way_in(mut r, a, if kit.setting(a, "password") == "yes" { "OBS does not take this password" } else { "OBS ended it" })
+        return false
+    }
+    let hello = kit.json(kit.heard(a, 0u64).get_cloned(0u64) ?? "")
+    if !hello.at("d.rpcVersion").there() { stuck(mut r, a, "What answers there is not OBS. Look at its address in the settings"); return false }
+    let login = ""
+    if hello.at("d.authentication").there() {
+        let (salt, challenge) = (hello.say("d.authentication.salt"), hello.say("d.authentication.challenge"))
+        if !is_plain(salt) || !is_plain(challenge) { stuck(mut r, a, "OBS said something odd. Try again in a moment"); return false }
+        if kit.setting(a, "password") != "yes" { no_way_in(mut r, a, "OBS wants its password"); return false }
+        // The password itself is never sent, and not known here.
+        login = ",\"authentication\":\"{bytes64:{sha256:{bytes64:{sha256:{secret:password}$salt}}$challenge}}\""
+    }
+    kit.talk(mut r, place(a))
+    kit.tell(mut r, "{\"op\":1,\"d\":{\"rpcVersion\":1,\"eventSubscriptions\":0$login}}")
+    kit.hear(mut r, "\"op\":2")
+    talk_about(mut r, calls, 0u64)
+    false
+}
+
+priv fn not_there(mut r: kit.Rows, a: kit.Ask) {
+    if a.does { kit.say(mut r, "OBS does not answer. Open it, and turn on its WebSocket server under Tools"); return }
+    kit.row(mut r, "OBS does not answer")
+    kit.beside(mut r, "Its WebSocket server has to be on, under Tools")
+    kit.icon(mut r, "warning-triangle #f5a524")
+    if kit.fact(a, "system") == "macos" { kit.open(mut r, "/Applications/OBS.app", "Open OBS") }
+    kit.settings(mut r, "server")
+    kit.write(mut r, "label", "Set Its Address")
+}
+
+priv fn no_way_in(mut r: kit.Rows, a: kit.Ask, why: str) {
+    if a.does { kit.say(mut r, "$why. Set it in the settings of OBS Control"); return }
+    kit.row(mut r, why)
+    kit.beside(mut r, "It stands under Tools, WebSocket Server Settings")
+    kit.icon(mut r, "key")
+    kit.settings(mut r, "password")
+    kit.write(mut r, "label", "Set Password")
+}
+
+/// What OBS answered to request `nr`: its data, or an error in words.
+pub struct Answer { pub ok: bool = false, pub code: i64 = 0, pub why: str = "", pub data: kit.Json = kit.json("") }
+
+fn answer_to(a: kit.Ask, nr: u64) -> Answer {
+    for i in 1u64..a.came.len() { for m in kit.heard(a, i) {
+        let said = kit.json(m)
+        if said.say("d.requestId") != "n$nr" { continue }
+        return Answer { ok: said.is("d.requestStatus.result"), code: said.count("d.requestStatus.code"), why: said.say("d.requestStatus.comment"), data: said.at("d.responseData") }
+    } }
+    Answer { why: "OBS did not answer. Try again" }
+}
+
+/// Why `name` was refused, by the numbers of the protocol.
+priv fn refused(name: str, got: Answer) -> str {
+    match got.code {
+        500 => "It runs already"
+        501 => "It does not run"
+        502 => "The recording is paused already"
+        503 => "The recording is not paused"
+        604 => if name.contains("Replay") { "Turn the replay buffer on in the settings of OBS first, under Output" } else { "OBS can't do that now" }
+        _ => if got.why.len() > 0u64 { got.why.clone() } else { "OBS can't do that now" }
+    }
+}
+
+// ── What is done ──
+
+/// Say how `name` went.
+priv fn result_of(name: str, got: Answer, after: Answer) -> str {
+    if !got.ok { return refused(name, got) }
+    if name.ends_with("RecordPause") { return if after.data.is("outputPaused") { "The recording is paused" } else { "The recording goes on" } }
+    match name {
+        "PauseRecord" => { return "The recording is paused" }
+        "ResumeRecord" => { return "The recording goes on" }
+        "SaveReplayBuffer" => { return "The replay is saved" }
+        "SetStudioModeEnabled" => { return "Done" }
+        _ => {}
+    }
+    for (_, short, on, off) in OUTPUTS {
+        if !name.ends_with(short) { continue }
+        let file = got.data.say("outputPath")
+        if file.len() > 0u64 { return "Saved as ${file.split("/")[file.split("/").len() - 1u64]}" }
+        return if name.starts_with("Start") || got.data.is("outputActive") { on.clone() } else { off.clone() }
+    }
+    "Done"
+}
+
+priv fn done_for(a: kit.Ask) -> kit.Rows {
+    let r = kit.Rows {}
+    let parts = [p.clone() for p in a.value.split("\t")]
+    let known = COMMANDS.find_index(|c| c.0 == a.command)
+    let name = if known is .Some(i) { COMMANDS[i].1.clone() } else { parts[0].clone() }
+    if name == "ToggleStudioMode" { return other_mode(a) }
+    let first = Call { name: name.clone(), data: parts.get_cloned(1u64) ?? "" }
+    if !begun(mut r, a, if name == "ToggleRecordPause" { [first, Call { name: "GetRecordStatus" }] } else { [first] }) { return r }
+    let got = answer_to(a, 0u64)
+    let words = parts.get_cloned(2u64) ?? ""
+    kit.say(mut r, if got.ok && words.len() > 0u64 { words } else { result_of(name, got, answer_to(a, 1u64)) })
+    r
+}
+
+/// Studio mode has no toggle of its own: ask how it is, then turn it around.
+priv fn other_mode(a: kit.Ask) -> kit.Rows {
+    let r = kit.Rows {}
+    if !begun(mut r, a, [Call { name: "GetStudioModeEnabled" }]) { return r }
+    let was = answer_to(a, 0u64)
+    let on = was.data.is("studioModeEnabled")
+    if was.ok && a.came.len() == 2u64 {
+        kit.talk(mut r, place(a))
+        talk_about(mut r, [Call { name: "SetStudioModeEnabled", data: "{\"studioModeEnabled\":${!on}}" }], 1u64)
+        return r
+    }
+    let got = answer_to(a, 1u64)
+    kit.say(mut r, if !was.ok { refused("", was) } else if !got.ok { refused("", got) } else if on { "Studio mode is off" } else { "Studio mode is on" })
+    r
+}
+
+// ── What is shown ──
+
+/// OBS names the scene at the top last.
+priv fn scene_rows(mut r: kit.Rows, got: Answer) {
+    let now = got.data.say("currentProgramSceneName")
+    let all = got.data.list("scenes")
+    if all.len() > 0u64 { kit.section(mut r, "Scenes") }
+    for i in 0u64..all.len() {
+        let name = all[all.len() - 1u64 - i].say("sceneName")
+        kit.row(mut r, name)
+        if name == now { kit.note(mut r, "On air") }
+        kit.icon(mut r, if name == now { "check #30a46c" } else { "tv" })
+        kit.do_it(mut r, "SetCurrentProgramScene\t{\"sceneName\":${kit.in_json(name)}}\tSwitched to $name", "Switch to Scene")
+        kit.go(mut r, "scene $name", "Show Its Sources")
+        kit.copy(mut r, name, "Copy Name")
+    }
+}
+
+/// `00:12:34.567` without what is less than a second.
+priv fn time_in(code: str) -> str { code.split(".")[0u64].clone() }
+
+priv fn output_rows(mut r: kit.Rows, a: kit.Ask) {
+    kit.section(mut r, "Controls")
+    for i in 0u64..OUTPUTS.len() {
+        let (title, short) = (OUTPUTS[i].0.clone(), OUTPUTS[i].1.clone())
+        let got = answer_to(a, i)
+        // One that is not set up, such as the replay buffer, has no state.
+        if !got.ok { continue }
+        let (on, paused) = (got.data.is("outputActive"), got.data.is("outputPaused"))
+        let time = time_in(got.data.say("outputTimecode"))
+        kit.row(mut r, title)
+        kit.note(mut r, if paused { "Paused at $time" } else if on && time.len() > 0u64 { time } else if on { "On" } else { "Off" })
+        kit.icon(mut r, if paused { "dot #f5a524" } else if on { "dot #e5484d" } else { "dot #8b8d98" })
+        kit.do_it(mut r, "Toggle$short", if on { "Stop $title" } else { "Start $title" })
+        if short == "Record" && on { kit.do_it(mut r, "ToggleRecordPause", if paused { "Resume Recording" } else { "Pause Recording" }) }
+        if short == "ReplayBuffer" && on { kit.do_it(mut r, "SaveReplayBuffer", "Save Replay") }
+    }
+    let studio = answer_to(a, 4u64)
+    if !studio.ok { return }
+    let on = studio.data.is("studioModeEnabled")
+    kit.row(mut r, "Studio Mode")
+    kit.note(mut r, if on { "On" } else { "Off" })
+    kit.icon(mut r, if on { "dot #e5484d" } else { "dot #8b8d98" })
+    kit.do_it(mut r, "ToggleStudioMode", if on { "Turn Off" } else { "Turn On" })
+}
+
+/// The sources of `scene`, the one at the top first. Of the scene on air when it is "".
+priv fn item_rows(a: kit.Ask, scene: str) -> kit.Rows {
+    let r = kit.Rows {}
+    let first: Vec<Call> = if scene.len() > 0u64 { [items_of(scene)] } else { [Call { name: "GetSceneList" }] }
+    if !begun(mut r, a, first) { return r }
+    let got = answer_to(a, 0u64)
+    let name = if scene.len() > 0u64 { scene.clone() } else { got.data.say("currentProgramSceneName") }
+    if got.ok && scene.len() == 0u64 {
+        if a.came.len() == 2u64 {
+            kit.talk(mut r, place(a))
+            talk_about(mut r, [items_of(name)], 1u64)
+            return r
+        }
+        got = answer_to(a, 1u64)
+    }
+    if !got.ok { kit.nothing(mut r, refused("", got)); return r }
+    let all = got.data.list("sceneItems")
+    kit.section(mut r, name)
+    if all.len() == 0u64 { kit.nothing(mut r, "$name has no sources") }
+    for i in 0u64..all.len() {
+        let one = all[all.len() - 1u64 - i].clone()
+        let (title, id) = (one.say("sourceName"), one.count("sceneItemId"))
+        let (seen, locked) = (one.is("sceneItemEnabled"), one.is("sceneItemLocked"))
+        let which = "\"sceneName\":${kit.in_json(name)},\"sceneItemId\":$id"
+        kit.row(mut r, title)
+        kit.note(mut r, if locked { "Locked" } else { "" })
+        kit.icon(mut r, if seen { "eye" } else { "eye-off #8b8d98" })
+        kit.do_it(mut r, "SetSceneItemEnabled\t{$which,\"sceneItemEnabled\":${!seen}}\t$title is ${if seen { "hidden" } else { "shown" }}", if seen { "Hide" } else { "Show" })
+        kit.do_it(mut r, "SetSceneItemLocked\t{$which,\"sceneItemLocked\":${!locked}}\t$title is ${if locked { "unlocked" } else { "locked" }}", if locked { "Unlock" } else { "Lock" })
+        kit.copy(mut r, title, "Copy Name")
+    }
+    r
+}
+
+priv fn items_of(scene: str) -> Call { Call { name: "GetSceneItemList", data: "{\"sceneName\":${kit.in_json(scene)}}" } }
+
+pub fn rows_for(a: kit.Ask) -> kit.Rows {
+    if a.does { return done_for(a) }
+    if a.value.starts_with("scene ") { return item_rows(a, a.value[6u64..].clone()) }
+    if a.command == "items" { return item_rows(a, "") }
+    let r = kit.Rows {}
+    if a.command == "scenes" {
+        if !begun(mut r, a, [Call { name: "GetSceneList" }]) { return r }
+        scene_rows(mut r, answer_to(a, 0u64))
+        return r
+    }
+    let calls = [Call { name: "Get${o.1}Status" } for o in OUTPUTS]
+    calls.push(Call { name: "GetStudioModeEnabled" })
+    calls.push(Call { name: "GetSceneList" })
+    if !begun(mut r, a, calls) { return r }
+    output_rows(mut r, a)
+    scene_rows(mut r, answer_to(a, 5u64))
+    kit.again(mut r, 5u64)
+    r
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } { kit.answer(rows_for(kit.asked())) }

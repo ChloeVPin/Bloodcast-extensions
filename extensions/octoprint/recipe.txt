@@ -1,0 +1,142 @@
+[search]
+fetch {set.server|site}/api/job
+header X-Api-Key: {secret:key}
+let state {state}
+let file {job.file.display, job.file.name}
+let done {progress.completion|decimal:0}
+let spent {progress.printTime}
+let left {progress.printTimeLeft}
+fetch {set.server|site}/api/printer
+header X-Api-Key: {secret:key}
+failed 409 go on
+section Printer
+row {state}
+beside OctoPrint
+icon dot
+when state has Printing
+  icon dot #30a46c
+end
+when state has Error
+  icon dot #e5484d
+end
+when state has Offline
+  icon dot #e5484d
+end
+open {set.server|site}/
+label Open OctoPrint
+when file
+  row {file}
+  beside {done|then: }{done}{done|then:% done}
+  note {left|over:60|decimal:0}{left|then: min left}
+  icon box
+  open {set.server|site}/
+  label Open OctoPrint
+end
+each temperature.tool0
+  row Extruder {actual|decimal:1} °C
+  note target {target|decimal:0} °C
+  icon dot
+  open {set.server|site}/
+  label Open OctoPrint
+end
+each temperature.bed
+  row Bed {actual|decimal:1} °C
+  note target {target|decimal:0} °C
+  icon dot
+  open {set.server|site}/
+  label Open OctoPrint
+end
+
+[files]
+fetch {set.server|site}/api/files?recursive=true
+header X-Api-Key: {secret:key}
+each files
+  when type != folder
+    row {display, name}
+    beside {path|replace:{display, name}=}
+    note {gcodeAnalysis.estimatedPrintTime|then:about }{gcodeAnalysis.estimatedPrintTime|over:60|decimal:0}{gcodeAnalysis.estimatedPrintTime|then: min} · {size|size} · {date|date}
+    open {set.server|site}/
+    label Open OctoPrint
+    copy {name}
+    label Copy File Name
+  end
+  when type = folder
+    each children
+      when type != folder
+        row {display, name}
+        beside {path|replace:{display, name}=}
+        note {gcodeAnalysis.estimatedPrintTime|then:about }{gcodeAnalysis.estimatedPrintTime|over:60|decimal:0}{gcodeAnalysis.estimatedPrintTime|then: min} · {size|size} · {date|date}
+        open {set.server|site}/
+        label Open OctoPrint
+        copy {name}
+        label Copy File Name
+      end
+      when type = folder
+        each children
+          when type != folder
+            row {display, name}
+            beside {path|replace:{display, name}=}
+            note {gcodeAnalysis.estimatedPrintTime|then:about }{gcodeAnalysis.estimatedPrintTime|over:60|decimal:0}{gcodeAnalysis.estimatedPrintTime|then: min} · {size|size} · {date|date}
+            open {set.server|site}/
+            label Open OctoPrint
+            copy {name}
+            label Copy File Name
+          end
+          when type = folder
+
+          end
+        end
+      end
+    end
+  end
+end
+nothing No files on the printer
+
+[temp]
+let t {typed|replace:,= |replace:/= |trim}
+let e {t|word:1}
+let b {t|word:2}
+let fine
+when =e >= 0 && e <= 350
+  let fine yes
+end
+when b
+  when =b >= 0 && b <= 150
+  else
+    let fine
+  end
+end
+when fine
+  row Set the Extruder to {e} °C{b|then: and the Bed to }{b}{b|then: °C}
+  icon check
+  do heat {e} {b|or:-}
+  label Set Temperature
+  when b
+    row Set Only the Bed to {b} °C
+    do heat - {b}
+    label Set Temperature
+  end
+end
+row Turn Both Heaters Off
+do heat 0 0
+label Turn Off
+nothing Type the extruder and bed temperature, such as 210 60
+
+[do temp heat]
+let e {value|word:1}
+let b {value|word:2}
+when e != -
+  fetch {set.server|site}/api/printer/tool
+  method POST
+  header X-Api-Key: {secret:key}
+  header Content-Type: application/json
+  body {"command":"target","targets":{"tool0":{e}}}
+end
+when b != -
+  fetch {set.server|site}/api/printer/bed
+  method POST
+  header X-Api-Key: {secret:key}
+  header Content-Type: application/json
+  body {"command":"target","target":{b}}
+end
+say Temperature set

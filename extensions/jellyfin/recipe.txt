@@ -1,0 +1,219 @@
+[search]
+let types {filter|map:all=|or:Movie,Series}
+fetch {set.server|site}/Users/{set.user}/Items?SortBy=SortName&SortOrder=Ascending&IncludeItemTypes={types|raw}&Recursive=true&ImageTypeLimit=1&EnableImageTypes=Primary&Limit=200&SearchTerm={typed}
+header X-Emby-Token: {secret:key}
+use media
+nothing No media found on Jellyfin
+
+[collections]
+fetch {set.server|site}/Users/{set.user}/Items?SortBy=SortName&SortOrder=Ascending&IncludeItemTypes=BoxSet&Recursive=true&ImageTypeLimit=1&EnableImageTypes=Primary&Limit=500
+header X-Emby-Token: {secret:key}
+tiles
+each Items
+row {Name}
+picture {set.server|site}/Items/{Id}/Images/Primary?fillHeight=600&fillWidth=400&quality=97&tag={ImageTags.Primary}
+let stars {=round(CommunityRating, 2)}★
+beside {ProductionYear} · {stars}
+use marks
+go items {Id}
+label View Items
+use actions
+end
+nothing No collections found on Jellyfin
+
+[collections items]
+fetch {set.server|site}/Users/{set.user}/Items?SortBy=SortName&SortOrder=Ascending&IncludeItemTypes=Movie,Series&Recursive=true&ImageTypeLimit=1&EnableImageTypes=Primary&Limit=500&ParentId={value}
+header X-Emby-Token: {secret:key}
+use media
+nothing No media found on Jellyfin
+
+[part media]
+tiles
+each Items
+sort Type
+section {Type}
+row {Name}
+picture {set.server|site}/Items/{Id}/Images/Primary?fillHeight=600&fillWidth=400&quality=97&tag={ImageTags.Primary}
+let stars
+when CommunityRating
+set stars {=round(CommunityRating, 2)}★
+end
+beside {ProductionYear} · {stars}
+use marks
+use actions
+copy {set.server|site}/Items/{Id}/Download
+label Copy Stream/Download URL
+end
+
+[part marks]
+let mark
+when set.watched = yes
+when UserData.Played = true
+set mark ✓ Watched
+end
+end
+when set.favorite = yes
+when UserData.IsFavorite = true
+set mark {mark} ♥ Favorite
+end
+end
+note {mark}
+
+[part actions]
+open {set.server|site}/web/index.html#!/details?id={Id}&serverId={ServerId}
+label Open in Browser
+when UserData.Played = true
+do unwatched {Id}\t{Name}
+label Unmark Watched
+else
+do watched {Id}\t{Name}
+label Mark Watched
+end
+when UserData.IsFavorite = true
+do unfavorite {Id}\t{Name}
+label Unmark Favorite
+else
+do favorite {Id}\t{Name}
+label Mark Favorite
+end
+
+[do search watched]
+use watched
+
+[do search unwatched]
+use unwatched
+
+[do search favorite]
+use favorite
+
+[do search unfavorite]
+use unfavorite
+
+[do collections watched]
+use watched
+
+[do collections unwatched]
+use unwatched
+
+[do collections favorite]
+use favorite
+
+[do collections unfavorite]
+use unfavorite
+
+[part watched]
+fetch {set.server|site}/Users/{set.user}/PlayedItems/{value.1}
+method POST
+header X-Emby-Token: {secret:key}
+failed * Cannot mark the item
+say Marked '{value.2}' as Watched
+
+[part unwatched]
+fetch {set.server|site}/Users/{set.user}/PlayedItems/{value.1}
+method DELETE
+header X-Emby-Token: {secret:key}
+failed * Cannot mark the item
+say Unmarked '{value.2}' as Watched
+
+[part favorite]
+fetch {set.server|site}/Users/{set.user}/FavoriteItems/{value.1}
+method POST
+header X-Emby-Token: {secret:key}
+failed * Cannot mark the item
+say Marked '{value.2}' as Favorite
+
+[part unfavorite]
+fetch {set.server|site}/Users/{set.user}/FavoriteItems/{value.1}
+method DELETE
+header X-Emby-Token: {secret:key}
+failed * Cannot mark the item
+say Unmarked '{value.2}' as Favorite
+
+[tasks]
+fetch {set.server|site}/ScheduledTasks
+header X-Emby-Token: {secret:key}
+each .
+when State = Running
+section Running
+row {Name}
+beside {Description}
+note {Category} · {=round(CurrentProgressPercentage)}%
+icon dot #f5a623
+ask cancel {Id}\t{Name}
+label Cancel Task
+end
+end
+each .
+when State != Running
+section Idle
+row {Name}
+beside {Description}
+note {Category}
+do start {Id}\t{Name}
+label Start Task
+end
+end
+nothing No scheduled tasks found on Jellyfin
+
+[do tasks start]
+fetch {set.server|site}/ScheduledTasks/Running/{value.1}
+method POST
+header X-Emby-Token: {secret:key}
+failed * The server did not start the task
+say Task {value.2} started
+
+[do tasks cancel]
+fetch {set.server|site}/ScheduledTasks/Running/{value.1}
+method DELETE
+header X-Emby-Token: {secret:key}
+failed * The server did not cancel the task
+say Task {value.2} cancelled
+
+[sessions]
+again 5
+fetch {set.server|site}/Sessions?ActiveWithinSeconds=960
+header X-Emby-Token: {secret:key}
+each .
+when UserName
+let sid {Id}
+let user {UserName}
+let playing
+let series
+when NowPlayingItem.Type = Episode
+set series {NowPlayingItem.SeriesName} ·
+end
+when NowPlayingItem.Name
+set playing {series} {NowPlayingItem.Name} ({NowPlayingItem.ProductionYear})
+end
+row {UserName}
+beside {playing}
+let muted
+when PlayState.IsMuted = true
+set muted · Muted
+end
+note {Client} {ApplicationVersion} · {DeviceName} {muted} · {RemoteEndPoint}
+when PlayState.IsPaused = true
+icon dot #f5a623
+else
+when NowPlayingItem.Name
+icon dot #30a46c
+else
+icon dot #8b8d98
+end
+end
+each SupportedCommands
+do send {sid}\t{.}\t{user}
+label {.}
+end
+end
+end
+nothing No recent sessions found on Jellyfin
+
+[do sessions send]
+fetch {set.server|site}/Sessions/{value.1}/Command
+method POST
+header X-Emby-Token: {secret:key}
+header Content-Type: application/json
+body { "Name": "{value.2}", "ControllingUserId": "{set.user}", "Arguments": { } }
+failed * The server did not take the command
+say Sent {value.2} to {value.3}

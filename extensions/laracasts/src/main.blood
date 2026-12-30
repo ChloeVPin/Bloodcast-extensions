@@ -1,0 +1,96 @@
+/// The courses of Laracasts. Its pages carry what they show as JSON, and all courses together are kept for some days.
+namespace laracasts
+
+priv const SITE: str = "https://laracasts.com"
+priv const FILE: str = "courses.txt"
+priv const DAYS: i64 = 3
+
+pub struct Course { pub title: str, pub path: str, pub level: str, pub episodes: str, pub time: str, pub subject: str, pub by: str, pub picture: str, pub about: str }
+
+/// What a page of the site shows, or nothing when it is none.
+pub fn page_of(html: str) -> kit.Json {
+    let from = std.text.find_from(html, "<script data-page=", 0u64) ?? html.len()
+    let begin = std.text.find_from(html, ">", from) ?? html.len()
+    let end = std.text.find_from(html, "</script>", begin) ?? html.len()
+    kit.json(if begin + 1u64 < end { html[begin + 1u64..end].clone() } else { "" }).at("props")
+}
+
+priv fn flat(text: str) -> str { text.replace("\t", " ").replace("\n", " ").trim().clone() }
+
+pub fn courses_in(page: kit.Json) -> Vec<Course> {
+    [Course { title: flat(j.say("title")), path: flat(j.say("path")), level: flat(j.say("difficultyLevel")), episodes: flat(j.say("episodeCount")), time: flat(j.say("runTime")), subject: flat(j.say("taxonomy.name")), by: flat(j.say("author.profile.full_name")), picture: flat(j.say("thumbnail")), about: kit.clipped(flat(j.say("strippedBody")), 400u64) } for j in page.list("series.data") if j.say("path").starts_with("/")]
+}
+
+priv fn line_of(c: Course) -> str { std.text.join([c.title.clone(), c.path.clone(), c.level.clone(), c.episodes.clone(), c.time.clone(), c.subject.clone(), c.by.clone(), c.picture.clone(), c.about.clone()], "\t") }
+pub fn read_line(line: str) -> Option<Course> {
+    let p = [x.clone() for x in line.split("\t")]
+    if p.len() != 9u64 { return .None }
+    .Some(Course { title: p[0].clone(), path: p[1].clone(), level: p[2].clone(), episodes: p[3].clone(), time: p[4].clone(), subject: p[5].clone(), by: p[6].clone(), picture: p[7].clone(), about: p[8].clone() })
+}
+
+/// All courses: the kept ones, or those of the site, page after page. Nothing while they are on their way or when they can't be had.
+priv fn all(mut r: kit.Rows, a: kit.Ask) -> Vec<Course> needs { std.sys.Fs } {
+    let text = std.text.from_utf8_lossy((std.sys.Fs.read(FILE) catch { _ => [] }).view_of())
+    let (at, kept): (i64, str) = match kit.halves(text, "\n") { .Some((n, rest)) => (std.num.parse_i64(n) ?? 0, rest.clone()), .None => (0, "") }
+    let had: Vec<Course> = []
+    for l in kept.lines() { if read_line(l) is .Some(c) { had.push(c) } }
+    if had.len() > 0u64 && kit.now(a) - at < DAYS * 86400 { return had }
+    if a.came.len() == 0u64 { kit.fetch(mut r, "$SITE/series"); return [] }
+    let first = if kit.came(a, 0u64) is .Some(t) { page_of(t) } else { kit.json("") }
+    let pages = std.num.clamp(first.count("series.meta.last_page"), 0, 30)
+    if pages == 0 { pages = std.num.clamp(std.num.parse_i64(first.say("series.meta.last_page")) ?? 0, 0, 30) }
+    if pages == 0 { if had.len() == 0u64 { let _ = kit.got(mut r, a, 0u64, "Laracasts"); if kit.came(a, 0u64) is .Some(_) { kit.nothing(mut r, "Laracasts has changed its pages, and the courses can’t be read") } }; return had }
+    if a.came.len().to_i64() < pages {
+        // Six at a time.
+        let next = a.came.len().to_i64() + 1
+        for n in next..std.num.min(next + 6, pages + 1) { kit.fetch(mut r, "$SITE/series?page=$n") }
+        return []
+    }
+    let out: Vec<Course> = []
+    let whole = true
+    for i in 0u64..a.came.len() { if kit.came(a, i) is .Some(t) { for c in courses_in(page_of(t)) { if [x.clone() for x in out if x.path == c.path].len() == 0u64 { out.push(c.clone()) } } } else { whole = false } }
+    if whole { let _ = try std.sys.Fs.write_atomic(FILE, std.bytes.of_str("${kit.now(a)}\n${std.text.join([line_of(c) for c in out], "\n")}\n")) }
+    out
+}
+
+priv fn open_and_copy(mut r: kit.Rows, path: str) { kit.open(mut r, "$SITE$path", "Open in Browser"); kit.copy(mut r, "$SITE$path", "Copy Address") }
+
+priv fn episodes(mut r: kit.Rows, a: kit.Ask) {
+    let .Some(html) = kit.get(mut r, a, "$SITE${a.value}", "Laracasts") else { return }
+    let series = page_of(html).at("series")
+    let chapters = series.list("chapters")
+    let n = 0u64
+    for c in chapters {
+        let name = c.say("heading")
+        if name.len() > 0u64 || chapters.len() > 1u64 { kit.section(mut r, if name.len() > 0u64 { name } else { "Chapter ${c.say("number")}" }) } else { kit.section(mut r, series.say("title")) }
+        for e in c.list("episodes") {
+            n += 1u64
+            let at = e.say("position")
+            kit.row(mut r, e.say("title"))
+            kit.beside(mut r, flat(e.say("excerpt")))
+            kit.note(mut r, if e.is("free") { "Free, ${e.say("lengthForHumans")}" } else { e.say("lengthForHumans") })
+            kit.icon(mut r, "play")
+            open_and_copy(mut r, "${a.value}/episodes/${if at.len() > 0u64 { at } else { "$n" }}")
+        }
+    }
+    if n == 0u64 { kit.nothing(mut r, "This course has no episodes yet") }
+}
+
+pub fn rows_for(a: kit.Ask) -> kit.Rows needs { std.sys.Fs } {
+    let r = kit.Rows {}
+    if a.value.starts_with("/") { episodes(mut r, a); return r }
+    let filter = kit.fact(a, "filter")
+    for c in all(mut r, a) {
+        if !(filter is "" | "all") && c.subject != filter { continue }
+        kit.row(mut r, c.title)
+        kit.beside(mut r, "${c.level}, ${c.by}")
+        kit.note(mut r, "${if c.episodes == "1" { "1 episode" } else { "${c.episodes} episodes" }}, ${c.time}")
+        if c.picture.starts_with("https://images.laracasts.com/") { kit.picture(mut r, c.picture) } else { kit.icon(mut r, "play") }
+        kit.words(mut r, "${c.subject} ${c.about}")
+        kit.go(mut r, c.path, "Show Episodes")
+        open_and_copy(mut r, c.path)
+    }
+    r
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } { kit.answer(rows_for(kit.asked())) }

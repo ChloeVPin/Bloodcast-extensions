@@ -1,0 +1,169 @@
+/// Takes TypeScript apart into words and signs, with the partner of each bracket.
+namespace ts_to_js
+
+pub struct Wrong { pub why: str }
+
+@derive(Copy, Eq) pub enum Kind { Name, Number, Text, Regex, Sign, Open, Middle, Shut, End }
+
+/// One word or sign: where it is, whether a line ended before it, and for a bracket which one is its partner.
+@derive(Copy) pub struct Word { pub kind: Kind, pub from: u64, pub to: u64, pub line: bool, pub pair: u64 = 0 }
+
+priv const LONG: [str; 34] = [">>>=", "...", "===", "!==", "**=", "<<=", "&&=", "||=", "??=", "=>", "==", "!=", "<=", "&&", "||", "??", "?.", "++", "--", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<", "**", "->", "::", "@@", "##", ".."]
+/// Behind these a slash begins a pattern.
+priv const BEFORE: str = " return typeof case in of delete void throw new else do instanceof yield await "
+
+pub fn is_letter(b: u8) -> bool { std.text.is_ascii_alnum(b) || b == 95u8 || b == 36u8 || b >= 128u8 }
+
+pub fn line_of(text: str, at: u64) -> u64 { std.text.count(text[0u64..std.num.min(at, text.len())], "\n") + 1u64 }
+
+/// How deep the tags of a page (JSX) stand at a word, and whether that is in a tag or between two.
+struct Tags { word: u64, deep: u64, inside: bool }
+
+/// Types that a tag is given are written to `cuts`, since no word stands for them.
+pub fn words_of(text: str, mut cuts: Vec<(u64, u64)>) -> Vec<Word> fails { Wrong } {
+    let out: Vec<Word> = []
+    let tags: Vec<Tags> = []
+    let open: Vec<u64> = []
+    let (i, n, line) = (0u64, text.len(), false)
+    while true {
+        // Blanks and notes.
+        while i < n {
+            let b = text.byte(i)
+            if b == 10u8 { line = true; i += 1u64 } else if b <= 32u8 { i += 1u64 } else if b == 47u8 && i + 1u64 < n && text.byte(i + 1u64) == 47u8 { while i < n && text.byte(i) != 10u8 { i += 1u64 } } else if b == 47u8 && i + 1u64 < n && text.byte(i + 1u64) == 42u8 {
+                let from = i
+                i += 2u64
+                while i + 1u64 < n && !(text.byte(i) == 42u8 && text.byte(i + 1u64) == 47u8) { if text.byte(i) == 10u8 { line = true }; i += 1u64 }
+                if i + 1u64 >= n { fail Wrong { why: "The note of line ${line_of(text, from)} never ends" } }
+                i += 2u64
+            } else if text[i..].starts_with("\u{feff}") || text[i..].starts_with("\u{a0}") { i = std.text.next_grapheme(text, i) } else { break }
+        }
+        if i >= n { break }
+        let (from, b) = (i, text.byte(i))
+        let kind = Kind.Sign
+        if b == 125u8 && open.len() > 0u64 && out[open[open.len() - 1u64]].kind is .Open | .Middle {
+            // The end of what stands in a template.
+            i += 1u64
+            let was = open.pop() catch { _ => 0u64 }
+            let top = tags.len()
+            if top > 0u64 && tags[top - 1u64].word == was {
+                kind = if tagged(text, mut i, mut tags[top - 1u64], mut cuts)? { Kind.Middle } else { Kind.Shut }
+                if kind is .Middle { tags[top - 1u64].word = out.len() } else { tags.truncate(top - 1u64) }
+            } else { kind = if template(text, mut i)? { Kind.Middle } else { Kind.Shut } }
+            out[was].pair = out.len()
+            if kind is .Middle { open.push(out.len()) }
+        } else if b == 96u8 {
+            i += 1u64
+            if template(text, mut i)? { kind = .Open; open.push(out.len()) } else { kind = .Text }
+        } else if b == 60u8 && begins_pattern(text, out) && begins_tag(text[i..]) {
+            let t = Tags { word: out.len(), deep: 0, inside: false }
+            if tagged(text, mut i, mut t, mut cuts)? { kind = .Open; open.push(out.len()); tags.push(t) } else { kind = .Text }
+        } else if b == 34u8 || b == 39u8 {
+            i += 1u64
+            while i < n && text.byte(i) != b && text.byte(i) != 10u8 { i += if text.byte(i) == 92u8 { 2u64 } else { 1u64 } }
+            if i >= n || text.byte(i) != b { fail Wrong { why: "The text of line ${line_of(text, from)} never ends" } }
+            i += 1u64
+            kind = .Text
+        } else if std.text.is_ascii_digit(b) || (b == 46u8 && i + 1u64 < n && std.text.is_ascii_digit(text.byte(i + 1u64))) {
+            while i < n && (is_letter(text.byte(i)) || text.byte(i) == 46u8 || (text.byte(i) is 43u8 | 45u8 && text.byte(i - 1u64) is 101u8 | 69u8 && !text[from..].starts_with("0x"))) { i += 1u64 }
+            kind = .Number
+        } else if is_letter(b) || (b == 35u8 && i + 1u64 < n && is_letter(text.byte(i + 1u64))) {
+            i += 1u64
+            while i < n && is_letter(text.byte(i)) { i += 1u64 }
+            kind = .Name
+        } else if b == 47u8 && begins_pattern(text, out) {
+            i += 1u64
+            let set = false
+            while i < n && text.byte(i) != 10u8 && (set || text.byte(i) != 47u8) { let c = text.byte(i); if c == 91u8 { set = true }; if c == 93u8 { set = false }; i += if c == 92u8 { 2u64 } else { 1u64 } }
+            if i >= n || text.byte(i) != 47u8 { fail Wrong { why: "The pattern of line ${line_of(text, from)} never ends" } }
+            i += 1u64
+            while i < n && is_letter(text.byte(i)) { i += 1u64 }
+            kind = .Regex
+        } else {
+            i += 1u64
+            // A > stays alone, since two of them can end two types.
+            if b != 62u8 { for l in LONG { if text[from..].starts_with(l) { i = from + l.len(); break } } }
+            if b is 40u8 | 91u8 | 123u8 { open.push(out.len()) } else if b is 41u8 | 93u8 | 125u8 {
+                let was = open.pop() catch { _ => fail Wrong { why: "Line ${line_of(text, from)} has a ${text[from..i]} too many" } }
+                let begun = text.byte(out[was].from)
+                if !(out[was].kind is .Sign) || (begun == 40u8 && b != 41u8) || (begun == 91u8 && b != 93u8) || (begun == 123u8 && b != 125u8) { fail Wrong { why: "Line ${line_of(text, from)} has a ${text[from..i]} that ends nothing" } }
+                out[was].pair = out.len()
+            }
+        }
+        out.push(Word { kind, from, to: std.num.min(i, n), line })
+        line = false
+    }
+    if open.len() > 0u64 { fail Wrong { why: "Something that line ${line_of(text, out[open[open.len() - 1u64]].from)} begins never ends" } }
+    out.push(Word { kind: .End, from: n, to: n, line: true })
+    out
+}
+
+/// Goes on to the end of a template, or to behind the next `${`, which is true.
+priv fn template(text: str, mut i: u64) -> bool fails { Wrong } {
+    let from = i
+    while i < text.len() {
+        let b = text.byte(i)
+        if b == 96u8 { i += 1u64; return false }
+        if b == 36u8 && i + 1u64 < text.len() && text.byte(i + 1u64) == 123u8 { i += 2u64; return true }
+        i += if b == 92u8 { 2u64 } else { 1u64 }
+    }
+    fail Wrong { why: "The template of line ${line_of(text, from)} never ends" }
+}
+
+priv fn is_in_tag(b: u8) -> bool { is_letter(b) || b is 45u8 | 46u8 | 58u8 }
+
+/// `<a href="…">` and `<>`, but not `<T>x` and `<T>(x: T) => x`.
+priv fn begins_tag(rest: str) -> bool {
+    if rest.starts_with("<>") { return true }
+    let end = std.text.skip_bytes(rest, 1u64, |b| is_in_tag(b))
+    if end == 1u64 || rest[1u64..end] == "const" { return false }
+    if rest.contains("</${rest[1u64..end]}") { return true }
+    let next = rest[end..].trim_start()
+    rest.contains("/>") && (next.starts_with("/>") || next.starts_with("{") || (next.len() > 0u64 && is_letter(next.byte(0u64)) && !next.starts_with("extends ")))
+}
+
+/// Goes on through tags and the text between them: to behind the next `{`, which is true, or to the end of the last tag.
+priv fn tagged(text: str, mut i: u64, mut t: Tags, mut cuts: Vec<(u64, u64)>) -> bool fails { Wrong } {
+    let from = i
+    while i < text.len() {
+        let b = text.byte(i)
+        if b == 123u8 { i += 1u64; return true }
+        if !t.inside {
+            if text[i..].starts_with("</") {
+                while i < text.len() && text.byte(i) != 62u8 { i += 1u64 }
+                i += 1u64
+                if t.deep <= 1u64 { i = std.num.min(i, text.len()); return false }
+                t.deep -= 1u64
+            } else if b == 60u8 {
+                t.deep += 1u64
+                t.inside = true
+                i = std.text.skip_bytes(text, i + 1u64, |b| is_in_tag(b))
+                if i < text.len() && text.byte(i) == 60u8 {
+                    let (begin, deep) = (i, 0u64)
+                    while i < text.len() { if text.byte(i) == 60u8 { deep += 1u64 }; if text.byte(i) == 62u8 && text.byte(i - 1u64) != 61u8 { deep -= 1u64 }; i += 1u64; if deep == 0u64 { break } }
+                    cuts.push((begin, i))
+                }
+            } else { i += 1u64 }
+        } else if b == 34u8 || b == 39u8 {
+            i += 1u64
+            while i < text.len() && text.byte(i) != b { i += 1u64 }
+            i += 1u64
+        } else if text[i..].starts_with("/>") {
+            i += 2u64
+            t.inside = false
+            if t.deep <= 1u64 { return false }
+            t.deep -= 1u64
+        } else { if b == 62u8 { t.inside = false }; i += 1u64 }
+    }
+    fail Wrong { why: "The tag of line ${line_of(text, from)} never ends" }
+}
+
+priv fn begins_pattern(text: str, all: Vec<Word>) -> bool {
+    if all.len() == 0u64 { return true }
+    let w = all[all.len() - 1u64]
+    match w.kind {
+        .Number | .Text | .Regex | .Shut => false
+        .Open | .Middle => true
+        .Name => BEFORE.contains(" ${text[w.from..w.to]} ")
+        _ => !(text[w.from..w.to] is ")" | "]" | "}" | "++" | "--")
+    }
+}

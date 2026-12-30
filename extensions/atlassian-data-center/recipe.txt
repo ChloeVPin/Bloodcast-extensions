@@ -1,0 +1,1361 @@
+[content]
+let cb {set.confluence|site}
+let f {filter|or:default}
+let q {typed|trim}
+let week
+let t {=now - 604800}
+let weekiso {t|iso}
+set week {weekiso|before:T}
+let fc
+let order
+let head
+when f = default
+  set head All Contents
+end
+when f = full
+  set head Full Text Search
+end
+when f = viewed
+  set head Viewed Recently
+  set fc id in recentlyViewedContent({set.page|or:20}, 0)
+end
+when f = updated
+  set head Updated Recently
+  set fc (type in (page, blogpost, comment)) AND (created >= "{week}" OR lastmodified >= "{week}")
+  set order lastmodified DESC, created DESC
+end
+when f = created
+  set head Created by Me
+  set fc creator = currentUser()
+  set order created DESC
+end
+when f = contributed
+  set head Contributed by Me
+  set fc contributor = currentUser()
+  set order lastModified DESC
+end
+when f = mention
+  set head Mention Me
+  set fc mention = currentUser()
+end
+when f = favourites
+  set head My Favorites
+  set fc favourite = currentUser()
+  set order favourite DESC
+end
+when f = watched
+  set head Watched by Me
+  set fc watcher = currentUser()
+end
+when f = pages
+  set head Pages
+  set fc type = page
+end
+when f = blogs
+  set head Blog Posts
+  set fc type = blogpost
+end
+when f = comments
+  set head Comments
+  set fc type = comment
+end
+when f = attachments
+  set head Attachments
+  set fc type = attachment
+end
+let field title
+when f = full || f = comments || f = attachments
+  set field text
+end
+let uc
+let esc {q|replace:"=\"}
+when q
+  when q has = || q has ~ || q has currentUser(
+    set uc {q}
+  else
+    set uc {field} ~ "{esc}"
+  end
+end
+let query
+when uc && fc
+  set query ({uc}) AND ({fc})
+else
+  set query {uc}{fc}
+end
+when query && order
+  set query {query} ORDER BY {order}
+end
+let shown {query}
+when set.replace = yes && query has currentUser()
+  fetch {cb|raw}/rest/api/user/current
+  header Authorization: Bearer {secret:ctoken}
+  header Accept: application/json
+  failed 401 {refusal.message|or:The server does not accept this token}
+  failed * {refusal.errorMessages.0, refusal.message|or:The server did not answer}
+  set shown {query|replace:currentUser()={username}}
+end
+when !query
+  nothing Type to search, or choose a list beside the search field
+else
+  let start {more|or:0}
+  let size {set.page|or:20}
+  fetch {cb|raw}/rest/api/content/search?cql={query}&start={start}&limit={size}&expand=space%2Chistory.createdBy%2Chistory.lastUpdated%2Cmetadata.currentuser.favourited
+  header Authorization: Bearer {secret:ctoken}
+  header Accept: application/json
+  failed 401 {refusal.message|or:The server does not accept this token}
+  failed * {refusal.errorMessages.0, refusal.message|or:The server did not answer}
+  each results
+    section {head} ({totalSize|or:})
+    row {title}
+    beside {space.name}
+    let kind {type|map:page=Page,blogpost=Blog,comment=Comment,attachment=Attachment}
+    let star
+    when metadata.currentuser.favourited.isFavourite = true
+      set star ★
+    end
+    note {star} · {kind} · {history.lastUpdated.when|date} · {history.createdBy.displayName}
+    when type = page
+      icon file-text
+    end
+    when type = blogpost
+      icon newspaper
+    end
+    when type = comment
+      icon message-circle
+    end
+    when type = attachment
+      icon download
+    end
+    open {cb|raw}{_links.webui}
+    label Open in Browser
+    when type = page || type = blogpost
+      open {cb|raw}/pages/editpage.action?pageId={id}
+      label Edit in Browser
+    end
+    copy {cb|raw}{_links.webui}
+    label Copy Link
+    when type = page || type = blogpost
+      when star
+        do unfavourite {id}
+        label Remove from Favorites
+      else
+        do favourite {id}
+        label Add to Favorites
+      end
+    end
+    open {cb|raw}{space._links.webui}
+    label Open the Space
+    copy {shown}
+    label Copy CQL
+    open https://developer.atlassian.com/server/confluence/rest/v1010/intro/#advanced-searching-using-cql
+    label Open CQL Documentation
+  end
+  when _links.next
+    more {=start + size}
+  end
+  nothing Nothing found
+end
+
+[do content favourite]
+let cb {set.confluence|site}
+fetch {cb|raw}/rest/experimental/relation/user/current/favourite/toContent/{value}
+header Authorization: Bearer {secret:ctoken}
+header Accept: application/json
+method PUT
+header Content-Type: application/json
+failed 401 {refusal.message|or:The server does not accept this token}
+failed * {refusal.errorMessages.0, refusal.message|or:The server did not answer}
+say Added to favorites
+
+[do content unfavourite]
+let cb {set.confluence|site}
+fetch {cb|raw}/rest/experimental/relation/user/current/favourite/toContent/{value}
+header Authorization: Bearer {secret:ctoken}
+header Accept: application/json
+method DELETE
+header Content-Type: application/json
+failed 401 {refusal.message|or:The server does not accept this token}
+failed * {refusal.errorMessages.0, refusal.message|or:The server did not answer}
+say Removed from favorites
+
+[users]
+let cb {set.confluence|site}
+let q {typed|trim}
+when !q
+  nothing Type a name
+else
+  let esc {q|replace:"=\"}
+  let query user.fullname ~ "{esc}" AND type = user
+  when q has = || q has ~
+    set query {q}
+  end
+  let start {more|or:0}
+  let size {set.page|or:20}
+  fetch {cb|raw}/rest/api/user/current
+  header Authorization: Bearer {secret:ctoken}
+  header Accept: application/json
+  failed 401 {refusal.message|or:The server does not accept this token}
+  failed * {refusal.errorMessages.0, refusal.message|or:The server did not answer}
+  let me {userKey}
+  fetch {cb|raw}/rest/api/search?cql={query}&start={start}&limit={size}&expand=user%2Cuser.status
+  header Authorization: Bearer {secret:ctoken}
+  header Accept: application/json
+  failed 401 {refusal.message|or:The server does not accept this token}
+  failed * {refusal.errorMessages.0, refusal.message|or:The server did not answer}
+  each results
+    row {user.displayName, title}
+    beside {user.username}
+    let you
+    when user.userKey = {me}
+      set you You
+    end
+    note {user.status|capital} · {you}
+    icon user
+    open {cb|raw}{url}
+    label Open in Browser
+    copy {cb|raw}{url}
+    label Copy Link
+    copy {user.userKey}
+    label Copy User Key
+    copy {query}
+    label Copy CQL
+  end
+  when _links.next
+    more {=start + size}
+  end
+  nothing Nobody found
+end
+
+[spaces]
+let cb {set.confluence|site}
+let f {filter|or:default}
+let q {typed|trim}
+let week
+let t {=now - 604800}
+let weekiso {t|iso}
+set week {weekiso|before:T}
+let fc
+let order
+let head
+when f = default
+  set head All Spaces
+end
+when f = favourite
+  set head Favorite Spaces
+  set fc type = space AND space.type = favourite
+end
+when f = personal
+  set head Personal Spaces
+  set fc type = space AND space.type = personal
+end
+when f = global
+  set head Global Spaces
+  set fc type = space AND space.type = global
+end
+let uc
+let esc {q|replace:"=\"}
+when q
+  when q has = || q has ~ || q has currentUser(
+    set uc {q}
+  else
+    set uc type = space AND space.title ~ "{esc}"
+  end
+end
+let query
+when uc && fc
+  set query ({uc}) AND ({fc})
+else
+  set query {uc}{fc}
+end
+when query && order
+  set query {query} ORDER BY {order}
+end
+when !query
+  nothing Type a space name, or choose a list beside the search field
+else
+  let start {more|or:0}
+  let size {set.page|or:20}
+  fetch {cb|raw}/rest/api/search?cql={query}&start={start}&limit={size}&expand=space%2Cspace.description.plain%2Cspace.icon%2Cspace.metadata.labels
+  header Authorization: Bearer {secret:ctoken}
+  header Accept: application/json
+  failed 401 {refusal.message|or:The server does not accept this token}
+  failed * {refusal.errorMessages.0, refusal.message|or:The server did not answer}
+  each results
+    section {head} ({totalSize|or:})
+    row {space.name, title}
+    beside {space.description.plain.value|line}
+    note {space.type|capital} · {space.key}
+    icon globe
+    open {cb|raw}{space._links.webui, url}
+    label Open in Browser
+    copy {cb|raw}{space._links.webui, url}
+    label Copy Link
+    copy {space.key}
+    label Copy Space Key
+    copy {query}
+    label Copy CQL
+    open https://developer.atlassian.com/server/confluence/rest/v1010/intro/#advanced-searching-using-cql
+    label Open CQL Documentation
+  end
+  when _links.next
+    more {=start + size}
+  end
+  nothing No space found
+end
+
+[issues]
+let jb {set.jira|site}
+let f {filter|or:updated}
+let q {typed|trim}
+let week
+let t {=now - 604800}
+let weekiso {t|iso}
+set week {weekiso|before:T}
+let fc
+let order
+let head
+when f = updated
+  set head Updated Recently
+  set fc updated >= -1w
+  set order updated DESC
+end
+when f = default
+  set head All Issues
+end
+when f = full
+  set head Full Text Search
+end
+when f = open
+  set head Open Issues
+  set fc resolution = Unresolved
+  set order updated DESC, priority DESC, created DESC
+end
+when f = myopen
+  set head My Open Issues
+  set fc assignee = currentUser() AND resolution = Unresolved
+  set order priority DESC, updated DESC, created DESC
+end
+when f = assigned
+  set head Assigned to Me
+  set fc assignee = currentUser()
+  set order created DESC
+end
+when f = reported
+  set head Reported by Me
+  set fc reporter = currentUser()
+  set order created DESC
+end
+when f = created
+  set head Created Recently
+  set fc created >= -1w
+  set order created DESC
+end
+when f = resolved
+  set head Resolved Recently
+  set fc resolutiondate >= -1w
+  set order updated DESC
+end
+when f = viewed
+  set head Viewed Recently
+  set fc issuekey in issueHistory()
+  set order lastViewed DESC
+end
+when f = watched
+  set head Watched by Me
+  set fc watcher = currentUser()
+  set order updated DESC
+end
+let nowiso {now|iso}
+let today {nowiso|before:T}
+let field summary
+when f = full
+  set field text
+end
+let uc
+let esc {q|replace:"=\"}
+let number
+when q
+  let number {=q + 0}
+  when q has = || q has ~ || q has currentUser(
+    set uc {q}
+    set number
+  else
+    set uc {field} ~ "{esc}"
+    when number = {q}
+      let keys
+      let sep
+      fetch {jb|raw}/rest/api/2/project
+      header Authorization: Bearer {secret:jtoken}
+      header Accept: application/json
+      failed 401 {refusal.message|or:The server does not accept this token}
+      failed * {refusal.errorMessages.0, refusal.message|or:The server did not answer}
+      each .
+        set keys {keys}{sep}{key}-{q}
+        set sep ,
+      end
+      when keys
+        set uc ({field} ~ "{esc}" OR issuekey in ({keys}))
+      end
+    else
+      let tail {q|after:-}
+      when tail && tail > 0
+        set uc ({field} ~ "{esc}" OR issuekey in ({q}))
+      end
+    end
+  end
+end
+let query
+when uc && fc
+  set query ({uc}) AND ({fc})
+else
+  set query {uc}{fc}
+end
+when query && order
+  set query {query} ORDER BY {order}
+end
+when !query
+  set query order by updated DESC, priority DESC, created DESC
+end
+let shown {query}
+when set.replace = yes && query has currentUser()
+  fetch {jb|raw}/rest/api/2/myself
+  header Authorization: Bearer {secret:jtoken}
+  header Accept: application/json
+  failed 401 {refusal.message|or:The server does not accept this token}
+  failed * {refusal.errorMessages.0, refusal.message|or:The server did not answer}
+  set shown {query|replace:currentUser()={name}}
+end
+let want
+kept fields
+each lines
+  set want {want},{1}
+end
+let start {more|or:0}
+let size {set.page|or:20}
+fetch {jb|raw}/rest/api/2/search?jql={query}&startAt={start}&maxResults={size}&fields=issuetype,summary,status,priority,assignee,reporter,created,updated,duedate,timetracking{want}
+header Authorization: Bearer {secret:jtoken}
+header Accept: application/json
+failed 401 {refusal.message|or:The server does not accept this token}
+failed * {refusal.errorMessages.0, refusal.message|or:The server did not answer}
+let total {total}
+each issues
+  section {head} ({total})
+  let ikey {key}
+  let iid {id}
+  row {fields.summary}
+  let extra
+  let gap
+  each pairs fields
+    when key in fields
+      set extra {extra}{gap}{is.value, is.name, is.displayName, is}
+      set gap ,  
+    end
+  end
+  beside {ikey}@{fields.assignee.displayName|or:Unassigned}
+  let due
+  when fields.duedate
+    set due due {fields.duedate}
+  end
+  note {fields.priority.name} · {fields.status.name} · {due} · {extra}
+  let it {fields.issuetype.name}
+  when it = Bug
+    icon bug
+  end
+  when it = Story
+    icon bookmark
+  end
+  when it = Epic
+    icon sparkles
+  end
+  when it != Bug && it != Story && it != Epic
+    icon check
+  end
+  open {jb|raw}/browse/{ikey}
+  label Open in Browser
+  open {jb|raw}/secure/EditIssue!default.jspa?id={iid}
+  label Edit in Browser
+  go transition {ikey}
+  label Transition Status
+  do worklog {ikey}
+  label Create Worklog
+  question date Date
+  about Such as 2026-12-30
+  start {today}
+  question worked Worked
+  about Such as 1h 30m, 45m or 1.5
+  question comment Description
+  about Empty for “Working on issue”
+  question remaining Remaining Estimate
+  about Such as 2h, empty to leave it to Jira
+  copy {jb|raw}/browse/{ikey}
+  label Copy URL
+  copy {ikey}
+  label Copy Key
+  copy {shown}
+  label Copy JQL
+end
+when =start + size < total
+  more {=start + size}
+end
+nothing No issue found
+
+[issues transition]
+let jb {set.jira|site}
+fetch {jb|raw}/rest/api/2/issue/{value}/transitions
+header Authorization: Bearer {secret:jtoken}
+header Accept: application/json
+failed 401 {refusal.message|or:The server does not accept this token}
+failed * {refusal.errorMessages.0, refusal.message|or:The server did not answer}
+each transitions
+  section Move {value} to
+  row {name}
+  beside {to.name}
+  icon next
+  do move {value} {id}
+  label Change Status
+end
+nothing There is no status to change to
+
+[do issues move]
+let jb {set.jira|site}
+let key {value|word:1}
+let to {value|word:2}
+fetch {jb|raw}/rest/api/2/issue/{key}/transitions
+header Authorization: Bearer {secret:jtoken}
+header Accept: application/json
+method POST
+header Content-Type: application/json
+body {"transition":{"id":{to|json}}}
+failed 401 {refusal.message|or:The server does not accept this token}
+failed * {refusal.errorMessages.0, refusal.message|or:The server did not answer}
+say Status updated
+
+[do issues worklog]
+let day {answer.date|trim}
+let spenttext {answer.worked|lower|replace: =}
+let spenth 0
+let spentm 0
+when spenttext has h
+  set spenth {spenttext|before:h}
+  let spentrest {spenttext|after:h|before:m}
+  when spentrest
+    set spentm {spentrest}
+  end
+else
+  when spenttext has m
+    set spentm {spenttext|before:m}
+  else
+    set spenth {spenttext}
+  end
+end
+let spent {=round(spenth * 3600 + spentm * 60)}
+let remtext {answer.remaining|lower|replace: =}
+let remh 0
+let remm 0
+when remtext has h
+  set remh {remtext|before:h}
+  let remrest {remtext|after:h|before:m}
+  when remrest
+    set remm {remrest}
+  end
+else
+  when remtext has m
+    set remm {remtext|before:m}
+  else
+    set remh {remtext}
+  end
+end
+let rem {=round(remh * 3600 + remm * 60)}
+let left null
+when answer.remaining
+  set left {rem}
+end
+when !day
+  say Type a date
+else
+  when !spent || spent = 0
+    say Type the time worked, such as 1h 30m
+  else
+    let comment {answer.comment|trim|or:Working on issue {value}}
+    let jb {set.jira|site}
+    fetch {jb|raw}/rest/api/2/myself
+    header Authorization: Bearer {secret:jtoken}
+    header Accept: application/json
+    failed 401 {refusal.message|or:The server does not accept this token}
+    failed * {refusal.errorMessages.0, refusal.message|or:The server did not answer}
+    let worker {key}
+    fetch {jb|raw}/rest/api/2/issue/{value}?fields=summary
+    header Authorization: Bearer {secret:jtoken}
+    header Accept: application/json
+    failed 401 {refusal.message|or:The server does not accept this token}
+    failed * {refusal.errorMessages.0, refusal.message|or:The server did not answer}
+    let iid {id}
+    fetch {jb|raw}/rest/tempo-timesheets/4/worklogs
+    header Authorization: Bearer {secret:jtoken}
+    header Accept: application/json
+    method POST
+    header Content-Type: application/json
+    body {"worker":{worker|json},"originTaskId":{iid|json},"started":{day|json},"comment":{comment|json},"timeSpentSeconds":{spent},"remainingEstimate":{left},"endDate":null,"includeNonWorkingDays":false}
+    failed 401 {refusal.message|or:The server does not accept this token}
+    failed * {refusal.errorMessages.0, refusal.message|or:The server did not answer}
+    say Worklog created
+  end
+end
+
+[boards]
+let pin
+let pintype
+let pinname
+kept board
+each lines
+  set pin {1}
+  set pintype {2}
+  set pinname {3}
+end
+when pin
+  row Open {pinname}
+  beside Your board
+  icon pin
+  go board {pin} {pintype}
+  label Show the Board
+end
+let jb {set.jira|site}
+fetch {jb|raw}/rest/agile/1.0/board?maxResults=100
+header Authorization: Bearer {secret:jtoken}
+header Accept: application/json
+failed 401 {refusal.message|or:The server does not accept this token}
+failed * {refusal.errorMessages.0, refusal.message|or:The server did not answer}
+each values
+  section Boards
+  row {name}
+  beside {location.projectName, location.name}
+  note {type|capital}
+  icon sliders
+  go board {id} {type}
+  label Show the Board
+  do pin {id}	{type}	{name}
+  label Keep on Top
+end
+nothing No boards
+
+[do boards pin]
+forget board
+keep board {value}
+say Kept on top
+
+[boards board]
+let jb {set.jira|site}
+let nowiso {now|iso}
+let today {nowiso|before:T}
+let bid {value|word:1}
+let btype {value|word:2}
+let want
+kept fields
+each lines
+  set want {want},{1}
+end
+when btype = scrum
+  fetch {jb|raw}/rest/agile/1.0/board/{bid}/sprint?state=active
+  header Authorization: Bearer {secret:jtoken}
+  header Accept: application/json
+  failed 401 {refusal.message|or:The server does not accept this token}
+  failed * {refusal.errorMessages.0, refusal.message|or:The server did not answer}
+  let sid {values.0.id}
+  let sname {values.0.name}
+  when !sid
+    nothing This board has no active sprint
+  else
+    fetch {jb|raw}/rest/agile/1.0/board/{bid}/sprint/{sid}/issue?jql=order%20by%20priority%20DESC%2C%20updated%20DESC%2C%20created%20DESC&maxResults=200&fields=issuetype,summary,status,priority,assignee,reporter,created,updated,duedate,timetracking,epic{want}
+    header Authorization: Bearer {secret:jtoken}
+    header Accept: application/json
+    failed 401 {refusal.message|or:The server does not accept this token}
+    failed * {refusal.errorMessages.0, refusal.message|or:The server did not answer}
+    let all {issues|json}
+    fetch {jb|raw}/rest/agile/1.0/board/{bid}/configuration
+    header Authorization: Bearer {secret:jtoken}
+    header Accept: application/json
+    failed 401 {refusal.message|or:The server does not accept this token}
+    failed * {refusal.errorMessages.0, refusal.message|or:The server did not answer}
+    read sprintissues {all}
+    let mapped ,
+    each columnConfig.columns
+      let column {name}
+      each statuses
+        let status {id}
+        set mapped {mapped}{status},
+        each sprintissues
+          when fields.status.id = {status}
+            section {column}
+            let ikey {key}
+            let iid {id}
+            row {fields.summary}
+            let extra
+            let gap
+            each pairs fields
+              when key in fields
+                set extra {extra}{gap}{is.value, is.name, is.displayName, is}
+                set gap ,  
+              end
+            end
+            beside {ikey}@{fields.assignee.displayName|or:Unassigned}
+            let due
+            when fields.duedate
+              set due due {fields.duedate}
+            end
+            note {fields.priority.name} · {fields.status.name} · {due} · {extra}
+            let it {fields.issuetype.name}
+            when it = Bug
+              icon bug
+            end
+            when it = Story
+              icon bookmark
+            end
+            when it = Epic
+              icon sparkles
+            end
+            when it != Bug && it != Story && it != Epic
+              icon check
+            end
+            open {jb|raw}/browse/{ikey}
+            label Open in Browser
+            open {jb|raw}/secure/EditIssue!default.jspa?id={iid}
+            label Edit in Browser
+            go transition {ikey}
+            label Transition Status
+            do worklog {ikey}
+            label Create Worklog
+            question date Date
+            about Such as 2026-12-30
+            start {today}
+            question worked Worked
+            about Such as 1h 30m, 45m or 1.5
+            question comment Description
+            about Empty for “Working on issue”
+            question remaining Remaining Estimate
+            about Such as 2h, empty to leave it to Jira
+            copy {jb|raw}/browse/{ikey}
+            label Copy URL
+            copy {ikey}
+            label Copy Key
+          end
+        end
+      end
+    end
+    each sprintissues
+      let at ,{fields.status.id},
+      when !mapped has {at}
+        section Unmapped
+        let ikey {key}
+        let iid {id}
+        row {fields.summary}
+        let extra
+        let gap
+        each pairs fields
+          when key in fields
+            set extra {extra}{gap}{is.value, is.name, is.displayName, is}
+            set gap ,  
+          end
+        end
+        beside {ikey}@{fields.assignee.displayName|or:Unassigned}
+        let due
+        when fields.duedate
+          set due due {fields.duedate}
+        end
+        note {fields.priority.name} · {fields.status.name} · {due} · {extra}
+        let it {fields.issuetype.name}
+        when it = Bug
+          icon bug
+        end
+        when it = Story
+          icon bookmark
+        end
+        when it = Epic
+          icon sparkles
+        end
+        when it != Bug && it != Story && it != Epic
+          icon check
+        end
+        open {jb|raw}/browse/{ikey}
+        label Open in Browser
+        open {jb|raw}/secure/EditIssue!default.jspa?id={iid}
+        label Edit in Browser
+        go transition {ikey}
+        label Transition Status
+        do worklog {ikey}
+        label Create Worklog
+        question date Date
+        about Such as 2026-12-30
+        start {today}
+        question worked Worked
+        about Such as 1h 30m, 45m or 1.5
+        question comment Description
+        about Empty for “Working on issue”
+        question remaining Remaining Estimate
+        about Such as 2h, empty to leave it to Jira
+        copy {jb|raw}/browse/{ikey}
+        label Copy URL
+        copy {ikey}
+        label Copy Key
+      end
+    end
+    nothing The sprint {sname} has no issues
+  end
+else
+  let start {more|or:0}
+  fetch {jb|raw}/rest/agile/1.0/board/{bid}/issue?jql=order%20by%20priority%20DESC%2C%20updated%20DESC%2C%20created%20DESC&startAt={start}&maxResults=50&fields=issuetype,summary,status,priority,assignee,reporter,created,updated,duedate,timetracking,epic{want}
+  header Authorization: Bearer {secret:jtoken}
+  header Accept: application/json
+  failed 401 {refusal.message|or:The server does not accept this token}
+  failed * {refusal.errorMessages.0, refusal.message|or:The server did not answer}
+  let total {total}
+  each issues
+    section Results ({total})
+    let ikey {key}
+    let iid {id}
+    row {fields.summary}
+    let extra
+    let gap
+    each pairs fields
+      when key in fields
+        set extra {extra}{gap}{is.value, is.name, is.displayName, is}
+        set gap ,  
+      end
+    end
+    beside {ikey}@{fields.assignee.displayName|or:Unassigned}
+    let due
+    when fields.duedate
+      set due due {fields.duedate}
+    end
+    note {fields.priority.name} · {fields.status.name} · {due} · {extra}
+    let it {fields.issuetype.name}
+    when it = Bug
+      icon bug
+    end
+    when it = Story
+      icon bookmark
+    end
+    when it = Epic
+      icon sparkles
+    end
+    when it != Bug && it != Story && it != Epic
+      icon check
+    end
+    open {jb|raw}/browse/{ikey}
+    label Open in Browser
+    open {jb|raw}/secure/EditIssue!default.jspa?id={iid}
+    label Edit in Browser
+    go transition {ikey}
+    label Transition Status
+    do worklog {ikey}
+    label Create Worklog
+    question date Date
+    about Such as 2026-12-30
+    start {today}
+    question worked Worked
+    about Such as 1h 30m, 45m or 1.5
+    question comment Description
+    about Empty for “Working on issue”
+    question remaining Remaining Estimate
+    about Such as 2h, empty to leave it to Jira
+    copy {jb|raw}/browse/{ikey}
+    label Copy URL
+    copy {ikey}
+    label Copy Key
+  end
+  when =start + 50 < total
+    more {=start + 50}
+  end
+  nothing No issues on this board
+end
+
+[boards transition]
+let jb {set.jira|site}
+fetch {jb|raw}/rest/api/2/issue/{value}/transitions
+header Authorization: Bearer {secret:jtoken}
+header Accept: application/json
+failed 401 {refusal.message|or:The server does not accept this token}
+failed * {refusal.errorMessages.0, refusal.message|or:The server did not answer}
+each transitions
+  section Move {value} to
+  row {name}
+  beside {to.name}
+  icon next
+  do move {value} {id}
+  label Change Status
+end
+nothing There is no status to change to
+
+[do boards move]
+let jb {set.jira|site}
+let key {value|word:1}
+let to {value|word:2}
+fetch {jb|raw}/rest/api/2/issue/{key}/transitions
+header Authorization: Bearer {secret:jtoken}
+header Accept: application/json
+method POST
+header Content-Type: application/json
+body {"transition":{"id":{to|json}}}
+failed 401 {refusal.message|or:The server does not accept this token}
+failed * {refusal.errorMessages.0, refusal.message|or:The server did not answer}
+say Status updated
+
+[do boards worklog]
+let day {answer.date|trim}
+let spenttext {answer.worked|lower|replace: =}
+let spenth 0
+let spentm 0
+when spenttext has h
+  set spenth {spenttext|before:h}
+  let spentrest {spenttext|after:h|before:m}
+  when spentrest
+    set spentm {spentrest}
+  end
+else
+  when spenttext has m
+    set spentm {spenttext|before:m}
+  else
+    set spenth {spenttext}
+  end
+end
+let spent {=round(spenth * 3600 + spentm * 60)}
+let remtext {answer.remaining|lower|replace: =}
+let remh 0
+let remm 0
+when remtext has h
+  set remh {remtext|before:h}
+  let remrest {remtext|after:h|before:m}
+  when remrest
+    set remm {remrest}
+  end
+else
+  when remtext has m
+    set remm {remtext|before:m}
+  else
+    set remh {remtext}
+  end
+end
+let rem {=round(remh * 3600 + remm * 60)}
+let left null
+when answer.remaining
+  set left {rem}
+end
+when !day
+  say Type a date
+else
+  when !spent || spent = 0
+    say Type the time worked, such as 1h 30m
+  else
+    let comment {answer.comment|trim|or:Working on issue {value}}
+    let jb {set.jira|site}
+    fetch {jb|raw}/rest/api/2/myself
+    header Authorization: Bearer {secret:jtoken}
+    header Accept: application/json
+    failed 401 {refusal.message|or:The server does not accept this token}
+    failed * {refusal.errorMessages.0, refusal.message|or:The server did not answer}
+    let worker {key}
+    fetch {jb|raw}/rest/api/2/issue/{value}?fields=summary
+    header Authorization: Bearer {secret:jtoken}
+    header Accept: application/json
+    failed 401 {refusal.message|or:The server does not accept this token}
+    failed * {refusal.errorMessages.0, refusal.message|or:The server did not answer}
+    let iid {id}
+    fetch {jb|raw}/rest/tempo-timesheets/4/worklogs
+    header Authorization: Bearer {secret:jtoken}
+    header Accept: application/json
+    method POST
+    header Content-Type: application/json
+    body {"worker":{worker|json},"originTaskId":{iid|json},"started":{day|json},"comment":{comment|json},"timeSpentSeconds":{spent},"remainingEstimate":{left},"endDate":null,"includeNonWorkingDays":false}
+    failed 401 {refusal.message|or:The server does not accept this token}
+    failed * {refusal.errorMessages.0, refusal.message|or:The server did not answer}
+    say Worklog created
+  end
+end
+
+[worklogs]
+let jb {set.jira|site}
+let nowiso {now|iso}
+let today {nowiso|before:T}
+let f {filter|or:week}
+let from {today}
+when f = week
+  let back {=(floor(now / 86400) + 4) % 7}
+  let t {=now - back * 86400}
+  let tiso {t|iso}
+  set from {tiso|before:T}
+end
+when f = month
+  set from {today|cut:0,8}01
+end
+let jql worklogAuthor = currentUser() AND worklogDate >= "{from}" AND worklogDate <= "{today}"
+fetch {jb|raw}/rest/api/2/myself
+header Authorization: Bearer {secret:jtoken}
+header Accept: application/json
+failed 401 {refusal.message|or:The server does not accept this token}
+failed * {refusal.errorMessages.0, refusal.message|or:The server did not answer}
+let worker {key}
+let name {name}
+when set.replace = yes
+  set jql {jql|replace:currentUser()={name}}
+end
+fetch {jb|raw}/rest/tempo-timesheets/4/worklogs/search
+header Authorization: Bearer {secret:jtoken}
+header Accept: application/json
+method POST
+header Content-Type: application/json
+body {"from":{from|json},"to":{today|json},"worker":[{worker|json}]}
+failed 401 {refusal.message|or:The server does not accept this token}
+failed * {refusal.errorMessages.0, refusal.message|or:The server did not answer}
+let all {.|json}
+let days
+read logs {all}
+each logs
+  sort started down
+  once {started|word:1}
+  set days {days} {started|word:1}
+end
+each words {days}
+  let day {.}
+  let sum 0
+  read logs {all}
+  each logs
+    when started|word:1 = {day}
+      set sum {=sum + timeSpentSeconds}
+    end
+  end
+  let daytimeh {=floor(sum / 3600)}
+  let daytimem {=floor((sum % 3600) / 60)}
+  let daytime {daytimeh}h {daytimem}m
+  when daytimem = 0
+    set daytime {daytimeh}h
+  end
+  when daytimeh = 0
+    set daytime {daytimem}m
+  end
+  each logs
+    when started|word:1 = {day}
+      section {day|date} · {daytime} of {set.hours|or:8}h
+      let ikey {issue.key}
+      let iid {issue.id}
+      row {issue.summary}
+      beside {issue.key}
+      let tookh {=floor(timeSpentSeconds / 3600)}
+      let tookm {=floor((timeSpentSeconds % 3600) / 60)}
+      let took {tookh}h {tookm}m
+      when tookm = 0
+        set took {tookh}h
+      end
+      when tookh = 0
+        set took {tookm}m
+      end
+      note {took} · {comment|line}
+      icon clock
+      open {jb|raw}/browse/{ikey}
+      label Open in Browser
+      do worklog {ikey}
+      label Create Worklog
+      question date Date
+      start {today}
+      question worked Worked
+      about Such as 1h 30m, 45m or 1.5
+      question comment Description
+      about Empty for “Working on issue”
+      question remaining Remaining Estimate
+      about Such as 2h, empty to leave it to Jira
+      do editlog {tempoWorklogId} {iid} {ikey}
+      label Edit Worklog
+      question date Date
+      when day
+        start {day}
+      end
+      question worked Worked
+      when took
+        start {took}
+      end
+      question comment Description
+      when comment|line
+        start {comment|line}
+      end
+      question remaining Remaining Estimate
+      about Such as 2h, empty to leave it to Jira
+      copy {jql}
+      label Copy JQL
+    end
+  end
+end
+nothing No worklogs in this time
+
+[do worklogs editlog]
+let wid {value|word:1}
+let iid {value|word:2}
+let ikey {value|word:3}
+let day {answer.date|trim}
+let spenttext {answer.worked|lower|replace: =}
+let spenth 0
+let spentm 0
+when spenttext has h
+  set spenth {spenttext|before:h}
+  let spentrest {spenttext|after:h|before:m}
+  when spentrest
+    set spentm {spentrest}
+  end
+else
+  when spenttext has m
+    set spentm {spenttext|before:m}
+  else
+    set spenth {spenttext}
+  end
+end
+let spent {=round(spenth * 3600 + spentm * 60)}
+let remtext {answer.remaining|lower|replace: =}
+let remh 0
+let remm 0
+when remtext has h
+  set remh {remtext|before:h}
+  let remrest {remtext|after:h|before:m}
+  when remrest
+    set remm {remrest}
+  end
+else
+  when remtext has m
+    set remm {remtext|before:m}
+  else
+    set remh {remtext}
+  end
+end
+let rem {=round(remh * 3600 + remm * 60)}
+let left null
+when answer.remaining
+  set left {rem}
+end
+when !day || !spent || spent = 0
+  say Type a date and the time worked
+else
+  let comment {answer.comment|trim|or:Working on issue {ikey}}
+  let jb {set.jira|site}
+  fetch {jb|raw}/rest/tempo-timesheets/4/worklogs/{wid}/
+  header Authorization: Bearer {secret:jtoken}
+  header Accept: application/json
+  method PUT
+  header Content-Type: application/json
+  body {"originId":{wid},"originTaskId":{iid|json},"started":{day|json},"comment":{comment|json},"timeSpentSeconds":{spent},"remainingEstimate":{left},"endDate":null,"includeNonWorkingDays":false}
+  failed 401 {refusal.message|or:The server does not accept this token}
+  failed * {refusal.errorMessages.0, refusal.message|or:The server did not answer}
+  say Worklog updated
+end
+
+[do worklogs worklog]
+let day {answer.date|trim}
+let spenttext {answer.worked|lower|replace: =}
+let spenth 0
+let spentm 0
+when spenttext has h
+  set spenth {spenttext|before:h}
+  let spentrest {spenttext|after:h|before:m}
+  when spentrest
+    set spentm {spentrest}
+  end
+else
+  when spenttext has m
+    set spentm {spenttext|before:m}
+  else
+    set spenth {spenttext}
+  end
+end
+let spent {=round(spenth * 3600 + spentm * 60)}
+let remtext {answer.remaining|lower|replace: =}
+let remh 0
+let remm 0
+when remtext has h
+  set remh {remtext|before:h}
+  let remrest {remtext|after:h|before:m}
+  when remrest
+    set remm {remrest}
+  end
+else
+  when remtext has m
+    set remm {remtext|before:m}
+  else
+    set remh {remtext}
+  end
+end
+let rem {=round(remh * 3600 + remm * 60)}
+let left null
+when answer.remaining
+  set left {rem}
+end
+when !day
+  say Type a date
+else
+  when !spent || spent = 0
+    say Type the time worked, such as 1h 30m
+  else
+    let comment {answer.comment|trim|or:Working on issue {value}}
+    let jb {set.jira|site}
+    fetch {jb|raw}/rest/api/2/myself
+    header Authorization: Bearer {secret:jtoken}
+    header Accept: application/json
+    failed 401 {refusal.message|or:The server does not accept this token}
+    failed * {refusal.errorMessages.0, refusal.message|or:The server did not answer}
+    let worker {key}
+    fetch {jb|raw}/rest/api/2/issue/{value}?fields=summary
+    header Authorization: Bearer {secret:jtoken}
+    header Accept: application/json
+    failed 401 {refusal.message|or:The server does not accept this token}
+    failed * {refusal.errorMessages.0, refusal.message|or:The server did not answer}
+    let iid {id}
+    fetch {jb|raw}/rest/tempo-timesheets/4/worklogs
+    header Authorization: Bearer {secret:jtoken}
+    header Accept: application/json
+    method POST
+    header Content-Type: application/json
+    body {"worker":{worker|json},"originTaskId":{iid|json},"started":{day|json},"comment":{comment|json},"timeSpentSeconds":{spent},"remainingEstimate":{left},"endDate":null,"includeNonWorkingDays":false}
+    failed 401 {refusal.message|or:The server does not accept this token}
+    failed * {refusal.errorMessages.0, refusal.message|or:The server did not answer}
+    say Worklog created
+  end
+end
+
+[notifications]
+let jb {set.jira|site}
+let size {more|or:20}
+fetch {jb|raw}/plugins/servlet/nfj/Notification?offSet=0&limit={size}
+header Authorization: Bearer {secret:jtoken}
+header Accept: application/json
+failed 404 Notifications for Jira is not installed on this server
+failed 401 {refusal.message|or:The server does not accept this token}
+failed * {refusal.errorMessages.0, refusal.message|or:The server did not answer}
+let nowdate {now|date}
+let y {=now - 86400}
+let yiso {y|iso}
+let yesterday {yiso|date}
+let count {notificationsList|count}
+when isLicenseValid = false
+  nothing Notifications for Jira has no valid license on this server
+else
+  each notificationsList
+    let day {date|date}
+    section Earlier
+    when day = {nowdate}
+      section Today
+    end
+    when day = {yesterday}
+      section Yesterday
+    end
+    row {title}
+    beside {desktopNotificationContent, content}
+    when state = 0
+      note Unread · {issueKey} · {actionUser} · {date}
+      icon dot #2684ff
+    else
+      note Read · {issueKey} · {actionUser} · {date}
+      icon bell
+    end
+    open {jb|raw}/browse/{issueKey}
+    label Open in Browser
+    when state = 0
+      do read {notificationId}
+      label Mark as Read
+    else
+      do unread {notificationId}
+      label Mark as Unread
+    end
+    do readall
+    label Mark All as Read
+  end
+  when count = {size}
+    more {=size + 20}
+  end
+  nothing No notifications
+end
+
+[do notifications read]
+let jb {set.jira|site}
+fetch {jb|raw}/plugins/servlet/nfj/MarkNotificationsAsRead
+header Authorization: Bearer {secret:jtoken}
+header Accept: application/json
+method POST
+header Content-Type: application/json
+body {"isRead":1,"notificationId":{value}}
+failed 401 {refusal.message|or:The server does not accept this token}
+failed * {refusal.errorMessages.0, refusal.message|or:The server did not answer}
+say Marked as read
+
+[do notifications unread]
+let jb {set.jira|site}
+fetch {jb|raw}/plugins/servlet/nfj/NotificationState
+header Authorization: Bearer {secret:jtoken}
+header Accept: application/json
+method POST
+header Content-Type: application/json
+body {"state":true,"notificationId":{value}}
+failed 401 {refusal.message|or:The server does not accept this token}
+failed * {refusal.errorMessages.0, refusal.message|or:The server did not answer}
+say Marked as unread
+
+[do notifications readall]
+let jb {set.jira|site}
+fetch {jb|raw}/plugins/servlet/nfj/MarkNotificationsAsRead
+header Authorization: Bearer {secret:jtoken}
+header Accept: application/json
+method POST
+header Content-Type: application/json
+body {}
+failed 401 {refusal.message|or:The server does not accept this token}
+failed * {refusal.errorMessages.0, refusal.message|or:The server did not answer}
+say All marked as read
+
+[fields]
+let jb {set.jira|site}
+kept fields
+each lines
+  section Added Fields
+  row {2}
+  note {1}
+  icon check #30a46c
+  do remove {1}
+  label Remove from Search
+  copy {1}
+  label Copy Field ID
+end
+fetch {jb|raw}/rest/api/2/field
+header Authorization: Bearer {secret:jtoken}
+header Accept: application/json
+failed 401 {refusal.message|or:The server does not accept this token}
+failed * {refusal.errorMessages.0, refusal.message|or:The server did not answer}
+let all {.|json}
+read defs {all}
+each defs
+  sort name
+  when custom = true && !id in fields
+    section Custom Fields
+    row {name}
+    beside {schema.type}
+    note {id}
+    icon plus
+    do add {id}	{name}
+    label Add to Search
+    copy {id}
+    label Copy Field ID
+  end
+end
+each defs
+  sort name
+  when custom = false
+    section System Fields
+    row {name}
+    beside {schema.type}
+    note {id}
+    icon list
+    copy {id}
+    label Copy Field ID
+  end
+end
+nothing No fields
+
+[do fields add]
+keep fields {value}
+say Added to search
+
+[do fields remove]
+forget fields {value}
+say Removed from search

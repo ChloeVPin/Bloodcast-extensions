@@ -1,0 +1,199 @@
+/// A conversation with a service that answers `chat/completions` as OpenAI does: Mistral, Groq, DeepSeek and many more. It is kept on this
+/// computer and goes on whenever the user wants. The command has to be `live`, and a program that uses it has `.Fs` among its `caps`.
+///
+/// `kit.chat(mut r, a, kit.Chat { name: "Mistral", url: "https://api.mistral.ai/v1", model, models: [("mistral-small-latest", "Mistral Small")] })`
+/// makes all rows of such a command, and all it does.
+namespace kit
+
+/// `model` is what a new conversation begins with, and `models` which others are offered: an ID and a name each. The setting with the key is
+/// called `key`. `system` is said to it before everything else.
+pub struct Chat { pub name: str, pub url: str, pub model: str, pub models: Vec<(str, str)> = [], pub system: str = "", pub more: str = "" }
+
+pub struct Said { pub mine: bool, pub id: str, pub text: str, pub model: str = "" }
+pub struct Talk { pub id: str, pub title: str, pub said: Vec<Said> }
+
+priv const LIST: str = "chats.txt"
+priv const MOST_SENT: u64 = 200000
+
+priv fn chat_file(id: str) -> str { "chat-$id.json" }
+priv fn chat_id(id: str) -> bool { id.len() > 0u64 && id.len() < 20u64 && std.bytes.of_str(id).all(|b| b >= 48u8 && b <= 57u8) }
+priv fn chat_read(name: str) -> str needs { std.sys.Fs } { std.text.from_utf8_lossy((std.sys.Fs.read(name) catch { _ => [] }).view_of()) }
+
+/// A conversation as it is kept.
+pub fn talk_in(id: str, text: str) -> Talk {
+    let j = json(text)
+    Talk { id: id.clone(), title: j.say("title"), said: [Said { mine: s.is("mine"), id: s.say("id"), text: s.say("text"), model: s.say("model") } for s in j.list("said")] }
+}
+pub fn talk_text(t: Talk) -> str { "{\"title\":${in_json(t.title)},\"said\":[${std.text.join(["{\"mine\":${s.mine},\"id\":${in_json(s.id)},\"model\":${in_json(s.model)},\"text\":${in_json(s.text)}}" for s in t.said], ",\n")}]}\n" }
+
+/// All of them, the last one first: ID, name, and when something was said last.
+priv fn chats() -> Vec<(str, str, i64)> needs { std.sys.Fs } { [(p[0].clone(), p[2].clone(), std.num.parse_i64(p[1]) ?? 0) for p in [l.split("\t") for l in chat_read(LIST).split("\n")] if p.len() == 3u64 && chat_id(p[0])] }
+priv fn put_chats(all: Vec<(str, str, i64)>) -> bool needs { std.sys.Fs } { (try std.sys.Fs.write_atomic(LIST, std.bytes.of_str(std.text.join(["${c.0}\t${c.2}\t${c.1}\n" for c in all], "")))) is .Ok(_) }
+
+priv fn keep_talk(a: Ask, t: Talk) -> bool needs { std.sys.Fs } {
+    if !((try std.sys.Fs.write_atomic(chat_file(t.id), std.bytes.of_str(talk_text(t)))) is .Ok(_)) { return false }
+    let all: Vec<(str, str, i64)> = [(t.id.clone(), t.title.replace("\t", " ").replace("\n", " "), now(a))]
+    for c in chats() { if c.0 != t.id { all.push((c.0.clone(), c.1.clone(), c.2)) } }
+    put_chats(all)
+}
+
+/// A text in JSON, in which nothing looks like a secret that Bloodcast fills in.
+priv fn chat_json(text: str) -> str { in_json(text).replace("{", "\\u007b") }
+
+/// The addresses of pictures in a text. A model that sees looks at them.
+priv fn pictures_in(text: str) -> Vec<str> {
+    [w.clone() for w in text.replace("\n", " ").split(" ") if w.starts_with("https://") && [".png", ".jpg", ".jpeg", ".webp", ".gif"].any(|e| (if halves(w, "?") is .Some((front, _)) { front } else { w.clone() }).lower().ends_with(e))]
+}
+
+/// What is sent: the whole conversation, without its oldest part when it is very long.
+pub fn chat_body(c: Chat, t: Talk, model: str) -> str {
+    let (all, long): (Vec<str>, u64) = ([], 0u64)
+    for i in 0u64..t.said.len() {
+        let s = t.said[t.said.len() - 1u64 - i]
+        long += s.text.len()
+        if i > 0u64 && long > MOST_SENT { break }
+        let seen = if s.mine { pictures_in(s.text) } else { [] }
+        let text = chat_json(s.text)
+        all.push(if seen.len() == 0u64 { "{\"role\":\"${if s.mine { "user" } else { "assistant" }}\",\"content\":$text}" } else { "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":$text},${std.text.join(["{\"type\":\"image_url\",\"image_url\":{\"url\":${chat_json(p)}}}" for p in seen], ",")}]}" })
+    }
+    if c.system.trim().len() > 0u64 { all.push("{\"role\":\"system\",\"content\":${chat_json(c.system.trim())}}") }
+    "{\"model\":${chat_json(model)},\"messages\":[${std.text.join([all[all.len() - 1u64 - i].clone() for i in 0u64..all.len()], ",")}]${c.more}}"
+}
+
+/// What it said. Some answer in pieces, with what they thought before.
+pub fn chat_answer(text: str) -> str {
+    let j = json(text)
+    let pieces = j.list("choices.0.message.content")
+    let all = if pieces.len() > 0u64 { std.text.join([p.say("text") for p in pieces if p.say("type") == "text"], "") } else { j.say("choices.0.message.content") }
+    // A model that thinks aloud does so between these two.
+    if all.trim().starts_with("<think>") { if halves(all, "</think>") is .Some((_, rest)) { return rest.trim().clone() } }
+    all.trim().clone()
+}
+
+priv fn model_name(c: Chat, id: str) -> str { for (i, n) in c.models { if i == id { return n.clone() } }; id.clone() }
+
+/// The last question and its answer stand on top, with everything before below.
+pub fn chat_page(c: Chat, t: Talk) -> str {
+    let out = "# ${t.title}"
+    let i = t.said.len()
+    while i > 0u64 {
+        i -= 1u64
+        if i > 0u64 && !t.said[i].mine && t.said[i - 1u64].mine {
+            out.push("\n\n**You**\n\n${t.said[i - 1u64].text}\n\n**${model_name(c, t.said[i].model)}**\n\n${t.said[i].text}")
+            i -= 1u64
+        } else { out.push("\n\n**${if t.said[i].mine { "You" } else { model_name(c, t.said[i].model) }}**\n\n${t.said[i].text}") }
+        if i > 0u64 { out.push("\n\n---") }
+    }
+    out
+}
+
+priv fn show_talk(mut r: Rows, c: Chat, t: Talk) {
+    page(mut r, chat_page(c, t))
+    let last = [s.text.clone() for s in t.said if !s.mine]
+    if last.len() > 0u64 { copy(mut r, last[last.len() - 1u64], "Copy Answer"); paste(mut r, last[last.len() - 1u64], "Paste Answer") }
+    copy(mut r, std.text.join(["${if s.mine { "You" } else { model_name(c, s.model) }}:\n${s.text}" for s in t.said], "\n\n"), "Copy Conversation")
+    chat_acts(mut r, t.id, t.title)
+}
+
+priv fn chat_acts(mut r: Rows, id: str, title: str) {
+    do_it(mut r, "chat-name $id", "Rename"); question(mut r, "title", "Name", "text", title)
+    ask_and_do(mut r, "chat-delete $id", "Delete")
+    ask_and_do(mut r, "chat-delete all", "Delete All Conversations")
+}
+
+/// A row for each model that this can be sent to. The time in it makes sure that nothing is sent twice.
+priv fn senders(mut r: Rows, a: Ask, c: Chat, talk: str, was: str) {
+    let typed = a.typed.trim()
+    let first = if was.len() > 0u64 { was.clone() } else { c.model.clone() }
+    let all: Vec<(str, str)> = [(first.clone(), model_name(c, first))]
+    for (id, name) in c.models { if id != first { all.push((id.clone(), name.clone())) } }
+    let selected = fact(a, "selection").trim().clone()
+    for i in 0u64..all.len() {
+        row(mut r, typed); beside(mut r, "Ask ${all[i].1}"); icon(mut r, "message-circle")
+        go(mut r, "chat-send $talk ${instant(a)} ${all[i].0} $typed", "Send")
+        if selected.len() > 0u64 { go(mut r, "chat-about $talk ${instant(a)} ${all[i].0} $typed", "Send with the Selected Text") }
+        copy(mut r, typed, "Copy")
+    }
+}
+
+priv fn send_chat(mut r: Rows, a: Ask, c: Chat, rest: str, about: bool) needs { std.sys.Fs } {
+    let p = rest.split(" ")
+    if p.len() < 4u64 { return }
+    let (at, model) = (p[1].clone(), p[2].clone())
+    let words = std.text.join([p[i].clone() for i in 3u64..p.len()], " ")
+    let id = if p[0] == "new" { at.clone() } else { p[0].clone() }
+    if !chat_id(id) || !chat_id(at) { return }
+    let t = talk_in(id, chat_read(chat_file(id)))
+    // It was answered before: this is only shown once more.
+    if t.said.any(|s| s.id == at) { show_talk(mut r, c, t); return }
+    if t.title.len() == 0u64 { t.title = clipped(words.replace("\n", " "), 60) }
+    t.said.push(Said { mine: true, id: at.clone(), text: if about { "$words\n\n${fact(a, "selection").trim()}" } else { words } })
+    if a.came.len() == 0u64 {
+        fetch(mut r, "${c.url}/chat/completions"); method(mut r, "POST")
+        header(mut r, "Authorization", "Bearer {secret:key}"); header(mut r, "Content-Type", "application/json")
+        body(mut r, chat_body(c, t, model))
+        write(mut r, "refusals", "")
+        return
+    }
+    let .Some(text) = got(mut r, a, 0u64, c.name) else { return }
+    let answer = chat_answer(text)
+    if answer.len() == 0u64 { nothing(mut r, "${c.name} said nothing. Try it in other words"); return }
+    t.said.push(Said { mine: false, id: "", text: answer, model })
+    if !keep_talk(a, t) { say(mut r, "This conversation can’t be kept: the disk refuses it") }
+    show_talk(mut r, c, t)
+}
+
+priv fn chat_does(mut r: Rows, a: Ask) needs { std.sys.Fs } {
+    if halves(a.value, " ") is .Some((word, id)) {
+        if word == "chat-delete" && id == "all" {
+            for x in chats() { let _ = try std.sys.Fs.remove(chat_file(x.0)) }
+            let _ = put_chats([])
+            say(mut r, "All conversations deleted")
+            return
+        }
+        let all = chats()
+        if !all.any(|x| x.0 == id) { say(mut r, "This conversation is no longer there"); return }
+        if word == "chat-delete" {
+            let _ = try std.sys.Fs.remove(chat_file(id))
+            let _ = put_chats([x.clone() for x in all if x.0 != id])
+            say(mut r, "Conversation deleted")
+            return
+        }
+        let name = answered(a, "title").trim().clone()
+        if name.len() == 0u64 { say(mut r, "It needs a name"); return }
+        let t = talk_in(id, chat_read(chat_file(id)))
+        t.title = name
+        let _ = keep_talk(a, t)
+        say(mut r, "Renamed to ${clipped(t.title, 40)}")
+    }
+}
+
+/// All that a command with conversations shows and does.
+pub fn chat(mut r: Rows, a: Ask, c: Chat) needs { std.sys.Fs } {
+    if a.does { chat_does(mut r, a); return }
+    if rest(a.value, "chat-send ") is .Some(said) { if a.typed.trim().len() == 0u64 { send_chat(mut r, a, c, said, false); return } }
+    if rest(a.value, "chat-about ") is .Some(said) { if a.typed.trim().len() == 0u64 { send_chat(mut r, a, c, said, true); return } }
+    // Below what was just said, or in a conversation that was opened, what is typed goes on with it.
+    let words = a.value.split(" ")
+    let id = if words.len() < 2u64 { "" } else if words[0] == "chat" { words[1].clone() } else if words[1] == "new" && words.len() > 2u64 { words[2].clone() } else { words[1].clone() }
+    if chat_id(id) {
+        let t = talk_in(id, chat_read(chat_file(id)))
+        if t.said.len() == 0u64 { nothing(mut r, "This conversation is no longer there"); return }
+        if a.typed.trim().len() == 0u64 { show_talk(mut r, c, t); return }
+        senders(mut r, a, c, id, t.said[t.said.len() - 1u64].model)
+        return
+    }
+    let typed = a.typed.trim().lower().clone()
+    if typed.len() > 0u64 { senders(mut r, a, c, "new", "") }
+    let n = 0u64
+    for (x, title, at) in chats() {
+        if typed.len() > 0u64 && !typed.split(" ").all(|w| title.lower().contains(w)) { continue }
+        if n == 60u64 { break }
+        if n == 0u64 { section(mut r, "Conversations") }
+        n += 1u64
+        row(mut r, title); note(mut r, ago(a, at)); icon(mut r, "history")
+        go(mut r, "chat $x", "Open")
+        chat_acts(mut r, x, title)
+    }
+    if n == 0u64 && typed.len() == 0u64 { nothing(mut r, "Type a question. Conversations stay on this computer") }
+}

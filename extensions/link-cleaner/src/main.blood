@@ -1,0 +1,216 @@
+/// Removes tracking parameters from links in the clipboard, the selection or what is typed.
+namespace linkcleaner
+
+/// Parameters that only say where someone came from, dropped on any site that has no rule of its own.
+priv const TRACKING: [str; 37] = ["fbclid", "gclid", "gbraid", "wbraid", "dclid", "msclkid", "twclid", "ttclid", "yclid", "igshid", "igsh", "si", "ref", "ref_src", "ref_url", "feature", "pp", "spm", "spm_id_from", "scm", "mc_cid", "mc_eid", "_hsenc", "_hsmi", "vero_id", "vero_conv", "oly_anon_id", "oly_enc_id", "mkt_tok", "s_cid", "icid", "at_medium", "at_campaign", "ck_subscriber_id", "share", "trk", "tracking_id"]
+
+/// A rule for a site: its host, and the parameters that mean something there. An empty list drops every parameter.
+pub struct Rule {
+    pub host: str = ""
+    pub keep: Vec<str> = []
+}
+
+priv fn rule(host: str, move keep: Vec<str>) -> Rule { Rule { host: host.clone(), keep: keep } }
+
+priv fn rules() -> Vec<Rule> {
+    [
+        rule("google.", ["q", "ie", "tbm", "udm"]),
+        rule("baidu.com", ["wd", "ie"]),
+        rule("bing.com", ["q"]),
+        rule("music.163.com", ["id"]),
+        rule("bilibili.com", ["keyword", "page", "p", "t"]),
+        rule("youtube.com", ["v", "search_query", "t", "list"]),
+        rule("youtu.be", ["t", "list"]),
+        rule("open.spotify.com", ["context", "highlight", "t"]),
+        rule("instagram.com", ["img_index"]),
+        rule("x.com", ["q", "f"]),
+        rule("twitter.com", ["q", "f"])
+    ]
+}
+
+/// The host of an address in small letters, without `www.`, or `""`.
+pub fn host_of(url: str) -> str {
+    let rest = std.text.strip_prefix(url, "https://") ?? (std.text.strip_prefix(url, "http://") ?? "")
+    if rest.len() == 0u64 { return "" }
+    let end: u64 = 0
+    while end < rest.len() {
+        let b = rest.byte(end)
+        if b == 47u8 || b == 63u8 || b == 35u8 || b == 58u8 { break }
+        end += 1u64
+    }
+    let host = std.text.ascii_lower_str(rest[0u64..end].clone())
+    std.text.strip_prefix(host, "www.") ?? host
+}
+
+/// The rule that fits the host, or `None`.
+pub fn rule_for(host: str) -> Option<Rule> {
+    let all = rules()
+    for r in move all {
+        if r.host.ends_with(".") {
+            if host.starts_with(r.host.clone()) { return .Some(r) }
+        } else if host == r.host || host.ends_with(".${r.host}") {
+            return .Some(r)
+        }
+    }
+    .None
+}
+
+priv fn tracking(name: str) -> bool {
+    let low = std.text.ascii_lower_str(name)
+    if low.starts_with("utm_") { return true }
+    TRACKING.any(|t| t == low)
+}
+
+/// The address without the parameters that only track, and how many were taken out.
+pub fn clean_url(url: str) -> (str, i64) {
+    let hash = std.text.find(url, "#") ?? url.len()
+    let before_hash = url[0u64..hash].clone()
+    let fragment = if hash < url.len() { url[hash..].clone() } else { "" }
+    let mark = std.text.find(before_hash, "?") ?? before_hash.len()
+    if mark >= before_hash.len() { return (url.clone(), 0i64) }
+    let base = before_hash[0u64..mark].clone()
+    let query = before_hash[mark + 1u64..].clone()
+    if query.len() == 0u64 { return ("$base$fragment", 0i64) }
+    let host = host_of(url)
+    let matched = rule_for(host)
+    let kept: Vec<str> = []
+    let removed: i64 = 0
+    for part in query.split("&") {
+        if part.len() == 0u64 { continue }
+        let eq = std.text.find(part, "=") ?? part.len()
+        let name = part[0u64..eq].clone()
+        let keep = match matched {
+            .Some(r) => r.keep.any(|k| k == name),
+            .None => !tracking(name)
+        }
+        if keep { kept.push(part.clone()) } else { removed += 1i64 }
+    }
+    if removed == 0i64 { return (url.clone(), 0i64) }
+    if kept.len() == 0u64 { return ("$base$fragment", removed) }
+    ("$base?${std.text.join(kept, "&")}$fragment", removed)
+}
+
+priv fn punct(b: u8) -> bool { b == 46u8 || b == 44u8 || b == 59u8 || b == 58u8 || b == 33u8 || b == 63u8 }
+
+priv fn count_byte(text: str, b: u8) -> i64 {
+    let n: i64 = 0
+    for i in 0u64..text.len() { if text.byte(i) == b { n += 1i64 } }
+    n
+}
+
+/// Where the next `http://` or `https://` stands in `text` from `from` on, and where it ends.
+pub fn next_url(text: str, from: u64) -> Option<(u64, u64)> {
+    let at = from
+    while at < text.len() {
+        let rest = text[at..]
+        if rest.starts_with("https://") || rest.starts_with("http://") {
+            let end = at
+            while end < text.len() {
+                let b = text.byte(end)
+                if b == 32u8 || b == 10u8 || b == 13u8 || b == 9u8 || b == 60u8 || b == 62u8 || b == 34u8 { break }
+                end += 1u64
+            }
+            let cut = end
+            let stop = cut
+            while stop > at && punct(text.byte(stop - 1u64)) { stop -= 1u64 }
+            // A bracket that closes something outside the address is not part of it.
+            let close = stop
+            while close > at {
+                let last = text.byte(close - 1u64)
+                let opens = if last == 41u8 { 40u8 } else if last == 93u8 { 91u8 } else if last == 125u8 { 123u8 } else { 0u8 }
+                if opens == 0u8 { break }
+                let inside = text[at..close].clone()
+                if count_byte(inside.clone(), last) > count_byte(inside, opens) { close -= 1u64 } else { break }
+            }
+            if close > at + 7u64 { return .Some((at, close)) }
+            return .None
+        }
+        at += 1u64
+    }
+    .None
+}
+
+/// Every address in `text`, as it stands.
+pub fn urls_in(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let at: u64 = 0
+    while next_url(text, at) is .Some(span) {
+        out.push(text[span.0..span.1].clone())
+        at = span.1
+    }
+    out
+}
+
+/// `text` with every address cleaned, and how many parameters were taken out.
+pub fn cleaned_text(text: str) -> (str, i64) {
+    let out = ""
+    let removed: i64 = 0
+    let at: u64 = 0
+    while next_url(text, at) is .Some(span) {
+        out.push(text[at..span.0])
+        let (clean, gone) = clean_url(text[span.0..span.1].clone())
+        out.push(clean)
+        removed += gone
+        at = span.1
+    }
+    out.push(text[at..])
+    (out, removed)
+}
+
+pub fn removed_note(removed: i64) -> str {
+    if removed == 0i64 { "Nothing to remove" }
+    else if removed == 1i64 { "1 tracker removed" }
+    else { "$removed trackers removed" }
+}
+
+priv fn url_row(mut r: kit.Rows, original: str, clean: str, gone: i64) {
+    kit.row(mut r, clean.clone())
+    kit.note(mut r, removed_note(gone))
+    if gone > 0i64 { kit.icon(mut r, "dot #30a46c") }
+    kit.copy(mut r, clean.clone(), "")
+    kit.paste(mut r, clean.clone(), "")
+    kit.open(mut r, clean.clone(), "Open Link")
+    if original != clean { kit.copy(mut r, original, "Copy Original") }
+}
+
+pub fn rows_for(a: kit.Ask) -> kit.Rows {
+    let r = kit.Rows {}
+    let typed = a.typed.trim()
+    let clip = kit.fact(a, "clipboard")
+    let sel = kit.fact(a, "selection")
+    let text = ""
+    if urls_in(typed).len() > 0u64 {
+        text = typed.clone()
+    } else if urls_in(sel).len() > 0u64 {
+        text = sel.clone()
+    } else if urls_in(clip).len() > 0u64 {
+        text = clip.clone()
+    } else {
+        if typed.len() > 0u64 { kit.nothing(mut r, "Type a link, such as https://example.org/?utm_source=news") }
+        else if clip.len() > 0u64 || sel.len() > 0u64 { kit.nothing(mut r, "No link in the clipboard or the selection") }
+        else { kit.nothing(mut r, "Copy a link first, or type one here") }
+        return r
+    }
+    let (whole, total) = cleaned_text(text.clone())
+    let urls = urls_in(text)
+    let only_url = urls.len() == 1u64 && whole == clean_url(urls[0u64].clone()).0
+    if only_url {
+        let (clean, gone) = clean_url(urls[0u64].clone())
+        url_row(mut r, urls[0u64].clone(), clean, gone)
+        return r
+    }
+    kit.section(mut r, "Links")
+    for u in urls {
+        let (clean, gone) = clean_url(u.clone())
+        url_row(mut r, u, clean, gone)
+    }
+    kit.row(mut r, "Cleaned Text")
+    kit.beside(mut r, "With the text around it")
+    kit.note(mut r, removed_note(total))
+    if total > 0i64 { kit.icon(mut r, "dot #30a46c") }
+    kit.copy(mut r, whole.clone(), "Copy Text")
+    kit.paste(mut r, whole, "Paste Text")
+    r
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } { kit.answer(rows_for(kit.asked())) }

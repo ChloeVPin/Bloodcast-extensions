@@ -1,0 +1,134 @@
+[search]
+fetch https://{set.server|or:api-m}.paypal.com/v1/oauth2/token
+method POST
+header Authorization: Basic {base64:{secret:id}:{secret:secret}}
+header Content-Type: application/x-www-form-urlencoded
+body grant_type=client_credentials
+let token {access_token}
+when token
+  fetch https://{set.server|or:api-m}.paypal.com/v2/invoicing/invoices?page_size=100&total_required=true
+  header Authorization: Bearer {token}
+  each items
+    let who {primary_recipients.0.billing_info.name.full_name, primary_recipients.0.billing_info.email_address|or:No recipient}
+    let show
+    when !filter
+      set show yes
+    end
+    when filter = all
+      set show yes
+    end
+    when filter = paid
+      when status = PAID
+        set show yes
+      end
+    end
+    when filter = open
+      when status = SENT
+        set show yes
+      end
+      when status = UNPAID
+        set show yes
+      end
+      when status = PARTIALLY_PAID
+        set show yes
+      end
+      when status = PAYMENT_PENDING
+        set show yes
+      end
+    end
+    when filter = draft
+      when status = DRAFT
+        set show yes
+      end
+    end
+    when show
+      row {who}
+      beside {detail.invoice_number}
+      note {amount.value} {amount.currency_code} · {status|lower|replace:_= |capital}
+      icon {status|map:PAID=dot #30a46c,SENT=dot #f5a524,UNPAID=dot #f5a524,*=dot #8b8d98}
+      open {detail.metadata.recipient_view_url, detail.metadata.invoicer_view_url}
+      copy {detail.metadata.recipient_view_url}
+      label Copy Payment Link
+      open {detail.metadata.invoicer_view_url}
+      label Manage in PayPal
+      when status = DRAFT
+        ask send {id}
+        label Send Invoice
+      end
+      when status = SENT
+        ask remind {id}
+        label Send Reminder
+      end
+    end
+  end
+  nothing No invoices
+end
+
+[create]
+when typed has @
+  row Invoice {typed}
+  icon plus
+  do create {typed|trim}
+  label Create Invoice
+  question item What Is It For
+  about Such as Design work
+  kind text
+  question amount Amount
+  about Such as 120.00
+  kind text
+  question currency Currency
+  kind choice
+  choice USD US Dollar
+  choice EUR Euro
+  choice GBP British Pound
+  choice CAD Canadian Dollar
+  choice AUD Australian Dollar
+  choice JPY Japanese Yen
+  choice CHF Swiss Franc
+  choice SGD Singapore Dollar
+else
+  nothing Type the mail address of who should pay
+end
+
+[do search send]
+fetch https://{set.server|or:api-m}.paypal.com/v1/oauth2/token
+method POST
+header Authorization: Basic {base64:{secret:id}:{secret:secret}}
+header Content-Type: application/x-www-form-urlencoded
+body grant_type=client_credentials
+let token {access_token}
+fetch https://{set.server|or:api-m}.paypal.com/v2/invoicing/invoices/{value}/send
+method POST
+header Authorization: Bearer {token}
+header Content-Type: application/json
+body {"send_to_recipient":true}
+say Sent
+
+[do search remind]
+fetch https://{set.server|or:api-m}.paypal.com/v1/oauth2/token
+method POST
+header Authorization: Basic {base64:{secret:id}:{secret:secret}}
+header Content-Type: application/x-www-form-urlencoded
+body grant_type=client_credentials
+let token {access_token}
+fetch https://{set.server|or:api-m}.paypal.com/v2/invoicing/invoices/{value}/remind
+method POST
+header Authorization: Bearer {token}
+header Content-Type: application/json
+body {"send_to_recipient":true}
+say Reminder sent
+
+[do create create]
+fetch https://{set.server|or:api-m}.paypal.com/v1/oauth2/token
+method POST
+header Authorization: Basic {base64:{secret:id}:{secret:secret}}
+header Content-Type: application/x-www-form-urlencoded
+body grant_type=client_credentials
+let token {access_token}
+fetch https://{set.server|or:api-m}.paypal.com/v2/invoicing/invoices
+method POST
+header Authorization: Bearer {token}
+header Content-Type: application/json
+header Prefer: return=representation
+body {"detail":{"currency_code":"{answer.currency}"},"primary_recipients":[{"billing_info":{"email_address":"{value}"}}],"items":[{"name":"{answer.item}","quantity":"1","unit_amount":{"currency_code":"{answer.currency}","value":"{answer.amount}"}}]}
+say Saved as a draft, send it from My Invoices

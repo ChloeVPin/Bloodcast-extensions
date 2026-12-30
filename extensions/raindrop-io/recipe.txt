@@ -1,0 +1,1277 @@
+[part query]
+let q {typed}
+when set.title = yes && typed
+  set q title:"{typed}"
+end
+let sort_ {set.sort|or:-created}
+
+[part item]
+let link_ {link}
+let extra {link}
+when set.extra = domain
+  set extra {domain}
+end
+when set.extra = excerpt
+  set extra {excerpt|line}
+end
+when set.extra = note
+  set extra {note|line}
+end
+when set.extra = none
+  set extra
+end
+let day {lastUpdate}
+when set.date = created
+  set day {created}
+end
+when set.date = none
+  set day
+end
+let shown {tags|list}
+let tagline
+let more_
+let how {set.tags|or:1}
+when how = all && tags.0
+  set tagline #{tags|list|replace:, = #}
+end
+when how = 1 && tags.0
+  set tagline #{tags.0}
+end
+when how = 2 && tags.0
+  set tagline #{tags.0}
+end
+when how = 2 && tags.1
+  set tagline {tagline} #{tags.1}
+end
+let n {tags|count}
+when how = 0 && tags.0
+  set tagline +{n}
+end
+when how = 1 && tags.1
+  set tagline {tagline} +{=n - 1}
+end
+when how = 2 && tags.2
+  set tagline {tagline} +{=n - 2}
+end
+row {title|or:{link}}
+beside {day|then:{day|ago}}
+note {extra}{tagline|then: · }{tagline}{important|map:true= · ★,*=}{broken|map:true= · Broken link,*=}
+words {link} {tags|list} {excerpt|line} {note|line}
+icon {type|map:link=link,article=file-text,image=image,video=video,audio=music,document=file-text,*=bookmark}
+open {link}
+label Open in Browser
+copy {link}
+label Copy URL
+go show {_id}
+label Show Details
+do edit {_id}
+label Edit Bookmark
+question link Link
+start {link}
+question title Title
+start {title}
+question note Note
+kind long
+start {note}
+question tags Tags
+about Separated by commas
+start {shown}
+go move {_id}
+label Move to Collection
+open https://api.raindrop.io/v1/raindrop/{_id}/cache
+label Open Permanent Copy
+when set.browser
+  open {link}
+  with {set.browser}
+  label Open in the Secondary Browser
+end
+ask delete {_id}
+label Delete Bookmark
+
+[part collections]
+fetch https://api.raindrop.io/rest/v1/collections/all
+header Authorization: Bearer {secret:key}
+as cols
+failed * go on
+also https://api.raindrop.io/rest/v1/user
+header Authorization: Bearer {secret:key}
+as me
+failed * go on
+
+[latest]
+use query
+let cid {filter|map:unsorted=-1,trash=-99,*=0}
+let pin
+let pinname
+kept pin
+each lines
+  set pin {1}
+  set pinname {2}
+end
+when set.last = yes && pin && filter = all
+  set cid {pin}
+end
+use collections
+when set.last = yes && pin && filter = all
+  section {pinname}
+end
+fetch https://api.raindrop.io/rest/v1/raindrops/{cid}?sort={sort_}&search={q}&perpage=50&page=0
+header Authorization: Bearer {secret:key}
+as p0
+failed 401 Raindrop.io refused the token. Put a new one in the settings
+failed 404 Raindrop.io has nothing there
+failed 429 Raindrop.io asks to slow down. Try again in a moment
+failed * Raindrop.io did not answer
+when set.all = yes && p0.items.49._id
+  fetch https://api.raindrop.io/rest/v1/raindrops/{cid}?sort={sort_}&search={q}&perpage=50&page=1
+  header Authorization: Bearer {secret:key}
+  as p1
+  failed 401 Raindrop.io refused the token. Put a new one in the settings
+  failed 404 Raindrop.io has nothing there
+  failed 429 Raindrop.io asks to slow down. Try again in a moment
+  failed * Raindrop.io did not answer
+  also https://api.raindrop.io/rest/v1/raindrops/{cid}?sort={sort_}&search={q}&perpage=50&page=2
+  header Authorization: Bearer {secret:key}
+  as p2
+  failed 401 Raindrop.io refused the token. Put a new one in the settings
+  failed 404 Raindrop.io has nothing there
+  failed 429 Raindrop.io asks to slow down. Try again in a moment
+  failed * Raindrop.io did not answer
+  also https://api.raindrop.io/rest/v1/raindrops/{cid}?sort={sort_}&search={q}&perpage=50&page=3
+  header Authorization: Bearer {secret:key}
+  as p3
+  failed 401 Raindrop.io refused the token. Put a new one in the settings
+  failed 404 Raindrop.io has nothing there
+  failed 429 Raindrop.io asks to slow down. Try again in a moment
+  failed * Raindrop.io did not answer
+end
+each p0.items
+  use item
+end
+each p1.items
+  use item
+end
+each p2.items
+  use item
+end
+each p3.items
+  use item
+end
+nothing No bookmarks here
+when !typed
+  use browse
+end
+
+[part browse]
+let done
+each me.user.groups
+  let gname {title}
+  each collections
+    let rid {.}
+    each cols.items
+      when _id = {rid}
+        set done {done}<{rid}>
+        section {gname}
+        row {title}
+        beside {count}
+        icon folder
+        go collection {_id}~{title|replace:~=-}
+        label Show Bookmarks
+        let top {title}
+        each cols.items
+          when parent.$id = {rid}
+            let cid {_id}
+            let mid {top} > {title}
+            row {mid}
+            beside {count}
+            icon folder
+            go collection {_id}~{title|replace:~=-}
+            label Show Bookmarks
+            each cols.items
+              when parent.$id = {cid}
+                row {mid} > {title}
+                beside {count}
+                icon folder
+                go collection {_id}~{title|replace:~=-}
+                label Show Bookmarks
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+end
+each cols.items
+  let rid {_id}
+  when !parent.$id && !(done has <{rid}>)
+    section Collections
+    row {title}
+    beside {count}
+    icon folder
+    go collection {_id}~{title|replace:~=-}
+    label Show Bookmarks
+    let top {title}
+    each cols.items
+      when parent.$id = {rid}
+        let mid {top} > {title}
+        row {mid}
+        beside {count}
+        icon folder
+        go collection {_id}~{title|replace:~=-}
+        label Show Bookmarks
+      end
+    end
+  end
+end
+
+[latest collection]
+use query
+let cid {value|before:~}
+let cname {value|after:~}
+section {cname}
+fetch https://api.raindrop.io/rest/v1/raindrops/{cid}?sort={sort_}&search={q}&perpage=50&page=0
+header Authorization: Bearer {secret:key}
+as p0
+failed 401 Raindrop.io refused the token. Put a new one in the settings
+failed 404 Raindrop.io has nothing there
+failed 429 Raindrop.io asks to slow down. Try again in a moment
+failed * Raindrop.io did not answer
+when set.all = yes && p0.items.49._id
+  fetch https://api.raindrop.io/rest/v1/raindrops/{cid}?sort={sort_}&search={q}&perpage=50&page=1
+  header Authorization: Bearer {secret:key}
+  as p1
+  failed 401 Raindrop.io refused the token. Put a new one in the settings
+  failed 404 Raindrop.io has nothing there
+  failed 429 Raindrop.io asks to slow down. Try again in a moment
+  failed * Raindrop.io did not answer
+  also https://api.raindrop.io/rest/v1/raindrops/{cid}?sort={sort_}&search={q}&perpage=50&page=2
+  header Authorization: Bearer {secret:key}
+  as p2
+  failed 401 Raindrop.io refused the token. Put a new one in the settings
+  failed 404 Raindrop.io has nothing there
+  failed 429 Raindrop.io asks to slow down. Try again in a moment
+  failed * Raindrop.io did not answer
+  also https://api.raindrop.io/rest/v1/raindrops/{cid}?sort={sort_}&search={q}&perpage=50&page=3
+  header Authorization: Bearer {secret:key}
+  as p3
+  failed 401 Raindrop.io refused the token. Put a new one in the settings
+  failed 404 Raindrop.io has nothing there
+  failed 429 Raindrop.io asks to slow down. Try again in a moment
+  failed * Raindrop.io did not answer
+end
+each p0.items
+  use item
+end
+each p1.items
+  use item
+end
+each p2.items
+  use item
+end
+each p3.items
+  use item
+end
+nothing No bookmarks in {cname}
+when !typed && set.last = yes
+  section More
+  row Start Latest Bookmarks Here
+  note It opens with {cname} from now on
+  icon pin
+  do pin {value}
+end
+
+[search]
+use query
+let cid {filter|map:unsorted=-1,trash=-99,*=0}
+fetch https://api.raindrop.io/rest/v1/raindrops/{cid}?sort={sort_}&search={q}&perpage=50&page=0
+header Authorization: Bearer {secret:key}
+as p0
+failed 401 Raindrop.io refused the token. Put a new one in the settings
+failed 404 Raindrop.io has nothing there
+failed 429 Raindrop.io asks to slow down. Try again in a moment
+failed * Raindrop.io did not answer
+when set.all = yes && p0.items.49._id
+  fetch https://api.raindrop.io/rest/v1/raindrops/{cid}?sort={sort_}&search={q}&perpage=50&page=1
+  header Authorization: Bearer {secret:key}
+  as p1
+  failed 401 Raindrop.io refused the token. Put a new one in the settings
+  failed 404 Raindrop.io has nothing there
+  failed 429 Raindrop.io asks to slow down. Try again in a moment
+  failed * Raindrop.io did not answer
+  also https://api.raindrop.io/rest/v1/raindrops/{cid}?sort={sort_}&search={q}&perpage=50&page=2
+  header Authorization: Bearer {secret:key}
+  as p2
+  failed 401 Raindrop.io refused the token. Put a new one in the settings
+  failed 404 Raindrop.io has nothing there
+  failed 429 Raindrop.io asks to slow down. Try again in a moment
+  failed * Raindrop.io did not answer
+  also https://api.raindrop.io/rest/v1/raindrops/{cid}?sort={sort_}&search={q}&perpage=50&page=3
+  header Authorization: Bearer {secret:key}
+  as p3
+  failed 401 Raindrop.io refused the token. Put a new one in the settings
+  failed 404 Raindrop.io has nothing there
+  failed 429 Raindrop.io asks to slow down. Try again in a moment
+  failed * Raindrop.io did not answer
+end
+each p0.items
+  use item
+end
+each p1.items
+  use item
+end
+each p2.items
+  use item
+end
+each p3.items
+  use item
+end
+nothing No bookmark found
+when !typed
+  use collections
+  use browse
+end
+
+[search collection]
+use query
+let cid {value|before:~}
+let cname {value|after:~}
+section {cname}
+fetch https://api.raindrop.io/rest/v1/raindrops/{cid}?sort={sort_}&search={q}&perpage=50&page=0
+header Authorization: Bearer {secret:key}
+as p0
+failed 401 Raindrop.io refused the token. Put a new one in the settings
+failed 404 Raindrop.io has nothing there
+failed 429 Raindrop.io asks to slow down. Try again in a moment
+failed * Raindrop.io did not answer
+when set.all = yes && p0.items.49._id
+  fetch https://api.raindrop.io/rest/v1/raindrops/{cid}?sort={sort_}&search={q}&perpage=50&page=1
+  header Authorization: Bearer {secret:key}
+  as p1
+  failed 401 Raindrop.io refused the token. Put a new one in the settings
+  failed 404 Raindrop.io has nothing there
+  failed 429 Raindrop.io asks to slow down. Try again in a moment
+  failed * Raindrop.io did not answer
+  also https://api.raindrop.io/rest/v1/raindrops/{cid}?sort={sort_}&search={q}&perpage=50&page=2
+  header Authorization: Bearer {secret:key}
+  as p2
+  failed 401 Raindrop.io refused the token. Put a new one in the settings
+  failed 404 Raindrop.io has nothing there
+  failed 429 Raindrop.io asks to slow down. Try again in a moment
+  failed * Raindrop.io did not answer
+  also https://api.raindrop.io/rest/v1/raindrops/{cid}?sort={sort_}&search={q}&perpage=50&page=3
+  header Authorization: Bearer {secret:key}
+  as p3
+  failed 401 Raindrop.io refused the token. Put a new one in the settings
+  failed 404 Raindrop.io has nothing there
+  failed 429 Raindrop.io asks to slow down. Try again in a moment
+  failed * Raindrop.io did not answer
+end
+each p0.items
+  use item
+end
+each p1.items
+  use item
+end
+each p2.items
+  use item
+end
+each p3.items
+  use item
+end
+nothing No bookmarks in {cname}
+
+[part destinations]
+use collections
+section Save {links}
+let lc
+let lcn
+kept lastsave
+each lines
+  set lc {1}
+  set lcn {2}
+end
+when set.last = yes && lc && lc != -1
+  row {lcn}
+  note Used last
+  icon clock
+  do add {lc}~{links}
+  label Save Here
+  question title Title
+  about Left empty, Raindrop.io takes the page's own
+  start {ttl}
+  question note Note
+  kind long
+  question tags Tags
+  about Separated by commas
+end
+row Unsorted
+icon box
+do add -1~{links}
+label Save Here
+question title Title
+about Left empty, Raindrop.io takes the page's own
+start {ttl}
+question note Note
+kind long
+question tags Tags
+about Separated by commas
+row New Collection
+icon plus
+do newadd {links}
+label Save to a New Collection
+question name New Collection
+question title Title
+about Left empty, Raindrop.io takes the page's own
+start {ttl}
+question note Note
+kind long
+question tags Tags
+about Separated by commas
+let done
+each me.user.groups
+  let gname {title}
+  each collections
+    let rid {.}
+    each cols.items
+      when _id = {rid}
+        set done {done}<{rid}>
+        section {gname}
+        row {title}
+        icon folder
+        do add {_id}~{links}
+        label Save Here
+        question title Title
+        about Left empty, Raindrop.io takes the page's own
+        start {ttl}
+        question note Note
+        kind long
+        question tags Tags
+        about Separated by commas
+        let top {title}
+        each cols.items
+          when parent.$id = {rid}
+            let cid {_id}
+            let mid {top} > {title}
+            row {mid}
+            icon folder
+            do add {_id}~{links}
+            label Save Here
+            question title Title
+            about Left empty, Raindrop.io takes the page's own
+            start {ttl}
+            question note Note
+            kind long
+            question tags Tags
+            about Separated by commas
+            each cols.items
+              when parent.$id = {cid}
+                row {mid} > {title}
+                icon folder
+                do add {_id}~{links}
+                label Save Here
+                question title Title
+                about Left empty, Raindrop.io takes the page's own
+                start {ttl}
+                question note Note
+                kind long
+                question tags Tags
+                about Separated by commas
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+end
+each cols.items
+  let rid {_id}
+  when !parent.$id && !(done has <{rid}>)
+    section Collections
+    row {title}
+    icon folder
+    do add {_id}~{links}
+    label Save Here
+    question title Title
+    about Left empty, Raindrop.io takes the page's own
+    start {ttl}
+    question note Note
+    kind long
+    question tags Tags
+    about Separated by commas
+    let top {title}
+    each cols.items
+      when parent.$id = {rid}
+        let mid {top} > {title}
+        row {mid}
+        icon folder
+        do add {_id}~{links}
+        label Save Here
+        question title Title
+        about Left empty, Raindrop.io takes the page's own
+        start {ttl}
+        question note Note
+        kind long
+        question tags Tags
+        about Separated by commas
+      end
+    end
+  end
+end
+
+[add]
+let links {typed|trim}
+let ttl
+when links
+  use destinations
+else
+  nothing Type or paste one or more links, separated by spaces or commas
+end
+
+[quick]
+let links {typed|trim}
+when links has .
+  row Save {links}
+  note To Unsorted
+  icon bookmark
+  do add -1~{links}
+  label Save Bookmark
+else
+  nothing Type or paste a link
+end
+
+[tab]
+script run script "set o to \"\"\nif application \"Safari\" is running then\ntell application \"Safari\"\nif (count windows) > 0 then set o to o & (URL of current tab of front window) & tab & (name of current tab of front window) & linefeed\nend tell\nend if\nif application \"Google Chrome\" is running then\ntell application \"Google Chrome\"\nif (count windows) > 0 then set o to o & (URL of active tab of front window) & tab & (title of active tab of front window) & linefeed\nend tell\nend if\nreturn o"
+failed * Allow Bloodcast to control the browser in System Settings
+section Open Tabs
+each lines
+  row {2|or:{1}}
+  note {1}
+  icon globe
+  go tab {1} ¤ {2|replace:¤=-}
+  label Choose Collection
+end
+nothing No tab is open in Safari or Chrome
+
+[tab tab]
+let links {value|before: ¤ }
+let ttl {value|after: ¤ }
+use destinations
+
+[random]
+fetch https://api.raindrop.io/rest/v1/raindrops/0?perpage=1&page=0
+header Authorization: Bearer {secret:key}
+as first
+failed 401 Raindrop.io refused the token. Put a new one in the settings
+failed 404 Raindrop.io has nothing there
+failed 429 Raindrop.io asks to slow down. Try again in a moment
+failed * Raindrop.io did not answer
+let n {first.count}
+when !n || n = 0
+  nothing No bookmarks found
+else
+  let at {=floor(moment % n)}
+  fetch https://api.raindrop.io/rest/v1/raindrops/0?perpage=1&page={at}
+  header Authorization: Bearer {secret:key}
+  as one
+  failed 401 Raindrop.io refused the token. Put a new one in the settings
+  failed 404 Raindrop.io has nothing there
+  failed 429 Raindrop.io asks to slow down. Try again in a moment
+  failed * Raindrop.io did not answer
+  each one.items
+    row {title|or:{link}}
+    note {link}
+    icon dice
+    open {link}
+    label Open in Browser
+    copy {link}
+    label Copy URL
+    go show {_id}
+    label Show Details
+    when set.browser
+      open {link}
+      with {set.browser}
+      label Open in the Secondary Browser
+    end
+  end
+end
+
+[latest show]
+use details
+
+[search show]
+use details
+
+[random show]
+use details
+
+[part details]
+fetch https://api.raindrop.io/rest/v1/raindrop/{value}
+header Authorization: Bearer {secret:key}
+as r
+failed 401 Raindrop.io refused the token. Put a new one in the settings
+failed 404 Raindrop.io has nothing there
+failed 429 Raindrop.io asks to slow down. Try again in a moment
+failed * Raindrop.io did not answer
+each part r.item
+  page # {title}
+  page
+  when cover
+    page [See the Cover]({cover})
+    page
+  end
+  when excerpt
+    page > {excerpt}
+    page
+  end
+  when note
+    page ## Description
+    page {note}
+    page
+  end
+  when highlights.0.text
+    page ## Highlights
+    each highlights
+      page > {text}{note|then: (Note: }{note}{note|then:)}
+      page
+    end
+  end
+  page - Created: {created|date}
+  page - Last Updated: {lastUpdate|date}
+  page - Domain: {domain}
+  when tags.0
+    page - Tags: {tags|list}
+  end
+  when broken = true
+    page - Link broken: Yes
+  end
+  when important = true
+    page - Favorite: Yes
+  end
+  open {link}
+  label Open in Browser
+  copy {link}
+  label Copy URL
+  open https://api.raindrop.io/v1/raindrop/{_id}/cache
+  label Open Permanent Copy
+end
+
+[latest move]
+use mover
+
+[search move]
+use mover
+
+[random move]
+use mover
+
+[part mover]
+use collections
+let bid {value}
+section Move to
+row Unsorted
+icon box
+do move {bid}~-1
+label Move Here
+let done
+each me.user.groups
+  let gname {title}
+  each collections
+    let rid {.}
+    each cols.items
+      when _id = {rid}
+        set done {done}<{rid}>
+        section {gname}
+        row {title}
+        icon folder
+        do move {bid}~{_id}
+        label Move Here
+        let top {title}
+        each cols.items
+          when parent.$id = {rid}
+            let cid {_id}
+            let mid {top} > {title}
+            row {mid}
+            icon folder
+            do move {bid}~{_id}
+            label Move Here
+            each cols.items
+              when parent.$id = {cid}
+                row {mid} > {title}
+                icon folder
+                do move {bid}~{_id}
+                label Move Here
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+end
+each cols.items
+  let rid {_id}
+  when !parent.$id && !(done has <{rid}>)
+    section Collections
+    row {title}
+    icon folder
+    do move {bid}~{_id}
+    label Move Here
+    let top {title}
+    each cols.items
+      when parent.$id = {rid}
+        let mid {top} > {title}
+        row {mid}
+        icon folder
+        do move {bid}~{_id}
+        label Move Here
+      end
+    end
+  end
+end
+
+[part saving]
+let title_ {answer.title|trim}
+let note_ {answer.note|trim}
+let tags_ {answer.tags|trim|replace:"=}
+let tj
+read tg ["{tags_|replace:,=","}"]
+each tg
+  let t {.|trim}
+  when t
+    set tj {tj}{tj|then:,}{t|json}
+  end
+end
+let extra_
+when title_
+  set extra_ "title":{title_|json},
+end
+when note_
+  set extra_ {extra_}"note":{note_|json},
+end
+let l_ {links|replace:"=|replace:,= |replace:;= }
+let items_
+read ls ["{l_|replace: =","}"]
+each ls
+  when .
+    set items_ {items_}{items_|then:,}{"link":{.|json},{extra_}"collectionId":{col},"tags":[{tj}],"pleaseParse":{}}
+  end
+end
+fetch https://api.raindrop.io/rest/v1/raindrops
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"items":[{items_|raw}]}
+as res
+failed 401 Raindrop.io refused the token. Put a new one in the settings
+failed 429 Raindrop.io asks to slow down. Try again in a moment
+failed * Raindrop.io did not take it
+when res.result != true
+  say Raindrop.io did not take it: {res.errorMessage|or:no reason given}
+else
+  say Saved to Raindrop.io
+end
+
+[do add add]
+let col {value|before:~}
+let links {value|after:~}
+let title_ {answer.title|trim}
+let note_ {answer.note|trim}
+let tags_ {answer.tags|trim|replace:"=}
+let tj
+read tg ["{tags_|replace:,=","}"]
+each tg
+  let t {.|trim}
+  when t
+    set tj {tj}{tj|then:,}{t|json}
+  end
+end
+let extra_
+when title_
+  set extra_ "title":{title_|json},
+end
+when note_
+  set extra_ {extra_}"note":{note_|json},
+end
+let l_ {links|replace:"=|replace:,= |replace:;= }
+let items_
+read ls ["{l_|replace: =","}"]
+each ls
+  when .
+    set items_ {items_}{items_|then:,}{"link":{.|json},{extra_}"collectionId":{col},"tags":[{tj}],"pleaseParse":{}}
+  end
+end
+fetch https://api.raindrop.io/rest/v1/raindrops
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"items":[{items_|raw}]}
+as res
+failed 401 Raindrop.io refused the token. Put a new one in the settings
+failed 429 Raindrop.io asks to slow down. Try again in a moment
+failed * Raindrop.io did not take it
+when res.result != true
+  say Raindrop.io did not take it: {res.errorMessage|or:no reason given}
+else
+  when col != -1
+    let cn {res.items.0.collection.title}
+  end
+  say Saved to Raindrop.io
+end
+
+[do add newadd]
+let links {value}
+let name_ {answer.name|trim}
+when !name_
+  say The new collection needs a name
+else
+  fetch https://api.raindrop.io/rest/v1/collection
+  method POST
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/json
+  body {"title":{name_|json}}
+  as made
+  failed 401 Raindrop.io refused the token. Put a new one in the settings
+  failed 429 Raindrop.io asks to slow down. Try again in a moment
+  failed * Raindrop.io did not take it
+  let col {made.item._id}
+  when !col
+    say Raindrop.io did not make the collection
+  else
+    let title_ {answer.title|trim}
+    let note_ {answer.note|trim}
+    let tags_ {answer.tags|trim|replace:"=}
+    let tj
+    read tg ["{tags_|replace:,=","}"]
+    each tg
+      let t {.|trim}
+      when t
+        set tj {tj}{tj|then:,}{t|json}
+      end
+    end
+    let extra_
+    when title_
+      set extra_ "title":{title_|json},
+    end
+    when note_
+      set extra_ {extra_}"note":{note_|json},
+    end
+    let l_ {links|replace:"=|replace:,= |replace:;= }
+    let items_
+    read ls ["{l_|replace: =","}"]
+    each ls
+      when .
+        set items_ {items_}{items_|then:,}{"link":{.|json},{extra_}"collectionId":{col},"tags":[{tj}],"pleaseParse":{}}
+      end
+    end
+    fetch https://api.raindrop.io/rest/v1/raindrops
+    method POST
+    header Authorization: Bearer {secret:key}
+    header Content-Type: application/json
+    body {"items":[{items_|raw}]}
+    as res
+    failed 401 Raindrop.io refused the token. Put a new one in the settings
+    failed 429 Raindrop.io asks to slow down. Try again in a moment
+    failed * Raindrop.io did not take it
+    when res.result != true
+      say Raindrop.io did not take it: {res.errorMessage|or:no reason given}
+    else
+      say Saved to {name_}
+    end
+  end
+end
+
+[do quick add]
+let col {value|before:~}
+let links {value|after:~}
+let title_ {answer.title|trim}
+let note_ {answer.note|trim}
+let tags_ {answer.tags|trim|replace:"=}
+let tj
+read tg ["{tags_|replace:,=","}"]
+each tg
+  let t {.|trim}
+  when t
+    set tj {tj}{tj|then:,}{t|json}
+  end
+end
+let extra_
+when title_
+  set extra_ "title":{title_|json},
+end
+when note_
+  set extra_ {extra_}"note":{note_|json},
+end
+let l_ {links|replace:"=|replace:,= |replace:;= }
+let items_
+read ls ["{l_|replace: =","}"]
+each ls
+  when .
+    set items_ {items_}{items_|then:,}{"link":{.|json},{extra_}"collectionId":{col},"tags":[{tj}],"pleaseParse":{}}
+  end
+end
+fetch https://api.raindrop.io/rest/v1/raindrops
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"items":[{items_|raw}]}
+as res
+failed 401 Raindrop.io refused the token. Put a new one in the settings
+failed 429 Raindrop.io asks to slow down. Try again in a moment
+failed * Raindrop.io did not take it
+when res.result != true
+  say Raindrop.io did not take it: {res.errorMessage|or:no reason given}
+else
+  when col != -1
+    let cn {res.items.0.collection.title}
+  end
+  say Saved to Raindrop.io
+end
+
+[do quick newadd]
+let links {value}
+let name_ {answer.name|trim}
+when !name_
+  say The new collection needs a name
+else
+  fetch https://api.raindrop.io/rest/v1/collection
+  method POST
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/json
+  body {"title":{name_|json}}
+  as made
+  failed 401 Raindrop.io refused the token. Put a new one in the settings
+  failed 429 Raindrop.io asks to slow down. Try again in a moment
+  failed * Raindrop.io did not take it
+  let col {made.item._id}
+  when !col
+    say Raindrop.io did not make the collection
+  else
+    let title_ {answer.title|trim}
+    let note_ {answer.note|trim}
+    let tags_ {answer.tags|trim|replace:"=}
+    let tj
+    read tg ["{tags_|replace:,=","}"]
+    each tg
+      let t {.|trim}
+      when t
+        set tj {tj}{tj|then:,}{t|json}
+      end
+    end
+    let extra_
+    when title_
+      set extra_ "title":{title_|json},
+    end
+    when note_
+      set extra_ {extra_}"note":{note_|json},
+    end
+    let l_ {links|replace:"=|replace:,= |replace:;= }
+    let items_
+    read ls ["{l_|replace: =","}"]
+    each ls
+      when .
+        set items_ {items_}{items_|then:,}{"link":{.|json},{extra_}"collectionId":{col},"tags":[{tj}],"pleaseParse":{}}
+      end
+    end
+    fetch https://api.raindrop.io/rest/v1/raindrops
+    method POST
+    header Authorization: Bearer {secret:key}
+    header Content-Type: application/json
+    body {"items":[{items_|raw}]}
+    as res
+    failed 401 Raindrop.io refused the token. Put a new one in the settings
+    failed 429 Raindrop.io asks to slow down. Try again in a moment
+    failed * Raindrop.io did not take it
+    when res.result != true
+      say Raindrop.io did not take it: {res.errorMessage|or:no reason given}
+    else
+      say Saved to {name_}
+    end
+  end
+end
+
+[do tab add]
+let col {value|before:~}
+let links {value|after:~}
+let title_ {answer.title|trim}
+let note_ {answer.note|trim}
+let tags_ {answer.tags|trim|replace:"=}
+let tj
+read tg ["{tags_|replace:,=","}"]
+each tg
+  let t {.|trim}
+  when t
+    set tj {tj}{tj|then:,}{t|json}
+  end
+end
+let extra_
+when title_
+  set extra_ "title":{title_|json},
+end
+when note_
+  set extra_ {extra_}"note":{note_|json},
+end
+let l_ {links|replace:"=|replace:,= |replace:;= }
+let items_
+read ls ["{l_|replace: =","}"]
+each ls
+  when .
+    set items_ {items_}{items_|then:,}{"link":{.|json},{extra_}"collectionId":{col},"tags":[{tj}],"pleaseParse":{}}
+  end
+end
+fetch https://api.raindrop.io/rest/v1/raindrops
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"items":[{items_|raw}]}
+as res
+failed 401 Raindrop.io refused the token. Put a new one in the settings
+failed 429 Raindrop.io asks to slow down. Try again in a moment
+failed * Raindrop.io did not take it
+when res.result != true
+  say Raindrop.io did not take it: {res.errorMessage|or:no reason given}
+else
+  when col != -1
+    let cn {res.items.0.collection.title}
+  end
+  say Saved to Raindrop.io
+end
+
+[do tab newadd]
+let links {value}
+let name_ {answer.name|trim}
+when !name_
+  say The new collection needs a name
+else
+  fetch https://api.raindrop.io/rest/v1/collection
+  method POST
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/json
+  body {"title":{name_|json}}
+  as made
+  failed 401 Raindrop.io refused the token. Put a new one in the settings
+  failed 429 Raindrop.io asks to slow down. Try again in a moment
+  failed * Raindrop.io did not take it
+  let col {made.item._id}
+  when !col
+    say Raindrop.io did not make the collection
+  else
+    let title_ {answer.title|trim}
+    let note_ {answer.note|trim}
+    let tags_ {answer.tags|trim|replace:"=}
+    let tj
+    read tg ["{tags_|replace:,=","}"]
+    each tg
+      let t {.|trim}
+      when t
+        set tj {tj}{tj|then:,}{t|json}
+      end
+    end
+    let extra_
+    when title_
+      set extra_ "title":{title_|json},
+    end
+    when note_
+      set extra_ {extra_}"note":{note_|json},
+    end
+    let l_ {links|replace:"=|replace:,= |replace:;= }
+    let items_
+    read ls ["{l_|replace: =","}"]
+    each ls
+      when .
+        set items_ {items_}{items_|then:,}{"link":{.|json},{extra_}"collectionId":{col},"tags":[{tj}],"pleaseParse":{}}
+      end
+    end
+    fetch https://api.raindrop.io/rest/v1/raindrops
+    method POST
+    header Authorization: Bearer {secret:key}
+    header Content-Type: application/json
+    body {"items":[{items_|raw}]}
+    as res
+    failed 401 Raindrop.io refused the token. Put a new one in the settings
+    failed 429 Raindrop.io asks to slow down. Try again in a moment
+    failed * Raindrop.io did not take it
+    when res.result != true
+      say Raindrop.io did not take it: {res.errorMessage|or:no reason given}
+    else
+      say Saved to {name_}
+    end
+  end
+end
+
+[do latest edit]
+let tags_ {answer.tags|trim|replace:"=}
+let tj
+read tg ["{tags_|replace:,=","}"]
+each tg
+  let t {.|trim}
+  when t
+    set tj {tj}{tj|then:,}{t|json}
+  end
+end
+fetch https://api.raindrop.io/rest/v1/raindrop/{value}
+method PUT
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"link":{answer.link|json},"title":{answer.title|json|or:""|raw},"note":{answer.note|json|or:""|raw},"tags":[{tj|raw}],"pleaseParse":{}}
+as res
+failed 401 Raindrop.io refused the token. Put a new one in the settings
+failed 429 Raindrop.io asks to slow down. Try again in a moment
+failed * Raindrop.io did not take it
+when res.result != true
+  say Raindrop.io did not take it: {res.errorMessage|or:no reason given}
+else
+  say Bookmark updated
+end
+
+[do latest delete]
+fetch https://api.raindrop.io/rest/v1/raindrop/{value}
+method DELETE
+header Authorization: Bearer {secret:key}
+as res
+failed 401 Raindrop.io refused the token. Put a new one in the settings
+failed 429 Raindrop.io asks to slow down. Try again in a moment
+failed * Raindrop.io did not take it
+when res.result != true
+  say Raindrop.io did not take it: {res.errorMessage|or:no reason given}
+else
+  say Bookmark deleted
+end
+
+[do latest move]
+let bid {value|before:~}
+let col {value|after:~}
+fetch https://api.raindrop.io/rest/v1/raindrop/{bid}
+method PUT
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"collection":{"$id":{col|raw}}}
+as res
+failed 401 Raindrop.io refused the token. Put a new one in the settings
+failed 429 Raindrop.io asks to slow down. Try again in a moment
+failed * Raindrop.io did not take it
+when res.result != true
+  say Raindrop.io did not take it: {res.errorMessage|or:no reason given}
+else
+  say Bookmark moved
+end
+
+[do search edit]
+let tags_ {answer.tags|trim|replace:"=}
+let tj
+read tg ["{tags_|replace:,=","}"]
+each tg
+  let t {.|trim}
+  when t
+    set tj {tj}{tj|then:,}{t|json}
+  end
+end
+fetch https://api.raindrop.io/rest/v1/raindrop/{value}
+method PUT
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"link":{answer.link|json},"title":{answer.title|json|or:""|raw},"note":{answer.note|json|or:""|raw},"tags":[{tj|raw}],"pleaseParse":{}}
+as res
+failed 401 Raindrop.io refused the token. Put a new one in the settings
+failed 429 Raindrop.io asks to slow down. Try again in a moment
+failed * Raindrop.io did not take it
+when res.result != true
+  say Raindrop.io did not take it: {res.errorMessage|or:no reason given}
+else
+  say Bookmark updated
+end
+
+[do search delete]
+fetch https://api.raindrop.io/rest/v1/raindrop/{value}
+method DELETE
+header Authorization: Bearer {secret:key}
+as res
+failed 401 Raindrop.io refused the token. Put a new one in the settings
+failed 429 Raindrop.io asks to slow down. Try again in a moment
+failed * Raindrop.io did not take it
+when res.result != true
+  say Raindrop.io did not take it: {res.errorMessage|or:no reason given}
+else
+  say Bookmark deleted
+end
+
+[do search move]
+let bid {value|before:~}
+let col {value|after:~}
+fetch https://api.raindrop.io/rest/v1/raindrop/{bid}
+method PUT
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"collection":{"$id":{col|raw}}}
+as res
+failed 401 Raindrop.io refused the token. Put a new one in the settings
+failed 429 Raindrop.io asks to slow down. Try again in a moment
+failed * Raindrop.io did not take it
+when res.result != true
+  say Raindrop.io did not take it: {res.errorMessage|or:no reason given}
+else
+  say Bookmark moved
+end
+
+[do random edit]
+let tags_ {answer.tags|trim|replace:"=}
+let tj
+read tg ["{tags_|replace:,=","}"]
+each tg
+  let t {.|trim}
+  when t
+    set tj {tj}{tj|then:,}{t|json}
+  end
+end
+fetch https://api.raindrop.io/rest/v1/raindrop/{value}
+method PUT
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"link":{answer.link|json},"title":{answer.title|json|or:""|raw},"note":{answer.note|json|or:""|raw},"tags":[{tj|raw}],"pleaseParse":{}}
+as res
+failed 401 Raindrop.io refused the token. Put a new one in the settings
+failed 429 Raindrop.io asks to slow down. Try again in a moment
+failed * Raindrop.io did not take it
+when res.result != true
+  say Raindrop.io did not take it: {res.errorMessage|or:no reason given}
+else
+  say Bookmark updated
+end
+
+[do random delete]
+fetch https://api.raindrop.io/rest/v1/raindrop/{value}
+method DELETE
+header Authorization: Bearer {secret:key}
+as res
+failed 401 Raindrop.io refused the token. Put a new one in the settings
+failed 429 Raindrop.io asks to slow down. Try again in a moment
+failed * Raindrop.io did not take it
+when res.result != true
+  say Raindrop.io did not take it: {res.errorMessage|or:no reason given}
+else
+  say Bookmark deleted
+end
+
+[do random move]
+let bid {value|before:~}
+let col {value|after:~}
+fetch https://api.raindrop.io/rest/v1/raindrop/{bid}
+method PUT
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"collection":{"$id":{col|raw}}}
+as res
+failed 401 Raindrop.io refused the token. Put a new one in the settings
+failed 429 Raindrop.io asks to slow down. Try again in a moment
+failed * Raindrop.io did not take it
+when res.result != true
+  say Raindrop.io did not take it: {res.errorMessage|or:no reason given}
+else
+  say Bookmark moved
+end
+
+[do latest pin]
+forget pin {value|before:~}
+keep pin {value|before:~}\t{value|after:~}
+say Latest Bookmarks starts here now

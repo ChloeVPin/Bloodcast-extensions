@@ -1,0 +1,98 @@
+/// Prices of now, from Yahoo Finance, and what they are in one currency.
+namespace portfolio_tracker
+
+pub const SITE: str = "https://query1.finance.yahoo.com"
+priv const PRICES: str = "prices.txt"
+
+pub struct Quote { pub symbol: str, pub price: f64, pub before: f64, pub currency: str, pub name: str }
+pub struct Prices { pub base: str, pub at: i64 = 0, pub all: Vec<Quote> = [] }
+
+/// London and others name prices in pence: 100 of them are one.
+pub fn whole(currency: str) -> (str, f64) { match currency { "GBp" | "GBX" => ("GBP", 100.0), "ZAc" => ("ZAR", 100.0), "ILA" => ("ILS", 100.0), _ => (currency.upper(), 1.0) } }
+
+pub fn quotes_in(text: str) -> Vec<Quote> {
+    let out: Vec<Quote> = []
+    for one in kit.json(text).list("spark.result") {
+        let m = one.at("response.0.meta")
+        let (currency, by) = whole(m.say("currency"))
+        let (price, before) = (m.number("regularMarketPrice"), m.number("chartPreviousClose"))
+        if price <= 0.0 { continue }
+        let name = if m.say("longName").len() > 0u64 { m.say("longName") } else if m.say("shortName").len() > 0u64 { m.say("shortName") } else { one.say("symbol") }
+        out.push(Quote { symbol: one.say("symbol"), price: price / by, before: if before > 0.0 { before / by } else { price / by }, currency, name: name.replace("\t", " ") })
+    }
+    out
+}
+
+pub fn Prices.of(p: Prices, symbol: str) -> Option<Quote> {
+    for q in p.all { if q.symbol == symbol { return .Some(q.clone()) } }
+    .None
+}
+
+/// How much one of this currency is in the main one, now and at the close before. Nothing without a rate.
+pub fn Prices.rate(p: Prices, currency: str) -> Option<(f64, f64)> {
+    if currency == p.base { return .Some((1.0, 1.0)) }
+    if p.of("$currency${p.base}=X") is .Some(q) { .Some((q.price, q.before)) } else { .None }
+}
+
+priv fn read_prices(base: str) -> Prices needs { std.sys.Fs } {
+    let p = Prices { base: base.clone() }
+    let text = std.text.from_utf8_lossy((std.sys.Fs.read(PRICES) catch { _ => [] }).view_of())
+    for l in text.split("\n") {
+        let c = [x.clone() for x in l.split("\t")]
+        if c.len() == 1u64 && p.at == 0 { p.at = std.num.parse_i64(c[0]) ?? 0 }
+        if c.len() == 5u64 { p.all.push(Quote { symbol: c[0].clone(), price: std.num.parse_f64(c[1]) ?? 0.0, before: std.num.parse_f64(c[2]) ?? 0.0, currency: c[3].clone(), name: c[4].clone() }) }
+    }
+    p
+}
+
+pub fn ask_for(mut r: kit.Rows, symbols: Vec<str>) {
+    let some: Vec<str> = []
+    for i in 0u64..symbols.len() {
+        some.push(kit.encoded(symbols[i]))
+        if some.len() == 15u64 || i + 1u64 == symbols.len() { kit.fetch(mut r, "$SITE/v7/finance/spark?symbols=${std.text.join(some, ",")}&range=1d&interval=1d"); some = [] }
+    }
+}
+
+/// The prices of all that is owned. Nothing while they are on their way. Without internet the last ones stay.
+pub fn prices(mut r: kit.Rows, a: kit.Ask, b: Book, base: str) -> Option<Prices> needs { std.sys.Fs } {
+    let p = read_prices(base)
+    let wanted: Vec<str> = []
+    for account in b.accounts { for i in account.items {
+        if i.kind == "share" && i.symbol.len() > 0u64 && i.fixed == 0.0 && !wanted.contains(i.symbol) { wanted.push(i.symbol.clone()) }
+        let pair = "${i.currency}$base=X"
+        if i.currency != base && !wanted.contains(pair) { wanted.push(pair) }
+    } }
+    let missing = [w.clone() for w in wanted if p.of(w) is .None].len() > 0u64
+    let age = kit.now(a) - p.at
+    if wanted.len() == 0u64 || age >= 0 && age < (if missing { 20 } else { 600 }) { return .Some(p) }
+    if a.came.len() == 0u64 { ask_for(mut r, wanted); return .None }
+    let new: Vec<Quote> = []
+    for n in 0u64..a.came.len() { if kit.came(a, n) is .Some(t) { for q in quotes_in(t) { new.push(q.clone()) } } }
+    if new.len() == 0u64 { return .Some(p) }
+    for q in p.all { if wanted.contains(q.symbol) && [x.clone() for x in new if x.symbol == q.symbol].len() == 0u64 { new.push(q.clone()) } }
+    p = Prices { base: base.clone(), at: kit.now(a), all: new }
+    let lines = ["${q.symbol}\t${q.price}\t${q.before}\t${q.currency}\t${q.name}" for q in p.all]
+    let _ = try std.sys.Fs.write_atomic(PRICES, std.bytes.of_str("${p.at}\n${std.text.join(lines, "\n")}\n"))
+    .Some(p)
+}
+pub fn forget_prices() needs { std.sys.Fs } { let _ = try std.sys.Fs.remove(PRICES) }
+
+/// What one thing is worth now, all in the main currency: now, at the close before, and what was paid for it. A debt is below zero.
+pub struct Worth { pub now: f64 = 0.0, pub before: f64 = 0.0, pub paid: f64 = 0.0, pub price: f64 = 0.0, pub known: bool = true }
+
+pub fn worth(p: Prices, i: Item, today: i64) -> Worth {
+    let .Some((rate, earlier)) = p.rate(i.currency) else { return Worth { known: false } }
+    match i.kind {
+        "cash" => Worth { now: i.units * rate, before: i.units * earlier, paid: 0.0, price: 1.0 }
+        "share" => {
+            let (price, before) = if i.fixed > 0.0 { (i.fixed, i.fixed) } else if p.of(i.symbol) is .Some(q) { (q.price, q.before) } else { return Worth { known: false } }
+            Worth { now: i.units * price * rate, before: i.units * before * earlier, paid: i.units * i.paid * rate, price }
+        }
+        "property" => {
+            let value = grown(i.fixed, i.growth, today - i.from) - left(i.owed, i.rate, i.monthly, payments(i.from, i.day, today))
+            let mine = value * i.units / 100.0
+            Worth { now: mine * rate, before: mine * rate, paid: (i.fixed - i.owed) * i.units / 100.0 * rate, price: value }
+        }
+        _ => { let owed = if i.away { 0.0 } else { left(i.owed, i.rate, i.monthly, payments(i.from, i.day, today)) }; Worth { now: 0.0 - owed * rate, before: 0.0 - owed * rate, paid: 0.0, price: owed } }
+    }
+}

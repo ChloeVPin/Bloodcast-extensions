@@ -1,0 +1,147 @@
+/// The Latin and French dictionary of Félix Gaffiot, in the edition of 2016 that Gérard Gréco and others made free to use as it is
+/// (CC BY-NC-ND 4.0). It is loaded once from their own place, kept, and found in at once.
+namespace gaffiot
+
+priv const FROM: str = "https://raw.githubusercontent.com/Gaffiot/digital-gaffiot-json/61573a21807d9d97d0888c5ef5015a85dab7cfde/gaffiot.json"
+
+/// How a word is looked for: j is i, v is u, and æ is ae, for each book writes them in its own way.
+pub fn key_of(word: str) -> str { word.lower().replace("æ", "ae").replace("œ", "oe").replace("j", "i").replace("v", "u").trim().clone() }
+
+/// The number of a word that stands there more than once, and the word: `2 a` is the second a.
+priv fn numbered(raw: str) -> (str, str) {
+    let at = std.text.find(raw, " ") ?? return ("", raw.clone())
+    if std.bytes.of_str(raw[0u64..at]).all(|b| b >= 48u8 && b <= 57u8) { (raw[0u64..at].clone(), raw[at + 1u64..].trim().clone()) } else { ("", raw.clone()) }
+}
+
+/// What the file has, by the word. The text stays as it is there until somebody reads it.
+pub fn read(text: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for one in kit.json(text).list("") {
+        let (nr, word) = numbered(one.say("latin_raw"))
+        let (_, head) = numbered(one.say("latin"))
+        let said = one.say("french")
+        if word.len() > 0u64 && said.len() > 0u64 { out.push((key_of(word), "${without_end(head)}\t$nr\t$said")) }
+    }
+    out
+}
+
+priv fn without_end(head: str) -> str { head.trim().replace(",", "").clone() }
+
+/// Commands whose text leans, and those whose text is thick. Any other gives its text as it is.
+priv const LEANS: [str; 17] = ["cl", "lat", "latv", "latc", "latp", "latpf", "latdim", "latgen", "latpl", "freq", "gen", "oeuv", "ital", "desv", "aut", "autz", "autp"]
+priv const THICK: [str; 4] = ["el", "es", "gras", "rub"]
+/// Commands with a length behind them, for the printer only.
+priv const LENGTHS: [str; 6] = ["kern", "raise", "hskip", "penalty", "vskip", "lower"]
+priv const FOR_PRINT: [str; 15] = ["vfill", "eject", "begintriplecolumns", "endtriplecolumns", "unskip", "goodbreak", "nobreak", "hfil", "arabe", "dixpc", "neufrm", "douzerm", "dixrmchif", "relax", "break"]
+
+/// Where the group that opens at `at` ends: the place of its `}`.
+priv fn end_of(text: str, at: u64) -> u64 {
+    let deep: u64 = 0
+    let i = at
+    while i < text.len() {
+        let c = text.byte(i)
+        if c == 92u8 { i += 2u64; continue }
+        if c == 123u8 { deep += 1u64 }
+        if c == 125u8 { deep -= 1u64; if deep == 0u64 { return i } }
+        i += 1u64
+    }
+    text.len()
+}
+
+/// An entry as Markdown. It is written in the commands of TeX.
+pub fn as_page(text: str, leans: bool) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < text.len() {
+        let c = text.byte(i)
+        if c == 123u8 || c == 125u8 { i += 1u64; continue }
+        if c == 126u8 { out.push(" "); i += 1u64; continue }
+        if c == 124u8 && i + 1u64 < text.len() && text.byte(i + 1u64) == 124u8 { out.push("\n\n‖"); i += 2u64; continue }
+        if c != 92u8 {
+            let to = i + 1u64
+            while to < text.len() && !(text.byte(to) is 92u8 | 123u8 | 124u8 | 125u8 | 126u8) { to += 1u64 }
+            out.push(text[i..to].clone().replace("\n", " ").replace("*", "\\*").replace("_", "\\_"))
+            i = to
+            continue
+        }
+        let to = i + 1u64
+        while to < text.len() && std.text.is_ascii_alpha(text.byte(to)) { to += 1u64 }
+        if to == i + 1u64 {
+            // `\%` is the sign itself.
+            let next = std.num.min(text.len(), i + 1u64 + if i + 1u64 < text.len() { std.text.decode_char(text, i + 1u64).len } else { 0u64 })
+            out.push(text[i + 1u64..next])
+            i = next
+            continue
+        }
+        let name = text[i + 1u64..to].clone()
+        while to < text.len() && text.byte(to) == 32u8 { to += 1u64 }
+        i = to
+        if LENGTHS.any(|n| n == name) {
+            while i < text.len() && (std.text.is_ascii_alnum(text.byte(i)) || text.byte(i) is 45u8 | 46u8) { i += 1u64 }
+            continue
+        }
+        if FOR_PRINT.any(|n| n == name) { continue }
+        match name {
+            "par" => { out.push("\n\n"); continue }
+            "F" => { out.push("\n\n¶ "); continue }
+            "S" => { out.push("§"); continue }
+            "thinspace" => { out.push(" "); continue }
+            "times" => { out.push("×"); continue }
+            "oe" => { out.push("œ"); continue }
+            "string" => { continue }
+            _ => {}
+        }
+        if i >= text.len() || text.byte(i) != 123u8 { continue }
+        let end = end_of(text, i)
+        let inside = as_page(text[i + 1u64..end], leans || LEANS.any(|n| n == name)).trim().clone()
+        i = std.num.min(text.len(), end + 1u64)
+        if name == "kkz" || inside.len() == 0u64 { continue }
+        out.push(if name == "pp" { "\n\n**$inside** " } else if name == "qq" || name == "qqng" { "\n- $inside " } else if THICK.any(|n| n == name) { "**$inside**" } else if !leans && LEANS.any(|n| n == name) { "*$inside*" } else { inside })
+    }
+    out
+}
+
+/// The same as text alone.
+pub fn as_text(page: str) -> str { page.replace("\\*", "\u{1}").replace("**", "").replace("*", "").replace("\u{1}", "*").replace("\\_", "_").replace("\n- ", "\n").trim().clone() }
+
+/// The first thing that it says, on one line.
+priv fn first_line(plain: str) -> str {
+    for l in plain.split("\n") { if l.trim().len() > 12u64 { return l.trim().clone() } }
+    plain.replace("\n", " ")
+}
+
+pub fn entry_rows(mut r: kit.Rows, all: Vec<(str, str)>) {
+    for (_, said) in all {
+        let parts = said.split("\t")
+        if parts.len() < 3u64 { continue }
+        let (head, nr) = (parts[0u64].clone(), parts[1u64].clone())
+        let page = as_page(parts[2u64], false).trim().clone()
+        let plain = as_text(page)
+        let first = first_line(plain)
+        kit.row(mut r, head)
+        kit.beside(mut r, kit.clipped(first, 160u64))
+        if nr.len() > 0u64 { kit.note(mut r, nr) }
+        kit.page(mut r, "# $head\n$page\n\nGaffiot 2016 · CC BY-NC-ND 4.0")
+        kit.write(mut r, "label", "Read Entry")
+        kit.copy(mut r, "$head\n$plain", "Copy Entry as Text")
+        kit.copy(mut r, "# $head\n$page", "Copy Entry as Markdown")
+        kit.copy(mut r, head, "Copy Word with Its Lengths")
+        kit.paste(mut r, first, "Paste First Line")
+        kit.open(mut r, "https://www.lexilogos.com/latin/gaffiot.php?q=${kit.encoded(head)}", "Open in Lexilogos")
+        kit.open(mut r, "https://github.com/Gaffiot/digital-gaffiot-json", "Open the Source of the Dictionary")
+        kit.open(mut r, "https://creativecommons.org/licenses/by-nc-nd/4.0/", "Open Its License")
+    }
+}
+
+pub fn rows_for(a: kit.Ask) -> kit.Rows needs { std.sys.Fs } {
+    let r = kit.Rows {}
+    // This edition never changes, so it is never loaded anew.
+    if !kit.shelf(mut r, a, kit.Load { name: "gaffiot", from: FROM, site: "The dictionary", days: 36500 }, { text => read(text) }) { return r }
+    if a.typed.len() == 0u64 { kit.nothing(mut r, "Type a Latin word, such as amor"); return r }
+    let all = kit.on_shelf("gaffiot", key_of(a.typed), 30u64)
+    if all.len() == 0u64 { kit.nothing(mut r, "No Latin word begins like that") }
+    entry_rows(mut r, all)
+    r
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } { kit.answer(rows_for(kit.asked())) }

@@ -1,0 +1,89 @@
+[search]
+when typed
+  fetch https://api.tfl.gov.uk/StopPoint/Search?query={typed}&modes=tube,dlr,overground,elizabeth-line,tram&maxResults=15
+  each matches
+    row {name}
+    beside {modes|list|replace:-= }
+    note {zone|then:Zone }{zone}
+    icon train
+    go stop {id}
+    label Show Arrivals
+    do save {id} {name}
+    label Save Station
+    open https://tfl.gov.uk/travel-information/stations-stops-and-piers/
+  end
+  nothing No station is called that
+else
+  kept stations
+  each lines
+    section Saved Stations
+    row {2}
+    icon star
+    go stop {1}
+    label Show Arrivals
+    do forget {1}
+    label Remove Station
+  end
+  fetch https://api.tfl.gov.uk/Line/Mode/tube,dlr,overground,elizabeth-line,tram/Status
+  each .
+    section Lines
+    row {name}
+    beside {lineStatuses.0.reason|line|last:LINE: |last:Line: }
+    note {lineStatuses.0.statusSeverityDescription}
+    icon {lineStatuses.0.statusSeverity|map:10=dot #30a46c,18=dot #30a46c,1=dot #e5484d,2=dot #e5484d,3=dot #e5484d,4=dot #e5484d,5=dot #e5484d,6=dot #e5484d,16=dot #e5484d,20=dot #e5484d,*=dot #f5a524}
+    open https://tfl.gov.uk/tube-dlr-overground/status/
+    copy {name}: {lineStatuses.0.statusSeverityDescription}
+    label Copy Status
+  end
+end
+
+# A big station is several stops in one. Each of its own is asked for its trains
+[search stop]
+fetch https://api.tfl.gov.uk/StopPoint/{value}
+as stop
+when value has HUB
+  each stop.children
+    when modes.0 != bus
+      when modes.0 != national-rail
+        also https://api.tfl.gov.uk/StopPoint/{naptanId}/Arrivals
+        each .
+          sort timeToStation
+          when destinationName
+            row {destinationName|replace: Underground Station=|replace: DLR Station=|replace: Rail Station=}
+          else
+            row {towards|or:Unknown}
+          end
+          beside {lineName} · {platformName}
+          note {timeToStation|over:60|decimal:0} min
+          icon train
+          open https://tfl.gov.uk/plan-a-journey/
+          label Plan a Journey
+        end
+      end
+    end
+  end
+else
+  also https://api.tfl.gov.uk/StopPoint/{value}/Arrivals
+  each .
+    sort timeToStation
+    when destinationName
+      row {destinationName|replace: Underground Station=|replace: DLR Station=|replace: Rail Station=}
+    else
+      row {towards|or:Unknown}
+    end
+    beside {lineName} · {platformName}
+    note {timeToStation|over:60|decimal:0} min
+    icon train
+    open https://tfl.gov.uk/plan-a-journey/
+    label Plan a Journey
+  end
+end
+nothing No train is announced right now
+
+[do search save]
+keep stations {value|word:1}\t{value|after: }
+say Station saved
+
+[do search forget]
+forget stations {value}
+say Station removed

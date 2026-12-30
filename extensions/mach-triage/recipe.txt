@@ -1,0 +1,525 @@
+[part workspace]
+let wsid
+let wsname
+let chosen
+kept ws
+each lines
+  set wsid {2|replace:all=}
+  set wsname {3}
+  set chosen yes
+end
+fetch {set.url|site}/workspaces
+header Authorization: Bearer {secret:token}
+header X-Mach-Triage-Client: bloodcast
+failed 401 Mach Triage does not take this bridge token. Make a new one in its Settings
+failed 403 This needs Mach Triage Pro
+failed 503 The local bridge is turned off in Mach Triage’s Settings
+failed * Mach Triage does not answer. Open the app and turn on its local bridge
+as all
+when !chosen
+  each all
+    when isActive = true
+      set wsid {id}
+      set wsname {name}
+    end
+  end
+end
+
+[part ticket]
+row {title}
+beside {externalKey}
+go view {id}
+label View Detail
+open machtriage://open?ticket_id={id}
+label Open in Mach Triage
+ask status {id} {externalKey}
+label Change Status
+question status New Status
+kind choice
+start in_progress
+choice todo To Do
+choice in_progress In Progress
+choice done Done
+choice backlog Backlog
+choice canceled Canceled
+ask comment {id} {externalKey}
+label Add Comment
+question body Comment
+kind long
+question sync Push to Jira or Linear
+kind switch
+start yes
+ask log {id} {externalKey}
+label Log Work
+question time Time, such as 1h 30m or 45
+start 30m
+question note What did you work on? (optional)
+copy {externalKey}
+label Copy Key
+copy {externalKey} {title}
+label Copy Title
+
+[search]
+use workspace
+let q {typed|trim}
+fetch {set.url|site}/search?q={q}&workspace_id={wsid}
+header Authorization: Bearer {secret:token}
+header X-Mach-Triage-Client: bloodcast
+failed 401 Mach Triage does not take this bridge token. Make a new one in its Settings
+failed * Mach Triage does not answer. Open the app and turn on its local bridge
+as found
+each found
+  use ticket
+  beside {externalKey} · {assigneeDisplayName}
+  note {localTrack|then:{localTrack} · }{status|replace:_= }
+  icon dot {status|map:in_progress=#4e8ef7,todo=#f5a623,done=#34c759,canceled=#ff5f57,*=#8e8e93}
+end
+let wn {all|count}
+when wn > 1
+  section Workspace
+  row Workspace: {wsname|or:All Workspaces}
+  icon folder
+  go workspaces
+  label Choose Workspace
+end
+nothing {typed|then:Nothing matched|or:Type a key, a title or words from the description}
+
+[today]
+use workspace
+fetch {set.url|site}/today?workspace_id={wsid}
+header Authorization: Bearer {secret:token}
+header X-Mach-Triage-Client: bloodcast
+failed 401 Mach Triage does not take this bridge token. Make a new one in its Settings
+failed * Mach Triage does not answer. Open the app and turn on its local bridge
+as board
+section Active
+each board.active
+  match {title} {externalKey}
+  use ticket
+  note {localTrackNote|then:{localTrackNote} · }{assigneeDisplayName|then:{assigneeDisplayName} · }{status|replace:_= }
+  icon dot #4e8ef7
+end
+section Stuck
+each board.stuck
+  match {title} {externalKey}
+  use ticket
+  note {localTrackNote|then:{localTrackNote} · }{assigneeDisplayName|then:{assigneeDisplayName} · }{status|replace:_= }
+  icon dot #ff5f57
+end
+section Next
+each board.next
+  match {title} {externalKey}
+  use ticket
+  note {localTrackNote|then:{localTrackNote} · }{assigneeDisplayName|then:{assigneeDisplayName} · }{status|replace:_= }
+  icon dot #f5a623
+end
+section Done Today
+each board.done
+  match {title} {externalKey}
+  use ticket
+  note {localTrackNote|then:{localTrackNote} · }{assigneeDisplayName|then:{assigneeDisplayName} · }{status|replace:_= }
+  icon dot #34c759
+end
+let wn {all|count}
+when wn > 1
+  section Workspace
+  row Workspace: {wsname|or:All Workspaces}
+  icon folder
+  go workspaces
+  label Choose Workspace
+end
+nothing The board is empty. Add tickets to Active, Stuck or Next in Mach Triage
+
+[search view]
+fetch {set.url|site}/issues/{value}
+header Authorization: Bearer {secret:token}
+header X-Mach-Triage-Client: bloodcast
+failed 401 Mach Triage does not take this bridge token. Make a new one in its Settings
+failed 403 This needs Mach Triage Pro
+failed 503 The local bridge is turned off in Mach Triage’s Settings
+failed * Mach Triage does not answer. Open the app and turn on its local bridge
+as i
+page # {i.externalKey} — {i.title}
+page 
+page - Status: {i.status|replace:_= }
+page - Priority: {i.priority}
+page - Type: {i.issueType}
+page - Assignee: {i.assigneeDisplayName}
+page - Provider: {i.providerType}
+page - Today: {i.localTrack}
+page - Sync: {i.syncStatus}
+page - Updated: {i.updatedAt|date}
+let adf {i.description}
+let desc {i.description|clip:3000}
+when i.description has "type":"doc"
+  set desc
+  read doc {adf}
+  each doc.content
+    set desc {desc}\n\n
+    each content
+      set desc {desc}{text}
+      when type != text
+        each content
+          set desc {desc}{text}
+          when type != text
+            each content
+              set desc {desc}{text}
+            end
+          end
+        end
+      end
+    end
+  end
+end
+page 
+page {desc}
+let nc {i.comments|count}
+when nc > 0
+  page 
+  page ## Comments ({nc})
+  each i.comments
+    page 
+    page **{authorName|or:Unknown}** {createdAt|date}
+    page 
+    page {body|or:(empty)}
+  end
+end
+let nw {i.worklogs|count}
+when nw > 0
+  page 
+  page ## Work Logs ({nw})
+  each i.worklogs
+    let h {=floor(timeSpentSeconds / 3600)}
+    let m {=floor((timeSpentSeconds % 3600) / 60)}
+    page - {startedAt|date}: {h}h {m}m {comment}
+  end
+end
+open machtriage://open?ticket_id={i.id}
+label Open in Mach Triage
+ask status {i.id} {i.externalKey}
+label Change Status
+question status New Status
+kind choice
+start in_progress
+choice todo To Do
+choice in_progress In Progress
+choice done Done
+choice backlog Backlog
+choice canceled Canceled
+ask comment {i.id} {i.externalKey}
+label Add Comment
+question body Comment
+kind long
+question sync Push to Jira or Linear
+kind switch
+start yes
+ask log {i.id} {i.externalKey}
+label Log Work
+question time Time, such as 1h 30m or 45
+start 30m
+question note What did you work on? (optional)
+copy {i.externalKey}
+label Copy Key
+copy {i.externalKey} {i.title}
+label Copy Title
+
+[do search status]
+let id {value|word:1}
+when answer.status
+  fetch {set.url|site}/issues/{id}/status
+  method POST
+  header Authorization: Bearer {secret:token}
+  header X-Mach-Triage-Client: bloodcast
+  header Content-Type: application/json
+  body {"status":"{answer.status}"}
+  failed 401 Mach Triage does not take this bridge token
+  failed 403 This needs Mach Triage Pro
+  failed 503 The local bridge is turned off in Mach Triage’s Settings
+  failed * Mach Triage did not take that
+  say {value|after: } is now {answer.status|replace:_= }
+end
+
+[do search comment]
+let id {value|word:1}
+when answer.body
+  let sync {answer.sync|map:no=false,*=true}
+  fetch {set.url|site}/issues/{id}/comments
+  method POST
+  header Authorization: Bearer {secret:token}
+  header X-Mach-Triage-Client: bloodcast
+  header Content-Type: application/json
+  body {"body":"{answer.body}","syncToProvider":{sync}}
+  failed 401 Mach Triage does not take this bridge token
+  failed 403 This needs Mach Triage Pro
+  failed 503 The local bridge is turned off in Mach Triage’s Settings
+  failed * Mach Triage did not take that
+  say Comment added to {value|after: }
+else
+  say A comment needs some words
+end
+
+[do search log]
+let id {value|word:1}
+let t {answer.time|trim|lower}
+let h 0
+let m 0
+when t has h
+  set h {t|before:h}
+  set m {t|after:h|replace:m=|trim|or:0}
+else
+  set m {t|replace:m=|trim}
+end
+let secs {=h * 3600 + m * 60}
+when =secs > 0 && secs <= 86400
+  let more
+  when answer.note
+    set more ,"comment":{answer.note|json}
+  end
+  fetch {set.url|site}/issues/{id}/worklogs
+  method POST
+  header Authorization: Bearer {secret:token}
+  header X-Mach-Triage-Client: bloodcast
+  header Content-Type: application/json
+  body {"timeSpentSeconds":{secs}{more|raw}}
+  failed 401 Mach Triage does not take this bridge token
+  failed 403 This needs Mach Triage Pro
+  failed 503 The local bridge is turned off in Mach Triage’s Settings
+  failed * Mach Triage did not take that
+  say Logged {h}h {m}m to {value|after: }
+else
+  say Give a time of up to 24 hours, such as 1h 30m
+end
+
+[search workspaces]
+fetch {set.url|site}/workspaces
+header Authorization: Bearer {secret:token}
+header X-Mach-Triage-Client: bloodcast
+failed 401 Mach Triage does not take this bridge token. Make a new one in its Settings
+failed 403 This needs Mach Triage Pro
+failed 503 The local bridge is turned off in Mach Triage’s Settings
+failed * Mach Triage does not answer. Open the app and turn on its local bridge
+as all
+row All Workspaces
+do use all All Workspaces
+label Use
+each all
+  match {name}
+  row {name}
+  note {providerType}
+  when isActive = true
+    beside Active in the app
+  end
+  do use {id} {name}
+  label Use
+end
+
+[do search use]
+keep ws use\t{value|word:1}\t{value|after: }
+say Showing {value|after: }
+
+[today view]
+fetch {set.url|site}/issues/{value}
+header Authorization: Bearer {secret:token}
+header X-Mach-Triage-Client: bloodcast
+failed 401 Mach Triage does not take this bridge token. Make a new one in its Settings
+failed 403 This needs Mach Triage Pro
+failed 503 The local bridge is turned off in Mach Triage’s Settings
+failed * Mach Triage does not answer. Open the app and turn on its local bridge
+as i
+page # {i.externalKey} — {i.title}
+page 
+page - Status: {i.status|replace:_= }
+page - Priority: {i.priority}
+page - Type: {i.issueType}
+page - Assignee: {i.assigneeDisplayName}
+page - Provider: {i.providerType}
+page - Today: {i.localTrack}
+page - Sync: {i.syncStatus}
+page - Updated: {i.updatedAt|date}
+let adf {i.description}
+let desc {i.description|clip:3000}
+when i.description has "type":"doc"
+  set desc
+  read doc {adf}
+  each doc.content
+    set desc {desc}\n\n
+    each content
+      set desc {desc}{text}
+      when type != text
+        each content
+          set desc {desc}{text}
+          when type != text
+            each content
+              set desc {desc}{text}
+            end
+          end
+        end
+      end
+    end
+  end
+end
+page 
+page {desc}
+let nc {i.comments|count}
+when nc > 0
+  page 
+  page ## Comments ({nc})
+  each i.comments
+    page 
+    page **{authorName|or:Unknown}** {createdAt|date}
+    page 
+    page {body|or:(empty)}
+  end
+end
+let nw {i.worklogs|count}
+when nw > 0
+  page 
+  page ## Work Logs ({nw})
+  each i.worklogs
+    let h {=floor(timeSpentSeconds / 3600)}
+    let m {=floor((timeSpentSeconds % 3600) / 60)}
+    page - {startedAt|date}: {h}h {m}m {comment}
+  end
+end
+open machtriage://open?ticket_id={i.id}
+label Open in Mach Triage
+ask status {i.id} {i.externalKey}
+label Change Status
+question status New Status
+kind choice
+start in_progress
+choice todo To Do
+choice in_progress In Progress
+choice done Done
+choice backlog Backlog
+choice canceled Canceled
+ask comment {i.id} {i.externalKey}
+label Add Comment
+question body Comment
+kind long
+question sync Push to Jira or Linear
+kind switch
+start yes
+ask log {i.id} {i.externalKey}
+label Log Work
+question time Time, such as 1h 30m or 45
+start 30m
+question note What did you work on? (optional)
+copy {i.externalKey}
+label Copy Key
+copy {i.externalKey} {i.title}
+label Copy Title
+
+[do today status]
+let id {value|word:1}
+when answer.status
+  fetch {set.url|site}/issues/{id}/status
+  method POST
+  header Authorization: Bearer {secret:token}
+  header X-Mach-Triage-Client: bloodcast
+  header Content-Type: application/json
+  body {"status":"{answer.status}"}
+  failed 401 Mach Triage does not take this bridge token
+  failed 403 This needs Mach Triage Pro
+  failed 503 The local bridge is turned off in Mach Triage’s Settings
+  failed * Mach Triage did not take that
+  say {value|after: } is now {answer.status|replace:_= }
+end
+
+[do today comment]
+let id {value|word:1}
+when answer.body
+  let sync {answer.sync|map:no=false,*=true}
+  fetch {set.url|site}/issues/{id}/comments
+  method POST
+  header Authorization: Bearer {secret:token}
+  header X-Mach-Triage-Client: bloodcast
+  header Content-Type: application/json
+  body {"body":"{answer.body}","syncToProvider":{sync}}
+  failed 401 Mach Triage does not take this bridge token
+  failed 403 This needs Mach Triage Pro
+  failed 503 The local bridge is turned off in Mach Triage’s Settings
+  failed * Mach Triage did not take that
+  say Comment added to {value|after: }
+else
+  say A comment needs some words
+end
+
+[do today log]
+let id {value|word:1}
+let t {answer.time|trim|lower}
+let h 0
+let m 0
+when t has h
+  set h {t|before:h}
+  set m {t|after:h|replace:m=|trim|or:0}
+else
+  set m {t|replace:m=|trim}
+end
+let secs {=h * 3600 + m * 60}
+when =secs > 0 && secs <= 86400
+  let more
+  when answer.note
+    set more ,"comment":{answer.note|json}
+  end
+  fetch {set.url|site}/issues/{id}/worklogs
+  method POST
+  header Authorization: Bearer {secret:token}
+  header X-Mach-Triage-Client: bloodcast
+  header Content-Type: application/json
+  body {"timeSpentSeconds":{secs}{more|raw}}
+  failed 401 Mach Triage does not take this bridge token
+  failed 403 This needs Mach Triage Pro
+  failed 503 The local bridge is turned off in Mach Triage’s Settings
+  failed * Mach Triage did not take that
+  say Logged {h}h {m}m to {value|after: }
+else
+  say Give a time of up to 24 hours, such as 1h 30m
+end
+
+[today workspaces]
+fetch {set.url|site}/workspaces
+header Authorization: Bearer {secret:token}
+header X-Mach-Triage-Client: bloodcast
+failed 401 Mach Triage does not take this bridge token. Make a new one in its Settings
+failed 403 This needs Mach Triage Pro
+failed 503 The local bridge is turned off in Mach Triage’s Settings
+failed * Mach Triage does not answer. Open the app and turn on its local bridge
+as all
+row All Workspaces
+do use all All Workspaces
+label Use
+each all
+  match {name}
+  row {name}
+  note {providerType}
+  when isActive = true
+    beside Active in the app
+  end
+  do use {id} {name}
+  label Use
+end
+
+[do today use]
+keep ws use\t{value|word:1}\t{value|after: }
+say Showing {value|after: }
+
+[status]
+fetch {set.url|site}/health
+header Authorization: Bearer {secret:token}
+header X-Mach-Triage-Client: bloodcast
+failed 401 Mach Triage does not take this bridge token. Make a new one in its Settings
+failed 403 This needs Mach Triage Pro
+failed 503 The local bridge is turned off in Mach Triage’s Settings
+failed * Mach Triage does not answer. Open the app and turn on its local bridge
+as h
+page # Mach Triage
+page 
+page **Connected** to the local bridge.
+page 
+page - App version: {h.version|or:unknown}
+page - License: {h.isPro|map:true=Pro,*=Free}
+page - Bridge port: {h.port}
+page - Active workspace: {h.activeWorkspaceId|or:None}
+go
+label Refresh

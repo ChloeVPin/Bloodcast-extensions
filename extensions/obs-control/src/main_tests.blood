@@ -1,0 +1,83 @@
+namespace obs_control
+
+priv const HELLO: str = "{\"d\":{\"authentication\":{\"challenge\":\"+Ixm4LgqL/=\",\"salt\":\"lM1GncleQOa=\"},\"obsWebSocketVersion\":\"5.5.2\",\"rpcVersion\":1},\"op\":0}"
+priv const IN: str = "{\"d\":{\"negotiatedRpcVersion\":1},\"op\":2}"
+
+priv fn heard_all(all: Vec<str>) -> kit.Came { .Text("[${std.text.join([kit.in_json(m) for m in all], ",")}]") }
+
+priv fn fine(nr: u64, data: str) -> str { "{\"d\":{\"requestId\":\"n$nr\",\"requestStatus\":{\"code\":100,\"result\":true},\"responseData\":$data},\"op\":7}" }
+priv fn bad(nr: u64, code: u64) -> str { "{\"d\":{\"requestId\":\"n$nr\",\"requestStatus\":{\"code\":$code,\"comment\":\"Because.\",\"result\":false}},\"op\":7}" }
+
+priv fn asking(command: str, came: Vec<kit.Came>) -> kit.Ask {
+    kit.Ask { command: command.clone(), facts: [("set", "server localhost:4455"), ("set", "password yes"), ("system", "macos")], came: came.clone() }
+}
+
+priv fn doing(command: str, value: str, came: Vec<kit.Came>) -> str {
+    let a = asking(command, came)
+    a.does = true
+    a.value = value.clone()
+    rows_for(a).text
+}
+
+test "it greets OBS, and sends no password but its proof" {
+    assert rows_for(asking("scenes", [])).text == "talk ws://localhost:4455\nhear \"op\":0\n"
+    let said = rows_for(asking("scenes", [heard_all([HELLO])])).text
+    assert said.starts_with("talk ws://localhost:4455\ntell {\"op\":1,") && said.contains("\"authentication\":\"{bytes64:{sha256:{bytes64:{sha256:{secret:password}lM1GncleQOa=}}+Ixm4LgqL/=}}\"}}\nhear \"op\":2\n")
+    assert said.ends_with("\"requestType\":\"GetSceneList\",\"requestId\":\"n0\"}}\nhear \"requestId\":\"n0\"\n")
+    // Without a password it needs none.
+    assert !rows_for(asking("scenes", [heard_all(["{\"d\":{\"rpcVersion\":1},\"op\":0}"])])).text.contains("secret")
+}
+
+test "nobody who answers in place of OBS gets more than the proof" {
+    for salt in ["}}{secret:password}", "a\nb", "", "a\\\"", "x".repeat(300u64)] {
+        let said = rows_for(asking("scenes", [heard_all([HELLO.replace("lM1GncleQOa=", salt)])])).text
+        assert !said.contains("tell ") && !said.contains("{secret:")
+    }
+    assert rows_for(asking("scenes", [heard_all(["hello"])])).text.contains("nothing What answers there is not OBS")
+    assert rows_for(asking("scenes", [heard_all([])])).text.contains("nothing What answers there is not OBS")
+}
+
+test "it says what is missing, with the way to it" {
+    let gone = rows_for(asking("control", [.Failed(1)])).text
+    assert gone.contains("row OBS does not answer\n") && gone.contains("open /Applications/OBS.app\nlabel Open OBS\nsettings server\n")
+    assert rows_for(asking("control", [heard_all([HELLO]), heard_all([])])).text.contains("row OBS does not take this password\n")
+    let none = asking("control", [heard_all([HELLO])])
+    none.facts = []
+    assert rows_for(none).text.contains("row OBS wants its password\n")
+    assert doing("start-stream", "", [.Failed(1)]).starts_with("say OBS does not answer")
+}
+
+test "the scenes stand as in OBS, and the one on air is marked" {
+    let got = rows_for(asking("scenes", [heard_all([HELLO]), heard_all([IN, fine(0u64, "{\"currentProgramSceneName\":\"Größe \\\"1\\\"\",\"scenes\":[{\"sceneIndex\":0,\"sceneName\":\"End\"},{\"sceneIndex\":1,\"sceneName\":\"Größe \\\"1\\\"\"}]}")])])).text
+    assert got.starts_with("section Scenes\nrow Größe \"1\"\nnote On air\nicon check #30a46c\ndo SetCurrentProgramScene\\t") || got.starts_with("section Scenes\nrow Größe \"1\"\nnote On air\nicon check #30a46c\ndo SetCurrentProgramScene\t{\"sceneName\":\"Größe \\\\\"1\\\\\"\"}")
+    assert got.contains("row End\nicon tv\n")
+}
+
+test "what runs is shown with its time, and what is not set up is left out" {
+    let got = rows_for(asking("control", [heard_all([HELLO]), heard_all([IN, fine(0u64, "{\"outputActive\":true,\"outputTimecode\":\"00:12:34.567\"}"), fine(1u64, "{\"outputActive\":true,\"outputPaused\":true,\"outputTimecode\":\"00:01:02.003\"}"), fine(2u64, "{\"outputActive\":false}"), bad(3u64, 604u64), fine(4u64, "{\"studioModeEnabled\":true}"), fine(5u64, "{\"scenes\":[]}")])])).text
+    assert got.contains("row Stream\nnote 00:12:34\nicon dot #e5484d\ndo ToggleStream\nlabel Stop Stream\n")
+    assert got.contains("row Recording\nnote Paused at 00:01:02\n") && got.contains("do ToggleRecordPause\nlabel Resume Recording\n")
+    assert got.contains("row Virtual Camera\nnote Off\n") && !got.contains("row Replay Buffer") && got.contains("row Studio Mode\nnote On\n") && got.ends_with("again 5\n")
+}
+
+test "a quiet command says how it went" {
+    for (command, answer, words) in [
+        ("toggle-stream", fine(0u64, "{\"outputActive\":true}"), "You are live"), ("toggle-stream", fine(0u64, "{\"outputActive\":false}"), "The stream has ended"), ("start-stream", bad(0u64, 500u64), "It runs already")
+        ("stop-recording", fine(0u64, "{\"outputPath\":\"/a/b/Clip 1.mkv\"}"), "Saved as Clip 1.mkv"), ("start-camera", fine(0u64, "null"), "The virtual camera is on"), ("stop-camera", fine(0u64, "null"), "The virtual camera is off")
+        ("start-replay", bad(0u64, 604u64), "Turn the replay buffer on in the settings of OBS first, under Output"), ("save-replay", fine(0u64, "null"), "The replay is saved"), ("pause-recording", bad(0u64, 501u64), "It does not run"), ("start-stream", bad(0u64, 999u64), "Because.")
+    ] { assert doing(command, "", [heard_all([HELLO]), heard_all([IN, answer.clone()])]) == "say $words\n" }
+    assert doing("toggle-pause", "", [heard_all([HELLO]), heard_all([IN, fine(0u64, "null"), fine(1u64, "{\"outputActive\":true,\"outputPaused\":true}")])]) == "say The recording is paused\n"
+    // It was off, so it is turned on.
+    let first: Vec<kit.Came> = [heard_all([HELLO]), heard_all([IN, fine(0u64, "{\"studioModeEnabled\":false}")])]
+    assert doing("toggle-studio", "", first).contains("\"requestType\":\"SetStudioModeEnabled\",\"requestId\":\"n1\",\"requestData\":{\"studioModeEnabled\":true}")
+    first.push(heard_all([fine(1u64, "null")]))
+    assert doing("toggle-studio", "", first) == "say Studio mode is on\n"
+}
+
+test "the sources are those of the scene on air, the one on top first" {
+    let first: Vec<kit.Came> = [heard_all([HELLO]), heard_all([IN, fine(0u64, "{\"currentProgramSceneName\":\"Talk\",\"scenes\":[]}")])]
+    assert rows_for(asking("items", first)).text.contains("\"requestType\":\"GetSceneItemList\",\"requestId\":\"n1\",\"requestData\":{\"sceneName\":\"Talk\"}")
+    first.push(heard_all([fine(1u64, "{\"sceneItems\":[{\"sceneItemEnabled\":false,\"sceneItemId\":3,\"sceneItemLocked\":true,\"sourceName\":\"Logo\"},{\"sceneItemEnabled\":true,\"sceneItemId\":7,\"sceneItemLocked\":false,\"sourceName\":\"Camera\"}]}")]))
+    let got = rows_for(asking("items", first)).text
+    assert got.starts_with("section Talk\nrow Camera\n") && got.contains("\"sceneItemId\":7,\"sceneItemEnabled\":false}") && got.contains("row Logo\nnote Locked\nicon eye-off #8b8d98\n")
+}

@@ -1,0 +1,1256 @@
+[part me]
+fetch https://api.awork.com/api/v1/users/me
+header Authorization: Bearer {secret:account}
+failed * {refusal.message, refusal.description|or:awork did not do that}
+let me {id}
+let ws {workspace.url|site}
+
+[part duration]
+# {raw} as seconds in {dur}: 90m, 2h, 1h 30m, 1:30, 1.5 or 1,5
+let d {raw|lower|replace: =|replace:,=.}
+let dh 0
+let dm 0
+when d has h
+  set dh {d|before:h}
+  let rest {d|after:h|before:m}
+  when rest
+    set dm {rest}
+  end
+else
+  when d has m
+    set dm {d|before:m}
+  else
+    when d has :
+      set dh {d|before::}
+      set dm {d|after::}
+    else
+      set dh {d}
+    end
+  end
+end
+let dur {=round(dh * 3600 + dm * 60)}
+when dur = 0
+  set dur
+end
+
+[part task-row]
+let tid {id}
+let pid {projectId|or:none}
+let key {taskIdentifier}
+row {name}
+beside {project.name|or:Private task}
+let due
+when dueOn
+  set due due {dueOn|date}
+end
+note {taskStatus.name} · {key} · {due}
+let st {taskStatus.type}
+when st = done
+  icon check #30a46c
+end
+when st = stuck
+  icon warning-triangle #e5484d
+end
+when st = progress
+  icon play #2684ff
+end
+when st = review
+  icon eye #f5a524
+end
+when st != done && st != stuck && st != progress && st != review
+  icon dot
+end
+open {ws|raw}/tasks/{key|or:{tid}}
+label Open in awork
+copy {ws|raw}/tasks/{key|or:{tid}}
+label Copy URL to Clipboard
+go edit {tid}
+label Edit Task
+when pid != none
+  go new {pid} {tid}
+  label Create Subtask
+end
+copy {tid}
+label Copy Task ID
+go log {pid} {tid}
+label Log Time
+
+[tasks]
+use me
+let f {filter|or:all}
+when f = all
+  let q {typed|trim|replace:'=''}
+  let flt
+  when set.done != yes
+    set flt taskstatus%2Ftype%20ne%20%27done%27
+  end
+  when q
+    when flt
+      set flt {flt|raw}%20and%20%28substringof%28%27{q|encode}%27%2Cname%29%20or%20substringof%28%27{q|encode}%27%2Cproject%2Fname%29%20or%20substringof%28%27{q|encode}%27%2CtaskIdentifier%29%29
+    else
+      set flt %28substringof%28%27{q|encode}%27%2Cname%29%20or%20substringof%28%27{q|encode}%27%2Cproject%2Fname%29%20or%20substringof%28%27{q|encode}%27%2CtaskIdentifier%29%29
+    end
+  end
+  let extra
+  let page {more|or:1}
+  let fq
+  when flt
+    set fq &filterby={flt|raw}
+  end
+  fetch https://api.awork.com/api/v1/me/allavailabletasks?page={page}&pageSize=50{fq|raw}{extra|raw}
+  header Authorization: Bearer {secret:account}
+  failed * {refusal.message, refusal.description|or:awork did not do that}
+  each .
+    use task-row
+  end
+  when .|count = 50
+    more {=page + 1}
+  end
+  nothing No tasks found
+end
+when f = new
+  let q {typed|trim|replace:'=''}
+  let flt
+  when set.done != yes
+    set flt taskstatus%2Ftype%20ne%20%27done%27
+  end
+  when flt
+    set flt {flt|raw}%20and%20project/projectStatus/type%20ne%20%27closed%27
+  else
+    set flt project/projectStatus/type%20ne%20%27closed%27
+  end
+  when q
+    when flt
+      set flt {flt|raw}%20and%20%28substringof%28%27{q|encode}%27%2Cname%29%20or%20substringof%28%27{q|encode}%27%2Cproject%2Fname%29%20or%20substringof%28%27{q|encode}%27%2CtaskIdentifier%29%29
+    else
+      set flt %28substringof%28%27{q|encode}%27%2Cname%29%20or%20substringof%28%27{q|encode}%27%2Cproject%2Fname%29%20or%20substringof%28%27{q|encode}%27%2CtaskIdentifier%29%29
+    end
+  end
+  let extra
+  let since {=now - 518400}
+  let sinceiso {since|iso}
+  let nowiso {now|iso}
+  set extra &assignedOnFrom={sinceiso|before:T}T00%3A00%3A00Z&assignedOnTo={nowiso|encode}
+  let page {more|or:1}
+  let fq
+  when flt
+    set fq &filterby={flt|raw}
+  end
+  fetch https://api.awork.com/api/v1/me/assignedtasks?page={page}&pageSize=50{fq|raw}{extra|raw}
+  header Authorization: Bearer {secret:account}
+  failed * {refusal.message, refusal.description|or:awork did not do that}
+  each .
+    use task-row
+  end
+  when .|count = 50
+    more {=page + 1}
+  end
+  nothing No tasks found
+end
+when f = mine
+  let q {typed|trim|replace:'=''}
+  let flt
+  when set.done != yes
+    set flt taskstatus%2Ftype%20ne%20%27done%27
+  end
+  when flt
+    set flt {flt|raw}%20and%20project/projectStatus/type%20ne%20%27closed%27
+  else
+    set flt project/projectStatus/type%20ne%20%27closed%27
+  end
+  when q
+    when flt
+      set flt {flt|raw}%20and%20%28substringof%28%27{q|encode}%27%2Cname%29%20or%20substringof%28%27{q|encode}%27%2Cproject%2Fname%29%20or%20substringof%28%27{q|encode}%27%2CtaskIdentifier%29%29
+    else
+      set flt %28substringof%28%27{q|encode}%27%2Cname%29%20or%20substringof%28%27{q|encode}%27%2Cproject%2Fname%29%20or%20substringof%28%27{q|encode}%27%2CtaskIdentifier%29%29
+    end
+  end
+  let extra
+  let page {more|or:1}
+  let fq
+  when flt
+    set fq &filterby={flt|raw}
+  end
+  fetch https://api.awork.com/api/v1/me/assignedtasks?page={page}&pageSize=50{fq|raw}{extra|raw}
+  header Authorization: Bearer {secret:account}
+  failed * {refusal.message, refusal.description|or:awork did not do that}
+  each .
+    use task-row
+  end
+  when .|count = 50
+    more {=page + 1}
+  end
+  nothing No tasks found
+end
+when f = private
+  let q {typed|trim|replace:'=''}
+  let flt
+  when set.done != yes
+    set flt taskstatus%2Ftype%20ne%20%27done%27
+  end
+  when q
+    when flt
+      set flt {flt|raw}%20and%20substringof%28%27{q|encode}%27%2Cname%29
+    else
+      set flt substringof%28%27{q|encode}%27%2Cname%29
+    end
+  end
+  let extra
+  let page {more|or:1}
+  let fq
+  when flt
+    set fq &filterby={flt|raw}
+  end
+  fetch https://api.awork.com/api/v1/me/privatetasks?page={page}&pageSize=50{fq|raw}{extra|raw}
+  header Authorization: Bearer {secret:account}
+  failed * {refusal.message, refusal.description|or:awork did not do that}
+  each .
+    use task-row
+  end
+  when .|count = 50
+    more {=page + 1}
+  end
+  nothing No tasks found
+end
+
+[newtasks]
+use me
+let q {typed|trim|replace:'=''}
+let flt
+when set.done != yes
+  set flt taskstatus%2Ftype%20ne%20%27done%27
+end
+when flt
+  set flt {flt|raw}%20and%20project/projectStatus/type%20ne%20%27closed%27
+else
+  set flt project/projectStatus/type%20ne%20%27closed%27
+end
+when q
+  when flt
+    set flt {flt|raw}%20and%20%28substringof%28%27{q|encode}%27%2Cname%29%20or%20substringof%28%27{q|encode}%27%2Cproject%2Fname%29%20or%20substringof%28%27{q|encode}%27%2CtaskIdentifier%29%29
+  else
+    set flt %28substringof%28%27{q|encode}%27%2Cname%29%20or%20substringof%28%27{q|encode}%27%2Cproject%2Fname%29%20or%20substringof%28%27{q|encode}%27%2CtaskIdentifier%29%29
+  end
+end
+let extra
+let since {=now - 518400}
+let sinceiso {since|iso}
+let nowiso {now|iso}
+set extra &assignedOnFrom={sinceiso|before:T}T00%3A00%3A00Z&assignedOnTo={nowiso|encode}
+let page {more|or:1}
+let fq
+when flt
+  set fq &filterby={flt|raw}
+end
+fetch https://api.awork.com/api/v1/me/assignedtasks?page={page}&pageSize=50{fq|raw}{extra|raw}
+header Authorization: Bearer {secret:account}
+failed * {refusal.message, refusal.description|or:awork did not do that}
+each .
+  use task-row
+end
+when .|count = 50
+  more {=page + 1}
+end
+nothing No tasks found
+
+[mytasks]
+use me
+let q {typed|trim|replace:'=''}
+let flt
+when set.done != yes
+  set flt taskstatus%2Ftype%20ne%20%27done%27
+end
+when flt
+  set flt {flt|raw}%20and%20project/projectStatus/type%20ne%20%27closed%27
+else
+  set flt project/projectStatus/type%20ne%20%27closed%27
+end
+when q
+  when flt
+    set flt {flt|raw}%20and%20%28substringof%28%27{q|encode}%27%2Cname%29%20or%20substringof%28%27{q|encode}%27%2Cproject%2Fname%29%20or%20substringof%28%27{q|encode}%27%2CtaskIdentifier%29%29
+  else
+    set flt %28substringof%28%27{q|encode}%27%2Cname%29%20or%20substringof%28%27{q|encode}%27%2Cproject%2Fname%29%20or%20substringof%28%27{q|encode}%27%2CtaskIdentifier%29%29
+  end
+end
+let extra
+let page {more|or:1}
+let fq
+when flt
+  set fq &filterby={flt|raw}
+end
+fetch https://api.awork.com/api/v1/me/assignedtasks?page={page}&pageSize=50{fq|raw}{extra|raw}
+header Authorization: Bearer {secret:account}
+failed * {refusal.message, refusal.description|or:awork did not do that}
+each .
+  use task-row
+end
+when .|count = 50
+  more {=page + 1}
+end
+nothing No tasks found
+
+[private]
+use me
+let q {typed|trim|replace:'=''}
+let flt
+when set.done != yes
+  set flt taskstatus%2Ftype%20ne%20%27done%27
+end
+when q
+  when flt
+    set flt {flt|raw}%20and%20substringof%28%27{q|encode}%27%2Cname%29
+  else
+    set flt substringof%28%27{q|encode}%27%2Cname%29
+  end
+end
+let extra
+let page {more|or:1}
+let fq
+when flt
+  set fq &filterby={flt|raw}
+end
+fetch https://api.awork.com/api/v1/me/privatetasks?page={page}&pageSize=50{fq|raw}{extra|raw}
+header Authorization: Bearer {secret:account}
+failed * {refusal.message, refusal.description|or:awork did not do that}
+each .
+  use task-row
+end
+when .|count = 50
+  more {=page + 1}
+end
+nothing No tasks found
+
+[projects]
+use me
+let q {typed|trim|replace:'=''}
+let flt
+when set.closed != yes
+  set flt projectStatus%2Ftype%20ne%20%27closed%27
+end
+when q
+  let search %28substringof%28%27{q|encode}%27%2Cname%29%20or%20projectKey%20eq%20%27{q|encode}%27%29
+  when flt
+    set flt {flt|raw}%20and%20{search|raw}
+  else
+    set flt {search|raw}
+  end
+end
+let page {more|or:1}
+let fq
+when flt
+  set fq &filterby={flt|raw}
+end
+fetch https://api.awork.com/api/v1/projects?page={page}&pageSize=50&orderby=updatedOn%20desc{fq|raw}
+header Authorization: Bearer {secret:account}
+failed * {refusal.message, refusal.description|or:awork did not do that}
+each .
+  let pid {id}
+  let key {projectKey}
+  row {name}
+  beside {company.name}
+  note {projectStatus.name} · {key}
+  icon folder
+  open {ws|raw}/projects/{key|or:{pid}}
+  label Open in awork
+  copy {ws|raw}/projects/{key|or:{pid}}
+  label Copy URL to Clipboard
+  copy project-{pid}@hello.awork.com
+  label Copy Project Mail Address
+  go log {pid}
+  label Log Time
+  go new {pid}
+  label Create Task
+  go list {pid}
+  label Show Project Tasks
+end
+when .|count = 50
+  more {=page + 1}
+end
+nothing No projects found
+
+[part project-tasks]
+use me
+let done
+when set.done != yes
+  set done &filterby=taskstatus%2Ftype%20ne%20%27done%27
+end
+fetch https://api.awork.com/api/v1/projects/{value}/projecttasks?page=1&pageSize=200{done|raw}
+header Authorization: Bearer {secret:account}
+failed * {refusal.message, refusal.description|or:awork did not do that}
+each .
+  use task-row
+end
+row Create Task
+icon plus
+go new {value}
+
+[part edit]
+use me
+fetch https://api.awork.com/api/v1/tasks/{value}
+header Authorization: Bearer {secret:account}
+failed * {refusal.message, refusal.description|or:awork did not do that}
+let tid {id}
+let pid {projectId}
+let base {baseType}
+let tname {name}
+let text {description}
+let prio {isPrio|map:true=yes,*=no}
+let begins {startOn|before:T}
+let ends {dueOn|before:T}
+let effort
+when plannedDuration
+  let h {=floor(plannedDuration / 3600)}
+  let m {=floor((plannedDuration % 3600) / 60)}
+  set effort {h}h {m}m
+end
+let status {taskStatusId}
+let work {typeOfWorkId}
+let parent {parentId}
+let listid {lists.0.id}
+let assigned ,
+each assignees
+  set assigned {assigned}{userId, id},
+end
+row Edit {tname}
+beside Name, description, dates, effort, priority
+icon sliders
+do save {tid}
+label Edit Task
+question name Task name
+when tname
+  start {tname}
+end
+question description Description
+kind long
+when text
+  start {text}
+end
+question start Start date
+about YYYY-MM-DD, empty for none
+when begins
+  start {begins}
+end
+question due Due date
+about YYYY-MM-DD, empty for none
+when ends
+  start {ends}
+end
+question effort Planned effort
+about Such as 1h 30m
+when effort
+  start {effort}
+end
+question prio Priority
+kind choice
+choice no Normal
+choice yes High
+start {prio}
+let statuses me/privatetasks/taskstatuses?pageSize=1000&orderby=order%20asc
+when base = projecttask
+  set statuses projects/{pid}/taskstatuses
+end
+fetch https://api.awork.com/api/v1/{statuses|raw}
+header Authorization: Bearer {secret:account}
+failed * {refusal.message, refusal.description|or:awork did not do that}
+each .
+  section Status
+  row {name}
+  let sid {id}
+  when sid = {status}
+    icon check #30a46c
+  else
+    icon dot
+  end
+  do status {tid} {sid}
+  label Set Status
+end
+fetch https://api.awork.com/api/v1/typeofwork?OrderBy=name
+header Authorization: Bearer {secret:account}
+failed * {refusal.message, refusal.description|or:awork did not do that}
+each .
+  section Type of work
+  row {name}
+  let wid {id}
+  when wid = {work}
+    icon check #30a46c
+  else
+    icon dot
+  end
+  do work {tid} {wid}
+  label Set Type of Work
+end
+when base = projecttask
+  fetch https://api.awork.com/api/v1/projects/{pid}/tasklists?pageSize=1000&orderby=order%20asc
+  header Authorization: Bearer {secret:account}
+  failed * {refusal.message, refusal.description|or:awork did not do that}
+  each .
+    section Task list
+    row {name}
+    let lid {id}
+    when lid = {listid}
+      icon check #30a46c
+      do list {tid} none
+      label Take Off This List
+    else
+      icon list
+      do list {tid} {lid}
+      label Move to This List
+    end
+  end
+  fetch https://api.awork.com/api/v1/projects/{pid}/members?pageSize=1000
+  header Authorization: Bearer {secret:account}
+  failed * {refusal.message, refusal.description|or:awork did not do that}
+  each .
+    section Assignees
+    let uid {userId, id}
+    let at ,{uid},
+    row {firstName} {lastName}
+    when assigned has {at}
+      icon check #30a46c
+      do unassign {tid} {uid}
+      label Remove Assignee
+    else
+      icon user
+      do assign {tid} {uid}
+      label Assign
+    end
+  end
+  when parent
+    section Nest under task
+    row No parent task
+    icon close
+    do parent {tid} none
+    label Detach from Parent
+  end
+  fetch https://api.awork.com/api/v1/projects/{pid}/projecttasks?page=1&pageSize=200&filterby=taskstatus%2Ftype%20ne%20%27done%27
+  header Authorization: Bearer {secret:account}
+  failed * {refusal.message, refusal.description|or:awork did not do that}
+  each .
+    let other {id}
+    when !parentId && other != {tid}
+      section Nest under task
+      row {name}
+      let par {parent}
+      when other = {par}
+        icon check #30a46c
+      else
+        icon next
+      end
+      do parent {tid} {other}
+      label Nest Under This Task
+    end
+  end
+end
+
+[part save]
+let name {answer.name|trim}
+let text {answer.description|trim}
+let start {answer.start|trim}
+let due {answer.due|trim}
+let raw {answer.effort|trim}
+use duration
+when !name
+  say The task needs a name
+else
+  let d1 null
+  when text
+    set d1 {text|json}
+  end
+  let d2 null
+  when start
+    set d2 "{start}T00:00:00Z"
+  end
+  let d3 null
+  when due
+    set d3 "{due}T00:00:00Z"
+  end
+  let d4 null
+  when dur
+    set d4 {dur}
+  end
+  let high {answer.prio|map:yes=true,*=false|or:false}
+  fetch https://api.awork.com/api/v1/tasks/{value}
+  header Authorization: Bearer {secret:account}
+  method PUT
+  header Content-Type: application/json
+  body {"name":{name|json},"description":{d1|raw},"isPrio":{high},"startOn":{d2|raw},"dueOn":{d3|raw},"plannedDuration":{d4}}
+  failed * {refusal.message, refusal.description|or:awork did not do that}
+  say Task saved
+end
+
+[part status]
+fetch https://api.awork.com/api/v1/tasks/changestatuses
+header Authorization: Bearer {secret:account}
+method POST
+header Content-Type: application/json
+body [{"taskId":{value|word:1|json},"statusId":{value|word:2|json}}]
+failed * {refusal.message, refusal.description|or:awork did not do that}
+say Status changed
+
+[part work]
+fetch https://api.awork.com/api/v1/tasks/changetypeofwork
+header Authorization: Bearer {secret:account}
+method POST
+header Content-Type: application/json
+body {"typeOfWorkId":{value|word:2|json},"taskIds":[{value|word:1|json}],"changeTimeEntries":false}
+failed * {refusal.message, refusal.description|or:awork did not do that}
+say Type of work changed
+
+[part list-change]
+let lists
+let to {value|word:2}
+when to != none
+  set lists {"id":{to|json}}
+end
+fetch https://api.awork.com/api/v1/tasks/changelists
+header Authorization: Bearer {secret:account}
+method POST
+header Content-Type: application/json
+body [{"taskId":{value|word:1|json},"taskLists":[{lists|raw}]}]
+failed * {refusal.message, refusal.description|or:awork did not do that}
+say Task list changed
+
+[part parent-change]
+let to {value|word:2}
+when to = none
+  fetch https://api.awork.com/api/v1/tasks/changesubtaskstoparent
+  header Authorization: Bearer {secret:account}
+  method POST
+  header Content-Type: application/json
+  body [{"taskId":{value|word:1|json}}]
+  failed * {refusal.message, refusal.description|or:awork did not do that}
+else
+  fetch https://api.awork.com/api/v1/tasks/changesubtasks
+  header Authorization: Bearer {secret:account}
+  method POST
+  header Content-Type: application/json
+  body [{"taskId":{value|word:1|json},"parentId":{to|json}}]
+  failed * {refusal.message, refusal.description|or:awork did not do that}
+end
+say Moved
+
+[part assign]
+let tid {value|word:1}
+let who {value|word:2}
+fetch https://api.awork.com/api/v1/tasks/{tid}
+header Authorization: Bearer {secret:account}
+failed * {refusal.message, refusal.description|or:awork did not do that}
+let ids {who|json}
+each assignees
+  let uid {userId, id}
+  when uid != {who}
+    set ids {ids},{uid|json}
+  end
+end
+fetch https://api.awork.com/api/v1/tasks/{tid}/setassignees
+header Authorization: Bearer {secret:account}
+method POST
+header Content-Type: application/json
+body [{ids|raw}]
+failed * {refusal.message, refusal.description|or:awork did not do that}
+say Assigned
+
+[part unassign]
+let tid {value|word:1}
+let who {value|word:2}
+fetch https://api.awork.com/api/v1/tasks/{tid}
+header Authorization: Bearer {secret:account}
+failed * {refusal.message, refusal.description|or:awork did not do that}
+let ids
+let sep
+each assignees
+  let uid {userId, id}
+  when uid != {who}
+    set ids {ids}{sep}{uid|json}
+    set sep ,
+  end
+end
+fetch https://api.awork.com/api/v1/tasks/{tid}/setassignees
+header Authorization: Bearer {secret:account}
+method POST
+header Content-Type: application/json
+body [{ids|raw}]
+failed * {refusal.message, refusal.description|or:awork did not do that}
+say Removed
+
+[part new-form]
+# {value} is the project, or none, and then the parent task
+use me
+let pid {value|word:1}
+let par {value|word:2|or:none}
+let statuses me/privatetasks/taskstatuses?pageSize=1000&orderby=order%20asc
+when pid != none
+  set statuses projects/{pid}/taskstatuses
+end
+row New Task
+icon plus
+do create {pid} {par}
+label Create Task
+use new-questions
+[part new-questions]
+question name Task name
+question status Status
+kind choice
+choice none Default
+fetch https://api.awork.com/api/v1/{statuses|raw}
+header Authorization: Bearer {secret:account}
+failed * {refusal.message, refusal.description|or:awork did not do that}
+each .
+  choice {id} {name}
+end
+question work Type of work
+kind choice
+choice none Default
+fetch https://api.awork.com/api/v1/typeofwork?OrderBy=name
+header Authorization: Bearer {secret:account}
+failed * {refusal.message, refusal.description|or:awork did not do that}
+each .
+  choice {id} {name}
+end
+when pid != none
+  question list Task list
+  kind choice
+  choice none No task list
+  fetch https://api.awork.com/api/v1/projects/{pid}/tasklists?pageSize=1000&orderby=order%20asc
+  header Authorization: Bearer {secret:account}
+  failed * {refusal.message, refusal.description|or:awork did not do that}
+  each .
+    choice {id} {name}
+  end
+  question assignee Assignee
+  about More can be added while editing
+  kind choice
+  choice none Nobody
+  fetch https://api.awork.com/api/v1/projects/{pid}/members?pageSize=1000
+  header Authorization: Bearer {secret:account}
+  failed * {refusal.message, refusal.description|or:awork did not do that}
+  each .
+    choice {userId, id} {firstName} {lastName}
+  end
+end
+question description Description
+kind long
+question start Start date
+about YYYY-MM-DD
+question due Due date
+about YYYY-MM-DD
+question effort Planned effort
+about Such as 1h 30m
+question prio Priority
+kind choice
+choice no Normal
+choice yes High
+start no
+question after Afterwards
+kind choice
+choice stay Stay here
+choice open Open the task in the browser
+start stay
+
+[part create]
+let pid {value|word:1}
+let par {value|word:2}
+let name {answer.name|trim}
+let raw {answer.effort|trim}
+use duration
+when !name
+  say The task needs a name
+else
+  when raw && !dur
+    say Type the effort such as 1h 30m
+  else
+    let body "name":{name|json},"isPrio":{answer.prio|map:yes=true,*=false|or:false}
+    when pid = none
+      set body {body|raw},"baseType":"private"
+    else
+      set body {body|raw},"baseType":"projecttask","entityId":{pid|json}
+      when par != none
+        set body {body|raw},"parentId":{par|json}
+      end
+    end
+    let text {answer.description|trim}
+    when text
+      set body {body|raw},"description":{text|json}
+    end
+    let start {answer.start|trim}
+    when start
+      set body {body|raw},"startOn":"{start}T00:00:00Z"
+    end
+    let due {answer.due|trim}
+    when due
+      set body {body|raw},"dueOn":"{due}T00:00:00Z"
+    end
+    when dur
+      set body {body|raw},"plannedDuration":{dur}
+    end
+    let work {answer.work|or:none}
+    when work != none
+      set body {body|raw},"typeOfWorkId":{work|json}
+    end
+    let status {answer.status|or:none}
+    when status != none
+      set body {body|raw},"taskStatusId":{status|json}
+    end
+    let list {answer.list|or:none}
+    when list != none
+      set body {body|raw},"lists":[{"id":{list|json}}]
+    end
+    fetch https://api.awork.com/api/v1/tasks
+    header Authorization: Bearer {secret:account}
+    method POST
+    header Content-Type: application/json
+    body { {body|raw} }
+    failed * {refusal.message, refusal.description|or:awork did not do that}
+    let made {id}
+    let who {answer.assignee|or:none}
+    when who != none
+      fetch https://api.awork.com/api/v1/tasks/{made}/setassignees
+      header Authorization: Bearer {secret:account}
+      method POST
+      header Content-Type: application/json
+      body [{who|json}]
+      failed * {refusal.message, refusal.description|or:awork did not do that}
+    end
+    when answer.after = open
+      use me
+      open {ws|raw}/tasks/{made}
+    end
+    say Task created: {name}
+  end
+end
+
+[part log-rows]
+# {value} is the project, or none, and then a task if one was chosen
+use me
+let pid {value|word:1}
+let tid {value|word:2}
+let billable yes
+fetch https://api.awork.com/api/v1/typeofwork?OrderBy=name
+header Authorization: Bearer {secret:account}
+failed * {refusal.message, refusal.description|or:awork did not do that}
+let kinds {.|json}
+when pid != none
+  fetch https://api.awork.com/api/v1/projects/{pid}
+  header Authorization: Bearer {secret:account}
+  failed * {refusal.message, refusal.description|or:awork did not do that}
+  when isBillableByDefault = false
+    set billable no
+  end
+end
+let nowiso {now|iso}
+let today {nowiso|before:T}
+when tid
+  fetch https://api.awork.com/api/v1/tasks/{tid}
+  header Authorization: Bearer {secret:account}
+  failed * {refusal.message, refusal.description|or:awork did not do that}
+  row Log time on {name}
+  icon timer
+  do logit {pid} {tid}
+  label Log Time
+  use log-questions
+else
+  when pid != none
+    row Log time on the project
+    icon timer
+    do logit {pid}
+    label Log Time
+    use log-questions
+  end
+  let from me/privatetasks?page=1&pageSize=200
+  when pid != none
+    set from projects/{pid}/projecttasks?page=1&pageSize=200
+  end
+  fetch https://api.awork.com/api/v1/{from|raw}&filterby=taskstatus%2Ftype%20ne%20%27done%27
+  header Authorization: Bearer {secret:account}
+  failed * {refusal.message, refusal.description|or:awork did not do that}
+  each .
+    section Tasks
+    row {name}
+    icon timer
+    do logit {pid} {id}
+    label Log Time
+    use log-questions
+  end
+  nothing No open tasks
+end
+
+[part log-questions]
+question duration Duration
+about Such as 1h 30m
+question note Note
+about What did you work on?
+question work Type of work
+kind choice
+read kinds {kinds}
+each kinds
+  choice {id} {name}
+end
+question date Date
+start {today}
+question time Start time
+about Such as 09:30, or now, or empty
+question billable Billable
+kind choice
+choice yes Billable
+choice no Not billable
+start {billable}
+
+[part logit]
+let pid {value|word:1}
+let tid {value|word:2}
+let raw {answer.duration|trim}
+use duration
+when !dur
+  say Type the duration such as 1h 30m
+else
+  use me
+  let body "userId":{me|json},"typeOfWorkId":{answer.work|json},"note":{answer.note|json},"timezone":{set.zone|or:Europe/Berlin|json},"duration":{dur},"isBillable":{answer.billable|map:no=false,*=true|or:true}
+  when pid != none
+    set body {body|raw},"projectId":{pid|json}
+  end
+  when tid
+    set body {body|raw},"taskId":{tid|json}
+  end
+  let day {answer.date|trim}
+  set body {body|raw},"startDateLocal":{day|json}
+  let time {answer.time|trim}
+  when time = now
+    set time {now|clock}
+  end
+  when time
+    set body {body|raw},"startTimeLocal":{time|json}
+  end
+  fetch https://api.awork.com/api/v1/timeentries
+  header Authorization: Bearer {secret:account}
+  method POST
+  header Content-Type: application/json
+  body { {body|raw} }
+  failed * {refusal.message, refusal.description|or:awork did not do that}
+  say Time logged
+end
+
+[logtime]
+use me
+row Open Time Tracking in awork
+icon external-link
+open {ws|raw}/time-tracking/my-day/day
+row Private Tasks
+icon lock
+go log none
+label Choose a Task
+fetch https://api.awork.com/api/v1/projects?page=1&pageSize=200&orderby=updatedOn%20desc&filterby=projectStatus%2Ftype%20ne%20%27closed%27
+header Authorization: Bearer {secret:account}
+failed * {refusal.message, refusal.description|or:awork did not do that}
+each .
+  section Projects
+  row {name}
+  beside {company.name}
+  icon folder
+  go log {id}
+  label Choose a Task
+end
+
+[createtask]
+use me
+row No project (private task)
+icon lock
+go new none
+label New Task
+fetch https://api.awork.com/api/v1/projects?page=1&pageSize=200&orderby=updatedOn%20desc&filterby=projectStatus%2Ftype%20ne%20%27closed%27
+header Authorization: Bearer {secret:account}
+failed * {refusal.message, refusal.description|or:awork did not do that}
+each .
+  section Projects
+  row {name}
+  beside {company.name}
+  icon folder
+  go new {id}
+  label New Task
+end
+
+[ai]
+use me
+row New AI Thread
+beside {typed|or:An empty one}
+icon sparkles
+let prompt {typed|trim}
+when prompt
+  open {ws|raw}/ai?prompt={prompt|encode}
+else
+  open {ws|raw}/ai
+end
+label Open in Browser
+
+[projects edit]
+use edit
+
+[projects log]
+use log-rows
+
+[projects new]
+use new-form
+
+[projects list]
+use project-tasks
+
+[do projects save]
+use save
+
+[do projects status]
+use status
+
+[do projects work]
+use work
+
+[do projects list]
+use list-change
+
+[do projects parent]
+use parent-change
+
+[do projects assign]
+use assign
+
+[do projects unassign]
+use unassign
+
+[do projects create]
+use create
+
+[do projects logit]
+use logit
+
+[tasks edit]
+use edit
+
+[tasks log]
+use log-rows
+
+[tasks new]
+use new-form
+
+[tasks list]
+use project-tasks
+
+[do tasks save]
+use save
+
+[do tasks status]
+use status
+
+[do tasks work]
+use work
+
+[do tasks list]
+use list-change
+
+[do tasks parent]
+use parent-change
+
+[do tasks assign]
+use assign
+
+[do tasks unassign]
+use unassign
+
+[do tasks create]
+use create
+
+[do tasks logit]
+use logit
+
+[newtasks edit]
+use edit
+
+[newtasks log]
+use log-rows
+
+[newtasks new]
+use new-form
+
+[newtasks list]
+use project-tasks
+
+[do newtasks save]
+use save
+
+[do newtasks status]
+use status
+
+[do newtasks work]
+use work
+
+[do newtasks list]
+use list-change
+
+[do newtasks parent]
+use parent-change
+
+[do newtasks assign]
+use assign
+
+[do newtasks unassign]
+use unassign
+
+[do newtasks create]
+use create
+
+[do newtasks logit]
+use logit
+
+[mytasks edit]
+use edit
+
+[mytasks log]
+use log-rows
+
+[mytasks new]
+use new-form
+
+[mytasks list]
+use project-tasks
+
+[do mytasks save]
+use save
+
+[do mytasks status]
+use status
+
+[do mytasks work]
+use work
+
+[do mytasks list]
+use list-change
+
+[do mytasks parent]
+use parent-change
+
+[do mytasks assign]
+use assign
+
+[do mytasks unassign]
+use unassign
+
+[do mytasks create]
+use create
+
+[do mytasks logit]
+use logit
+
+[private edit]
+use edit
+
+[private log]
+use log-rows
+
+[private new]
+use new-form
+
+[private list]
+use project-tasks
+
+[do private save]
+use save
+
+[do private status]
+use status
+
+[do private work]
+use work
+
+[do private list]
+use list-change
+
+[do private parent]
+use parent-change
+
+[do private assign]
+use assign
+
+[do private unassign]
+use unassign
+
+[do private create]
+use create
+
+[do private logit]
+use logit
+
+[logtime edit]
+use edit
+
+[logtime log]
+use log-rows
+
+[logtime new]
+use new-form
+
+[logtime list]
+use project-tasks
+
+[do logtime save]
+use save
+
+[do logtime status]
+use status
+
+[do logtime work]
+use work
+
+[do logtime list]
+use list-change
+
+[do logtime parent]
+use parent-change
+
+[do logtime assign]
+use assign
+
+[do logtime unassign]
+use unassign
+
+[do logtime create]
+use create
+
+[do logtime logit]
+use logit
+
+[createtask edit]
+use edit
+
+[createtask log]
+use log-rows
+
+[createtask new]
+use new-form
+
+[createtask list]
+use project-tasks
+
+[do createtask save]
+use save
+
+[do createtask status]
+use status
+
+[do createtask work]
+use work
+
+[do createtask list]
+use list-change
+
+[do createtask parent]
+use parent-change
+
+[do createtask assign]
+use assign
+
+[do createtask unassign]
+use unassign
+
+[do createtask create]
+use create
+
+[do createtask logit]
+use logit
+

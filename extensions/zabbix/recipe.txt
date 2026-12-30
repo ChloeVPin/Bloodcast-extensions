@@ -1,0 +1,799 @@
+# The Zabbix API, JSON-RPC, with an API token.
+
+[part base]
+let base {set.server|trim}
+when base has api_jsonrpc.php
+  let base {base|before:/api_jsonrpc.php}
+end
+
+[part severity]
+when sev = 0
+  icon dot #97aab3
+  let severity Not classified
+end
+when sev = 1
+  icon dot #7499ff
+  let severity Information
+end
+when sev = 2
+  icon dot #ffc859
+  let severity Warning
+end
+when sev = 3
+  icon dot #ffa059
+  let severity Average
+end
+when sev = 4
+  icon dot #e9765a
+  let severity High
+end
+when sev = 5
+  icon dot #e45959
+  let severity Disaster
+end
+
+[part problem]
+let sev {lastEvent.severity|or:{priority}}
+let host {hosts.0.name}
+let title {lastEvent.name|or:{description}}
+row {title}
+use severity
+beside {host}
+when lastEvent.acknowledged = 1
+  note {severity} · {lastEvent.clock|ago} · acknowledged
+else
+  note {severity} · {lastEvent.clock|ago}
+end
+words {host} {severity}
+go problem {triggerid}
+label Show Problem
+when lastEvent.acknowledged = 0
+  do ack {lastEvent.eventid}
+  label Acknowledge
+end
+do message {lastEvent.eventid}
+label Add Message
+question message Message
+  kind long
+do severity {lastEvent.eventid}
+label Change Severity
+question severity Severity
+  kind choice
+  choice 0 Not classified
+  choice 1 Information
+  choice 2 Warning
+  choice 3 Average
+  choice 4 High
+  choice 5 Disaster
+  start {sev}
+do suppress {lastEvent.eventid}
+label Suppress
+question until For How Long
+  kind choice
+  choice 3600 1 Hour
+  choice 86400 1 Day
+  choice 604800 1 Week
+  choice 0 Until Undone
+  start 86400
+open {base}/tr_events.php?triggerid={triggerid}&eventid={lastEvent.eventid}
+label Open Event in Browser
+go items {triggerid}
+label Show Problem Items
+when items.0.itemid
+  let graph
+  each items
+    set graph {graph}&itemids%5B%5D={itemid}
+  end
+  open {base}/history.php?action=showgraph{graph|raw}
+  label Open History Graph
+end
+copy {title}
+label Copy Problem Name
+copy {host}
+label Copy Host Name
+
+[problems]
+when !set.server || !set.token
+  nothing Add your Zabbix address and an API token
+  settings
+else
+  use base
+  let min 3
+  let unack false
+  when filter = all
+    set min 0
+  end
+  when filter = warning
+    set min 2
+  end
+  when filter = high
+    set min 4
+  end
+  when filter = disaster
+    set min 5
+  end
+  when filter = open
+    set min 0
+    set unack true
+  end
+  fetch {base}/api_jsonrpc.php
+    method POST
+    header Content-Type: application/json-rpc
+    header Authorization: Bearer {secret:token}
+    body {"jsonrpc":"2.0","method":"trigger.get","params":{"output":["triggerid","description","priority"],"monitored":true,"only_true":true,"filter":{"value":1},"selectItems":["itemid","name_resolved","lastvalue","units"],"selectLastEvent":["eventid","name","severity","clock","acknowledged"],"selectHosts":["hostid","name"],"sortfield":"lastchange","sortorder":"DESC","limit":200,"min_severity":{min|raw},"withLastEventUnacknowledged":{unack|raw}},"id":1}
+    failed 401 Zabbix does not take this API token
+    failed 404 No Zabbix API here: check the address in the settings
+    as r
+  when r.error.code
+    let failed Zabbix: {r.error.data}
+  end
+  nothing {failed|or:No problems}
+  section Problems
+  each r.result
+    match {lastEvent.name} {description} {hosts.0.name}
+    use problem
+  end
+end
+
+[hosts problems]
+use base
+fetch {base}/api_jsonrpc.php
+  method POST
+  header Content-Type: application/json-rpc
+  header Authorization: Bearer {secret:token}
+  body {"jsonrpc":"2.0","method":"trigger.get","params":{"output":["triggerid","description","priority"],"monitored":true,"only_true":true,"filter":{"value":1},"selectItems":["itemid","name_resolved","lastvalue","units"],"selectLastEvent":["eventid","name","severity","clock","acknowledged"],"selectHosts":["hostid","name"],"sortfield":"lastchange","sortorder":"DESC","limit":200,"hostids":["{value}"]},"id":1}
+  failed 401 Zabbix does not take this API token
+  failed 404 No Zabbix API here: check the address in the settings
+  as r
+when r.error.code
+  let failed Zabbix: {r.error.data}
+end
+nothing {failed|or:No problems on this host}
+section Problems
+each r.result
+  match {lastEvent.name} {description}
+  use problem
+end
+
+[part problempage]
+use base
+fetch {base}/api_jsonrpc.php
+  method POST
+  header Content-Type: application/json-rpc
+  header Authorization: Bearer {secret:token}
+  body {"jsonrpc":"2.0","method":"trigger.get","params":{"triggerids":["{value}"],"output":["triggerid","description","priority","comments"],"selectHosts":["hostid","name","description"],"selectItems":["itemid","name_resolved","lastvalue","units"],"selectLastEvent":["eventid","name","severity","clock","acknowledged"],"selectTags":"extend"},"id":1}
+  failed 401 Zabbix does not take this API token
+  failed 404 No Zabbix API here: check the address in the settings
+  as r
+when r.error.code
+  let failed Zabbix: {r.error.data}
+end
+let id {r.result.0.lastEvent.eventid|or:0}
+fetch {base}/api_jsonrpc.php
+  method POST
+  header Content-Type: application/json-rpc
+  header Authorization: Bearer {secret:token}
+  body {"jsonrpc":"2.0","method":"event.get","params":{"eventids":["{id}"],"output":["eventid"],"selectAcknowledges":"extend","selectTags":"extend"},"id":1}
+  failed 401 Zabbix does not take this API token
+  failed 404 No Zabbix API here: check the address in the settings
+  as e
+when e.error.code
+  let failed Zabbix: {e.error.data}
+end
+nothing {failed|or:This problem is gone}
+each r.result
+  let sev {lastEvent.severity|or:{priority}}
+  use severity
+  page # {lastEvent.name|or:{description}}
+  page - **Host** {hosts.0.name}
+  page - **Severity** {severity}
+  page - **Since** {lastEvent.clock|date} ({lastEvent.clock|ago})
+  when lastEvent.acknowledged = 1
+    page - **Acknowledged** yes
+  else
+    page - **Acknowledged** no
+  end
+  let tags
+  each e.result.0.tags
+    set tags {tags}{tags|then:, }{tag}: {.value}
+  end
+  when tags
+    page - **Tags** {tags}
+  end
+  when comments
+    page
+    page {comments}
+  end
+  page
+  page ## Items
+  each items
+    page - **{name_resolved}** {lastvalue} {units}
+  end
+  when e.result.0.acknowledges.0.clock
+    page
+    page ## History
+    each e.result.0.acknowledges
+      page - {clock|date}: {message|or:acknowledged or changed}
+    end
+  end
+  when lastEvent.acknowledged = 0
+    do ack {lastEvent.eventid}
+    label Acknowledge
+  end
+  do message {lastEvent.eventid}
+  label Add Message
+  question message Message
+    kind long
+  do severity {lastEvent.eventid}
+  label Change Severity
+  question severity Severity
+    kind choice
+    choice 0 Not classified
+    choice 1 Information
+    choice 2 Warning
+    choice 3 Average
+    choice 4 High
+    choice 5 Disaster
+    start {sev}
+  do suppress {lastEvent.eventid}
+  label Suppress
+  question until For How Long
+    kind choice
+    choice 3600 1 Hour
+    choice 86400 1 Day
+    choice 604800 1 Week
+    choice 0 Until Undone
+    start 86400
+  open {base}/tr_events.php?triggerid={triggerid}&eventid={lastEvent.eventid}
+  label Open Event in Browser
+  go items {triggerid}
+  label Show Problem Items
+  copy {hosts.0.name}
+  label Copy Host Name
+end
+
+[problems problem]
+use problempage
+
+[hosts problem]
+use problempage
+
+
+[part ack]
+use base
+fetch {base}/api_jsonrpc.php
+  method POST
+  header Content-Type: application/json-rpc
+  header Authorization: Bearer {secret:token}
+  body {"jsonrpc":"2.0","method":"event.acknowledge","params":{"eventids":"{value}","action":2},"id":1}
+  failed 401 Zabbix does not take this API token
+  failed 404 No Zabbix API here: check the address in the settings
+  as r
+when r.error.code
+  say Zabbix: {r.error.data}
+else
+  say Acknowledged
+  then again
+end
+
+[part message]
+use base
+fetch {base}/api_jsonrpc.php
+  method POST
+  header Content-Type: application/json-rpc
+  header Authorization: Bearer {secret:token}
+  body {"jsonrpc":"2.0","method":"event.acknowledge","params":{"eventids":"{value}","action":4,"message":"{answer.message}"},"id":1}
+  failed 401 Zabbix does not take this API token
+  failed 404 No Zabbix API here: check the address in the settings
+  as r
+when r.error.code
+  say Zabbix: {r.error.data}
+else
+  say Message added
+  then again
+end
+
+[part resev]
+use base
+fetch {base}/api_jsonrpc.php
+  method POST
+  header Content-Type: application/json-rpc
+  header Authorization: Bearer {secret:token}
+  body {"jsonrpc":"2.0","method":"event.acknowledge","params":{"eventids":"{value}","action":8,"severity":{answer.severity|raw}},"id":1}
+  failed 401 Zabbix does not take this API token
+  failed 404 No Zabbix API here: check the address in the settings
+  as r
+when r.error.code
+  say Zabbix: {r.error.data}
+else
+  say Severity changed
+  then again
+end
+
+[part suppress]
+use base
+let until 0
+when answer.until > 0
+  set until {=now + answer.until}
+end
+fetch {base}/api_jsonrpc.php
+  method POST
+  header Content-Type: application/json-rpc
+  header Authorization: Bearer {secret:token}
+  body {"jsonrpc":"2.0","method":"event.acknowledge","params":{"eventids":"{value}","action":32,"suppress_until":{until|raw}},"id":1}
+  failed 401 Zabbix does not take this API token
+  failed 404 No Zabbix API here: check the address in the settings
+  as r
+when r.error.code
+  say Zabbix: {r.error.data}
+else
+  say Suppressed
+  then again
+end
+
+[do problems ack]
+use ack
+
+[do problems message]
+use message
+
+[do problems severity]
+use resev
+
+[do problems suppress]
+use suppress
+
+[do hosts ack]
+use ack
+
+[do hosts message]
+use message
+
+[do hosts severity]
+use resev
+
+[do hosts suppress]
+use suppress
+
+[part itemrow]
+row {name_resolved|or:{name}}
+when state = 1
+  icon dot #e45959
+  note not supported: {error|line}
+else
+  when status = 1
+    icon dot #8b8d98
+    note disabled
+  else
+    icon M1 8H4L6 3L10 13L12 8H15
+    when lastclock > 0
+      note {lastclock|ago}
+    else
+      note no data yet
+    end
+  end
+end
+beside {lastvalue|line} {units}
+words {hosts.0.name}
+large {lastvalue} {units}
+label Show Value
+copy {lastvalue}
+label Copy Value
+open {base}/history.php?action=showgraph&itemids%5B%5D={itemid}
+label Open History Graph
+go item {itemid}
+label Show Item
+copy {name_resolved|or:{name}}
+label Copy Item Name
+
+[problems items]
+use base
+fetch {base}/api_jsonrpc.php
+  method POST
+  header Content-Type: application/json-rpc
+  header Authorization: Bearer {secret:token}
+  body {"jsonrpc":"2.0","method":"item.get","params":{"output":["itemid","name","name_resolved","lastvalue","prevvalue","lastclock","units","value_type","history","status","state","error","description"],"selectHosts":["hostid","name"],"sortfield":"name","limit":500,"triggerids":["{value}"]},"id":1}
+  failed 401 Zabbix does not take this API token
+  failed 404 No Zabbix API here: check the address in the settings
+  as r
+when r.error.code
+  let failed Zabbix: {r.error.data}
+end
+nothing {failed|or:No items}
+section Latest Data
+each r.result
+  match {name_resolved} {name}
+  use itemrow
+end
+
+[hosts items]
+use base
+fetch {base}/api_jsonrpc.php
+  method POST
+  header Content-Type: application/json-rpc
+  header Authorization: Bearer {secret:token}
+  body {"jsonrpc":"2.0","method":"item.get","params":{"output":["itemid","name","name_resolved","lastvalue","prevvalue","lastclock","units","value_type","history","status","state","error","description"],"selectHosts":["hostid","name"],"sortfield":"name","limit":500,"triggerids":["{value}"]},"id":1}
+  failed 401 Zabbix does not take this API token
+  failed 404 No Zabbix API here: check the address in the settings
+  as r
+when r.error.code
+  let failed Zabbix: {r.error.data}
+end
+nothing {failed|or:No items}
+section Latest Data
+each r.result
+  match {name_resolved} {name}
+  use itemrow
+end
+
+[hosts data]
+use base
+fetch {base}/api_jsonrpc.php
+  method POST
+  header Content-Type: application/json-rpc
+  header Authorization: Bearer {secret:token}
+  body {"jsonrpc":"2.0","method":"item.get","params":{"output":["itemid","name","name_resolved","lastvalue","prevvalue","lastclock","units","value_type","history","status","state","error","description"],"selectHosts":["hostid","name"],"sortfield":"name","limit":500,"hostids":["{value}"]},"id":1}
+  failed 401 Zabbix does not take this API token
+  failed 404 No Zabbix API here: check the address in the settings
+  as r
+when r.error.code
+  let failed Zabbix: {r.error.data}
+end
+nothing {failed|or:No items}
+section Latest Data
+each r.result
+  match {name_resolved} {name}
+  use itemrow
+end
+
+[part itempage]
+use base
+fetch {base}/api_jsonrpc.php
+  method POST
+  header Content-Type: application/json-rpc
+  header Authorization: Bearer {secret:token}
+  body {"jsonrpc":"2.0","method":"item.get","params":{"output":["itemid","name","name_resolved","lastvalue","prevvalue","lastclock","units","value_type","history","status","state","error","description"],"selectHosts":["hostid","name"],"sortfield":"name","limit":500,"itemids":["{value}"]},"id":1}
+  failed 401 Zabbix does not take this API token
+  failed 404 No Zabbix API here: check the address in the settings
+  as r
+when r.error.code
+  let failed Zabbix: {r.error.data}
+end
+nothing {failed|or:This item is gone}
+each r.result
+  page # {name_resolved|or:{name}}
+  page - **Host** {hosts.0.name}
+  page - **Last value** {lastvalue} {units}
+  page - **Before that** {prevvalue} {units}
+  when lastclock > 0
+    page - **Checked** {lastclock|date} ({lastclock|ago})
+  end
+  page - **Kept for** {history}
+  when status = 1
+    page - **Status** disabled
+  else
+    page - **Status** enabled
+  end
+  when error
+    page - **Error** {error}
+  end
+  when description
+    page
+    page {description}
+  end
+  open {base}/history.php?action=showgraph&itemids%5B%5D={itemid}
+  label Open History Graph
+  copy {lastvalue}
+  label Copy Value
+end
+
+[problems item]
+use itempage
+
+[hosts item]
+use itempage
+
+[part hostfacts]
+let problems 0
+each triggers
+  when .value = 1 && status = 0
+    set problems {=problems + 1}
+  end
+end
+let ip
+let dns
+each interfaces
+  when ip && !ip2
+    set ip {ip}
+  end
+  when dns
+    set dns {dns}
+  end
+end
+let groups
+each hostgroups
+  set groups {groups}{groups|then:, }{name}
+end
+
+[part hostactions]
+go data {hostid}
+label Show Latest Data
+go triggers {hostid}
+label Show Triggers
+go problems {hostid}
+label Show Problems
+open {base}/zabbix.php?action=host.edit&hostid={hostid}
+label Open Host in Browser
+when ip
+  copy {ip}
+  label Copy IP
+end
+when dns
+  copy {dns}
+  label Copy DNS
+end
+copy {name}
+label Copy Host Name
+when status = 1
+  do enable {hostid}
+  label Enable Host
+else
+  do disable {hostid}
+  label Disable Host
+end
+do delete {hostid}
+label Delete Host
+question sure Delete {name}?
+  kind choice
+  choice no No
+  choice yes Yes, Delete It
+  start no
+
+[hosts]
+when !set.server || !set.token
+  nothing Add your Zabbix address and an API token
+  settings
+else
+  use base
+  fetch {base}/api_jsonrpc.php
+    method POST
+    header Content-Type: application/json-rpc
+    header Authorization: Bearer {secret:token}
+    body {"jsonrpc":"2.0","method":"host.get","params":{"output":["hostid","host","name","status","description"],"selectHostGroups":["name"],"selectInterfaces":["ip","dns"],"selectTriggers":["value","status"],"sortfield":"name"},"id":1}
+    failed 401 Zabbix does not take this API token
+    failed 404 No Zabbix API here: check the address in the settings
+    as r
+  when r.error.code
+    let failed Zabbix: {r.error.data}
+  end
+  nothing {failed|or:No hosts}
+  section Hosts
+  each r.result
+    match {name} {host} {hostgroups|list:name} {interfaces|list:ip} {interfaces|list:dns}
+    use hostfacts
+    row {name}
+    beside {ip|or:{dns}}
+    when status = 1
+      icon dot #8b8d98
+      note disabled · {groups}
+    else
+      when problems > 0
+        icon dot #e45959
+        note {problems|plural:problem} · {groups}
+      else
+        icon dot #30a46c
+        note {groups}
+      end
+    end
+    go host {hostid}
+    label Show Host
+    use hostactions
+  end
+end
+
+[hosts host]
+use base
+fetch {base}/api_jsonrpc.php
+  method POST
+  header Content-Type: application/json-rpc
+  header Authorization: Bearer {secret:token}
+  body {"jsonrpc":"2.0","method":"host.get","params":{"output":["hostid","host","name","status","description"],"selectHostGroups":["name"],"selectInterfaces":["ip","dns"],"selectTriggers":["value","status"],"sortfield":"name","hostids":["{value}"]},"id":1}
+  failed 401 Zabbix does not take this API token
+  failed 404 No Zabbix API here: check the address in the settings
+  as r
+when r.error.code
+  let failed Zabbix: {r.error.data}
+end
+nothing {failed|or:This host is gone}
+each r.result
+  use hostfacts
+  page # {name}
+  page - **Technical name** {host}
+  when status = 1
+    page - **Status** disabled
+  else
+    page - **Status** enabled
+  end
+  page - **Problems** {problems}
+  page - **Groups** {groups}
+  when ip
+    page - **IP** {ip}
+  end
+  when dns
+    page - **DNS** {dns}
+  end
+  when description
+    page
+    page {description}
+  end
+  use hostactions
+end
+
+[do hosts enable]
+use base
+fetch {base}/api_jsonrpc.php
+  method POST
+  header Content-Type: application/json-rpc
+  header Authorization: Bearer {secret:token}
+  body {"jsonrpc":"2.0","method":"host.update","params":{"hostid":"{value}","status":0},"id":1}
+  failed 401 Zabbix does not take this API token
+  failed 404 No Zabbix API here: check the address in the settings
+  as r
+when r.error.code
+  say Zabbix: {r.error.data}
+else
+  say Host enabled
+  then again
+end
+
+[do hosts disable]
+use base
+fetch {base}/api_jsonrpc.php
+  method POST
+  header Content-Type: application/json-rpc
+  header Authorization: Bearer {secret:token}
+  body {"jsonrpc":"2.0","method":"host.update","params":{"hostid":"{value}","status":1},"id":1}
+  failed 401 Zabbix does not take this API token
+  failed 404 No Zabbix API here: check the address in the settings
+  as r
+when r.error.code
+  say Zabbix: {r.error.data}
+else
+  say Host disabled
+  then again
+end
+
+[do hosts delete]
+use base
+when answer.sure = yes
+  fetch {base}/api_jsonrpc.php
+    method POST
+    header Content-Type: application/json-rpc
+    header Authorization: Bearer {secret:token}
+    body {"jsonrpc":"2.0","method":"host.delete","params":["{value}"],"id":1}
+    failed 401 Zabbix does not take this API token
+    failed 404 No Zabbix API here: check the address in the settings
+    as r
+  when r.error.code
+    say Zabbix: {r.error.data}
+  else
+    say Host deleted
+    then again
+  end
+else
+  say Kept the host
+end
+
+[hosts triggers]
+use base
+fetch {base}/api_jsonrpc.php
+  method POST
+  header Content-Type: application/json-rpc
+  header Authorization: Bearer {secret:token}
+  body {"jsonrpc":"2.0","method":"trigger.get","params":{"hostids":["{value}"],"output":["triggerid","description","priority","status","value"],"selectItems":["itemid"],"expandDescription":true,"sortfield":"description"},"id":1}
+  failed 401 Zabbix does not take this API token
+  failed 404 No Zabbix API here: check the address in the settings
+  as r
+when r.error.code
+  let failed Zabbix: {r.error.data}
+end
+nothing {failed|or:No triggers}
+section Triggers
+each r.result
+  match {description}
+  let sev {priority}
+  row {description}
+  use severity
+  when status = 1
+    icon dot #8b8d98
+    note {severity} · disabled
+  else
+    when .value = 1
+      note {severity} · in problem
+    else
+      note {severity} · ok
+    end
+  end
+  go items {triggerid}
+  label Show Trigger Items
+  do priority {triggerid}
+  label Change Severity
+  question severity Severity
+    kind choice
+    choice 0 Not classified
+    choice 1 Information
+    choice 2 Warning
+    choice 3 Average
+    choice 4 High
+    choice 5 Disaster
+    start {priority}
+  when status = 1
+    do trigon {triggerid}
+    label Enable Trigger
+  else
+    do trigoff {triggerid}
+    label Disable Trigger
+  end
+  when items.0.itemid
+    let graph
+    each items
+      set graph {graph}&itemids%5B%5D={itemid}
+    end
+    open {base}/history.php?action=showgraph{graph|raw}
+    label Open History Graph
+  end
+  copy {description}
+  label Copy Trigger Name
+end
+
+[do hosts trigon]
+use base
+fetch {base}/api_jsonrpc.php
+  method POST
+  header Content-Type: application/json-rpc
+  header Authorization: Bearer {secret:token}
+  body {"jsonrpc":"2.0","method":"trigger.update","params":{"triggerid":"{value}","status":0},"id":1}
+  failed 401 Zabbix does not take this API token
+  failed 404 No Zabbix API here: check the address in the settings
+  as r
+when r.error.code
+  say Zabbix: {r.error.data}
+else
+  say Trigger enabled
+  then again
+end
+
+[do hosts trigoff]
+use base
+fetch {base}/api_jsonrpc.php
+  method POST
+  header Content-Type: application/json-rpc
+  header Authorization: Bearer {secret:token}
+  body {"jsonrpc":"2.0","method":"trigger.update","params":{"triggerid":"{value}","status":1},"id":1}
+  failed 401 Zabbix does not take this API token
+  failed 404 No Zabbix API here: check the address in the settings
+  as r
+when r.error.code
+  say Zabbix: {r.error.data}
+else
+  say Trigger disabled
+  then again
+end
+
+[do hosts priority]
+use base
+fetch {base}/api_jsonrpc.php
+  method POST
+  header Content-Type: application/json-rpc
+  header Authorization: Bearer {secret:token}
+  body {"jsonrpc":"2.0","method":"trigger.update","params":{"triggerid":"{value}","priority":{answer.severity|raw}},"id":1}
+  failed 401 Zabbix does not take this API token
+  failed 404 No Zabbix API here: check the address in the settings
+  as r
+when r.error.code
+  say Zabbix: {r.error.data}
+else
+  say Severity changed
+  then again
+end
+

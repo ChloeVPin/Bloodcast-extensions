@@ -1,0 +1,232 @@
+[part menu]
+let talk_ https://news.ycombinator.com/item?id={id_}
+when set.first = talk
+  go story {id_}
+  label Read the Comments
+end
+when url
+  open {url|raw}
+  label Open the Story
+end
+when set.first != talk
+  go story {id_}
+  label Read the Comments
+end
+open {talk_}
+label Open the Comments in the Browser
+when id_ in saved
+  do drop {id_}
+  label Take Off the Reading List
+else
+  do save {id_}\t{title}\t{url|raw}\t{num_comments}
+  label Read Later
+end
+when set.readwise && url
+  do readwise {url|raw}
+  label Save to Readwise Reader
+end
+copy {url|raw}
+label Copy the Address of the Story
+copy {talk_}
+label Copy the Address of the Comments
+copy [{title}]({url|raw|or:{talk_}})
+label Copy as a Markdown Link
+go by {author}
+label Show More by {author}
+when url
+  go site {url|after:://|before:/|replace:www.=}
+  label Show More from {url|after:://|before:/|replace:www.=}
+end
+
+[part story]
+let id_ {objectID}
+let points_ {points|plural:point}
+let talk_ {num_comments|plural:comment}
+row {title}
+beside {url|after:://|before:/|replace:www.=}
+words {author}
+when dated_
+  note {points_} · {created_at_i|ago}
+else
+  note {points_} · {talk_}
+end
+when id_ in saved
+  icon bookmark
+else
+  icon {url|then:newspaper|or:message-circle}
+end
+use menu
+
+[part ranked]
+fetch https://hn.algolia.com/api/v1/search?hitsPerPage=50&attributesToHighlight=none&tags=story,({ids_})
+  as found
+each words {order_}
+  let now_ {.}
+  each found.hits
+    when objectID = {now_}
+      section {under_}
+      use story
+    end
+  end
+end
+
+[search]
+let ids_ 
+let dated_ 
+let order_ 
+let under_ {filter|or:top|map:top=Front Page,best=Best,ask=Ask,show=Show,active=Most Talked About,launches=Launches,classic=As It Was,pool=Second Chance,newest=Newest,job=Jobs,poll=Polls,hiring=Who Is Hiring}
+let at_ {more|or:0}
+let kind_ {filter|or:top|map:top=api,best=api,ask=api,show=api,active=page,launches=page,classic=page,pool=page,*=search}
+when typed
+  let dated_ yes
+  let sort_ search
+  let only_ 
+  when filter = newest
+    let only_ title,url
+    let sort_ search_by_date
+  end
+  fetch https://hn.algolia.com/api/v1/{sort_}?hitsPerPage=40&page={at_}&attributesToHighlight=none&tags={filter|or:top|map:ask=ask_hn,show=show_hn,job=job,poll=poll,*=story}{only_|then:&restrictSearchableAttributes=}{only_}&query={typed}
+  each hits
+    use story
+  end
+  let last_ {=nbPages - 1}
+  when at_ < {last_}
+    more {=at_ + 1}
+  end
+  nothing No story says that
+else
+  when !more
+    kept saved
+    each lines
+      section Read Later
+      let id_ {1}
+      let title {2}
+      let url {3}
+      let num_comments {4}
+      row {2}
+      beside {3|after:://|before:/|replace:www.=}
+      icon bookmark
+      go story {1}
+      label Read the Comments
+      open {3|raw}
+      label Open the Story
+      do drop {1}
+      label Take Off the Reading List
+    end
+  end
+  when kind_ = api
+    fetch https://hacker-news.firebaseio.com/v0/{filter|or:top}stories.json
+      as list
+    let to_ {=at_ + 30}
+    each list
+      let nr_ {nr}
+      when nr_ > {at_} && nr_ <= {to_}
+        set ids_ {ids_}{ids_|then:,}story_{.}
+        set order_ {order_} {.}
+      end
+    end
+    when ids_
+      use ranked
+      more {to_}
+    end
+  end
+  when kind_ = page
+    fetch https://news.ycombinator.com/{filter}
+    let page_ {.|replace:athing submission" id\="= story__}
+    each words {page_}
+      when . has story__
+        let nr_ {.|after:story__|before:"}
+        set ids_ {ids_}{ids_|then:,}story_{nr_}
+        set order_ {order_} {nr_}
+      end
+    end
+    when ids_
+      use ranked
+    end
+  end
+  when kind_ = search
+    let dated_ yes
+    let tags_ {filter|map:newest=story,job=job,poll=poll,*=story}
+    when filter = hiring
+      let tags_ story,author_whoishiring
+    end
+    fetch https://hn.algolia.com/api/v1/search_by_date?hitsPerPage=40&page={at_}&attributesToHighlight=none&tags={tags_}
+      as new
+    each new.hits
+      section {under_}
+      use story
+    end
+    more {=at_ + 1}
+  end
+  nothing Nothing is there now
+end
+
+[* story]
+fetch https://hn.algolia.com/api/v1/items/{value}
+let objectID {id}
+let id_ {id}
+let num_comments {children|count}
+let thread_ # {title|or:Comment}\n\n{points|plural:point}{points|then: · }{author} · {created_at|ago}{url|then: · }{url|after:://|before:/|replace:www.=}\n\n{text|markdown}
+each children
+  take 40
+  when text
+    set thread_ {thread_}\n\n**{author}** · {created_at|ago}\n\n{text|markdown}
+    each children
+      take 8
+      when text
+        set thread_ {thread_}\n\n↳ **{author}** · {created_at|ago}\n\n{text|markdown}
+        each children
+          take 4
+          when text
+            set thread_ {thread_}\n\n↳ ↳ **{author}** · {created_at|ago}\n\n{text|markdown}
+          end
+        end
+      end
+    end
+  end
+end
+page {thread_}
+use menu
+
+[* by]
+let dated_ yes
+fetch https://hn.algolia.com/api/v1/search_by_date?hitsPerPage=40&page={more|or:0}&attributesToHighlight=none&tags=story,author_{value}
+each hits
+  section By {value}
+  use story
+end
+let at_ {more|or:0}
+let last_ {=nbPages - 1}
+when at_ < {last_}
+  more {=at_ + 1}
+end
+
+[* site]
+let dated_ yes
+fetch https://hn.algolia.com/api/v1/search_by_date?hitsPerPage=40&page={more|or:0}&attributesToHighlight=none&tags=story&restrictSearchableAttributes=url&query={value}
+each hits
+  section From {value}
+  use story
+end
+let at_ {more|or:0}
+let last_ {=nbPages - 1}
+when at_ < {last_}
+  more {=at_ + 1}
+end
+
+[do * save]
+keep saved {value}
+say It is on the reading list
+
+[do * drop]
+forget saved {value}
+say It is off the reading list
+
+[do * readwise]
+fetch https://readwise.io/api/v3/save/
+  method POST
+  header Authorization: Token {secret:readwise}
+  header Content-Type: application/json
+  body {"url":"{value}"}
+  failed 401 Readwise does not know this key. Look at it in the settings
+say It is in Readwise Reader

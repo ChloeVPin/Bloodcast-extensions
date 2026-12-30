@@ -1,0 +1,141 @@
+[search]
+fetch https://api.prod.whoop.com/developer/v2/recovery?limit=1
+  header Authorization: Bearer {secret:account}
+  as r
+fetch https://api.prod.whoop.com/developer/v2/cycle?limit=1
+  header Authorization: Bearer {secret:account}
+  as c
+fetch https://api.prod.whoop.com/developer/v2/activity/sleep?limit=1
+  header Authorization: Bearer {secret:account}
+  as s
+each r.records
+  take 1
+  when set.recovery != hide
+    row Recovery
+    note {score.recovery_score|fixed:0}%
+    icon dot #e5484d
+    when score.recovery_score >= 34
+      icon dot #f5a524
+    end
+    when score.recovery_score >= 67
+      icon dot #30a46c
+    end
+    go biometrics
+    label Show Biometrics
+  end
+  when set.resting != hide
+    row Resting Heart Rate
+    note {score.resting_heart_rate} bpm
+    icon heart
+  end
+  when set.hrv != hide
+    row Heart Rate Variability
+    note {score.hrv_rmssd_milli|fixed:0} ms
+    icon heart
+  end
+end
+each c.records
+  take 1
+  when set.strain != hide
+    row Strain
+    note {score.strain|fixed:1}
+    icon thermometer
+    go workouts
+    label Show Workouts
+  end
+  when set.calories != hide
+    row Calories
+    note {=round(score.kilojoule / 4.184)} kcal
+    icon dot #f76b15
+  end
+end
+each s.records
+  take 1
+  when set.sleep != hide
+    row Sleep Performance
+    note {score.sleep_performance_percentage|fixed:0}%
+    icon moon
+  end
+end
+nothing No data yet
+
+[biometrics]
+use all-biometrics
+
+[* biometrics]
+use all-biometrics
+
+[workouts]
+use all-workouts
+
+[* workouts]
+use all-workouts
+
+[* workout]
+fetch https://api.prod.whoop.com/developer/v2/activity/workout/{value}
+  header Authorization: Bearer {secret:account}
+  as w
+page # {w.sport_name|capital}
+page - Started: {w.start|date}
+page - Strain: {w.score.strain|fixed:1}
+page - Average heart rate: {w.score.average_heart_rate} bpm
+page - Max heart rate: {w.score.max_heart_rate} bpm
+page - Calories: {=round(w.score.kilojoule / 4.184)} kcal
+when set.units = imperial
+  page - Distance: {=w.score.distance_meter / 1609.344|fixed:2} mi
+  page - Altitude gain: {=round(w.score.altitude_gain_meter * 3.281)} ft
+  page - Altitude change: {=round(w.score.altitude_change_meter * 3.281)} ft
+else
+  page - Distance: {=w.score.distance_meter / 1000|fixed:2} km
+  page - Altitude gain: {=round(w.score.altitude_gain_meter)} m
+  page - Altitude change: {=round(w.score.altitude_change_meter)} m
+end
+page - Zone 0: {=round(w.score.zone_durations.zone_zero_milli / 60000)} min
+page - Zone 1: {=round(w.score.zone_durations.zone_one_milli / 60000)} min
+page - Zone 2: {=round(w.score.zone_durations.zone_two_milli / 60000)} min
+page - Zone 3: {=round(w.score.zone_durations.zone_three_milli / 60000)} min
+page - Zone 4: {=round(w.score.zone_durations.zone_four_milli / 60000)} min
+page - Zone 5: {=round(w.score.zone_durations.zone_five_milli / 60000)} min
+
+[part all-biometrics]
+fetch https://api.prod.whoop.com/developer/v2/recovery?limit=14
+  header Authorization: Bearer {secret:account}
+  as r
+fetch https://api.prod.whoop.com/developer/v2/user/measurement/body
+  header Authorization: Bearer {secret:account}
+  as b
+row Body
+beside {b.max_heart_rate|then:Max heart rate {b.max_heart_rate}}
+when set.units = imperial
+  note {=round(b.weight_kilogram * 2.2046)} lb
+  note {=round(b.height_meter * 39.37)} in
+else
+  note {b.weight_kilogram|fixed:1} kg
+  note {b.height_meter|fixed:2} m
+end
+icon user
+each r.records
+  section {created_at|date}
+  row Recovery {score.recovery_score|fixed:0}%
+  when set.units = imperial
+    note {score.resting_heart_rate} bpm · {score.hrv_rmssd_milli|fixed:0} ms HRV · {score.spo2_percentage|fixed:1}% SpO2 · {=round((score.skin_temp_celsius * 1.8 + 32) * 10) / 10} °F
+  else
+    note {score.resting_heart_rate} bpm · {score.hrv_rmssd_milli|fixed:0} ms HRV · {score.spo2_percentage|fixed:1}% SpO2 · {score.skin_temp_celsius|fixed:1} °C
+  end
+  icon heart
+end
+
+[part all-workouts]
+fetch https://api.prod.whoop.com/developer/v2/activity/workout?limit=25
+  header Authorization: Bearer {secret:account}
+  as w
+each w.records
+  match {sport_name}
+  row {sport_name|capital|or:Workout}
+  beside {start|date}
+  note {score.strain|fixed:1} strain · {score.average_heart_rate} avg · {=round(score.kilojoule / 4.184)} kcal
+  icon next
+  go workout {id}
+  label Show Details
+end
+nothing No workout

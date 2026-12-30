@@ -1,0 +1,55 @@
+namespace cssunits
+
+test "a size is read as px, rem or a Tailwind class" {
+    let a = parse_size("16px", 16.0)
+    let b = parse_size("16", 16.0)
+    let c = parse_size("1rem", 16.0)
+    let d = parse_size("p-4", 16.0)
+    for one in [a, b, c, d] {
+        match one {
+            .Some(s) => assert s.px == 16.0 && s.rem == 1.0 && s.units == 4.0
+            .None => assert false
+        }
+    }
+    match parse_size("1.5rem", 16.0) { .Some(s) => assert s.px == 24.0 && s.rem == 1.5 && s.units == 6.0, .None => assert false }
+    match parse_size("mt-2.5", 16.0) { .Some(s) => assert s.px == 10.0 && s.rem == 0.625 && s.units == 2.5, .None => assert false }
+    match parse_size("gap-x-6", 16.0) { .Some(s) => assert s.px == 24.0 && s.units == 6.0, .None => assert false }
+    match parse_size("-m-2", 16.0) { .Some(s) => assert s.px == -8.0 && s.rem == -0.5 && s.units == -2.0, .None => assert false }
+    match parse_size("p-[13px]", 16.0) { .Some(s) => assert s.px == 13.0 && s.rem == 0.8125 && s.units == 3.25, .None => assert false }
+    match parse_size("13px", 16.0) { .Some(s) => assert s.px == 13.0 && s.units == 3.25, .None => assert false }
+    match parse_size("0.5rem", 16.0) { .Some(s) => assert s.px == 8.0 && s.units == 2.0, .None => assert false }
+    match parse_size("16PX", 20.0) { .Some(s) => assert s.px == 16.0 && s.rem == 0.8, .None => assert false }
+    for bad in ["", "abc", "p-", "px", "rem", "p-[13]", "p-abc", "16em", "-", "p--4"] { assert parse_size(bad, 16.0) is .None }
+}
+
+test "the root font size can be changed" {
+    assert base_of(kit.Ask {}) == 16.0 && base_of(kit.Ask { facts: [("set", "base 20")] }) == 20.0
+    assert base_of(kit.Ask { facts: [("set", "base nope")] }) == 16.0 && base_of(kit.Ask { facts: [("set", "base 0")] }) == 16.0
+    match parse_size("1rem", 20.0) { .Some(s) => assert s.px == 20.0 && s.units == 4.0, .None => assert false }
+    match parse_size("20px", 20.0) { .Some(s) => assert s.rem == 1.0 && s.units == 4.0, .None => assert false }
+    match parse_size("p-4", 20.0) { .Some(s) => assert s.px == 20.0 && s.rem == 1.0, .None => assert false }
+}
+
+test "the rows are the rem size and the Tailwind class" {
+    let got = rows_for(kit.Ask { typed: "16px" }).text
+    assert got == "section Rem\nrow 1rem\nnote 16px\ncopy 1rem\npaste 1rem\ncopy 16px\nlabel Copy 16px\nsection Tailwind\nrow p-4\nnote spacing 4\ncopy p-4\ncopy m-4\nlabel Copy Margin Class\ncopy gap-4\nlabel Copy Gap Class\ncopy w-4\nlabel Copy Width Class\ncopy 4\nlabel Copy Spacing Value\n"
+    let odd = rows_for(kit.Ask { typed: "13px" }).text
+    assert odd.contains("row 0.8125rem\nnote 13px\ncopy 0.8125rem\npaste 0.8125rem\n")
+    assert odd.contains("row p-[13px]\nnote not on the default scale\ncopy p-[13px]\ncopy m-[13px]\nlabel Copy Margin Class\ncopy gap-[13px]\nlabel Copy Gap Class\ncopy w-[13px]\nlabel Copy Width Class\n")
+    let neg = rows_for(kit.Ask { typed: "-m-2" }).text
+    assert neg.contains("row -0.5rem\nnote -8px\n") && neg.contains("row -p-2\nnote spacing -2\ncopy -p-2\n")
+    let rem = rows_for(kit.Ask { typed: "1.5rem" }).text
+    assert rem.contains("section Pixels\nrow 24px\nnote 1.5rem\n") && rem.contains("row p-6\nnote spacing 6\n")
+    // A Tailwind class comes back as pixels too.
+    let class = rows_for(kit.Ask { typed: "gap-x-6" }).text
+    assert class.contains("row 1.5rem\nnote 24px\n") && class.contains("row p-6\n")
+    let scaled = rows_for(kit.Ask { typed: "16px", facts: [("set", "base 20")] }).text
+    assert scaled.contains("row 0.8rem\nnote 16px\n") && scaled.contains("row p-[16px]\nnote not on the default scale\n")
+}
+
+test "with nothing typed there is a small table, and nonsense says what to type" {
+    let common = rows_for(kit.Ask {}).text
+    assert common.starts_with("section Common Sizes\nrow 4px\nnote 0.25rem · p-1\ncopy 0.25rem\nlabel Copy 0.25rem\ncopy p-1\nlabel Copy p-1\npaste 0.25rem\n")
+    assert common.contains("row 16px\nnote 1rem · p-4\n") && common.contains("row 64px\nnote 4rem · p-16\n")
+    assert rows_for(kit.Ask { typed: "hello" }).text == "nothing Type a size, such as 16px, 1.5rem or p-4\n"
+}

@@ -1,0 +1,614 @@
+[search]
+let base {set.url|site}/proxy
+when set.mode = cloud
+  let base https://api.ui.com/v1/connector/consoles/{set.console|encode}/proxy
+end
+kept site
+let site
+each lines
+  take 1
+  set site {1}
+end
+when !site
+  row Choose a site first
+  icon server
+  go choose
+  label Select Site
+else
+  fetch {base}/network/integration/v1/sites/{site}/devices?limit=200
+    header X-API-KEY: {secret:key}
+    as d
+  fetch {base}/network/integration/v1/sites/{site}/clients?limit=1
+    header X-API-KEY: {secret:key}
+    as c
+  let down {=0}
+  each d.data
+    when state != ONLINE
+      set down {=down + 1}
+    end
+  end
+  section Overview
+  row Devices
+  note {d.totalCount} · {down} not online
+  icon server
+  go devices
+  label Show Problems
+  row Clients
+  note {c.totalCount}
+  icon users
+  go clients
+  label Search Clients
+  section Problems
+  each d.data
+    when state != ONLINE
+      row {name|or:{macAddress}}
+      beside {model}
+      note {ipAddress} · {state|lower|capital}
+      icon dot #30a46c
+      when state != ONLINE
+        icon dot #e5484d
+      end
+      go device {id}
+      label Show Details
+      ask restart {id}
+      label Restart Device
+      go ports {id}
+      label Manage Ports
+      copy {ipAddress}
+      label Copy IP Address
+      copy {macAddress}
+      label Copy MAC Address
+      copy {id}
+      label Copy ID
+      open {set.url|site}
+      label Open Dashboard
+      settings url
+      label Open Extension Preferences
+    end
+  end
+end
+
+[devices]
+use all-devices
+
+[* devices]
+use all-devices
+
+[clients]
+use all-clients
+
+[* clients]
+use all-clients
+
+[choose]
+use all-choose
+
+[* choose]
+use all-choose
+
+[dashboard]
+row Open Dashboard
+icon external-link
+when set.mode = cloud
+  open https://unifi.ui.com
+else
+  open {set.url|site}
+end
+label Open Dashboard
+
+[* device]
+let base {set.url|site}/proxy
+when set.mode = cloud
+  let base https://api.ui.com/v1/connector/consoles/{set.console|encode}/proxy
+end
+kept site
+let site
+each lines
+  take 1
+  set site {1}
+end
+fetch {base}/network/integration/v1/sites/{site}/devices/{value}
+  header X-API-KEY: {secret:key}
+  as d
+fetch {base}/network/integration/v1/sites/{site}/devices/{value}/statistics/latest
+  header X-API-KEY: {secret:key}
+  as s
+  failed * go on
+page # {d.name}
+page - Model: {d.model}
+page - State: {d.state}
+page - IP address: {d.ipAddress}
+page - MAC address: {d.macAddress}
+page - Firmware: {d.firmwareVersion}
+page - Uptime: {=floor(s.uptimeSec / 86400)} days
+page - Processor: {s.cpuUtilizationPct|fixed:0}%
+page - Memory: {s.memoryUtilizationPct|fixed:0}%
+ask restart {value}
+label Restart Device
+copy {d.ipAddress}
+label Copy IP Address
+
+[* ports]
+let base {set.url|site}/proxy
+when set.mode = cloud
+  let base https://api.ui.com/v1/connector/consoles/{set.console|encode}/proxy
+end
+kept site
+let site
+each lines
+  take 1
+  set site {1}
+end
+fetch {base}/network/integration/v1/sites/{site}/devices/{value}
+  header X-API-KEY: {secret:key}
+  as d
+let dev {value}
+each d.interfaces.ports
+  row Port {idx}
+  note {state|lower|capital} · {speedMbps|then:{speedMbps} Mbps} · {poe.state|then:PoE {poe.state}}
+  icon power
+  when poe
+    ask cycle {dev} {idx}
+    label Power Cycle PoE Port
+  end
+  copy {idx}
+  label Copy Port Number
+end
+nothing This device has no ports
+
+[network]
+row Networks
+icon server
+go net networks
+label Show All Resources
+row WiFi Broadcasts
+icon server
+go net wifi
+label Show All Resources
+row Firewall Zones
+icon server
+go net zones
+label Show All Resources
+row Firewall Policies
+icon server
+go net policies
+label Show All Resources
+row ACL Rules
+icon server
+go net acl
+label Show All Resources
+row DNS Policies
+icon server
+go net dns
+label Show All Resources
+row Traffic Matching Lists
+icon server
+go net lists
+label Show All Resources
+row Hotspot Vouchers
+icon server
+go net vouchers
+label Show All Resources
+row WAN Interfaces
+icon server
+go net wans
+label Show All Resources
+row VPN Servers
+icon server
+go net vpn
+label Show All Resources
+
+[* net]
+let base {set.url|site}/proxy
+when set.mode = cloud
+  let base https://api.ui.com/v1/connector/consoles/{set.console|encode}/proxy
+end
+kept site
+let site
+each lines
+  take 1
+  set site {1}
+end
+let path
+when value = networks
+  set path /networks
+end
+when value = wifi
+  set path /wifi/broadcasts
+end
+when value = zones
+  set path /firewall/zones
+end
+when value = policies
+  set path /firewall/policies
+end
+when value = acl
+  set path /acl-rules
+end
+when value = dns
+  set path /dns/policies
+end
+when value = lists
+  set path /traffic-matching-lists
+end
+when value = vouchers
+  set path /hotspot/vouchers
+end
+when value = wans
+  set path /wans
+end
+when value = vpn
+  set path /vpn/servers
+end
+fetch {base}/network/integration/v1/sites/{site}{path|raw}?limit=200
+  header X-API-KEY: {secret:key}
+  as r
+each r.data
+  match {name} {code}
+  row {name, code, id}
+  beside {vlanId|then:VLAN {vlanId}}
+  note {enabled|map:true=Enabled,false=Disabled} · {type}
+  icon server
+  copy {.|json}
+  label Copy JSON
+  copy {id}
+  label Copy ID
+end
+nothing Nothing here
+
+[protect]
+row Cameras
+icon camera
+go pro cameras
+label Show All Resources
+row Lights
+icon camera
+go pro lights
+label Show All Resources
+row Sensors
+icon camera
+go pro sensors
+label Show All Resources
+row Chimes
+icon camera
+go pro chimes
+label Show All Resources
+row Viewers
+icon camera
+go pro viewers
+label Show All Resources
+row Relays
+icon camera
+go pro relays
+label Show All Resources
+row Sirens
+icon camera
+go pro sirens
+label Show All Resources
+row Arm Profiles
+icon camera
+go pro arm-profiles
+label Show All Resources
+row Alarm
+icon alarm
+go pro alarm
+label Show All Resources
+
+[* pro]
+let base {set.url|site}/proxy
+when set.mode = cloud
+  let base https://api.ui.com/v1/connector/consoles/{set.console|encode}/proxy
+end
+when value = alarm
+  row Arm Protect
+  icon lock
+  ask arm
+  label Arm Protect
+  row Disarm Protect
+  icon shield
+  ask disarm
+  label Disarm Protect
+else
+  let kind {value}
+  fetch {base}/protect/integration/v1/{kind}
+    header X-API-KEY: {secret:key}
+  each .
+    match {name}
+    row {name|or:{id}}
+    beside {modelKey}
+    note {state|lower|capital}
+    icon camera
+    when kind = cameras
+      go snapshot {id}
+      label View Current Snapshot
+    end
+    when kind = sirens
+      ask siren play {id}
+      label Play Siren for 5 Seconds
+      do siren stop {id}
+      label Stop Siren
+      ask siren test-sound {id}
+      label Test Siren
+    end
+    copy {.|json}
+    label Copy JSON
+    copy {id}
+    label Copy ID
+  end
+  nothing Nothing here
+end
+
+[search snapshot]
+let base {set.url|site}/proxy
+when set.mode = cloud
+  let base https://api.ui.com/v1/connector/consoles/{set.console|encode}/proxy
+end
+fetch {base}/protect/integration/v1/cameras/{value}/snapshot?highQuality=false
+  header X-API-KEY: {secret:key}
+  save snapshot.jpg
+tiles
+row Snapshot
+picture snapshot.jpg
+again 30
+go snapshot {value}
+label Refresh Snapshot
+
+[platform]
+row Hosts
+icon globe
+go plat hosts
+label Show All Resources
+row Sites
+icon globe
+go plat sites
+label Show All Resources
+row Devices
+icon globe
+go plat devices
+label Show All Resources
+row SD-WAN Configurations
+icon globe
+go plat sd-wan-configs
+label Show All Resources
+row ISP Metrics
+icon globe
+go plat isp-metrics/5m?duration=24h
+label Show All Resources
+
+[* plat]
+fetch https://api.ui.com/v1/{value|raw}
+  header X-API-KEY: {secret:key}
+  as r
+each r.data
+  match {name} {meta.name} {reportedState.hostname}
+  row {name, meta.name, reportedState.hostname, hostName, metricType, id, hostId, siteId}
+  beside {type, meta.desc, ipAddress}
+  note {lastConnectionStateChange|ago}
+  icon globe
+  copy {.|json}
+  label Copy JSON
+  copy {id, hostId, siteId}
+  label Copy ID
+end
+nothing Nothing here
+
+[do search choose]
+keep site {value}
+say Site chosen
+
+[do choose choose]
+keep site {value}
+say Site chosen
+
+[do search restart]
+let base {set.url|site}/proxy
+when set.mode = cloud
+  let base https://api.ui.com/v1/connector/consoles/{set.console|encode}/proxy
+end
+kept site
+let site
+each lines
+  take 1
+  set site {1}
+end
+fetch {base}/network/integration/v1/sites/{site}/devices/{value}/actions
+  method POST
+  header X-API-KEY: {secret:key}
+  header Content-Type: application/json
+  body {"action":"RESTART"}
+say Restarting
+
+[do search cycle]
+let base {set.url|site}/proxy
+when set.mode = cloud
+  let base https://api.ui.com/v1/connector/consoles/{set.console|encode}/proxy
+end
+kept site
+let site
+each lines
+  take 1
+  set site {1}
+end
+fetch {base}/network/integration/v1/sites/{site}/devices/{value|word:1}/interfaces/ports/{value|word:2}/actions
+  method POST
+  header X-API-KEY: {secret:key}
+  header Content-Type: application/json
+  body {"action":"POWER_CYCLE"}
+say Power cycled
+
+[do devices restart]
+let base {set.url|site}/proxy
+when set.mode = cloud
+  let base https://api.ui.com/v1/connector/consoles/{set.console|encode}/proxy
+end
+kept site
+let site
+each lines
+  take 1
+  set site {1}
+end
+fetch {base}/network/integration/v1/sites/{site}/devices/{value}/actions
+  method POST
+  header X-API-KEY: {secret:key}
+  header Content-Type: application/json
+  body {"action":"RESTART"}
+say Restarting
+
+[do devices cycle]
+let base {set.url|site}/proxy
+when set.mode = cloud
+  let base https://api.ui.com/v1/connector/consoles/{set.console|encode}/proxy
+end
+kept site
+let site
+each lines
+  take 1
+  set site {1}
+end
+fetch {base}/network/integration/v1/sites/{site}/devices/{value|word:1}/interfaces/ports/{value|word:2}/actions
+  method POST
+  header X-API-KEY: {secret:key}
+  header Content-Type: application/json
+  body {"action":"POWER_CYCLE"}
+say Power cycled
+
+[do protect siren]
+let base {set.url|site}/proxy
+when set.mode = cloud
+  let base https://api.ui.com/v1/connector/consoles/{set.console|encode}/proxy
+end
+let way {value|word:1}
+fetch {base}/protect/integration/v1/sirens/{value|word:2}/{way}
+  method POST
+  header X-API-KEY: {secret:key}
+  header Content-Type: application/json
+  body {"duration":5}
+say Done
+
+[do protect arm]
+let base {set.url|site}/proxy
+when set.mode = cloud
+  let base https://api.ui.com/v1/connector/consoles/{set.console|encode}/proxy
+end
+fetch {base}/protect/integration/v1/arm-profiles/enable
+  method POST
+  header X-API-KEY: {secret:key}
+say Armed
+
+[do protect disarm]
+let base {set.url|site}/proxy
+when set.mode = cloud
+  let base https://api.ui.com/v1/connector/consoles/{set.console|encode}/proxy
+end
+fetch {base}/protect/integration/v1/arm-profiles/disable
+  method POST
+  header X-API-KEY: {secret:key}
+say Disarmed
+
+[part all-choose]
+let base {set.url|site}/proxy
+when set.mode = cloud
+  let base https://api.ui.com/v1/connector/consoles/{set.console|encode}/proxy
+end
+fetch {base}/network/integration/v1/sites?limit=200
+  header X-API-KEY: {secret:key}
+  as s
+each s.data
+  match {name}
+  row {name}
+  beside {internalReference}
+  icon server
+  do choose {id}
+  label Select Site
+  copy {id}
+  label Copy Site ID
+end
+nothing No site
+
+[part all-devices]
+let base {set.url|site}/proxy
+when set.mode = cloud
+  let base https://api.ui.com/v1/connector/consoles/{set.console|encode}/proxy
+end
+kept site
+let site
+each lines
+  take 1
+  set site {1}
+end
+when !site
+  row Choose a site first
+  icon server
+  go choose
+  label Select Site
+else
+  fetch {base}/network/integration/v1/sites/{site}/devices?limit=200
+    header X-API-KEY: {secret:key}
+    as d
+  each d.data
+    match {name} {ipAddress} {macAddress} {model}
+    row {name|or:{macAddress}}
+    beside {model}
+    note {ipAddress} · {state|lower|capital}
+    icon dot #30a46c
+    when state != ONLINE
+      icon dot #e5484d
+    end
+    go device {id}
+    label Show Details
+    ask restart {id}
+    label Restart Device
+    go ports {id}
+    label Manage Ports
+    copy {ipAddress}
+    label Copy IP Address
+    copy {macAddress}
+    label Copy MAC Address
+    copy {id}
+    label Copy ID
+    open {set.url|site}
+    label Open Dashboard
+    settings url
+    label Open Extension Preferences
+  end
+  nothing No device
+end
+
+[part all-clients]
+let base {set.url|site}/proxy
+when set.mode = cloud
+  let base https://api.ui.com/v1/connector/consoles/{set.console|encode}/proxy
+end
+kept site
+let site
+each lines
+  take 1
+  set site {1}
+end
+when !site
+  row Choose a site first
+  icon server
+  go choose
+  label Select Site
+else
+  fetch {base}/network/integration/v1/sites/{site}/clients?limit=200&offset={more|or:0}
+    header X-API-KEY: {secret:key}
+    as c
+  each c.data
+    match {name} {ipAddress} {macAddress}
+    row {name|or:{macAddress}}
+    beside {ipAddress}
+    note {type|lower|capital} · Since {connectedAt|ago}
+    icon monitor
+    copy {ipAddress}
+    label Copy IP Address
+    copy {macAddress}
+    label Copy MAC Address
+    copy {id}
+    label Copy Client ID
+  end
+  when c.data|count >= 200
+    more {=more + 200}
+  end
+  nothing No client
+end

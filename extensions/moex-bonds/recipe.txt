@@ -1,0 +1,282 @@
+# The price of one bond in the answer of the exchange: the chosen board, a last trade before anything else
+[part price]
+let price -
+set price
+let change -
+set change
+let yield -
+set yield
+let short 0
+let how -
+set how
+each quotes.1.securities
+  when SECID = {id}
+    when BOARDID = {board}
+      set price {PREVPRICE}
+      set how previous day
+      set yield {YIELDATPREVWAPRICE|map:0=}
+    end
+  end
+end
+each quotes.1.marketdata
+  when SECID = {id}
+    when BOARDID = {board}
+      when MARKETPRICE
+        set price {MARKETPRICE}
+        set how market price
+      end
+      when LAST
+        set price {LAST}
+        set how last trade
+      end
+      set change {LASTTOPREVPRICE|map:0=}
+      set yield {YIELD|map:0=|or:{yield}}
+      when DURATION > 0
+        when DURATION <= 30
+          set short 1
+        end
+      end
+    end
+  end
+end
+
+[part bond]
+use price
+row {shortname}
+beside {issuer|or:{id}}
+when short = 1
+  note Matures within a month · {price|then:{price}%|or:no trades} {change|then:{change}%}
+else
+  note {yield|then:YTM {yield}%} · {price|then:{price}%|or:no trades} {change|then:{change}%}
+end
+words {id} {isin}
+when change > 0
+  icon bar-chart #30a46c
+else
+  when change < 0
+    icon bar-chart #e5484d
+  else
+    icon bar-chart
+  end
+end
+go card {id};{board};{issuer}
+label Open the Card
+when starred = 1
+  do unstar {id}
+  label Remove from Favorites
+else
+  do star {id};{board};{isin};{shortname};{issuer}
+  label Add to Favorites
+end
+copy {isin}
+label Copy ISIN
+copy {id}
+label Copy Security Code
+open https://www.moex.com/ru/issue.aspx?board={board}&code={id}
+label Open on MOEX
+open https://smart-lab.ru/q/bonds/{id}/
+label Open on Smart-Lab
+
+[part quotes]
+fetch https://iss.moex.com/iss/engines/stock/markets/bonds/securities.json?iss.meta=off&iss.json=extended&iss.only=securities,marketdata&securities={ids|raw}&securities.columns=SECID,BOARDID,PREVPRICE,YIELDATPREVWAPRICE&marketdata.columns=SECID,BOARDID,LAST,MARKETPRICE,LASTTOPREVPRICE,YIELD,DURATION
+  failed * MOEX did not answer with the prices
+  as quotes
+
+[search]
+let text {typed|trim}
+let long {text|length}
+let ids -
+set ids
+when !text
+  let kept 0
+  kept moex
+  each lines
+    set ids {ids}{1},
+    set kept 1
+  end
+  when kept = 1
+    use quotes
+    section Favorites
+    kept moex
+    each lines
+      let id {1}
+      let shortname {2}
+      let board {3}
+      let isin {4}
+      let issuer {5}
+      let starred 1
+      use bond
+    end
+  end
+  nothing Type a name, a ticker or an ISIN
+else
+  when long < 2
+    nothing Type at least two letters
+  else
+    fetch https://iss.moex.com/iss/securities.json?iss.meta=off&iss.json=extended&q={text}&engine=stock&market=bonds&is_trading=1&limit=30&securities.columns=secid,shortname,isin,name,emitent_title,primary_boardid,is_traded
+      failed * MOEX did not answer
+      as found
+    each found.1.securities
+      set ids {ids}{secid},
+    end
+    when ids
+      use quotes
+    end
+    each found.1.securities
+      when is_traded = 1
+        let id {secid}
+        let board {primary_boardid}
+        let issuer {emitent_title|or:{name}}
+        let shortname {shortname}
+        let isin {isin}
+        let starred 0
+        kept moex
+        each lines
+          when 1 = {id}
+            set starred 1
+          end
+        end
+        use bond
+      end
+    end
+    nothing No bond found
+  end
+end
+
+[do search star]
+let id {value|before:;}
+let rest {value|after:;}
+let board {rest|before:;}
+let rest2 {rest|after:;}
+let isin {rest2|before:;}
+let rest3 {rest2|after:;}
+keep moex {id}\t{rest3|before:;}\t{board}\t{isin}\t{rest3|after:;}
+say Added to Favorites
+
+[do search unstar]
+forget moex {value}
+say Removed from Favorites
+
+[card]
+let id {value|before:;}
+let rest {value|after:;}
+let board {rest|before:;}
+let issuer {rest|after:;}
+fetch https://iss.moex.com/iss/engines/stock/markets/bonds/securities/{id}.json?iss.meta=off&iss.json=extended&iss.only=securities,marketdata
+  failed * MOEX did not answer
+  as bond
+fetch https://iss.moex.com/iss/securities/{id}/bondization.json?iss.meta=off&iss.json=extended&limit=unlimited
+  failed * MOEX did not answer
+  as plan
+let last -
+set last
+let ytm -
+set ytm
+let offeryield -
+set offeryield
+let duration -
+set duration
+each bond.1.marketdata
+  when BOARDID = {board}
+    set last {LAST|or:{MARKETPRICE}}
+    set ytm {YIELD|map:0=}
+    set offeryield {YIELDTOOFFER|map:0=}
+    set duration {DURATION|map:0=}
+  end
+end
+let today {now|iso|before:T}
+let payments 0
+let offer -
+set offer
+each plan.1.amortizations
+  set payments {=payments + 1}
+end
+each plan.1.offers
+  let day {offerdate|replace:-=}
+  let from {today|replace:-=}
+  when day >= {from}
+    set offer {offer|or:{offerdate}}
+  end
+end
+each bond.1.securities
+  when BOARDID = {board}
+    let price {last|or:{PREVPRICE}}
+    let due {offer|or:{OFFERDATE}|or:{PUTOPTIONDATE}|or:{CALLOPTIONDATE}}
+    let coupon {COUPONPERCENT|map:0=}
+    let frequency {=COUPONPERIOD > 0 ? round(365 / COUPONPERIOD) : 0}
+    let size {ISSUESIZEPLACED|or:{ISSUESIZE}}
+    let amortized {payments|map:0=No,1=No,*=Yes}
+    page # {SECNAME|or:{SHORTNAME}}
+    page - Price: {price|then:{price}%|or:no trades}
+    page - Yield to maturity: {ytm|or:{YIELDATPREVWAPRICE|map:0=}|then:{ytm}%|or:—}
+    page - Duration: {duration|then:{duration} days|or:—}{offeryield|then:\n- Yield to offer: }{offeryield}{offeryield|then:%}
+    page - Accrued interest: {ACCRUEDINT} {FACEUNIT}
+    page ## Coupon
+    page - Coupon: {coupon|then:{coupon}%|or:—} · {COUPONVALUE} {FACEUNIT}
+    page - A year: {frequency|map:0=—}
+    page - Next: {NEXTCOUPON|date}
+    page ## Dates and size
+    page - Maturity: {MATDATE|date}{due|then:\n- Offer: }{due|date}
+    page - Amortization: {amortized}
+    page - Face value: {FACEVALUE} {FACEUNIT}
+    page - Outstanding: {size|thousands} pieces
+    page - Type: {BONDTYPE} {BONDSUBTYPE}
+    page - Listing level: {LISTLEVEL}
+    page ## Codes
+    page - Issuer: {issuer}
+    page - ISIN: {ISIN}
+    page - Security code: {SECID}
+    page - Board: {BOARDNAME}
+    page ## Next coupons
+    let shown 0
+    each plan.1.coupons
+      let day {coupondate|replace:-=}
+      let from {today|replace:-=}
+      when day >= {from}
+        when shown < 5
+          set shown {=shown + 1}
+          page - {coupondate|date}: {.value|or:not set yet} {faceunit}
+        end
+      end
+    end
+    when payments > 1
+      page ## Amortization schedule
+      each plan.1.amortizations
+        let day {amortdate|replace:-=}
+        let from {today|replace:-=}
+        when day >= {from}
+          page - {amortdate|date}: {valueprc}% · {.value} {faceunit}
+        end
+      end
+    end
+    copy {ISIN}
+    label Copy ISIN
+    copy {SECID}
+    label Copy Security Code
+    copy {SHORTNAME}, {ISIN}: price {price}%, yield {ytm}%, coupon {coupon}%, matures {MATDATE}
+    label Copy the Card
+    do star {SECID};{board};{ISIN};{SHORTNAME};{issuer}
+    label Add to Favorites
+    do unstar {SECID}
+    label Remove from Favorites
+    open https://www.moex.com/ru/issue.aspx?board={board}&code={SECID}
+    label Open on MOEX
+    open https://smart-lab.ru/q/bonds/{SECID}/
+    label Open on Smart-Lab
+  end
+end
+nothing MOEX does not know this security
+
+[do card star]
+let id {value|before:;}
+let rest {value|after:;}
+let board {rest|before:;}
+let rest2 {rest|after:;}
+let isin {rest2|before:;}
+let rest3 {rest2|after:;}
+keep moex {id}\t{rest3|before:;}\t{board}\t{isin}\t{rest3|after:;}
+say Added to Favorites
+
+[do card unstar]
+forget moex {value}
+say Removed from Favorites

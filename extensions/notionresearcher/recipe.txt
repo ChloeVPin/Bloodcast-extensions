@@ -1,0 +1,381 @@
+[papers]
+let ids
+each words {typed}
+  when . has arxiv.org
+    let id {.|before:?|replace:.pdf=|after:arxiv.org/|after:/}
+    let comma
+    when ids
+      set comma ,
+    end
+    set ids {ids}{comma}{id}
+  end
+end
+when !ids
+  let first {typed|trim|word:1}
+  let digits {first|before:v|replace:.=}
+  when first has . && =digits > 100000
+    set ids {first}
+  end
+end
+when !typed
+  nothing Paste an arXiv link, or type words of a title
+else
+  let query id_list={ids}
+  when !ids
+    set query search_query=ti:%22{typed|trim|encode}%22&max_results=15
+  end
+  fetch https://export.arxiv.org/api/query?{query|raw}
+  let found
+  each tags entry
+    set found yes
+  end
+  when !found && !ids
+    fetch https://export.arxiv.org/api/query?search_query=all:{typed|trim|encode}&max_results=15
+  end
+  each tags entry
+    let id {in|inside:id|last:/abs/}
+    let title {in|inside:title|unescape|plain}
+    let by {in|inside:name}
+    let others {in|after:</author>|inside:name|then: et al.}
+    row {title}
+    beside {by}{others}
+    note {in|inside:published|date}
+    icon book
+    do add {id}
+    label Add Paper to Notion
+    open https://arxiv.org/abs/{id|raw}
+    label Open Page
+    open https://arxiv.org/pdf/{id|raw}
+    label Open PDF
+    copy https://arxiv.org/abs/{id|raw}
+    label Copy Link
+  end
+  nothing No paper found
+end
+
+[do papers add]
+let db {set.database}
+kept made
+each lines
+  when !db
+    set db {1}
+  end
+end
+when db
+  set db {db|trim|replace:-=|last:/|before:?|last:-}
+end
+when !db
+  say Create the research database first, or paste its ID in the settings
+else
+  fetch https://api.semanticscholar.org/graph/v1/paper/URL:https://arxiv.org/pdf/{value}/references?fields=title,url,citationCount,openAccessPdf&limit=40
+    failed * go on
+    as s2
+  also https://export.arxiv.org/api/query?id_list={value}
+  let title
+  let summary
+  let day
+  let pdf https://arxiv.org/pdf/{value}
+  each tags entry
+    set title {in|inside:title|unescape|plain|trim}
+    set summary {in|inside:summary|unescape|plain|trim}
+    set day {in|inside:published|before:T}
+  end
+  let authors
+  let names
+  let count 0
+  each tags name
+    set count {=count + 1}
+    let one {in|unescape|plain|replace:,= |trim}
+    let comma
+    when authors
+      set comma ,
+    end
+    when count <= 100
+      set authors {authors}{comma}{"name":"{one|replace:\=\\|replace:"=\"|replace:\n=\\n|replace:\t= }"}
+    end
+    let sep
+    when names
+      set sep ,
+    end
+    set names {names}{sep} {one}
+  end
+  let cats
+  each tags category
+    let term {said|attribute:term}
+    let comma
+    when cats
+      set comma ,
+    end
+    set cats {cats}{comma}{"name":"{term}"}
+  end
+  when !title
+    say arXiv has no paper {value}
+  else
+    fetch https://api.notion.com/v1/databases/{db}/query
+      method POST
+      header Authorization: Bearer {secret:token}
+      header Notion-Version: 2022-06-28
+      header Content-Type: application/json
+      body {"filter":{"property":"URL","url":{"equals":"{pdf}"}}}
+      as had
+    when had.results.0.id
+      say That paper is already in the database
+    else
+      fetch https://api.notion.com/v1/pages
+        method POST
+        header Authorization: Bearer {secret:token}
+        header Notion-Version: 2022-06-28
+        header Content-Type: application/json
+        body {"parent":{"database_id":"{db}"},"icon":{"emoji":"📄"},"properties":{"Title":{"title":[{"text":{"content":"{title}"}}]},"Tags":{"multi_select":[]},"Category":{"multi_select":[{cats|raw}]},"Authors":{"multi_select":[{authors|raw}]},"Status":{"select":{"name":"Not read"}},"URL":{"url":"{pdf}"},"Date":{"date":{"start":"{day}"}}},"children":[{"object":"block","type":"heading_2","heading_2":{"rich_text":[{"type":"text","text":{"content":"Abstract"}}],"color":"purple"}},{"object":"block","type":"paragraph","paragraph":{"rich_text":[{"type":"text","text":{"content":"{summary|clip:1900}"}}]}},{"object":"block","type":"paragraph","paragraph":{"rich_text":[{"type":"text","annotations":{"bold":true},"text":{"content":"{names|clip:1900}"}}]}}]}
+        as made
+      when !made.id
+        say Notion did not create the page
+      else
+        let extra
+        when set.openai
+          fetch https://api.openai.com/v1/chat/completions
+            method POST
+            header Authorization: Bearer {secret:openai}
+            header Content-Type: application/json
+            body {"model":"gpt-4o-mini","temperature":0.1,"max_tokens":700,"messages":[{"role":"user","content":"You are an expert machine learning engineer and a brilliant teacher. From the abstract below, list the confusing terminology and explain each briefly, so that a novice can understand. Answer only with JSON like [{\"title\": \"Data attribution\", \"explanation\": \"...\"}].\n\nABSTRACT:\n{summary}"}]}
+            failed * go on
+            as ai
+        end
+        when set.readwise
+          also https://readwise.io/api/v3/save/
+            method POST
+            header Authorization: Token {secret:readwise}
+            header Content-Type: application/json
+            body {"url":"{pdf}","title":"{title}","category":"pdf","summary":"{summary|clip:1900}","author":"{names|before:,}","published_date":"{day}"}
+            failed * go on
+            as rw
+        end
+        let blocks
+        when set.openai
+          let said {ai.choices.0.message.content|replace:```json=|replace:```=|trim}
+          let notes
+          read terms {said|replace:"title":="term":}
+          each terms
+            set notes {notes},{"object":"block","type":"paragraph","paragraph":{"rich_text":[{"type":"text","annotations":{"bold":true},"text":{"content":"{term|replace:\=\\|replace:"=\"|replace:\n=\\n|replace:\t= }: "}},{"type":"text","text":{"content":"{explanation|clip:1900|replace:\=\\|replace:"=\"|replace:\n=\\n|replace:\t= }"}}]}}
+          end
+          when notes
+            set blocks ,{"object":"block","type":"heading_2","heading_2":{"rich_text":[{"type":"text","text":{"content":"Explanations"}}],"color":"blue"}}{notes}
+          else
+            set extra , but OpenAI gave no explanations
+          end
+        end
+        let refs
+        each s2.data
+          sort citedPaper.citationCount down
+          let link {citedPaper.openAccessPdf.url, citedPaper.url}
+          when link && citedPaper.title
+            set refs {refs},{"object":"block","type":"numbered_list_item","numbered_list_item":{"rich_text":[{"type":"text","text":{"content":"{citedPaper.title|clip:1900|replace:\=\\|replace:"=\"|replace:\n=\\n|replace:\t= }","link":{"url":"{link|replace:"=%22}"}}},{"type":"text","annotations":{"bold":true},"text":{"content":" [{citedPaper.citationCount}]"}}]}}
+          end
+        end
+        when refs
+          set blocks {blocks},{"object":"block","type":"heading_2","heading_2":{"rich_text":[{"type":"text","text":{"content":"References"}}],"color":"green"}}{refs}
+        else
+          set extra {extra}, references are not listed yet
+        end
+        when blocks
+          fetch https://api.notion.com/v1/blocks/{made.id}/children
+            method PATCH
+            header Authorization: Bearer {secret:token}
+            header Notion-Version: 2022-06-28
+            header Content-Type: application/json
+            body {"children":[{"object":"block","type":"divider","divider":{ }}{blocks|raw}]}
+            failed * go on
+        end
+        when set.readwise
+          when rw.url
+            fetch https://api.notion.com/v1/pages/{made.id}
+              method PATCH
+              header Authorization: Bearer {secret:token}
+              header Notion-Version: 2022-06-28
+              header Content-Type: application/json
+              body {"properties":{"Reader Url":{"url":"{rw.url}"}}}
+              failed * go on
+          else
+            set extra {extra}, Readwise did not take it
+          end
+        end
+        when extra
+          say Added to Notion{extra}
+        else
+          say Added to Notion
+        end
+      end
+    end
+  end
+end
+
+[createdb]
+fetch https://api.notion.com/v1/search
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Notion-Version: 2022-06-28
+  header Content-Type: application/json
+  body {"query":"{typed}","filter":{"property":"object","value":"page"},"sort":{"direction":"descending","timestamp":"last_edited_time"},"page_size":10}
+section Create the Research Database In
+each results
+  let name {properties.title.title.0.plain_text, properties.Title.title.0.plain_text, properties.Name.title.0.plain_text|or:Untitled}
+  row {name}
+  note edited {last_edited_time|ago}
+  icon file-text
+  do create {id}
+  label Create Database
+  open {url}
+  label Open in Notion
+end
+nothing No pages found. Share a page with your Notion integration first
+
+[do createdb create]
+fetch https://api.notion.com/v1/databases
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Notion-Version: 2022-06-28
+  header Content-Type: application/json
+  body {"parent":{"type":"page_id","page_id":"{value}"},"title":[{"text":{"content":"Research Papers"}}],"properties":{"Title":{"title":{}},"Tags":{"multi_select":{"options":[]}},"Category":{"multi_select":{"options":[]}},"Authors":{"multi_select":{"options":[]}},"Status":{"select":{"options":[{"name":"Not read","color":"gray"},{"name":"In progress","color":"blue"},{"name":"Read","color":"green"}]}},"URL":{"url":{}},"Date":{"date":{}},"Reader Url":{"url":{}}}}
+when !id
+  say Notion did not create the database
+else
+  keep made {id}
+  copy {id}
+  say Database created. Its ID is copied, and Add Research Papers uses it
+end
+
+[concept]
+let name {typed|trim}
+let db {set.concepts}
+when db
+  set db {db|trim|replace:-=|last:/|before:?|last:-}
+end
+let text {selection}
+when !text
+  set text {clipboard}
+end
+when !db
+  nothing Paste the ID of your concepts database in the settings
+else
+  when name
+    section New
+    when text
+      let first {text|trim|before:\n|replace:# =|replace:#=|trim|clip:70}
+      row Add “{name}”
+      beside {first}
+      icon plus
+      do save {name}
+      label Add Concept
+    else
+      row Copy or select the explanation first
+      icon warning-triangle
+    end
+  end
+  let filter
+  when name
+    set filter "filter":{"property":"Title","title":{"contains":"{name|replace:\=\\|replace:"=\"|replace:\n=\\n|replace:\t= }"}},
+  end
+  fetch https://api.notion.com/v1/databases/{db}/query
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Notion-Version: 2022-06-28
+    header Content-Type: application/json
+    body { {filter|raw}"sorts":[{"timestamp":"created_time","direction":"descending"}],"page_size":15}
+  section Concepts
+  each results
+    let title {properties.Title.title.0.plain_text, properties.Name.title.0.plain_text|or:Untitled}
+    row {title}
+    note {created_time|date}
+    icon book
+    open {url}
+    label Open in Notion
+    copy {url}
+    label Copy Link
+  end
+  nothing Type the name of a concept
+end
+
+[do concept save]
+let db {set.concepts|trim|replace:-=|last:/|before:?|last:-}
+let text {selection}
+when !text
+  set text {clipboard}
+end
+when !db || !text
+  say Nothing to add: copy or select the explanation first
+else
+  let name {value}
+  let blocks
+  let count 0
+  let body {text|replace:\t= }
+  each lines body
+    let line {.|trim}
+    when line && count < 100
+      set count {=count + 1}
+      let kind paragraph
+      let said {line}
+      let lead {line|word:1}
+      when lead = #
+        set kind heading_1
+        set said {line|after:#|trim}
+      end
+      when lead = ##
+        set kind heading_2
+        set said {line|after:##|trim}
+      end
+      when lead = ###
+        set kind heading_3
+        set said {line|after:###|trim}
+      end
+      when lead = -
+        set kind bulleted_list_item
+        set said {line|after:-|trim}
+      end
+      when lead = *
+        set kind bulleted_list_item
+        set said {line|after:*|trim}
+      end
+      when lead = 1.
+        set kind numbered_list_item
+        set said {line|after:.|trim}
+      end
+      when lead = 2.
+        set kind numbered_list_item
+        set said {line|after:.|trim}
+      end
+      when lead = 3.
+        set kind numbered_list_item
+        set said {line|after:.|trim}
+      end
+      when lead = 4.
+        set kind numbered_list_item
+        set said {line|after:.|trim}
+      end
+      when lead = 5.
+        set kind numbered_list_item
+        set said {line|after:.|trim}
+      end
+      when lead = >
+        set kind quote
+        set said {line|after:>|trim}
+      end
+      let comma
+      when blocks
+        set comma ,
+      end
+      set blocks {blocks}{comma}{"object":"block","type":"{kind}","{kind}":{"rich_text":[{"type":"text","text":{"content":"{said|clip:1900|replace:\=\\|replace:"=\"|replace:\n=\\n|replace:\t= }"}}]}}
+    end
+  end
+  fetch https://api.notion.com/v1/pages
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Notion-Version: 2022-06-28
+    header Content-Type: application/json
+    body {"parent":{"database_id":"{db}"},"icon":{"emoji":"📄"},"properties":{"Title":{"title":[{"text":{"content":"{name}"}}]}},"children":[{blocks|raw}]}
+    as made
+  when made.id
+    say Concept added
+  else
+    say Notion did not create the page
+  end
+end

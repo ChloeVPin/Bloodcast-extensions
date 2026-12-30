@@ -1,0 +1,408 @@
+/// Reads Markdown, as GitHub writes it, into blocks and the pieces of a line.
+namespace markdown_converter
+
+pub enum Block {
+    Heading { deep: u64, text: str }
+    Para(str)
+    Code { lang: str, text: str }
+    Quote(Vec<Block>)
+    List { first: i64, items: Vec<Item> }
+    Table { sides: Vec<u8>, rows: Vec<Vec<str>> }
+    Rule
+    Html(str)
+}
+
+/// One entry of a list. `first` of the list is -1 when it has no numbers. `check` is 0 for none, 1 for open, 2 for done.
+pub struct Item { pub check: u8 = 0, pub blocks: Vec<Block> = [] }
+
+pub enum Span {
+    Text(str)
+    Code(str)
+    Strong(Vec<Span>)
+    Em(Vec<Span>)
+    Gone(Vec<Span>)
+    Link { to: str, of: Vec<Span> }
+    Image { from: str, about: str }
+    Raw(str)
+    Break
+}
+
+/// The addresses that stand at the end of a text: `[name]: https://…`.
+pub struct Doc { pub blocks: Vec<Block> = [], pub names: Vec<(str, str)> = [] }
+
+priv const DEEPEST: u64 = 12
+priv const FAR: u64 = 6000
+
+priv fn indent(l: str) -> u64 { std.text.skip_bytes(l, 0, |b| b == 32u8) }
+
+/// `l` without its first `n` spaces.
+priv fn without(l: str, n: u64) -> str { l[std.num.min(indent(l), n)..].clone() }
+
+priv fn all_of(t: str, b: u8) -> bool { t.len() > 0u64 && std.text.skip_bytes(t, 0, |x| x == b) == t.len() }
+
+priv fn is_rule(t: str) -> bool {
+    let s = t.replace(" ", "")
+    s.len() > 2u64 && (all_of(s, 45u8) || all_of(s, 42u8) || all_of(s, 95u8))
+}
+
+/// How many ``` or ~~~ a line of code begins with, or 0.
+priv fn fence(t: str) -> u64 {
+    if t.len() < 3u64 || !(t.byte(0u64) is 96u8 | 126u8) { return 0 }
+    let first = t.byte(0u64)
+    let n = std.text.skip_bytes(t, 0, |b| b == first)
+    if n < 3u64 || (first == 96u8 && t[n..].contains("`")) { 0 } else { n }
+}
+
+priv fn heading(t: str) -> u64 {
+    let n = std.text.skip_bytes(t, 0, |b| b == 35u8)
+    if n > 0u64 && n < 7u64 && (n == t.len() || t.byte(n) == 32u8) { n } else { 0 }
+}
+
+/// Where the text of an entry begins, and its number, or -1 for a dot. `None` when the line begins none.
+priv fn marker(l: str) -> Option<(u64, i64)> {
+    let at = indent(l)
+    let t = l[at..]
+    if t.len() == 0u64 || is_rule(t) { return .None }
+    let n: u64 = 1
+    let number: i64 = -1
+    if !(t.byte(0u64) is 45u8 | 42u8 | 43u8) {
+        let digits = std.text.skip_bytes(t, 0, |b| b >= 48u8 && b <= 57u8)
+        if digits == 0u64 || digits > 9u64 || digits >= t.len() || !(t.byte(digits) is 46u8 | 41u8) { return .None }
+        number = std.num.parse_i64(t[0u64..digits].clone()) ?? 1
+        n = digits + 1u64
+    }
+    if n < t.len() && t.byte(n) != 32u8 { return .None }
+    let gap = indent(t[n..].clone())
+    .Some((at + n + if gap > 4u64 || n + gap >= t.len() { 1u64 } else { gap }, number))
+}
+
+/// The cells of a row of a table.
+pub fn cells(l: str) -> Vec<str> {
+    let t = l.trim()
+    if t.starts_with("|") { t = t[1u64..].clone() }
+    let out: Vec<str> = []
+    let (from, i): (u64, u64) = (0, 0)
+    let code = false
+    while i < t.len() {
+        let b = t.byte(i)
+        if b == 92u8 { i += 2u64; continue }
+        if b == 96u8 { code = !code }
+        if b == 124u8 && !(code && t[i + 1u64..].contains("`")) {
+            out.push(t[from..i].trim().replace("\\|", "|"))
+            from = i + 1u64
+        }
+        i += 1u64
+    }
+    if from < t.len() && t[from..].trim().len() > 0u64 { out.push(t[from..].trim().replace("\\|", "|")) }
+    out
+}
+
+/// The sides of the columns when `l` is the line below the head of a table: 0 none, 1 left, 2 middle, 3 right.
+priv fn sides(l: str) -> Option<Vec<u8>> {
+    if !l.contains("-") || !(l.contains("|") || l.contains(":")) { return .None }
+    let out: Vec<u8> = []
+    for c in cells(l) {
+        let (left, right) = (c.starts_with(":"), c.ends_with(":") && c.len() > 1u64)
+        let bare = c[(if left { 1u64 } else { 0u64 })..c.len() - (if right { 1u64 } else { 0u64 })].clone()
+        if !all_of(bare, 45u8) { return .None }
+        out.push(if left && right { 2 } else if right { 3 } else if left { 1 } else { 0 })
+    }
+    if out.len() == 0u64 { .None } else { .Some(out) }
+}
+
+priv const BLOCKS: str = " address article aside blockquote body center dd details div dl dt fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 head header hr html iframe li link main meta nav ol p picture pre script section style summary svg table tbody td tfoot th thead title tr ul video "
+
+/// Whether a line begins a part in HTML. A tag that belongs into a line, such as `<kbd>`, does not.
+priv fn is_html(t: str) -> bool {
+    if t.starts_with("<!") { return true }
+    if t.len() < 3u64 || t.byte(0u64) != 60u8 { return false }
+    let from: u64 = if t.byte(1u64) == 47u8 { 2 } else { 1 }
+    let end = std.text.skip_bytes(t, from, |b| std.text.is_ascii_alnum(b))
+    end > from && (end == t.len() || t.byte(end) is 32u8 | 47u8 | 62u8) && BLOCKS.contains(" ${t[from..end].clone().lower()} ")
+}
+
+/// Whether a line begins something else than text, so that a paragraph ends before it.
+priv fn begins(l: str) -> bool {
+    if indent(l) > 3u64 { return false }
+    let t = l.trim()
+    let starts_list = if marker(l) is .Some(m) { m.0 < l.len() && m.1 < 2 } else { false }
+    t.starts_with(">") || heading(t) > 0u64 || fence(t) > 0u64 || is_rule(t) || starts_list || is_html(t)
+}
+
+priv fn blocks(lines: Vec<str>, deep: u64) -> Vec<Block> {
+    let out: Vec<Block> = []
+    let i: u64 = 0
+    while i < lines.len() {
+        let l = lines[i].clone()
+        let t = l.trim()
+        if t.len() == 0u64 { i += 1u64; continue }
+        if indent(l) > 3u64 {
+            let some: Vec<str> = []
+            while i < lines.len() && (indent(lines[i]) > 3u64 || lines[i].trim().len() == 0u64) { some.push(without(lines[i], 4)); i += 1u64 }
+            out.push(Block.Code { lang: "", text: std.text.join(some, "\n").trim_end() })
+            continue
+        }
+        let ticks = fence(t)
+        if ticks > 0u64 {
+            let some: Vec<str> = []
+            let sign = t.byte(0u64)
+            i += 1u64
+            while i < lines.len() {
+                let end = lines[i].trim()
+                if end.len() >= ticks && all_of(end, sign) { break }
+                some.push(without(lines[i], indent(l)))
+                i += 1u64
+            }
+            i += 1u64
+            out.push(Block.Code { lang: t[ticks..].trim().split(" ")[0u64].clone(), text: std.text.join(some, "\n") })
+            continue
+        }
+        let n = heading(t)
+        if n > 0u64 {
+            let text = t[n..].trim()
+            let bare = text[0u64..std.text.rskip_bytes(text, text.len(), |b| b == 35u8)].clone()
+            out.push(Block.Heading { deep: n, text: if bare.len() == 0u64 || bare.ends_with(" ") { bare.trim() } else { text } })
+            i += 1u64
+            continue
+        }
+        if is_rule(t) { out.push(Block.Rule); i += 1u64; continue }
+        if t.starts_with(">") {
+            let some: Vec<str> = []
+            while i < lines.len() {
+                let q = lines[i].trim_start()
+                if q.starts_with(">") { some.push(if q.starts_with("> ") { q[2u64..].clone() } else { q[1u64..].clone() }) } else if q.len() == 0u64 || begins(lines[i]) || some[some.len() - 1u64].trim().len() == 0u64 { break } else { some.push(lines[i].clone()) }
+                i += 1u64
+            }
+            out.push(Block.Quote(if deep < DEEPEST { blocks(some, deep + 1u64) } else { [Block.Para(std.text.join(some, "\n"))] }))
+            continue
+        }
+        if marker(l) is .Some(m) {
+            let items: Vec<Item> = []
+            let numbered = m.1 >= 0
+            while i < lines.len() {
+                let head = marker(lines[i]) ?? break
+                if head.1 >= 0 != numbered || indent(lines[i]) > 3u64 { break }
+                let deepness = head.0
+                let some: Vec<str> = [if deepness < lines[i].len() { lines[i][deepness..].clone() } else { "" }]
+                i += 1u64
+                while i < lines.len() {
+                    let next = lines[i].clone()
+                    let blank = next.trim().len() == 0u64
+                    if blank || indent(next) >= deepness { some.push(without(next, deepness)); i += 1u64; continue }
+                    // Text that goes on without its indent, right below.
+                    if some[some.len() - 1u64].trim().len() == 0u64 || marker(next) is .Some(_) || begins(next) { break }
+                    some.push(next.trim())
+                    i += 1u64
+                }
+                let item = Item {}
+                let lead = some[0u64].lower()
+                if lead.starts_with("[ ] ") || lead.starts_with("[x] ") {
+                    item.check = if lead.starts_with("[x") { 2 } else { 1 }
+                    some[0u64] = some[0u64][4u64..].clone()
+                }
+                item.blocks = if deep < DEEPEST { blocks(some, deep + 1u64) } else { [Block.Para(std.text.join(some, "\n"))] }
+                items.push(item)
+            }
+            out.push(Block.List { first: m.1, items })
+            continue
+        }
+        if t.contains("|") && i + 1u64 < lines.len() {
+            if sides(lines[i + 1u64]) is .Some(s) {
+                let head = cells(l)
+                if head.len() == s.len() {
+                    let rows: Vec<Vec<str>> = [head]
+                    i += 2u64
+                    while i < lines.len() && lines[i].contains("|") && !begins(lines[i]) {
+                        let row = cells(lines[i])
+                        while row.len() < s.len() { row.push("") }
+                        row.truncate(s.len())
+                        rows.push(row)
+                        i += 1u64
+                    }
+                    out.push(Block.Table { sides: s, rows })
+                    continue
+                }
+            }
+        }
+        let some: Vec<str> = []
+        let html = is_html(t)
+        while i < lines.len() && lines[i].trim().len() > 0u64 {
+            let line = lines[i].trim()
+            if some.len() > 0u64 && !html {
+                if (all_of(line, 61u8) || all_of(line, 45u8)) && indent(lines[i]) < 4u64 { break }
+                if begins(lines[i]) { break }
+            }
+            some.push(if html { lines[i].clone() } else { lines[i].trim_start() })
+            i += 1u64
+        }
+        let text = std.text.join(some, "\n")
+        if html { out.push(Block.Html(text)); continue }
+        let under = if i < lines.len() { lines[i].trim() } else { "" }
+        if all_of(under, 61u8) || all_of(under, 45u8) {
+            out.push(Block.Heading { deep: if under.byte(0u64) == 61u8 { 1 } else { 2 }, text: text.replace("\n", " ").trim() })
+            i += 1u64
+        } else { out.push(Block.Para(text.trim_end())) }
+    }
+    out
+}
+
+/// All of a text.
+pub fn read(text: str) -> Doc {
+    let doc = Doc {}
+    let lines: Vec<str> = []
+    let code = false
+    for l in text.replace("\r\n", "\n").replace("\t", "    ").split("\n") {
+        if fence(l.trim()) > 0u64 { code = !code }
+        let t = l.trim()
+        let end = if !code && t.starts_with("[") && !t.starts_with("[^") { std.text.find(t, "]:") ?? 0 } else { 0u64 }
+        if end > 1u64 {
+            let to = t[end + 2u64..].trim().split(" ")[0u64].clone()
+            if to.starts_with("<") && to.ends_with(">") { to = to[1u64..to.len() - 1u64].clone() }
+            doc.names.push((t[1u64..end].clone().lower(), to))
+        } else { lines.push(l.clone()) }
+    }
+    doc.blocks = blocks(lines, 0)
+    doc
+}
+
+priv fn is_word(t: str, at: u64) -> bool { at < t.len() && (t.byte(at) > 127u8 || std.text.is_ascii_alnum(t.byte(at))) }
+
+priv fn is_space(t: str, at: u64) -> bool { at >= t.len() || t.byte(at) is 32u8 | 10u8 }
+
+/// Where the `n` signs that end what `n` of them began at `from` stand, or `None`.
+priv fn closing(t: str, from: u64, sign: u8, n: u64) -> Option<u64> {
+    let i = from
+    let end = std.num.min(t.len(), from + FAR)
+    while i < end {
+        let b = t.byte(i)
+        if b == 92u8 { i += 2u64; continue }
+        if b == 96u8 {
+            let run = std.text.skip_bytes(t, i, |x| x == 96u8) - i
+            i = (std.text.find_from(t, "`".repeat(run), i + run) ?? i) + run
+            continue
+        }
+        if b != sign { i += 1u64; continue }
+        let run = std.text.skip_bytes(t, i, |x| x == sign) - i
+        let ends = !is_space(t, i - 1u64) && (sign != 95u8 || !is_word(t, i + run))
+        if i > from && ends && (run == n || run == 3u64 || (run > 3u64 && run >= n)) { return .Some(if run == 3u64 && n == 1u64 { i + 2u64 } else { i + run - n }) }
+        // Another pair of the other length inside is stepped over.
+        if run != n && !is_space(t, i + run) && !ends { if closing(t, i + run, sign, run) is .Some(e) { i = e + run; continue } }
+        i += run
+    }
+    .None
+}
+
+/// The `]` or `)` that belongs to the one before `from`.
+priv fn partner(t: str, from: u64, open: u8, close: u8) -> Option<u64> {
+    let deep: u64 = 1
+    let i = from
+    while i < std.num.min(t.len(), from + FAR) {
+        let b = t.byte(i)
+        if b == 92u8 { i += 2u64; continue }
+        if b == open { deep += 1u64 }
+        if b == close { deep -= 1u64; if deep == 0u64 { return .Some(i) } }
+        i += 1u64
+    }
+    .None
+}
+
+/// Where an address in plain text ends.
+priv fn address_end(t: str, from: u64) -> u64 {
+    let end = std.text.skip_bytes(t, from, |b| b > 32u8 && !(b is 60u8 | 62u8 | 34u8 | 96u8 | 42u8))
+    while end > from && t.byte(end - 1u64) is 46u8 | 44u8 | 58u8 | 59u8 | 33u8 | 63u8 | 39u8 | 41u8 | 95u8 | 126u8 {
+        if t.byte(end - 1u64) == 41u8 && std.text.count(t[from..end].clone(), "(") >= std.text.count(t[from..end].clone(), ")") { break }
+        end -= 1u64
+    }
+    end
+}
+
+/// The pieces of a line, or of a paragraph with `breaks` at its new lines when `keep` is set.
+pub fn spans(t: str, names: Vec<(str, str)>, keep: bool) -> Vec<Span> { spans_at(t, names, keep, 0) }
+
+priv fn spans_at(t: str, names: Vec<(str, str)>, keep: bool, deep: u64) -> Vec<Span> {
+    let out: Vec<Span> = []
+    let said = ""
+    let (from, i): (u64, u64) = (0, 0)
+    while i < t.len() {
+        let b = t.byte(i)
+        if !(b is 92u8 | 96u8 | 42u8 | 95u8 | 126u8 | 91u8 | 33u8 | 60u8 | 10u8 | 104u8) { i += 1u64; continue }
+        let piece: Option<(Span, u64)> = .None
+        if b == 92u8 {
+            if i + 1u64 >= t.len() { break }
+            if t.byte(i + 1u64) == 10u8 { piece = .Some((Span.Break, i + 2u64)) } else if t.byte(i + 1u64) < 128u8 && !std.text.is_ascii_alnum(t.byte(i + 1u64)) && t.byte(i + 1u64) != 32u8 {
+                said.push(t[from..i])
+                said.push(t[i + 1u64..i + 2u64])
+                i += 2u64
+                from = i
+                continue
+            }
+        } else if b == 96u8 {
+            let run = std.text.skip_bytes(t, i, |x| x == 96u8) - i
+            let end = i + run
+            while end < t.len() {
+                end = std.text.find_from(t, "`".repeat(run), end) ?? t.len()
+                if end < t.len() { let long = std.text.skip_bytes(t, end, |x| x == 96u8) - end; if long == run { break } else { end += long } }
+            }
+            if end < t.len() {
+                let code = t[i + run..end].clone().replace("\n", " ")
+                piece = .Some((Span.Code(if code.len() > 2u64 && code.starts_with(" ") && code.ends_with(" ") { code[1u64..code.len() - 1u64].clone() } else { code }), end + run))
+            } else { i += run; continue }
+        } else if b is 42u8 | 95u8 | 126u8 {
+            let run = std.text.skip_bytes(t, i, |x| x == b) - i
+            let opens = deep < DEEPEST && !is_space(t, i + run) && run < 4u64 && (b != 95u8 || i == 0u64 || !is_word(t, i - 1u64)) && (b != 126u8 || run == 2u64)
+            if opens {
+                if closing(t, i + run, b, run) is .Some(end) {
+                    let inner = spans_at(t[i + run..end].clone(), names, keep, deep + 1u64)
+                    piece = .Some((if b == 126u8 { Span.Gone(inner) } else if run == 1u64 { Span.Em(inner) } else if run == 2u64 { Span.Strong(inner) } else { Span.Strong([Span.Em(inner)]) }, end + run))
+                }
+            }
+            if piece is .None { i += run; continue }
+        } else if b == 91u8 || (b == 33u8 && i + 1u64 < t.len() && t.byte(i + 1u64) == 91u8) {
+            let start = if b == 33u8 { i + 2u64 } else { i + 1u64 }
+            if partner(t, start, 91, 93) is .Some(end) {
+                let text = t[start..end].clone()
+                let (to, after) = ("", end + 1u64)
+                if after < t.len() && t.byte(after) == 40u8 {
+                    if partner(t, after + 1u64, 40, 41) is .Some(close) {
+                        // A title behind the address is not needed anywhere.
+                        to = t[after + 1u64..close].trim().split(" \"")[0u64].split(" '")[0u64].trim()
+                        if to.starts_with("<") && to.ends_with(">") { to = to[1u64..to.len() - 1u64].clone() }
+                        after = close + 1u64
+                    }
+                } else {
+                    let name = text.lower()
+                    let close = if after < t.len() && t.byte(after) == 91u8 { partner(t, after + 1u64, 91, 93) } else { Option<u64>.None }
+                    if close is .Some(c) { if c > after + 1u64 { name = t[after + 1u64..c].clone().lower() }; after = c + 1u64 }
+                    for (n, address) in names { if n == name { to = address.clone() } }
+                }
+                if to.len() > 0u64 { piece = .Some((if b == 33u8 { Span.Image { from: to, about: text } } else { Span.Link { to, of: if deep < DEEPEST { spans_at(text, names, keep, deep + 1u64) } else { [Span.Text(text)] } } }, after)) }
+            }
+        } else if b == 60u8 {
+            let end = std.text.find_from(t, ">", i) ?? 0u64
+            if end > i + 1u64 {
+                let in_it = t[i + 1u64..end].clone()
+                if in_it.starts_with("http://") || in_it.starts_with("https://") || in_it.starts_with("mailto:") { piece = .Some((Span.Link { to: in_it.clone(), of: [Span.Text(in_it.replace("mailto:", ""))] }, end + 1u64)) } else if !in_it.contains(" ") && in_it.contains("@") { piece = .Some((Span.Link { to: "mailto:$in_it", of: [Span.Text(in_it)] }, end + 1u64)) } else if in_it.lower() is "br" | "br/" | "br /" { piece = .Some((Span.Break, end + 1u64)) } else if in_it.byte(0u64) is 47u8 | 33u8 || std.text.is_ascii_alpha(in_it.byte(0u64)) { piece = .Some((Span.Raw(t[i..end + 1u64].clone()), end + 1u64)) }
+            }
+        } else if b == 104u8 {
+            if (i == 0u64 || !is_word(t, i - 1u64)) && (std.text.matches_at(t, i, "https://") || std.text.matches_at(t, i, "http://")) {
+                let end = address_end(t, i)
+                if end > i + 8u64 { let to = t[i..end].clone(); piece = .Some((Span.Link { to: to.clone(), of: [Span.Text(to)] }, end)) }
+            }
+        } else if keep || (i > 1u64 && t.byte(i - 1u64) == 32u8 && t.byte(i - 2u64) == 32u8) { piece = .Some((Span.Break, i + 1u64)) }
+        match move piece {
+            .Some(p) => {
+                let (one, next) = move p
+                said.push(if one is .Break { t[from..i].clone().trim_end() } else { t[from..i].clone() })
+                if said.len() > 0u64 { out.push(Span.Text(said)) }
+                said = ""
+                out.push(one)
+                i = next
+                from = next
+            }
+            .None => i += 1u64
+        }
+    }
+    said.push(t[from..])
+    if said.len() > 0u64 { out.push(Span.Text(said)) }
+    out
+}

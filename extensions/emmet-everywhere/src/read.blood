@@ -1,0 +1,320 @@
+/// Reads an abbreviation such as `ul>li.item$$*3` and writes the HTML that it stands for.
+namespace emmet_everywhere
+
+pub struct Wrong { pub why: str }
+
+/// An attribute. One that `stands` alone has no value, such as `disabled`.
+pub struct Attr { pub name: str, pub value: str, pub stands: bool = false }
+
+/// An element, a text without one, or a group in parentheses. `lines` is for `*` without a number: once for each line that is given.
+pub struct Node { pub name: str = "", pub attrs: Vec<Attr>, pub text: str = "", pub many: u64 = 1, pub lines: bool = false, pub group: bool = false, pub kids: Vec<u64>, pub parent: u64 = 0 }
+
+pub struct Tree { pub all: Vec<Node>, text: str, at: u64 = 0, deep: u64 = 0, pub lines: Vec<str>, most: u64 = 1000, made: u64 = 0 }
+
+priv fn node() -> Node { Node { attrs: [], kids: [] } }
+
+priv fn Tree.peek(t: Tree) -> u8 { if t.at < t.text.len() { t.text.byte(t.at) } else { 0u8 } }
+priv fn Tree.wrong(t: Tree) -> str { if t.at >= t.text.len() { "It isn’t finished" } else { "“${kit.clipped(t.text[t.at..], 12)}” can’t be read" } }
+
+pub fn read(text: str, lines: Vec<str>, most: u64) -> Tree fails { Wrong } {
+    let t = Tree { all: [Node { group: true, attrs: [], kids: [] }], text: text.trim().clone(), lines: lines.clone(), most }
+    if t.text.len() > 5000u64 { fail Wrong { why: "This abbreviation is too long" } }
+    t.siblings(0)?
+    if t.at < t.text.len() { fail Wrong { why: if t.peek() == 41u8 { "There is one ) too many" } else { t.wrong() } } }
+    t
+}
+
+/// All up to the end or a `)`, as what is in the group `root`.
+priv fn Tree.siblings(mut t: Tree, root: u64) fails { Wrong } {
+    t.deep += 1u64
+    if t.deep > 40u64 { fail Wrong { why: "This is nested too deep" } }
+    let path: Vec<u64> = [root]
+    loop {
+        // While one is still typing, the sign at the end has nothing behind it yet.
+        if t.at >= t.text.len() || t.peek() == 41u8 { break }
+        let parent = path[path.len() - 1u64]
+        let last = t.one(parent)?
+        let c = t.peek()
+        if c == 62u8 { t.at += 1u64; path.push(last) } else if c == 43u8 { t.at += 1u64 } else if c == 94u8 {
+            while t.peek() == 94u8 { t.at += 1u64; if path.len() > 1u64 { path.truncate(path.len() - 1u64) } }
+        } else { break }
+    }
+    t.deep -= 1u64
+}
+
+priv fn Tree.add(mut t: Tree, parent: u64, move n: Node) -> u64 fails { Wrong } {
+    if t.all.len() > 3000u64 { fail Wrong { why: "This stands for too much" } }
+    n.parent = parent
+    let at = t.all.len()
+    t.all.push(n)
+    t.all[parent].kids.push(at)
+    at
+}
+
+priv fn is_name(b: u8) -> bool { std.text.is_ascii_alnum(b) || b is 45u8 | 95u8 | 58u8 | 36u8 | 64u8 || b >= 128u8 }
+
+/// `$$@-3` keeps its minus and number, and a `-` or `@` elsewhere is part of a name.
+priv fn Tree.word(mut t: Tree) -> str {
+    let from = t.at
+    while is_name(t.peek()) { t.at += 1u64 }
+    t.text[from..t.at].clone()
+}
+
+priv fn Tree.one(mut t: Tree, parent: u64) -> u64 fails { Wrong } {
+    if t.peek() == 40u8 {
+        t.at += 1u64
+        let at = t.add(parent, Node { group: true, attrs: [], kids: [] })?
+        t.siblings(at)?
+        if t.peek() != 41u8 && t.at < t.text.len() { fail Wrong { why: t.wrong() } }
+        if t.peek() == 41u8 { t.at += 1u64 }
+        t.times(at)?
+        return at
+    }
+    let from = t.at
+    while t.peek() == 33u8 { t.at += 1u64 }
+    let name = if t.at > from { t.text[from..t.at].clone() } else { t.word() }
+    // `ul+` at an end is a name of its own.
+    if t.peek() == 43u8 && (t.at + 1u64 == t.text.len() || t.text.byte(t.at + 1u64) == 41u8) && short_for("$name+").len() > 0u64 { t.at += 1u64; name.push("+") }
+    let long = if t.deep < 38u64 { short_for(name) } else { "" }
+    let at = if long.len() > 0u64 && long != name {
+        // The short name is read as if its long form stood here. What follows belongs to the first element of it, or to the last for a child.
+        let (rest, here) = (t.text.clone(), t.at)
+        let inner = t.add(parent, Node { group: true, attrs: [], kids: [] })?
+        t.text = long.clone(); t.at = 0
+        // A name that stands for itself is not looked up again.
+        if long.starts_with("$name[") { t.at = name.len(); let n = node(); n.name = name.clone(); let k = t.add(inner, n)?; t.with_parts(k)? } else { t.siblings(inner)? }
+        t.text = rest; t.at = here
+        let kids = t.all[inner].kids.clone()
+        if kids.len() == 1u64 {
+            // One element takes the place of its group.
+            t.all[kids[0u64]].parent = parent
+            let last = t.all[parent].kids.len() - 1u64
+            t.all[parent].kids[last] = kids[0u64]
+            kids[0u64]
+        } else { inner }
+    } else {
+        let n = node()
+        n.name = name.clone()
+        let k = t.add(parent, n)?
+        let made = filler_size(name)
+        if made is .Some(many) { t.all[k].name = ""; t.all[k].text = "$FILLER$many" }
+        k
+    }
+    let had = t.at
+    t.with_parts(at)?
+    if name.len() == 0u64 && t.at == had { fail Wrong { why: t.wrong() } }
+    // Without a name it is what usually stands there, and a text alone is only that.
+    if t.all[at].name.len() == 0u64 && t.all[at].attrs.len() > 0u64 { t.all[at].name = usual_in(t.outer(parent)) }
+    at
+}
+
+/// Marks a text that is made anew for each time it stands there.
+priv const FILLER: str = "\u{1}"
+
+priv fn filler_size(name: str) -> Option<u64> {
+    let rest = if name.starts_with("lorem") { name[5u64..].clone() } else if name.starts_with("lipsum") { name[6u64..].clone() } else { return .None }
+    if rest.len() == 0u64 { return .Some(30) }
+    let n = std.num.parse_u64(rest) ?? return .None
+    .Some(std.num.min(std.num.max(n, 1u64), 1000u64))
+}
+
+/// The name of the element around, past all groups.
+priv fn Tree.outer(t: Tree, at: u64) -> str {
+    let i = at
+    while i > 0u64 && t.all[i].group { i = t.all[i].parent }
+    t.all[i].name.clone()
+}
+
+priv fn Tree.with_parts(mut t: Tree, at: u64) fails { Wrong } {
+    loop {
+        let c = t.peek()
+        if c == 46u8 || c == 35u8 {
+            t.at += 1u64
+            let word = t.word()
+            if word.len() == 0u64 && t.at < t.text.len() && !(t.peek() is 62u8 | 43u8 | 41u8) { fail Wrong { why: t.wrong() } }
+            t.set(at, if c == 46u8 { "class" } else { "id" }, word, false)
+        } else if c == 91u8 { t.at += 1u64; t.attributes(at)? } else if c == 123u8 { t.at += 1u64; t.words(at) } else if c == 47u8 { t.at += 1u64 } else if c == 42u8 { t.times(at)? } else { return }
+    }
+}
+
+priv fn Tree.set(mut t: Tree, at: u64, name: str, value: str, stands: bool) {
+    for i in 0u64..t.all[at].attrs.len() {
+        if t.all[at].attrs[i].name != name { continue }
+        if name == "class" && value.len() > 0u64 && t.all[at].attrs[i].value.len() > 0u64 { t.all[at].attrs[i].value.push(" $value") } else { t.all[at].attrs[i].value = value.clone() }
+        return
+    }
+    t.all[at].attrs.push(Attr { name: name.clone(), value: value.clone(), stands })
+}
+
+/// `[title="Two words" rel=x disabled.]`
+priv fn Tree.attributes(mut t: Tree, at: u64) fails { Wrong } {
+    loop {
+        while t.peek() is 32u8 | 10u8 | 9u8 { t.at += 1u64 }
+        if t.at >= t.text.len() { return }
+        if t.peek() == 93u8 { t.at += 1u64; return }
+        let from = t.at
+        while t.at < t.text.len() && !(t.peek() is 32u8 | 10u8 | 9u8 | 61u8 | 93u8 | 34u8 | 39u8) { t.at += 1u64 }
+        let name = t.text[from..t.at].clone()
+        if name.len() == 0u64 && t.peek() != 34u8 && t.peek() != 39u8 { fail Wrong { why: t.wrong() } }
+        if t.peek() != 61u8 && name.len() > 0u64 {
+            let alone = name.ends_with(".") && name.len() > 1u64
+            t.set(at, if alone { name[0u64..name.len() - 1u64].clone() } else { name }, "", alone)
+            continue
+        }
+        if t.peek() == 61u8 { t.at += 1u64 }
+        let q = t.peek()
+        let value = if q == 34u8 || q == 39u8 {
+            t.at += 1u64
+            let begin = t.at
+            while t.at < t.text.len() && t.peek() != q { t.at += 1u64 }
+            let v = t.text[begin..t.at].clone()
+            if t.at < t.text.len() { t.at += 1u64 }
+            v
+        } else {
+            let begin = t.at
+            while t.at < t.text.len() && !(t.peek() is 32u8 | 10u8 | 9u8 | 93u8) { t.at += 1u64 }
+            t.text[begin..t.at].clone()
+        }
+        // A value without a name goes to the first attribute that is still empty.
+        let to = if name.len() > 0u64 { name } else { let free = ""; for x in t.all[at].attrs { if free.len() == 0u64 && x.value.len() == 0u64 && !x.stands { free = x.name.clone() } }; free }
+        if to.len() > 0u64 { t.set(at, to, value, false) }
+    }
+}
+
+/// `{a text with {braces}}`
+priv fn Tree.words(mut t: Tree, at: u64) {
+    let (from, open) = (t.at, 1u64)
+    while t.at < t.text.len() {
+        let c = t.peek()
+        if c == 123u8 { open += 1u64 }
+        if c == 125u8 { open -= 1u64; if open == 0u64 { break } }
+        t.at += 1u64
+    }
+    t.all[at].text.push(t.text[from..t.at])
+    if t.at < t.text.len() { t.at += 1u64 }
+}
+
+priv fn Tree.times(mut t: Tree, at: u64) fails { Wrong } {
+    if t.peek() != 42u8 { return }
+    t.at += 1u64
+    let from = t.at
+    while std.text.is_ascii_digit(t.peek()) { t.at += 1u64 }
+    if t.at == from {
+        if t.lines.len() > 0u64 { t.all[at].lines = true; t.all[at].many = t.lines.len() }
+        return
+    }
+    let n = std.num.parse_u64(t.text[from..t.at].clone()) ?? 1000000u64
+    if n > t.most { fail Wrong { why: "At most ${t.most} times. That can be changed in the settings" } }
+    t.all[at].many = n
+}
+
+/// Each `$$` as the number of this time: `$$$$` has two places, `$$@-` counts down and `$$@3` begins with 3.
+pub fn counted(text: str, i: u64, many: u64) -> str {
+    if !text.contains("$$") { return text.clone() }
+    let out = ""
+    let (at, from) = (0u64, 0u64)
+    while at < text.len() {
+        if text.byte(at) == 92u8 && at + 1u64 < text.len() && text.byte(at + 1u64) == 36u8 { out.push(text[from..at]); out.push("$$"); at += 2u64; from = at; continue }
+        if text.byte(at) != 36u8 || (at + 1u64 < text.len() && text.byte(at + 1u64) is 35u8 | 123u8) { at += 1u64; continue }
+        out.push(text[from..at])
+        let begin = at
+        while at < text.len() && text.byte(at) == 36u8 { at += 1u64 }
+        let places = at - begin
+        let (down, start) = (false, 1u64)
+        if at < text.len() && text.byte(at) == 64u8 {
+            let k = at + 1u64
+            if k < text.len() && text.byte(k) == 45u8 { down = true; k += 1u64 }
+            let to = std.text.skip_bytes(text, k, |b| std.text.is_ascii_digit(b))
+            if to > k { start = std.num.min(std.num.parse_u64(text[k..to].clone()) ?? 1u64, 1000000000u64) }
+            if down || to > k { at = to }
+        }
+        let n = "${if down { start + many - 1u64 - i } else { start + i }}"
+        out.push("${"0".repeat(places - std.num.min(places, n.len()))}$n")
+        from = at
+    }
+    out.push(text[from..])
+    out
+}
+
+/// One element or text as it will stand there, with its number put in.
+pub struct Piece { pub name: str, pub attrs: Vec<Attr>, pub text: str, pub kids: Vec<Piece> }
+
+fn Tree.pieces(mut t: Tree, at: u64, i: u64, many: u64, line: str, mut out: Vec<Piece>) fails { Wrong } {
+    for k in t.all[at].kids.clone() {
+        let n = t.all[k].many
+        let own = n > 1u64 || t.all[k].lines
+        for j in 0u64..n {
+            t.made += 1u64
+            if t.made > 20000u64 { fail Wrong { why: "This stands for too much" } }
+            let (i, many) = if own { (j, n) } else { (i, many) }
+            let said = if t.all[k].lines { t.lines[j].clone() } else { line.clone() }
+            if t.all[k].group { t.pieces(k, i, many, said, mut out)?; continue }
+            // A line goes to where `$$#` stands, or into the innermost element.
+            let held = "${t.all[k].text}${std.text.join([a.value.clone() for a in t.all[k].attrs], "")}".contains("$$#")
+            let kids: Vec<Piece> = []
+            let inner = t.all[k].kids.len() > 0u64
+            t.pieces(k, i, many, if held { "" } else { said }, mut kids)?
+            let text = if t.all[k].text.starts_with(FILLER) { filler(std.num.parse_u64(t.all[k].text[1u64..].clone()) ?? 30u64, if t.made < 3u64 { 0u64 } else { t.made }) } else { counted(t.all[k].text, i, many) }
+            let text = if held { text.replace("$$#", said) } else if said.len() > 0u64 && !inner { "$text$said" } else { text }
+            let attrs = [Attr { name: counted(a.name, i, many), value: counted(a.value, i, many).replace("$$#", said), stands: a.stands } for a in t.all[k].attrs]
+            // A filler that is counted stands in elements of its own.
+            let name = if t.all[k].name.len() == 0u64 && own && t.all[k].text.starts_with(FILLER) { usual_in(t.outer(t.all[k].parent)) } else { counted(t.all[k].name, i, many) }
+            out.push(Piece { name, attrs, text, kids })
+        }
+    }
+}
+
+/// Whether a piece begins a line of its own among its neighbours.
+fn breaks(all: Vec<Piece>, i: u64, outermost: bool) -> bool {
+    if i == 0u64 && outermost { return false }
+    let p = all[i]
+    if p.name.len() == 0u64 {
+        // Text stands in the line, but not beside other text or a block.
+        if (i > 0u64 && all[i - 1u64].name.len() == 0u64) || (i + 1u64 < all.len() && all[i + 1u64].name.len() == 0u64) || p.text.contains("\n") { return true }
+        return (i > 0u64 && !flows(all[i - 1u64])) || all.any(|x| !flows(x))
+    }
+    if !is_inline(p.name) { return true }
+    if i == 0u64 { if all.any(|x| !flows(x)) { return true } } else if !flows(all[i - 1u64]) { return true }
+    // Three in a row that belong to the line are too many for it.
+    let (from, to) = (i, i)
+    while from > 0u64 && all[from - 1u64].name.len() > 0u64 && is_inline(all[from - 1u64].name) { from -= 1u64 }
+    while to + 1u64 < all.len() && all[to + 1u64].name.len() > 0u64 && is_inline(all[to + 1u64].name) { to += 1u64 }
+    if to - from >= 2u64 { return true }
+    for k in 0u64..p.kids.len() { if breaks(p.kids, k, false) { return true } }
+    false
+}
+
+priv fn flows(p: Piece) -> bool { p.name.len() == 0u64 || is_inline(p.name) }
+
+fn write(all: Vec<Piece>, unit: str, depth: u64, outermost: bool, mut out: str) {
+    for i in 0u64..all.len() {
+        let p = all[i]
+        if breaks(all, i, outermost) { out.push("\n${unit.repeat(depth)}") }
+        let text = p.text.replace("\n", "\n${unit.repeat(depth + 1u64)}")
+        if p.name.len() == 0u64 { out.push(text); write(p.kids, unit, depth, false, mut out); continue }
+        out.push("<${p.name}")
+        for a in p.attrs { out.push(if a.stands { " ${a.name}" } else { " ${a.name}=\"${a.value.replace("\"", "&quot;")}\"" }) }
+        out.push(">")
+        if is_empty(p.name) && p.kids.len() == 0u64 && text.len() == 0u64 { continue }
+        // What is in html is not moved in, as everyone writes it.
+        let inner = if p.name == "html" { depth } else { depth + 1u64 }
+        if text.contains("\n") { out.push("\n${unit.repeat(inner)}") }
+        out.push(text)
+        if p.kids.len() > 0u64 {
+            write(p.kids, unit, inner, false, mut out)
+            if breaks(p.kids, p.kids.len() - 1u64, false) { out.push("\n${unit.repeat(depth)}") }
+        } else if p.name == "body" && text.len() == 0u64 { out.push("\n${unit.repeat(inner)}\n${unit.repeat(depth)}") } else if text.contains("\n") { out.push("\n${unit.repeat(depth)}") }
+        out.push("</${p.name}>")
+    }
+}
+
+/// The HTML that an abbreviation stands for. `lines` are put into what is counted with a bare `*`.
+pub fn html(text: str, unit: str, most: u64, lines: Vec<str>) -> str fails { Wrong } {
+    let t = read(text, lines, most)?
+    let all: Vec<Piece> = []
+    t.pieces(0, 0, 1, "", mut all)?
+    let out = ""
+    write(all, unit, 0, true, mut out)
+    if out.trim().len() == 0u64 { fail Wrong { why: "Nothing comes of this yet" } }
+    out
+}

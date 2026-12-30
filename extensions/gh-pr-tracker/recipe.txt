@@ -1,0 +1,348 @@
+[pulls]
+let kind {value|word:1}
+let me -
+let key -
+let since 0
+let nc 0
+let nr 0
+let nm 0
+let total 0
+let all 0
+kept seen
+each lines
+  when 1 = all
+    set all {2}
+  end
+end
+when !value || kind = find
+  let want {typed}
+  when kind = find
+    set want {value|after: }
+  end
+  section Saved Filters
+  kept filters
+  each lines
+    when !typed
+      row {1}
+      icon search
+      go find {1}
+      label Apply Filter
+      question name New Text
+      start {1}
+      do edit {1}
+      label Edit
+      ask unsave {1}
+      label Delete
+    end
+  end
+  kept seen
+  each words {set.repos|replace:,= }
+    let repo {.}
+    set repo {.}
+    fetch {set.host|site|then:{set.host|site}/api/graphql|or:https://api.github.com/graphql}
+    method POST
+    header Authorization: Bearer {secret:token}
+    body {"query":"query($o: String!, $n: String!) { viewer { login } repository(owner: $o, name: $n) { pullRequests(states: OPEN, first: 40, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { number title url bodyText updatedAt author { login } comments(last: 10) { nodes { createdAt bodyText url author { login } } } reviews(last: 10) { nodes { submittedAt state bodyText url author { login } } } commits(last: 5) { nodes { commit { committedDate messageHeadline url author { user { login } name } } } } } } } }","variables":{"o":"{repo|before:/}","n":"{repo|after:/}"}}
+    failed * go on
+    as got
+    set me {got.data.viewer.login}
+    section {repo}
+    each got.data.repository.pullRequests.nodes
+      match {title} {author.login} #{number} {repo} {want}
+      set key {repo}#{number}
+      set since {all}
+      each lines
+        when 1 = {key}
+          when {2} > {since}
+            set since {2}
+          end
+        end
+      end
+      set nc 0
+      set nr 0
+      set nm 0
+      each comments.nodes
+        let at {createdAt|unix}
+        let by {author.login|or:-}
+        when =at > since
+          when by != {me}
+            set nc {=nc + 1}
+          end
+        end
+      end
+      each reviews.nodes
+        let at {submittedAt|unix}
+        let by {author.login|or:-}
+        when =at > since
+          when by != {me}
+            set nr {=nr + 1}
+          end
+        end
+      end
+      each commits.nodes
+        let at {commit.committedDate|unix}
+        let by {commit.author.user.login|or:-}
+        when =at > since
+          when by != {me}
+            set nm {=nm + 1}
+          end
+        end
+      end
+      set total {=nc + nr + nm}
+      let show no
+      set show {=total > 0 ? 1 : 0}
+      when filter = everything
+        set show 1
+      end
+      when filter = comments
+        set show {=nc > 0 ? 1 : 0}
+      end
+      when filter = reviews
+        set show {=nr > 0 ? 1 : 0}
+      end
+      when filter = commits
+        set show {=nm > 0 ? 1 : 0}
+      end
+      when filter = mine && author.login != {me}
+        set show 0
+      end
+      when filter = others && author.login = {me}
+        set show 0
+      end
+      when show = 1
+        row {title}
+        beside {repo}#{number} · {author.login}
+        let a {=nc > 0 ? nc : 0}
+        set a {=nc > 0 ? nc : 0}
+        note {news} · {updatedAt|ago}
+        icon dot {total|map:0=#8b8d98,*=#3b82f6}
+        go pr {repo} {number}
+        label View Details
+        open {url}
+        label Open PR on GitHub
+        do caught {repo}#{number} {updatedAt|unix}
+        label Mark PR as Caught Up
+        do catchall
+        label Mark All as Caught Up
+        copy {url}
+        label Copy Link
+      end
+    end
+  end
+  when typed
+    section Filter
+    row Save “{typed}” as a Filter
+    icon plus
+    do save {typed}
+    label Save Filter
+  end
+  nothing Nothing unread
+end
+when kind = pr
+  let repo {value|word:2}
+  let num {value|word:3}
+  set key {repo}#{num}
+  set since {all}
+  each lines
+    when 1 = {key}
+      when {2} > {since}
+        set since {2}
+      end
+    end
+  end
+  fetch {set.host|site|then:{set.host|site}/api/graphql|or:https://api.github.com/graphql}
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"query":"query($o: String!, $n: String!) { viewer { login } repository(owner: $o, name: $n) { pullRequests(states: OPEN, first: 40, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { number title url bodyText updatedAt author { login } comments(last: 10) { nodes { createdAt bodyText url author { login } } } reviews(last: 10) { nodes { submittedAt state bodyText url author { login } } } commits(last: 5) { nodes { commit { committedDate messageHeadline url author { user { login } name } } } } } } } }","variables":{"o":"{repo|before:/}","n":"{repo|after:/}"}}
+  set me {data.viewer.login}
+  each data.repository.pullRequests.nodes
+    when number = {num}
+      section {title|line}
+      row Read the Summary
+      icon file-text
+      go summary {repo} {num}
+      label View PR Summary
+      open {url}
+      label Open PR on GitHub
+      do caught {key} {updatedAt|unix}
+      label Mark Entire PR as Caught Up
+      section Comments
+      each comments.nodes
+      reverse
+        let at {createdAt|unix}
+        row {bodyText|line|or:{state|replace:_= |lower}}
+        beside {author.login}
+        note {createdAt|ago}
+        when =at > since
+          icon dot #3b82f6
+        else
+          icon dot
+        end
+        open {url}
+        label Open on GitHub
+        copy {bodyText}
+        label Copy Comment
+        do caught {key} {at}
+        label Mark This Item as Seen
+      end
+      section Reviews
+      each reviews.nodes
+      reverse
+        let at {submittedAt|unix}
+        row {bodyText|line|or:{state|replace:_= |lower}}
+        beside {author.login}
+        note {submittedAt|ago}
+        when =at > since
+          icon dot #3b82f6
+        else
+          icon dot
+        end
+        open {url}
+        label Open on GitHub
+        copy {bodyText}
+        label Copy Comment
+        do caught {key} {at}
+        label Mark This Item as Seen
+      end
+      section Commits
+      each commits.nodes
+      reverse
+        let at {commit.committedDate|unix}
+        row {commit.messageHeadline|line|or:{state|replace:_= |lower}}
+        beside {commit.author.user.login|or:{commit.author.name}}
+        note {commit.committedDate|ago}
+        when =at > since
+          icon dot #3b82f6
+        else
+          icon dot
+        end
+        open {commit.url}
+        label Open on GitHub
+        copy {commit.messageHeadline}
+        label Copy Comment
+        do caught {key} {at}
+        label Mark This Item as Seen
+      end
+    end
+  end
+  nothing This pull request is not open any more
+end
+when kind = summary
+  let repo {value|word:2}
+  let num {value|word:3}
+  fetch {set.host|site|then:{set.host|site}/api/graphql|or:https://api.github.com/graphql}
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"query":"query($o: String!, $n: String!) { viewer { login } repository(owner: $o, name: $n) { pullRequests(states: OPEN, first: 40, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { number title url bodyText updatedAt author { login } comments(last: 10) { nodes { createdAt bodyText url author { login } } } reviews(last: 10) { nodes { submittedAt state bodyText url author { login } } } commits(last: 5) { nodes { commit { committedDate messageHeadline url author { user { login } name } } } } } } } }","variables":{"o":"{repo|before:/}","n":"{repo|after:/}"}}
+  each data.repository.pullRequests.nodes
+    when number = {num}
+      page # {title}
+    page {bodyText|or:No description}
+      open {url}
+      label Open PR on GitHub
+      copy {url}
+      label Copy Link
+    end
+  end
+end
+
+[do pulls caught]
+keep seen {value|word:1}\t{value|word:2}
+say Caught up
+
+[do pulls catchall]
+keep seen all\t{now}
+say All caught up
+
+[do pulls save]
+keep filters {value}\tsaved
+say Filter saved
+
+[do pulls unsave]
+forget filters {value}
+
+[do pulls edit]
+forget filters {value}
+keep filters {answer.name}\tsaved
+
+[do alert]
+let me -
+let key -
+let since 0
+let nc 0
+let nr 0
+let nm 0
+let total 0
+let unread 0
+let was 0
+kept count
+each lines
+take 1
+  set was {2}
+end
+let all 0
+kept seen
+each lines
+  when 1 = all
+    set all {2}
+  end
+end
+kept seen
+each words {set.repos|replace:,= }
+  let repo {.}
+  set repo {.}
+  fetch {set.host|site|then:{set.host|site}/api/graphql|or:https://api.github.com/graphql}
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"query":"query($o: String!, $n: String!) { viewer { login } repository(owner: $o, name: $n) { pullRequests(states: OPEN, first: 40, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { number title url bodyText updatedAt author { login } comments(last: 10) { nodes { createdAt bodyText url author { login } } } reviews(last: 10) { nodes { submittedAt state bodyText url author { login } } } commits(last: 5) { nodes { commit { committedDate messageHeadline url author { user { login } name } } } } } } } }","variables":{"o":"{repo|before:/}","n":"{repo|after:/}"}}
+  as got
+  set me {got.data.viewer.login}
+  each got.data.repository.pullRequests.nodes
+    set key {repo}#{number}
+    set since {all}
+    each lines
+      when 1 = {key}
+        when {2} > {since}
+          set since {2}
+        end
+      end
+    end
+    set nc 0
+    set nr 0
+    set nm 0
+    each comments.nodes
+      let at {createdAt|unix}
+      let by {author.login|or:-}
+      when =at > since
+        when by != {me}
+          set nc {=nc + 1}
+        end
+      end
+    end
+    each reviews.nodes
+      let at {submittedAt|unix}
+      let by {author.login|or:-}
+      when =at > since
+        when by != {me}
+          set nr {=nr + 1}
+        end
+      end
+    end
+    each commits.nodes
+      let at {commit.committedDate|unix}
+      let by {commit.author.user.login|or:-}
+      when =at > since
+        when by != {me}
+          set nm {=nm + 1}
+        end
+      end
+    end
+    when =nc + nr + nm > 0
+      set unread {=unread + 1}
+    end
+  end
+end
+keep count n\t{unread}
+when unread > {was}
+  say {unread|plural:pull request has/pull requests have} unread activity
+end

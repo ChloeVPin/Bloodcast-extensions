@@ -1,0 +1,277 @@
+[search]
+fetch https://api.lifx.com/v1/lights/all
+  header Authorization: Bearer {secret:token}
+row All Lights
+beside Switch, brightness, color
+icon idea
+go light all
+label Manage Light
+do toggle all
+label Toggle Power
+each .
+  match {label} {group.name} {location.name}
+  section {group.name}
+  row {label}
+  beside {power|capital}, {=round(brightness * 100)}%
+  note {product.name} · {connected|map:false=not reachable,*=}
+  icon idea
+  do toggle id:{id}
+  label Toggle Power
+  go light id:{id}
+  label Manage Light
+  do brighter id:{id}
+  label Increase Brightness
+  do darker id:{id}
+  label Decrease Brightness
+  do warmer id:{id}
+  label Decrease Color Temperature
+  do cooler id:{id}
+  label Increase Color Temperature
+  do clean id:{id}
+  label Clean
+end
+nothing No light of that name
+
+[search light]
+let sel {value}
+fetch https://api.lifx.com/v1/lights/{sel}
+  header Authorization: Bearer {secret:token}
+let code {typed|replace:#=}
+when typed
+  let level {=typed + 0}
+  when =level >= 1 && level <= 100
+    section Custom
+    row Brightness {level}%
+    icon sun
+    do brightness {sel}~{=level / 100}
+    label Set Brightness
+  end
+  when =level >= 1500 && level <= 9000
+    section Custom
+    row {level} Kelvin
+    icon sun
+    do color {sel}~kelvin:{level}
+    label Set Color
+  end
+  let len {code|length}
+  when len = 6
+    section Custom
+    row Color #{code|upper}
+    icon dot #{code|lower}
+    do color {sel}~#{code}
+    label Set Color
+  end
+end
+section Power
+row Turn On
+icon power
+do on {sel}
+label Turn On
+row Turn Off
+icon power
+do off {sel}
+label Turn Off
+each words 100 90 80 70 60 50 40 30 20 10
+  section Brightness
+  row {.}% Brightness
+  icon sun
+  do brightness {sel}~{=. / 100}
+  label Set Brightness
+end
+each words 2500 2700 3000 3500 4000 4500 5000 5500 6000 6500 7000 8000 9000
+  section Temperature
+  row {.} Kelvin
+  icon sun
+  do color {sel}~kelvin:{.}
+  label Set Color
+end
+data colors
+each lines
+  match {1}
+  section Color
+  row {1}
+  icon dot {2}
+  do color {sel}~{2}
+  label Set Color
+end
+
+[scenes]
+fetch https://api.lifx.com/v1/scenes
+  header Authorization: Bearer {secret:token}
+each .
+  match {name}
+  row {name}
+  beside {states|count} lights
+  icon sparkles
+  do scene {uuid}
+  label Set Scene
+end
+nothing No scene: make one in the LIFX app
+
+[effects]
+data effects
+each lines
+  match {1}
+  row {1}
+  beside On all lights
+  icon sparkles
+  do effect {2}
+  label Set Effect
+  do stop x
+  label Turn Off Effect
+end
+row Turn Effects Off
+icon close
+do stop x
+label Turn Off Effect
+
+[on]
+row Turn On All Lights
+icon power
+do on all
+label Turn On
+
+[off]
+row Turn Off All Lights
+icon power
+do off all
+label Turn Off
+
+[do * toggle]
+fetch https://api.lifx.com/v1/lights/{value}/toggle
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"duration":1}
+say Toggled
+
+[do * on]
+fetch https://api.lifx.com/v1/lights/{value}/state
+  method PUT
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"power":"on","duration":1}
+say On
+
+[do * off]
+fetch https://api.lifx.com/v1/lights/{value}/state
+  method PUT
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"power":"off","duration":1}
+say Off
+
+[do * brighter]
+fetch https://api.lifx.com/v1/lights/{value}/state/delta
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"brightness":0.1,"duration":0.5}
+say Brighter
+
+[do * darker]
+fetch https://api.lifx.com/v1/lights/{value}/state/delta
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"brightness":-0.1,"duration":0.5}
+say Darker
+
+[do * warmer]
+fetch https://api.lifx.com/v1/lights/{value}/state/delta
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"kelvin":-500,"duration":0.5}
+say Warmer
+
+[do * cooler]
+fetch https://api.lifx.com/v1/lights/{value}/state/delta
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"kelvin":500,"duration":0.5}
+say Cooler
+
+[do * clean]
+fetch https://api.lifx.com/v1/lights/{value}/clean
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {}
+say Cleaning
+
+[do * brightness]
+let sel {value|before:~}
+let level {value|after:~}
+fetch https://api.lifx.com/v1/lights/{sel}/state
+  method PUT
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"brightness":{level},"power":"on","duration":1}
+say Brightness set
+
+[do * color]
+let sel {value|before:~}
+let level {value|after:~}
+fetch https://api.lifx.com/v1/lights/{sel}/state
+  method PUT
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"color":"{level}","power":"on","duration":1}
+say Color set
+
+[do * scene]
+fetch https://api.lifx.com/v1/scenes/scene_id:{value}/activate
+  method PUT
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"duration":1}
+say Scene set
+
+[do * effect]
+when value = move
+  fetch https://api.lifx.com/v1/lights/all/effects/move
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Content-Type: application/json
+    body {"direction":"forward","period":{set.period|or:1},"power_on":true}
+else
+  fetch https://api.lifx.com/v1/lights/all/effects/{value}
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Content-Type: application/json
+    body {"color":"#ffffff","from_color":"#ff0000","period":2,"cycles":5,"power_on":true}
+end
+say Effect set
+
+[do * stop]
+fetch https://api.lifx.com/v1/lights/all/effects/off
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"power_off":false}
+say Effects off
+
+[data colors]
+White	#ffffff
+Red	#ff0000
+Orange	#ff8c00
+Yellow	#ffff00
+Lime	#00ff00
+Green	#008000
+Turquoise	#40e0d0
+Cyan	#00ffff
+Sky Blue	#87ceeb
+Blue	#0000ff
+Violet	#8a2be2
+Purple	#800080
+Magenta	#ff00ff
+Deep Pink	#ff1493
+Coral	#ff7f50
+Gold	#ffd700
+
+[data effects]
+Breathe	breathe
+Pulse	pulse
+Move	move

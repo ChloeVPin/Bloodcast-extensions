@@ -1,0 +1,1980 @@
+[part site]
+let host {set.site|site}¦
+set host {host|replace:/¦=|replace:¦=}
+# What the list says already, a row leaves out: the state of its section, and the user's own name.
+let under {none}
+let own {none}
+
+[part next]
+let next_ {none}
+when more
+  set next_ ,"startAt":{more}
+end
+
+[part days]
+# Today where the user is, as the seconds in which it began.
+let first 1970-01-02
+let zone {=86400 - {first|unix}}
+let today {=now + zone|iso|cut:0,10}
+let base {today|unix}
+
+[part due]
+# `end` says when something is due that has a `day` such as 2027-01-31.
+let end {none}
+when day
+  let days {=round(({day|unix} - base) / 86400)}
+  set end {day|date}
+  when days = 1
+    set end Tomorrow
+  end
+  when days = 0
+    set end Today
+  end
+  when days < 0
+    set end {=0 - days|plural:day/days} late
+  end
+end
+
+[part face]
+let day {fields.duedate}
+when fields.status.statusCategory.key = done
+  set day {none}
+end
+use due
+let who {fields.assignee.displayName}
+when own
+  set who {none}
+end
+let state {fields.status.name}
+when state = {under}
+  set state {none}
+end
+row {fields.summary}
+beside {key} · {fields.issuetype.name} · {fields.parent.fields.summary} · {fields.labels|list}
+words {fields.status.name} {fields.priority.name} {fields.assignee.displayName} {fields.project.name}
+icon {fields.issuetype.name|map:Bug=bug,Story=bookmark,Epic=flag,*=M8 2.5a5.5 5.5 0 1 1 0 11a5.5 5.5 0 1 1 0-11} {fields.status.statusCategory.key|map:done=#30a46c,indeterminate=#3b82f6,*=#8b8d98}
+let link {host}/browse/{key}
+
+[part side]
+note {fields.priority.name|map:Highest=Highest,High=High,Blocker=Blocker,Critical=Critical,*=} · {end} · {who} · {state}
+
+[part acts]
+go status {key}
+label Change the Status
+when fields.status.statusCategory.key != done
+  do to {key}\tdone
+  label Mark as Done
+  when fields.status.statusCategory.key != indeterminate
+    do start {key}
+    label Start It and Copy Its Branch Name
+  end
+end
+go assign {key}
+label Assign to Someone
+do mine {key}
+label Assign to Me
+go priority {key}
+label Set the Priority
+go due {key}
+label Set the Due Date
+do comment {key}
+label Add a Comment
+question text What do you want to say?
+kind long
+do work {key}
+label Log Time
+question time How long?
+about Such as 1h 30m
+question text What did you do?
+do rename {key}
+label Rename
+question name New title
+start {fields.summary}
+go labels {key}
+label Change the Labels
+go sub {key}\t{fields.project.key}
+label Add a Subtask
+do watch {key}
+label Watch
+do unwatch {key}
+label Stop Watching
+copy {key}
+label Copy the Number
+copy {link}
+label Copy the Link
+copy {fields.summary}
+label Copy the Title
+copy {key}: {fields.summary}
+label Copy Number and Title
+copy [{key}: {fields.summary}]({link})
+label Copy as a Markdown Link
+let branch {key}-{fields.summary|slug}
+when set.branch
+  set branch {set.branch}{branch}
+end
+copy {branch}
+label Copy a Branch Name
+do text {key}
+label Copy All of It as Text
+ask delete {key}
+label Delete
+
+[part issue]
+use face
+use side
+when set.first = jira
+  open {link}
+  when set.app
+    with {set.app}
+  end
+  label Open in Jira
+  go issue {key}
+  label Show Details
+else
+  go issue {key}
+  label Show Details
+  open {link}
+  when set.app
+    with {set.app}
+  end
+  label Open in Jira
+end
+use acts
+
+[part groups]
+# `found` holds the issues: first what is worked on, then what waits, then what is done.
+each words indeterminate new undefined done
+  let kind {.}
+  set under {kind|map:indeterminate=In Progress,done=Done,*=To Do}
+  each found.issues
+    when fields.status.statusCategory.key = {kind}
+      section {under}
+      use issue
+    end
+  end
+end
+
+[search]
+use site
+use days
+when !typed
+  when set.name
+    fetch {host}/rest/api/2/search
+      method POST
+      header Authorization: Basic {base64:{set.name}:{secret:token}}
+      header Accept: application/json
+      header Content-Type: application/json
+      body {"jql":"assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC","maxResults":50,"fields":["summary","status","assignee","updated","priority","issuetype","project","parent","duedate","labels","resolutiondate"]}
+      as found
+      failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+  else
+    fetch {host}/rest/api/2/search
+      method POST
+      header Authorization: Bearer {secret:token}
+      header Accept: application/json
+      header Content-Type: application/json
+      body {"jql":"assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC","maxResults":50,"fields":["summary","status","assignee","updated","priority","issuetype","project","parent","duedate","labels","resolutiondate"]}
+      as found
+      failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+  end
+  when set.name
+    also {host}/rest/api/2/search
+      method POST
+      header Authorization: Basic {base64:{set.name}:{secret:token}}
+      header Accept: application/json
+      header Content-Type: application/json
+      body {"jql":"issuekey in issueHistory() AND (assignee is EMPTY OR assignee != currentUser() OR statusCategory = Done) ORDER BY lastViewed DESC","maxResults":15,"fields":["summary","status","assignee","updated","priority","issuetype","project","parent","duedate","labels","resolutiondate"]}
+      as seen
+      failed * go on
+  else
+    also {host}/rest/api/2/search
+      method POST
+      header Authorization: Bearer {secret:token}
+      header Accept: application/json
+      header Content-Type: application/json
+      body {"jql":"issuekey in issueHistory() AND (assignee is EMPTY OR assignee != currentUser() OR statusCategory = Done) ORDER BY lastViewed DESC","maxResults":15,"fields":["summary","status","assignee","updated","priority","issuetype","project","parent","duedate","labels","resolutiondate"]}
+      as seen
+      failed * go on
+  end
+  set own yes
+  use groups
+  set own {none}
+  set under {none}
+  each seen.issues
+    section Looked at Lately
+    use issue
+  end
+  nothing Nothing is assigned to you. Type to search
+end
+when typed has jql:
+  when set.name
+    fetch {host}/rest/api/2/search
+      method POST
+      header Authorization: Basic {base64:{set.name}:{secret:token}}
+      header Accept: application/json
+      header Content-Type: application/json
+      body {"jql":"{typed|after:jql:|replace:"=\"}","maxResults":50,"fields":["summary","status","assignee","updated","priority","issuetype","project","parent","duedate","labels","resolutiondate"]}
+      as found
+      failed * {refusal.errorMessages.0|then:{refusal.errorMessages.0}¦|replace:.¦=|replace:¦=}
+  else
+    fetch {host}/rest/api/2/search
+      method POST
+      header Authorization: Bearer {secret:token}
+      header Accept: application/json
+      header Content-Type: application/json
+      body {"jql":"{typed|after:jql:|replace:"=\"}","maxResults":50,"fields":["summary","status","assignee","updated","priority","issuetype","project","parent","duedate","labels","resolutiondate"]}
+      as found
+      failed * {refusal.errorMessages.0|then:{refusal.errorMessages.0}¦|replace:.¦=|replace:¦=}
+  end
+  each found.issues
+    section Issues
+    use issue
+  end
+  nothing No issue matches this JQL
+else
+  when typed
+    # An address that was pasted ends with the number.
+    let plain {typed}
+    when typed has /browse/
+      set plain {typed|after:/browse/|before:?}
+    end
+    let clean {plain|replace:"= |replace:\= |replace:*= |replace:?= |replace:[= |replace:]= |replace:(= |replace:)= |replace:!= |replace:~= |replace:^= |replace::= |trim}
+    when set.name
+      fetch {host}/rest/api/2/search
+        method POST
+        header Authorization: Basic {base64:{set.name}:{secret:token}}
+        header Accept: application/json
+        header Content-Type: application/json
+        body {"jql":"text ~ \"{clean}*\" ORDER BY updated DESC","maxResults":50,"fields":["summary","status","assignee","updated","priority","issuetype","project","parent","duedate","labels","resolutiondate"]}
+        as found
+        failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+    else
+      fetch {host}/rest/api/2/search
+        method POST
+        header Authorization: Bearer {secret:token}
+        header Accept: application/json
+        header Content-Type: application/json
+        body {"jql":"text ~ \"{clean}*\" ORDER BY updated DESC","maxResults":50,"fields":["summary","status","assignee","updated","priority","issuetype","project","parent","duedate","labels","resolutiondate"]}
+        as found
+        failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+    end
+    let number {plain|after:-}
+    when plain has -
+      when =number > 0
+        when set.name
+          also {host}/rest/api/2/issue/{plain|upper}?fields=summary,status,assignee,updated,priority,issuetype,project,parent,duedate,labels
+            header Authorization: Basic {base64:{set.name}:{secret:token}}
+            header Accept: application/json
+            as exact
+            failed * go on
+        else
+          also {host}/rest/api/2/issue/{plain|upper}?fields=summary,status,assignee,updated,priority,issuetype,project,parent,duedate,labels
+            header Authorization: Bearer {secret:token}
+            header Accept: application/json
+            as exact
+            failed * go on
+        end
+      end
+    end
+    # A number alone is one of the project that was used last.
+    when =plain > 0
+      let home {none}
+      kept homes
+      each lines
+        take 1
+        set home {1}
+      end
+      when home
+        when set.name
+          also {host}/rest/api/2/issue/{home}-{plain}?fields=summary,status,assignee,updated,priority,issuetype,project,parent,duedate,labels
+            header Authorization: Basic {base64:{set.name}:{secret:token}}
+            header Accept: application/json
+            as exact
+            failed * go on
+        else
+          also {host}/rest/api/2/issue/{home}-{plain}?fields=summary,status,assignee,updated,priority,issuetype,project,parent,duedate,labels
+            header Authorization: Bearer {secret:token}
+            header Accept: application/json
+            as exact
+            failed * go on
+        end
+      end
+    end
+    let mine {exact.key|or:none}
+    each part exact
+      section This One
+      use issue
+    end
+    each found.issues
+      when key != {mine}
+        section Issues
+        use issue
+      end
+    end
+    nothing No issue matches that
+  end
+end
+
+[issues]
+use site
+use next
+use days
+let what {filter|or:open|map:open=assignee = currentUser() AND statusCategory != Done,sprint=assignee = currentUser() AND sprint in openSprints(),backlog=assignee = currentUser() AND statusCategory != Done AND (sprint is EMPTY OR sprint not in openSprints()),reported=reporter = currentUser() AND statusCategory != Done,watched=watcher = currentUser() AND statusCategory != Done,done=assignee = currentUser() AND statusCategory = Done}
+when set.name
+  fetch {host}/rest/api/2/search
+    method POST
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"jql":"{what} ORDER BY updated DESC","maxResults":50,"fields":["summary","status","assignee","updated","priority","issuetype","project","parent","duedate","labels","resolutiondate"]{next_|raw}}
+    as found
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+else
+  fetch {host}/rest/api/2/search
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"jql":"{what} ORDER BY updated DESC","maxResults":50,"fields":["summary","status","assignee","updated","priority","issuetype","project","parent","duedate","labels","resolutiondate"]{next_|raw}}
+    as found
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+end
+set own {filter|or:open|map:reported=,watched=,*=yes}
+use groups
+let seen_ {=found.startAt + found.maxResults}
+let all_ {found.total}
+when =all_ > seen_
+  more {seen_}
+end
+nothing {filter|map:sprint=Nothing of the sprint is yours,backlog=Nothing waits for a sprint,reported=Nothing you reported is open,watched=Nothing you watch is open,done=Nothing is done yet,*=Nothing is assigned to you}
+
+[sprint]
+use site
+use next
+use days
+let who {filter|or:all|map:mine= AND assignee = currentUser(),free= AND assignee is EMPTY,*=}
+when set.name
+  fetch {host}/rest/api/2/search
+    method POST
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"jql":"sprint in openSprints(){who} ORDER BY project ASC, rank ASC","maxResults":100,"fields":["summary","status","assignee","updated","priority","issuetype","project","parent","duedate","labels","resolutiondate"]{next_|raw}}
+    as found
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+else
+  fetch {host}/rest/api/2/search
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"jql":"sprint in openSprints(){who} ORDER BY project ASC, rank ASC","maxResults":100,"fields":["summary","status","assignee","updated","priority","issuetype","project","parent","duedate","labels","resolutiondate"]{next_|raw}}
+    as found
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+end
+use groups
+let seen_ {=found.startAt + found.maxResults}
+let all_ {found.total}
+when =all_ > seen_
+  more {seen_}
+end
+nothing {filter|map:mine=Nothing of the sprint is yours,free=Everything belongs to somebody,*=No sprint is running}
+
+[part project-row]
+row {name}
+beside {key} · {projectCategory.name}
+words {lead.displayName}
+note {lead.displayName}
+icon box
+go project {key}
+label Show Its Issues
+open {host}/projects/{key}
+label Open in Jira
+go types {key}
+label Add an Issue
+copy {key}
+label Copy the Key
+copy {host}/browse/{key}
+label Copy the Link
+
+[projects]
+use site
+when set.name
+  fetch {host}/rest/api/2/project?recent=10&expand=lead
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    as late_
+    failed * go on
+else
+  fetch {host}/rest/api/2/project?recent=10&expand=lead
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    as late_
+    failed * go on
+end
+when set.name
+  also {host}/rest/api/2/project?expand=lead
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    as all_
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+else
+  also {host}/rest/api/2/project?expand=lead
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    as all_
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+end
+let has_ -
+each late_
+  set has_ {has_}{key}-
+  section Used Lately
+  use project-row
+end
+each all_
+  let mark_ -{key}-
+  when !has_ has {mark_}
+    section All Projects
+    use project-row
+  end
+end
+nothing There are no projects
+
+[* project]
+use site
+use next
+use days
+when set.name
+  fetch {host}/rest/api/2/search
+    method POST
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"jql":"project = \"{value}\" AND statusCategory != Done ORDER BY updated DESC","maxResults":50,"fields":["summary","status","assignee","updated","priority","issuetype","project","parent","duedate","labels","resolutiondate"]{next_|raw}}
+    as found
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+else
+  fetch {host}/rest/api/2/search
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"jql":"project = \"{value}\" AND statusCategory != Done ORDER BY updated DESC","maxResults":50,"fields":["summary","status","assignee","updated","priority","issuetype","project","parent","duedate","labels","resolutiondate"]{next_|raw}}
+    as found
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+end
+use groups
+let seen_ {=found.startAt + found.maxResults}
+let all_ {found.total}
+when =all_ > seen_
+  more {seen_}
+end
+nothing Nothing is open in {value}
+
+[filters]
+use site
+when set.name
+  fetch {host}/rest/api/2/filter/favourite
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+else
+  fetch {host}/rest/api/2/filter/favourite
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+end
+each .
+  section Favorites
+  row {name}
+  beside {description|line}
+  words {jql}
+  note {owner.displayName}
+  icon star #f5a524
+  go filter {id}
+  label Show Its Issues
+  open {viewUrl}
+  label Open in Jira
+  copy {jql}
+  label Copy the JQL
+  copy {viewUrl}
+  label Copy the Link
+end
+section More
+row All Filters
+beside Jira tells only of your favorites here
+icon sliders
+open {host}/secure/ManageFilters.jspa
+label Open in Jira
+
+[* filter]
+use site
+use next
+use days
+when set.name
+  fetch {host}/rest/api/2/search
+    method POST
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"jql":"filter = {value}","maxResults":50,"fields":["summary","status","assignee","updated","priority","issuetype","project","parent","duedate","labels","resolutiondate"]{next_|raw}}
+    as found
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+else
+  fetch {host}/rest/api/2/search
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"jql":"filter = {value}","maxResults":50,"fields":["summary","status","assignee","updated","priority","issuetype","project","parent","duedate","labels","resolutiondate"]{next_|raw}}
+    as found
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+end
+each found.issues
+  use issue
+end
+let seen_ {=found.startAt + found.maxResults}
+let all_ {found.total}
+when =all_ > seen_
+  more {seen_}
+end
+nothing No issue fits this filter
+
+[add]
+use site
+when !typed
+  use days
+  kept made
+  each lines
+    section Added Lately
+    row {2}
+    beside {1}
+    note {3|ago}
+    icon check #30a46c
+    go issue {1}
+    label Show Details
+    open {host}/browse/{1}
+    label Open in Jira
+    copy {1}
+    label Copy the Number
+    copy {host}/browse/{1}
+    label Copy the Link
+  end
+  nothing Type what is to be done
+else
+  let head_ Where Does It Go?
+  kept kinds
+  each lines
+    set head_ Another Project
+    row Add to {2} as {4}
+    beside {typed}
+    icon plus
+    use new-acts
+  end
+  when set.name
+    fetch {host}/rest/api/2/project?recent=20
+      header Authorization: Basic {base64:{set.name}:{secret:token}}
+      header Accept: application/json
+      failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+  else
+    fetch {host}/rest/api/2/project?recent=20
+      header Authorization: Bearer {secret:token}
+      header Accept: application/json
+      failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+  end
+  each .
+    section {head_}
+    row {name}
+    beside {typed}
+    note {key}
+    icon box
+    go types {key}\t{typed}
+    label Choose What It Is
+  end
+  section {head_}
+  row All Projects
+  beside {typed}
+  icon list
+  go all {typed}
+  label Choose One
+end
+
+[* all]
+use site
+when set.name
+  fetch {host}/rest/api/2/project?expand=lead
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    as all_
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+else
+  fetch {host}/rest/api/2/project?expand=lead
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    as all_
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+end
+each all_
+  section Where Does It Go?
+  row {name}
+  beside {key} · {projectCategory.name}
+  icon box
+  go types {key}\t{value}
+  label Choose What It Is
+end
+nothing There are no projects
+
+[part new-acts]
+do add {2}\t{3}\t{typed}\tme
+label Add for Me
+do add {2}\t{3}\t{typed}
+label Add without Anyone
+go form {2}\t{3}\t{4}\t{typed}
+label Add with Details
+do add {2}\t{3}\t{typed}\tme\topen
+label Add and Open in Jira
+do forget-kind {1}
+label Take out of This List
+
+[* types]
+use site
+let title {value.2}
+let home {value.1}
+section What Is It?
+when set.name
+  fetch {host}/rest/api/2/project/{home}
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+else
+  fetch {host}/rest/api/2/project/{home}
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+end
+each issueTypes
+  when subtask != true
+    row {name}
+    beside {title|or:{description|line}}
+    icon {name|map:Bug=bug,Story=bookmark,Epic=flag,*=check}
+    when title
+      do first {home}\t{id}\t{title}\t{name}
+      label Add for Me
+    end
+    go form {home}\t{id}\t{name}\t{title}
+    label Add with Details
+  end
+end
+nothing This project takes no issues from you
+
+[* form]
+use site
+let home {value.1}
+let kind {value.2}
+section {home}
+when set.name
+  fetch {host}/rest/api/2/user/assignable/search?project={home}&maxResults=100
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    as people
+    failed * go on
+else
+  fetch {host}/rest/api/2/user/assignable/search?project={home}&maxResults=100
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    as people
+    failed * go on
+end
+when set.name
+  also {host}/rest/api/2/priority
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    as levels
+    failed * go on
+else
+  also {host}/rest/api/2/priority
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    as levels
+    failed * go on
+end
+row New {value.3}
+beside {value.4}
+icon plus
+do form {home}\t{kind}\t{value.3}
+label Fill In and Add
+question name Title
+when value.4
+  start {value.4}
+end
+question text Description
+kind long
+question who Whose is it?
+kind choice
+choice none Nobody’s
+each people
+  when active != false
+    choice {name} {displayName}
+  end
+end
+question priority Priority
+kind choice
+choice none As usual
+each levels
+  choice {id} {name}
+end
+question labels Labels
+about With spaces between them, or nothing
+question day Due
+about As 2027-01-31, or nothing
+
+[* sub]
+use site
+section Which Subtask?
+when set.name
+  fetch {host}/rest/api/2/project/{value.2}
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+else
+  fetch {host}/rest/api/2/project/{value.2}
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+end
+each issueTypes
+  when subtask = true
+    row {name}
+    beside {description|line}
+    icon list
+    do sub {value.1}\t{value.2}\t{id}
+    label Add
+    question name What is to be done?
+  end
+end
+nothing This project has no subtasks
+
+[comment]
+use site
+let number {typed|word:1|upper}
+let text {typed|after: }
+let count {number|after:-}
+when =count > 0
+  use days
+  when set.name
+    fetch {host}/rest/api/2/issue/{number}?fields=summary,status,assignee,updated,priority,issuetype,project,parent,duedate,labels
+      header Authorization: Basic {base64:{set.name}:{secret:token}}
+      header Accept: application/json
+      as it
+      failed 404 There is no issue {number}
+  else
+    fetch {host}/rest/api/2/issue/{number}?fields=summary,status,assignee,updated,priority,issuetype,project,parent,duedate,labels
+      header Authorization: Bearer {secret:token}
+      header Accept: application/json
+      as it
+      failed 404 There is no issue {number}
+  end
+  each part it
+    when text
+      row Say It on {key}
+      beside {fields.summary}
+      icon message-circle
+      do comment {key}\t{text}
+      label Send
+      page {text}
+      label Read It Once More
+    else
+      use face
+      use side
+      do comment {key}
+      label Comment
+      question text What do you want to say?
+      kind long
+      go issue {key}
+      label Show Details
+      open {link}
+      when set.app
+        with {set.app}
+      end
+      label Open in Jira
+    end
+  end
+else
+  when typed
+    nothing Begin with the number of the issue, such as SHOP-142
+  else
+    use days
+    when set.name
+      fetch {host}/rest/api/2/search
+        method POST
+        header Authorization: Basic {base64:{set.name}:{secret:token}}
+        header Accept: application/json
+        header Content-Type: application/json
+        body {"jql":"issuekey in issueHistory() ORDER BY lastViewed DESC","maxResults":20,"fields":["summary","status","assignee","updated","priority","issuetype","project","parent","duedate","labels","resolutiondate"]}
+        as found
+        failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+    else
+      fetch {host}/rest/api/2/search
+        method POST
+        header Authorization: Bearer {secret:token}
+        header Accept: application/json
+        header Content-Type: application/json
+        body {"jql":"issuekey in issueHistory() ORDER BY lastViewed DESC","maxResults":20,"fields":["summary","status","assignee","updated","priority","issuetype","project","parent","duedate","labels","resolutiondate"]}
+        as found
+        failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+    end
+    each found.issues
+      section Looked at Lately
+      use face
+      use side
+      do comment {key}
+      label Comment
+      question text What do you want to say?
+      kind long
+      go issue {key}
+      label Show Details
+      open {link}
+      when set.app
+        with {set.app}
+      end
+      label Open in Jira
+    end
+    nothing Type the number of an issue and what you want to say
+  end
+end
+
+[* issue]
+use site
+use days
+when set.name
+  fetch {host}/rest/api/2/issue/{value.1}?expand=renderedFields&fields=summary,status,assignee,reporter,updated,created,priority,issuetype,project,parent,duedate,labels,components,fixVersions,subtasks,issuelinks,attachment,watches,description,timespent
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    as it
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+else
+  fetch {host}/rest/api/2/issue/{value.1}?expand=renderedFields&fields=summary,status,assignee,reporter,updated,created,priority,issuetype,project,parent,duedate,labels,components,fixVersions,subtasks,issuelinks,attachment,watches,description,timespent
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    as it
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+end
+when set.name
+  also {host}/rest/api/2/issue/{value.1}/comment?expand=renderedBody&orderBy=-created&maxResults=50
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    as talk_
+    failed * go on
+else
+  also {host}/rest/api/2/issue/{value.1}/comment?expand=renderedBody&orderBy=-created&maxResults=50
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    as talk_
+    failed * go on
+end
+let host {set.site|site}¦
+set host {host|replace:/¦=|replace:¦=}
+each part it
+  let talk {none}
+  each talk_.comments
+    set talk {talk}\n\n**{author.displayName|or:Someone}** · {created|ago}\n\n{renderedBody|markdown}
+  end
+  when talk
+    set talk \n\n## Comments{talk}
+  end
+  let about {renderedFields.description|markdown}
+  let text {about|or:Nothing is written about it.}{talk}
+  use face
+  page # {fields.summary}
+  page {key} · {fields.status.name} · {fields.reporter.displayName} · {fields.created|ago}
+  page
+  page {text}
+  label Read
+  open {link}
+  when set.app
+    with {set.app}
+  end
+  label Open in Jira
+  use acts
+  do describe {key}
+  label Write Another Description
+  question text Description
+  kind long
+  section About It
+  row Status
+  note {fields.status.name}
+  icon dot {fields.status.statusCategory.key|map:done=#30a46c,indeterminate=#3b82f6,*=#8b8d98}
+  go status {key}
+  label Change
+  row Priority
+  note {fields.priority.name|or:None yet}
+  icon flag
+  go priority {key}
+  label Change
+  row Assignee
+  note {fields.assignee.displayName|or:Nobody}
+  icon user
+  go assign {key}
+  label Change
+  row Due
+  note {fields.duedate|date|or:No day}
+  icon calendar
+  go due {key}
+  label Change
+  row Labels
+  note {fields.labels|list|or:No labels}
+  icon tag
+  go labels {key}
+  label Change
+  row Project
+  note {fields.project.name} · {fields.components|list:name} · {fields.fixVersions|list:name}
+  icon box
+  go project {fields.project.key}
+  label Show Its Issues
+  when fields.watches.isWatching = true
+    row You Watch It
+    note {fields.watches.watchCount|plural:person/people}
+    icon eye
+    do unwatch {key}
+    label Stop
+  end
+  each part fields.parent
+    row {fields.summary}
+    beside {key}
+    note It is a part of this
+    icon list
+    go issue {key}
+    label Show Details
+  end
+  each fields.subtasks
+    section Subtasks
+    row {fields.summary}
+    beside {key}
+    note {fields.status.name}
+    icon dot {fields.status.statusCategory.key|map:done=#30a46c,indeterminate=#3b82f6,*=#8b8d98}
+    go issue {key}
+    label Show Details
+    go status {key}
+    label Change the Status
+  end
+  each fields.issuelinks
+    section Goes with
+    row {outwardIssue.fields.summary, inwardIssue.fields.summary}
+    beside {outwardIssue.key, inwardIssue.key}
+    note {outwardIssue.key|then:{type.outward}|or:{type.inward}}
+    icon link
+    go issue {outwardIssue.key, inwardIssue.key}
+    label Show Details
+    ask unlink {id}
+    label Take It Off
+  end
+  each fields.attachment
+    section Files
+    row {filename}
+    beside {author.displayName}
+    note {size|size} · {created|ago}
+    icon {mimeType|map:image/png=image,image/jpeg=image,image/gif=image,video/mp4=film,*=file-text}
+    open {content}
+    label Open
+    ask unfile {id}
+    label Delete
+  end
+  each talk_.comments
+    section Comments
+    let words_ {renderedBody|plain|line}
+    row {words_}
+    beside {author.displayName}
+    note {created|ago}
+    icon message-circle
+    page **{author.displayName|or:Someone}** · {created|ago}
+    page
+    page {renderedBody|markdown}
+    label Read
+    copy {renderedBody|markdown}
+    label Copy
+    do edit-comment {it.key}\t{id}
+    label Write It Anew
+    question text Comment
+    kind long
+    start {words_}
+    ask delete-comment {it.key}\t{id}
+    label Delete
+  end
+  section New
+  row Add a Comment
+  icon plus
+  do comment {key}
+  label Add
+  question text What do you want to say?
+  kind long
+  row Add a File
+  icon plus
+  do file {key}
+  label Add
+  question file Which File
+  kind file
+end
+
+[* status]
+use site
+section Status of {value.1}
+when set.name
+  fetch {host}/rest/api/2/issue/{value.1}/transitions
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+else
+  fetch {host}/rest/api/2/issue/{value.1}/transitions
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+end
+each transitions
+  row {to.name}
+  when name != {to.name}
+    beside {name}
+  end
+  icon dot {to.statusCategory.key|map:done=#30a46c,indeterminate=#3b82f6,*=#8b8d98}
+  do move {value.1}\t{id}\t{to.name}
+  label Choose
+end
+nothing Its status cannot be changed by you
+
+[* priority]
+use site
+section Priority of {value.1}
+when set.name
+  fetch {host}/rest/api/2/priority
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+else
+  fetch {host}/rest/api/2/priority
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+end
+each .
+  row {name}
+  beside {description|line}
+  icon flag {statusColor|lower|or:#8b8d98}
+  do priority {value.1}\t{id}\t{name}
+  label Choose
+end
+
+[* assign]
+use site
+section Who Has {value.1}
+row Me
+icon user
+do mine {value.1}
+label Choose
+row Nobody
+icon close
+do assign {value.1}\tnull
+label Choose
+when set.name
+  fetch {host}/rest/api/2/user/assignable/search?issueKey={value.1}&maxResults=200
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+else
+  fetch {host}/rest/api/2/user/assignable/search?issueKey={value.1}&maxResults=200
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+end
+each .
+  match {displayName} {emailAddress}
+  when active != false
+    section The Others
+    row {displayName}
+    beside {emailAddress}
+    icon user
+    do assign {value.1}\t"{name}"
+    label Choose
+  end
+end
+
+[* due]
+use days
+section Due Date of {value.1}
+each words 0 1 2 7 14 30
+  let at {=base + {.} * 86400 + 43200}
+  row {.|map:0=Today,1=Tomorrow,2=In Two Days,7=In a Week,14=In Two Weeks,30=In a Month}
+  note {at|date}
+  icon calendar
+  do due {value.1}\t"{at|iso|cut:0,10}"
+  label Choose
+end
+row Another Day
+icon note
+do due {value.1}
+label Choose
+question day Which day?
+about As 2027-01-31
+row No Day
+icon close
+do due {value.1}\tnull
+label Choose
+
+[* labels]
+use site
+section Labels of {value.1}
+when set.name
+  fetch {host}/rest/api/2/issue/{value.1}?fields=labels
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    as it
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+else
+  fetch {host}/rest/api/2/issue/{value.1}?fields=labels
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    as it
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+end
+when set.name
+  also {host}/rest/api/2/search
+    method POST
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"jql":"project = \"{value.1|before:-}\" AND labels is not EMPTY ORDER BY updated DESC","maxResults":200,"fields":["labels"]}
+    as all_
+    failed * go on
+else
+  also {host}/rest/api/2/search
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"jql":"project = \"{value.1|before:-}\" AND labels is not EMPTY ORDER BY updated DESC","maxResults":200,"fields":["labels"]}
+    as all_
+    failed * go on
+end
+let has {none}
+each it.fields.labels
+  set has {has}|{.}|
+  row {.}
+  icon check #30a46c
+  do unlabel {value.1}\t{.}
+  label Take It Off
+end
+each all_.issues
+  each fields.labels
+    when !has has |{.}|
+      set has {has}|{.}|
+      row {.}
+      icon tag
+      do label {value.1}\t{.}
+      label Put It On
+    end
+  end
+end
+row New Label
+icon plus
+do label {value.1}
+label Put It On
+question name What is it called?
+about A word without spaces
+
+[do * move]
+use site
+when set.name
+  fetch {host}/rest/api/2/issue/{value.1}/transitions
+    method POST
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"transition":{"id":"{value.2}"}}
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+else
+  fetch {host}/rest/api/2/issue/{value.1}/transitions
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"transition":{"id":"{value.2}"}}
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+end
+say {value.1} is in {value.3} now
+
+[do * to]
+use site
+when set.name
+  fetch {host}/rest/api/2/issue/{value.1}/transitions
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    as ways
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+else
+  fetch {host}/rest/api/2/issue/{value.1}/transitions
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    as ways
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+end
+let goal {none}
+each ways.transitions
+  when to.statusCategory.key = done
+    when !goal
+      set goal {id}
+    end
+  end
+end
+when !goal
+  say There is no step from here to done. Choose the status yourself
+end
+when goal
+  when set.name
+    fetch {host}/rest/api/2/issue/{value.1}/transitions
+      method POST
+      header Authorization: Basic {base64:{set.name}:{secret:token}}
+      header Accept: application/json
+      header Content-Type: application/json
+      body {"transition":{"id":"{goal}"}}
+      failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+  else
+    fetch {host}/rest/api/2/issue/{value.1}/transitions
+      method POST
+      header Authorization: Bearer {secret:token}
+      header Accept: application/json
+      header Content-Type: application/json
+      body {"transition":{"id":"{goal}"}}
+      failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+  end
+  say {value.1} is done
+end
+
+[do * mine]
+use site
+when set.name
+  fetch {host}/rest/api/2/myself
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    as me
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+else
+  fetch {host}/rest/api/2/myself
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    as me
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+end
+when set.name
+  fetch {host}/rest/api/2/issue/{value.1}/assignee
+    method PUT
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"name":"{me.name}"}
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+else
+  fetch {host}/rest/api/2/issue/{value.1}/assignee
+    method PUT
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"name":"{me.name}"}
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+end
+say {value.1} is yours
+
+[do * start]
+use site
+when set.name
+  fetch {host}/rest/api/2/issue/{value.1}/transitions
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    as ways
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+else
+  fetch {host}/rest/api/2/issue/{value.1}/transitions
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    as ways
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+end
+when set.name
+  also {host}/rest/api/2/issue/{value.1}?fields=summary
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    as it
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+else
+  also {host}/rest/api/2/issue/{value.1}?fields=summary
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    as it
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+end
+let goal {none}
+each ways.transitions
+  when to.statusCategory.key = indeterminate
+    when !goal
+      set goal {id}
+    end
+  end
+end
+when !goal
+  say There is no step from here to work. Choose the status yourself
+end
+when goal
+  when set.name
+    fetch {host}/rest/api/2/myself
+      header Authorization: Basic {base64:{set.name}:{secret:token}}
+      header Accept: application/json
+      as me
+      failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+  else
+    fetch {host}/rest/api/2/myself
+      header Authorization: Bearer {secret:token}
+      header Accept: application/json
+      as me
+      failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+  end
+  when set.name
+    fetch {host}/rest/api/2/issue/{value.1}/assignee
+      method PUT
+      header Authorization: Basic {base64:{set.name}:{secret:token}}
+      header Accept: application/json
+      header Content-Type: application/json
+      body {"name":"{me.name}"}
+      failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+  else
+    fetch {host}/rest/api/2/issue/{value.1}/assignee
+      method PUT
+      header Authorization: Bearer {secret:token}
+      header Accept: application/json
+      header Content-Type: application/json
+      body {"name":"{me.name}"}
+      failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+  end
+  when set.name
+    fetch {host}/rest/api/2/issue/{value.1}/transitions
+      method POST
+      header Authorization: Basic {base64:{set.name}:{secret:token}}
+      header Accept: application/json
+      header Content-Type: application/json
+      body {"transition":{"id":"{goal}"}}
+      failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+  else
+    fetch {host}/rest/api/2/issue/{value.1}/transitions
+      method POST
+      header Authorization: Bearer {secret:token}
+      header Accept: application/json
+      header Content-Type: application/json
+      body {"transition":{"id":"{goal}"}}
+      failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+  end
+  let branch {it.key}-{it.fields.summary|slug}
+  when set.branch
+    set branch {set.branch}{branch}
+  end
+  copy {branch}
+  say It is yours and started. A branch name is copied
+end
+
+[do * assign]
+use site
+when set.name
+  fetch {host}/rest/api/2/issue/{value.1}/assignee
+    method PUT
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"name":{value.2|raw}}
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+else
+  fetch {host}/rest/api/2/issue/{value.1}/assignee
+    method PUT
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"name":{value.2|raw}}
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+end
+say {value.2|map:null=Nobody has it now,*=Somebody else has it now}
+
+[do * priority]
+use site
+when set.name
+  fetch {host}/rest/api/2/issue/{value.1}
+    method PUT
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"fields":{"priority":{"id":"{value.2}"}}}
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+else
+  fetch {host}/rest/api/2/issue/{value.1}
+    method PUT
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"fields":{"priority":{"id":"{value.2}"}}}
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+end
+say {value.1}: {value.3}
+
+[do * due]
+use site
+let day {value.2}
+when answer.day
+  set day "{answer.day}"
+end
+when set.name
+  fetch {host}/rest/api/2/issue/{value.1}
+    method PUT
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"fields":{"duedate":{day|raw}}}
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+else
+  fetch {host}/rest/api/2/issue/{value.1}
+    method PUT
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"fields":{"duedate":{day|raw}}}
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+end
+say The day is changed
+
+[do * rename]
+use site
+when set.name
+  fetch {host}/rest/api/2/issue/{value.1}
+    method PUT
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"fields":{"summary":"{answer.name}"}}
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+else
+  fetch {host}/rest/api/2/issue/{value.1}
+    method PUT
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"fields":{"summary":"{answer.name}"}}
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+end
+say It is called {answer.name} now
+
+[do * label]
+use site
+when set.name
+  fetch {host}/rest/api/2/issue/{value.1}
+    method PUT
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"update":{"labels":[{"add":"{value.2, answer.name|replace: =-}"}]}}
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+else
+  fetch {host}/rest/api/2/issue/{value.1}
+    method PUT
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"update":{"labels":[{"add":"{value.2, answer.name|replace: =-}"}]}}
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+end
+say Put on
+
+[do * unlabel]
+use site
+when set.name
+  fetch {host}/rest/api/2/issue/{value.1}
+    method PUT
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"update":{"labels":[{"remove":"{value.2}"}]}}
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+else
+  fetch {host}/rest/api/2/issue/{value.1}
+    method PUT
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"update":{"labels":[{"remove":"{value.2}"}]}}
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+end
+say Taken off
+
+[do * describe]
+use site
+when set.name
+  fetch {host}/rest/api/2/issue/{value.1}
+    method PUT
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"fields":{"description":"{answer.text}"}}
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+else
+  fetch {host}/rest/api/2/issue/{value.1}
+    method PUT
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"fields":{"description":"{answer.text}"}}
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+end
+say The description is changed
+
+[do * comment]
+use site
+when set.name
+  fetch {host}/rest/api/2/issue/{value.1}/comment
+    method POST
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"body":"{value.2, answer.text}"}
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+else
+  fetch {host}/rest/api/2/issue/{value.1}/comment
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"body":"{value.2, answer.text}"}
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+end
+say Said on {value.1}
+
+[do * edit-comment]
+use site
+when set.name
+  fetch {host}/rest/api/2/issue/{value.1}/comment/{value.2}
+    method PUT
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"body":"{answer.text}"}
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+else
+  fetch {host}/rest/api/2/issue/{value.1}/comment/{value.2}
+    method PUT
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"body":"{answer.text}"}
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+end
+say Changed
+
+[do * delete-comment]
+use site
+when set.name
+  fetch {host}/rest/api/2/issue/{value.1}/comment/{value.2}
+    method DELETE
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+else
+  fetch {host}/rest/api/2/issue/{value.1}/comment/{value.2}
+    method DELETE
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+end
+say Deleted
+
+[do * work]
+use site
+when set.name
+  fetch {host}/rest/api/2/issue/{value.1}/worklog
+    method POST
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"timeSpent":"{answer.time}","comment":"{answer.text}"}
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+else
+  fetch {host}/rest/api/2/issue/{value.1}/worklog
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"timeSpent":"{answer.time}","comment":"{answer.text}"}
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+end
+say {answer.time} logged on {value.1}
+
+[do * watch]
+use site
+when set.name
+  fetch {host}/rest/api/2/myself
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    as me
+else
+  fetch {host}/rest/api/2/myself
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    as me
+end
+when set.name
+  fetch {host}/rest/api/2/issue/{value.1}/watchers
+    method POST
+    header Content-Type: application/json
+    body "{me.name}"
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+else
+  fetch {host}/rest/api/2/issue/{value.1}/watchers
+    method POST
+    header Content-Type: application/json
+    body "{me.name}"
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+end
+say You watch it now
+
+[do * unwatch]
+use site
+when set.name
+  fetch {host}/rest/api/2/myself
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    as me
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+else
+  fetch {host}/rest/api/2/myself
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    as me
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+end
+when set.name
+  fetch {host}/rest/api/2/issue/{value.1}/watchers?username={me.name}
+    method DELETE
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+else
+  fetch {host}/rest/api/2/issue/{value.1}/watchers?username={me.name}
+    method DELETE
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+end
+say You do not watch it any more
+
+[do * unlink]
+use site
+when set.name
+  fetch {host}/rest/api/2/issueLink/{value}
+    method DELETE
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+else
+  fetch {host}/rest/api/2/issueLink/{value}
+    method DELETE
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+end
+say They do not go together any more
+
+[do * unfile]
+use site
+when set.name
+  fetch {host}/rest/api/2/attachment/{value}
+    method DELETE
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+else
+  fetch {host}/rest/api/2/attachment/{value}
+    method DELETE
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+end
+say Deleted
+
+[do * delete]
+use site
+when set.name
+  fetch {host}/rest/api/2/issue/{value.1}
+    method DELETE
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    failed 400 It has subtasks. Delete them first
+else
+  fetch {host}/rest/api/2/issue/{value.1}
+    method DELETE
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    failed 400 It has subtasks. Delete them first
+end
+say Deleted
+
+[do * file]
+use site
+when set.name
+  fetch {host}/rest/api/2/issue/{value.1}/attachments
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    header X-Atlassian-Token: no-check
+    attach file {answer.file}
+    failed 413 The file is too large for this site
+else
+  fetch {host}/rest/api/2/issue/{value.1}/attachments
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    header X-Atlassian-Token: no-check
+    attach file {answer.file}
+    failed 413 The file is too large for this site
+end
+say The file is added
+
+[part made]
+let title {value.3, answer.name}
+keep made {new_.key}\t{answer.name|or:{value.3}}\t{=now|iso}
+keep homes {value.1}
+say Added as {new_.key}
+
+[do * add]
+use site
+let more_ {none}
+when value.4 = me
+  when set.name
+    fetch {host}/rest/api/2/myself
+      header Authorization: Basic {base64:{set.name}:{secret:token}}
+      header Accept: application/json
+      as me
+      failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+  else
+    fetch {host}/rest/api/2/myself
+      header Authorization: Bearer {secret:token}
+      header Accept: application/json
+      as me
+      failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+  end
+  set more_ ,"assignee":{"name":"{me.name}"}
+end
+when set.name
+  fetch {host}/rest/api/2/issue
+    method POST
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"fields":{"project":{"key":"{value.1}"},"issuetype":{"id":"{value.2}"},"summary":"{value.3}"{more_|raw}}}
+    as new_
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+else
+  fetch {host}/rest/api/2/issue
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"fields":{"project":{"key":"{value.1}"},"issuetype":{"id":"{value.2}"},"summary":"{value.3}"{more_|raw}}}
+    as new_
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+end
+use made
+when value.5 = open
+  open {host}/browse/{new_.key}
+end
+
+[do * first]
+use site
+let more_ {none}
+when set.name
+  fetch {host}/rest/api/2/myself
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    as me
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+else
+  fetch {host}/rest/api/2/myself
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    as me
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+end
+set more_ ,"assignee":{"name":"{me.name}"}
+when set.name
+  fetch {host}/rest/api/2/issue
+    method POST
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"fields":{"project":{"key":"{value.1}"},"issuetype":{"id":"{value.2}"},"summary":"{value.3}"{more_|raw}}}
+    as new_
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+else
+  fetch {host}/rest/api/2/issue
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"fields":{"project":{"key":"{value.1}"},"issuetype":{"id":"{value.2}"},"summary":"{value.3}"{more_|raw}}}
+    as new_
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+end
+keep kinds {value.1}/{value.2}\t{value.1}\t{value.2}\t{value.4}
+use made
+
+[do * form]
+use site
+let more_ {none}
+when answer.who != none
+  set more_ {more_},"assignee":{"name":"{answer.who}"}
+end
+when answer.priority != none
+  set more_ {more_},"priority":{"id":"{answer.priority}"}
+end
+when answer.labels
+  let marks {none}
+  each words {answer.labels}
+    set marks {marks}{marks|then:,}"{.}"
+  end
+  set more_ {more_},"labels":[{marks}]
+end
+when answer.day
+  set more_ {more_},"duedate":"{answer.day}"
+end
+when set.name
+  fetch {host}/rest/api/2/issue
+    method POST
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"fields":{"project":{"key":"{value.1}"},"issuetype":{"id":"{value.2}"},"summary":"{answer.name}","description":"{answer.text}"{more_|raw}}}
+    as new_
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+else
+  fetch {host}/rest/api/2/issue
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"fields":{"project":{"key":"{value.1}"},"issuetype":{"id":"{value.2}"},"summary":"{answer.name}","description":"{answer.text}"{more_|raw}}}
+    as new_
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+end
+keep kinds {value.1}/{value.2}\t{value.1}\t{value.2}\t{value.3}
+use made
+
+[do * sub]
+use site
+when set.name
+  fetch {host}/rest/api/2/issue
+    method POST
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"fields":{"project":{"key":"{value.2}"},"parent":{"key":"{value.1}"},"issuetype":{"id":"{value.3}"},"summary":"{answer.name}"}}
+    as new_
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+else
+  fetch {host}/rest/api/2/issue
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"fields":{"project":{"key":"{value.2}"},"parent":{"key":"{value.1}"},"issuetype":{"id":"{value.3}"},"summary":"{answer.name}"}}
+    as new_
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+end
+say Added as {new_.key}
+
+[do * forget-kind]
+forget kinds {value.1}
+say Taken out
+
+[do * text]
+use site
+when set.name
+  fetch {host}/rest/api/2/issue/{value}?expand=renderedFields&fields=summary,status,priority,labels,parent,subtasks,description
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    as it
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+else
+  fetch {host}/rest/api/2/issue/{value}?expand=renderedFields&fields=summary,status,priority,labels,parent,subtasks,description
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    as it
+    failed * {refusal.errorMessages.0, refusal.errors.summary, refusal.errors.duedate, refusal.errors.assignee, refusal.errors.priority, refusal.errors.issuetype, refusal.errors.labels, refusal.errors.timeLogged}
+end
+when set.name
+  also {host}/rest/api/2/issue/{value}/comment?expand=renderedBody&orderBy=created&maxResults=50
+    header Authorization: Basic {base64:{set.name}:{secret:token}}
+    header Accept: application/json
+    as talk_
+    failed * go on
+else
+  also {host}/rest/api/2/issue/{value}/comment?expand=renderedBody&orderBy=created&maxResults=50
+    header Authorization: Bearer {secret:token}
+    header Accept: application/json
+    as talk_
+    failed * go on
+end
+each part it
+  let out # {key}: {fields.summary}\n\nStatus: {fields.status.name}\nPriority: {fields.priority.name|or:none}\n{host}/browse/{key}
+  when fields.labels.0
+    set out {out}\nLabels: {fields.labels|list}
+  end
+  when fields.parent.key
+    set out {out}\nPart of: {fields.parent.key} {fields.parent.fields.summary}
+  end
+  let about {renderedFields.description|markdown}
+  when about
+    set out {out}\n\n{about}
+  end
+  when fields.subtasks.0.key
+    set out {out}\n\n## Subtasks\n
+  end
+  each fields.subtasks
+    set out {out}\n- {key} {fields.summary}
+  end
+  when talk_.comments.0.id
+    set out {out}\n\n## Comments
+  end
+  each talk_.comments
+    set out {out}\n\n{author.displayName}: {renderedBody|markdown}
+  end
+  copy {out}
+end
+
+[do paste]
+use site
+let number_ {none}
+each words {clipboard}
+  when !number_
+    let one_ {.}
+    when one_ has /browse/
+      set one_ {one_|after:/browse/}
+    end
+    set one_ {one_|before:?|before:/|before:,|before::|before:#|replace:(=|replace:)=|upper}
+    let count_ {one_|after:-}
+    let head_ {one_|before:-}
+    when one_ has - && head_
+      when =count_ > 0
+        set number_ {one_}
+      end
+    end
+  end
+end
+when number_
+  let link {host}/browse/{number_}
+  open {link}
+  when set.app
+    with {set.app}
+  end
+else
+  say What you copied has no number of an issue, such as SHOP-142
+end

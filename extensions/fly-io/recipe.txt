@@ -1,0 +1,127 @@
+[part apps]
+fetch https://api.fly.io/graphql
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"query":"query { apps { nodes { id name state hostname createdAt vmSize { name memoryMb memoryGb } currentRelease { imageRef createdAt status } ipAddresses { nodes { address type } } machines(active: true) { nodes { id state region } } regions { code } volumes { nodes { sizeGb name region } } organization { name } } } }"}
+failed * Fly.io did not answer
+
+[part facts]
+let count {machines.nodes|count}
+let size {vmSize.name}@{vmSize.memoryMb}MB
+when vmSize.memoryGb >= 1
+  set size {vmSize.name}@{vmSize.memoryGb}GB
+end
+let places -
+set places
+each regions
+  set places {places}, {code}
+end
+let places {places|after:, }
+
+[part actions]
+let app {name}
+open https://fly.io/apps/{app}
+label Open Dashboard
+open https://fly.io/apps/{app}/monitoring
+label Open Monitoring
+open https://fly.io/apps/{app}/metrics
+label Open Metrics
+when hostname
+  open https://{hostname}
+  label Open Hostname
+  copy {hostname}
+  label Copy Hostname
+end
+each ipAddresses.nodes
+  copy {address}
+  label Copy IP: {address}
+end
+when currentRelease.imageRef
+  copy {currentRelease.imageRef}
+  label Copy Current Release Image
+end
+when state = DEPLOYED
+  when machines.nodes.0.id
+    let ids -
+    set ids
+    each machines.nodes
+      set ids {ids},{id}
+    end
+    ask restart {app};{ids|after:,}
+    label Restart Application
+  end
+end
+
+[apps]
+use apps
+when errors.0.extensions.code = UNAUTHORIZED
+  row Your authentication token appears to be invalid
+  note Make another one and put it in the settings
+  icon close
+  settings token
+  open https://fly.io/docs/flyctl/auth-token/
+  label How to Make a Token
+else
+  each data.apps.nodes
+    match {name}
+    use facts
+    row {name}
+    beside {state|lower|capital}
+    note {organization.name} · {count|plural:machine/machines} · {places}
+    when state = DEPLOYED
+      icon dot #30a46c
+    else
+      icon dot #f76b15
+    end
+    go app {name}
+    label Show Details
+    use actions
+  end
+  nothing No applications
+end
+
+[apps app]
+use apps
+each data.apps.nodes
+  when name = {value}
+    use facts
+    page # {name}
+    page **State:** {state|lower|capital}
+    page
+    page **Organization:** {organization.name}
+    page
+    page **Hostname:** {hostname|then:https://}{hostname}
+    page
+    page **Machine Count:** {count}
+    page
+    page **Machine Size:** {size}
+    page
+    page **Volumes:** {volumes.nodes|count}
+    page
+    page **Regions:** {places}
+    page
+    page **Public IPs:** {ipAddresses.nodes|count}
+    when currentRelease.imageRef
+      page ## Current Release
+      page **Date:** {currentRelease.createdAt|replace:T= |replace:Z= UTC}
+      page
+      page **Status:** {currentRelease.status}
+      page
+      page **Image:** {currentRelease.imageRef}
+    end
+    use actions
+  end
+end
+nothing This application is gone
+
+[do * restart]
+let app {value|before:;}
+each words {value|after:;|replace:,= }
+  take 6
+  also https://api.machines.dev/v1/apps/{app}/machines/{.}/restart
+  method POST
+  header Authorization: Bearer {secret:token}
+  failed * Failed to restart a machine
+end
+say Restarting the machines of {app}

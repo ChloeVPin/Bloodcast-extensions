@@ -1,0 +1,381 @@
+# The Web UI keeps who signed in in a cookie, which is asked for each time
+[part login]
+let sid none=1
+when set.password
+  fetch {set.address|site}/api/v2/auth/login
+    method POST
+    header Referer: {set.address|site}
+    header Content-Type: application/x-www-form-urlencoded
+    body username={set.username|encode}&password={encode:{secret:password}}
+    answer-header set-cookie
+    failed 401 qBittorrent did not accept the username and password
+    failed 403 qBittorrent did not accept the username and password
+    failed * qBittorrent could not be reached: check the Web UI Address, and that it runs
+  set sid {header.set-cookie|before:;}
+end
+
+[torrents]
+use login
+let order {set.sort|or:added|map:added=}
+fetch {set.address|site}/api/v2/torrents/info?filter={filter|or:all}{order|then:&sort={order}}{set.reverse|then:&reverse=true}
+  header Cookie: {sid}
+  failed 403 qBittorrent wants a sign-in: set the username and password
+  failed * qBittorrent could not be reached: check the Web UI Address, and that it runs
+  let here 0
+  when set.address has localhost
+    set here 1
+  end
+  when set.address has 127.0.0.1
+    set here 1
+  end
+each .
+  let word {state|map:downloading=Downloading,metaDL=Getting metadata,forcedDL=Forced download,forcedMetaDL=Getting metadata,uploading=Seeding,forcedUP=Forced seeding,pausedUP=Completed,stoppedUP=Completed,stalledUP=Seeding stalled,queuedUP=Queued,checkingUP=Checking,pausedDL=Paused,stoppedDL=Stopped,stalledDL=Stalled,queuedDL=Queued,checkingDL=Checking,checkingResumeData=Checking,allocating=Allocating,moving=Moving,error=Error,missingFiles=Files missing,*=Unknown}
+  let color {state|map:downloading=#30a46c,metaDL=#30a46c,forcedDL=#30a46c,forcedMetaDL=#30a46c,uploading=#0090ff,forcedUP=#0090ff,pausedUP=#0090ff,stalledUP=#0090ff,queuedUP=#0090ff,checkingUP=#0090ff,error=#e5484d,missingFiles=#e5484d,allocating=#f76b15,checkingDL=#f76b15,checkingResumeData=#f76b15,moving=#f76b15,queuedDL=#f76b15,stalledDL=#f76b15,*=#8b8d98}
+  let left -
+  set left
+  when eta < 8640000
+    set left {=floor(eta / 3600)}h {=floor(eta % 3600 / 60)}m
+    when eta < 3600
+      set left {=ceil(eta / 60)}m
+    end
+  end
+  row {name}
+  beside {category}
+  note {word} · {progress|times:100|decimal:0}% · ↓ {dlspeed|size}/s · ↑ {upspeed|size}/s · {left} · {size|size} · {tags}
+  words {category} {tags}
+  icon download {color}
+  again {set.seconds}
+  go torrent {hash}
+  label Show Details
+  when set.folder
+    open {set.folder}
+    label Open Download Folder
+  else
+    when here = 1
+      open {save_path}
+      label Open Download Folder
+    end
+  end
+  copy {save_path}
+  label Copy Save Path
+  copy {magnet_uri}
+  label Copy Magnet Link
+  open {set.address|site}
+  label Open in Browser
+  do start {hash}
+  label Resume Torrent
+  do stop {hash}
+  label Pause Torrent
+  do recheck {hash}
+  label Recheck Torrent
+  do reannounce {hash}
+  label Reannounce Torrent
+  ask delete {hash}
+  label Delete Torrent, Keep the Data
+  ask wipe {hash}
+  label Delete Torrent and Its Data
+end
+nothing No torrents
+
+[torrent]
+use login
+fetch {set.address|site}/api/v2/torrents/info?hashes={value}
+  header Cookie: {sid}
+  let here 0
+  when set.address has localhost
+    set here 1
+  end
+  when set.address has 127.0.0.1
+    set here 1
+  end
+each .
+  let word {state|map:downloading=Downloading,metaDL=Getting metadata,forcedDL=Forced download,forcedMetaDL=Getting metadata,uploading=Seeding,forcedUP=Forced seeding,pausedUP=Completed,stoppedUP=Completed,stalledUP=Seeding stalled,queuedUP=Queued,checkingUP=Checking,pausedDL=Paused,stoppedDL=Stopped,stalledDL=Stalled,queuedDL=Queued,checkingDL=Checking,checkingResumeData=Checking,allocating=Allocating,moving=Moving,error=Error,missingFiles=Files missing,*=Unknown}
+  let color {state|map:downloading=#30a46c,metaDL=#30a46c,forcedDL=#30a46c,forcedMetaDL=#30a46c,uploading=#0090ff,forcedUP=#0090ff,pausedUP=#0090ff,stalledUP=#0090ff,queuedUP=#0090ff,checkingUP=#0090ff,error=#e5484d,missingFiles=#e5484d,allocating=#f76b15,checkingDL=#f76b15,checkingResumeData=#f76b15,moving=#f76b15,queuedDL=#f76b15,stalledDL=#f76b15,*=#8b8d98}
+  let left -
+  set left
+  when eta < 8640000
+    set left {=floor(eta / 3600)}h {=floor(eta % 3600 / 60)}m
+    when eta < 3600
+      set left {=ceil(eta / 60)}m
+    end
+  end
+  page # {name}
+  page - State: {word}, {progress|times:100|decimal:0}% of {size|size}
+  page - Seeds: {num_seeds} ({num_complete})
+  page - Peers: {num_leechs} ({num_incomplete})
+  page - Down Speed: {dlspeed|size}/s
+  page - Up Speed: {upspeed|size}/s
+  page - ETA: {left|or:∞}
+  page - Ratio: {ratio|fixed:2}
+  page - Popularity: {=time_active > 0 ? ratio / (time_active / 2629746) : 0|fixed:2}
+  page - Saved in: `{save_path}`{category|then:\n- Category: }{category}{tags|then:\n- Tags: }{tags}
+  again {set.seconds}
+  when set.folder
+    open {set.folder}
+    label Open Download Folder
+  else
+    when here = 1
+      open {save_path}
+      label Open Download Folder
+    end
+  end
+  copy {save_path}
+  label Copy Save Path
+  copy {magnet_uri}
+  label Copy Magnet Link
+  open {set.address|site}
+  label Open in Browser
+  do start {hash}
+  label Resume Torrent
+  do stop {hash}
+  label Pause Torrent
+  do recheck {hash}
+  label Recheck Torrent
+  do reannounce {hash}
+  label Reannounce Torrent
+  ask delete {hash}
+  label Delete Torrent, Keep the Data
+  ask wipe {hash}
+  label Delete Torrent and Its Data
+end
+nothing This torrent is gone
+
+[do * start]
+use login
+fetch {set.address|site}/api/v2/torrents/start
+  method POST
+  header Cookie: {sid}
+  header Content-Type: application/x-www-form-urlencoded
+  body hashes={value}
+  failed 404 go on
+fetch {set.address|site}/api/v2/torrents/resume
+  method POST
+  header Cookie: {sid}
+  header Content-Type: application/x-www-form-urlencoded
+  body hashes={value}
+  failed 404 go on
+say Resumed
+
+[do * stop]
+use login
+fetch {set.address|site}/api/v2/torrents/stop
+  method POST
+  header Cookie: {sid}
+  header Content-Type: application/x-www-form-urlencoded
+  body hashes={value}
+  failed 404 go on
+fetch {set.address|site}/api/v2/torrents/pause
+  method POST
+  header Cookie: {sid}
+  header Content-Type: application/x-www-form-urlencoded
+  body hashes={value}
+  failed 404 go on
+say Paused
+
+[do * recheck]
+use login
+fetch {set.address|site}/api/v2/torrents/recheck
+  method POST
+  header Cookie: {sid}
+  header Content-Type: application/x-www-form-urlencoded
+  body hashes={value}
+say Checking the files again
+
+[do * reannounce]
+use login
+fetch {set.address|site}/api/v2/torrents/reannounce
+  method POST
+  header Cookie: {sid}
+  header Content-Type: application/x-www-form-urlencoded
+  body hashes={value}
+say Announced to the trackers again
+
+[do * delete]
+use login
+fetch {set.address|site}/api/v2/torrents/delete
+  method POST
+  header Cookie: {sid}
+  header Content-Type: application/x-www-form-urlencoded
+  body hashes={value}&deleteFiles=false
+say Deleted, the data is kept
+
+[do * wipe]
+use login
+fetch {set.address|site}/api/v2/torrents/delete
+  method POST
+  header Cookie: {sid}
+  header Content-Type: application/x-www-form-urlencoded
+  body hashes={value}&deleteFiles=true
+say Deleted with its data
+
+# The torrent files among what is selected in Finder
+[part files]
+let count 0
+each selection.files
+  let low {.|lower}
+  when low has .torrent
+    set count {=count + 1}
+  end
+end
+
+[add]
+use files
+let text {typed|trim}
+when text
+  row Add {text}
+  icon plus
+  do add now url {text}
+  label Add
+  row Add with Options
+  beside Paused, folder, name, category and limits
+  note {text}
+  icon sliders
+  go options url {text}
+end
+when count > 1
+  row Add {count} Torrent Files
+  beside Selected in Finder
+  icon plus
+  do add now selected
+  label Add All
+  row Add {count} Torrent Files with Options
+  icon sliders
+  go options selected
+end
+each selection.files
+  let low {.|lower}
+  when low has .torrent
+    row Add {.|last:/}
+    icon note
+    do add now file {.}
+    label Add
+    go options file {.}
+    label Add with Options
+  end
+end
+when count = 0
+  row Choose a Torrent File
+  icon note
+  do add now pick
+  label Choose
+  question file Torrent File
+  kind file
+end
+nothing Type a magnet link, or select .torrent files in Finder
+
+[options]
+use login
+fetch {set.address|site}/api/v2/app/preferences
+  header Cookie: {sid}
+  failed * qBittorrent could not be reached: check the Web UI Address, and that it runs
+let folder {save_path}
+fetch {set.address|site}/api/v2/torrents/categories
+  header Cookie: {sid}
+row Add with Options
+beside Return takes each answer as it stands
+note {value|after: |or:the selected files}
+icon plus
+do add ask {value}
+label Choose and Add
+question paused Start
+kind choice
+choice no Right away
+choice yes Paused
+start no
+question skip Skip Checking
+kind choice
+choice no No
+choice yes Yes
+start no
+question savepath Save Path
+kind text
+when folder
+  start {folder}
+end
+question rename Rename Torrent
+kind text
+start
+question category Category
+kind choice
+choice - No Category
+each pairs .
+  choice {key} {key}
+end
+start -
+question dl Limit Download Rate
+kind text
+about KiB/s, 0 for none
+start 0
+question ul Limit Upload Rate
+kind text
+about KiB/s, 0 for none
+start 0
+
+[part send]
+also {set.address|site}/api/v2/torrents/add
+  method POST
+  header Cookie: {sid}
+  part urls {urls}
+  attach torrents {path}
+  part paused {paused}
+  part stopped {paused}
+  part skip_checking {skip}
+  part savepath {answer.savepath}
+  part rename {answer.rename}
+  part category {category}
+  part dlLimit {dl}
+  part upLimit {ul}
+  failed 415 qBittorrent does not take this as a torrent
+  failed * qBittorrent did not take the torrent
+  as got
+when got = Fails.
+  set fails 1
+end
+
+[do * add]
+use login
+let mode {value|word:1}
+let kind {value|word:2}
+let rest {value|after: |after: }
+let urls -
+set urls
+let path -
+set path
+let paused {answer.paused|map:yes=true,*=}
+let skip {answer.skip|map:yes=true,*=}
+let category {answer.category|map:-=}
+let dl -
+set dl
+let ul -
+set ul
+when answer.dl > 0
+  set dl {=answer.dl * 1024}
+end
+when answer.ul > 0
+  set ul {=answer.ul * 1024}
+end
+let fails 0
+when kind = url
+  each words {rest}
+    set urls {.}
+    use send
+  end
+end
+when kind = file
+  set path {rest}
+  use send
+end
+when kind = pick
+  set path {answer.file}
+  use send
+end
+when kind = selected
+  each selection.files
+    let low {.|lower}
+    when low has .torrent
+      set path {.}
+      use send
+    end
+  end
+end
+say {fails|map:1=qBittorrent did not take it: is it there already?,*=Added}

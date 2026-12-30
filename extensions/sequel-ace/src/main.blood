@@ -1,0 +1,71 @@
+/// The connections that Sequel Ace keeps, from its own file. Passwords are not in it, and are not looked for.
+namespace sequel_ace
+
+pub struct Place { pub name: str, pub host: str, pub database: str, pub user: str, pub color: i64, pub group: str }
+
+/// What the colors of Sequel Ace stand for in its own window: red, orange, yellow, green, blue, purple, gray.
+priv const COLORS: [str; 7] = ["#e5484d", "#f76b15", "#f5a524", "#30a46c", "#0090ff", "#8e4ec6", "#8b8d98"]
+
+/// What people mean by each, so that nobody takes the live one for another. Yellow and gray mean nothing.
+priv const ENVIRONMENTS: [str; 7] = ["Production", "Staging", "", "Local", "Development", "Testing", ""]
+
+/// All in `list` and in the groups in it, with the names of the groups above.
+priv fn gather(mut out: Vec<Place>, list: Vec<kit.Json>, group: str, deep: u64) {
+    for one in list {
+        if one.at("Children").there() {
+            let name = if group.len() > 0u64 { "$group, ${one.say("Name")}" } else { one.say("Name") }
+            if deep < 20u64 { gather(mut out, one.list("Children"), name, deep + 1u64) }
+            continue
+        }
+        let name = one.say("name")
+        if name.len() == 0u64 { continue }
+        out.push(Place { name, host: one.say("host"), database: one.say("database"), user: one.say("user"), color: if one.at("colorIndex").there() { one.count("colorIndex") } else { -1 }, group: group.clone() })
+    }
+}
+
+pub fn read(all: [u8]) -> Vec<Place> {
+    let out: Vec<Place> = []
+    let said = kit.plist(all)
+    let root = said.at("Favorites Root")
+    gather(mut out, root.list("Children"), "", 0)
+    out
+}
+
+pub fn place_rows(mut r: kit.Rows, all: Vec<Place>) {
+    // Those without a group come first, as in the app.
+    let groups: Vec<str> = [""]
+    for p in all { if !groups.contains(p.group) { groups.push(p.group.clone()) } }
+    for g in groups {
+        let some = all.filter(|p| p.group == g)
+        if some.len() == 0u64 { continue }
+        if groups.len() > 1u64 { kit.section(mut r, if g.len() > 0u64 { g } else { "No Group" }) }
+        for p in some {
+            kit.row(mut r, p.name)
+            kit.beside(mut r, if p.database.len() > 0u64 && p.host.len() > 0u64 { "${p.database} · ${p.host}" } else { "${p.database}${p.host}" })
+            kit.words(mut r, "${p.group} ${p.user}")
+            if p.color >= 0 && p.color < 7 {
+                kit.icon(mut r, "database ${COLORS[p.color.to_u64()]}")
+                kit.note(mut r, ENVIRONMENTS[p.color.to_u64()])
+            }
+            kit.open(mut r, "sequelace://LaunchFavorite?name=${kit.encoded(p.name)}", "Connect")
+            if p.host.len() > 0u64 { kit.copy(mut r, p.host, "Copy Host") }
+            if p.database.len() > 0u64 { kit.copy(mut r, p.database, "Copy Database Name") }
+            if p.user.len() > 0u64 { kit.copy(mut r, p.user, "Copy User Name") }
+        }
+    }
+}
+
+pub fn rows_for(a: kit.Ask) -> kit.Rows needs { std.sys.Fs } {
+    let r = kit.Rows {}
+    let folder = kit.setting(a, "folder")
+    if folder.starts_with("~/") { folder = "${kit.fact(a, "home")}${folder[1u64..]}" }
+    let all = read((std.sys.Fs.read("$folder/Favorites.plist") catch { _ => [] }).view_of())
+    if all.len() == 0u64 {
+        kit.nothing(mut r, "No connections found. Keep one in Sequel Ace, or set its folder")
+        return r
+    }
+    place_rows(mut r, all)
+    r
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } { kit.answer(rows_for(kit.asked())) }

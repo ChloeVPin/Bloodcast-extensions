@@ -1,0 +1,473 @@
+[search]
+let dash https://dashboard.stripe.com
+when set.mode = test
+  set dash https://dashboard.stripe.com/test
+end
+let what {filter|or:charges}
+let path {what|map:balance=balance,transactions=balance_transactions,intents=payment_intents,accounts=accounts,events=events,charges=charges,customers=customers,invoices=invoices}
+when set.mode = test
+  fetch https://api.stripe.com/v1/{path|raw}?limit=100
+  header Authorization: Bearer {secret:testkey}
+else
+  fetch https://api.stripe.com/v1/{path|raw}?limit=100
+  header Authorization: Bearer {secret:key}
+end
+when what = balance
+  each available
+    section Available
+    row {amount|over:100|decimal:2} {currency|upper}
+    copy {amount|over:100}
+  end
+  each pending
+    section On the Way
+    row {amount|over:100|decimal:2} {currency|upper}
+    copy {amount|over:100}
+  end
+end
+when what = charges
+  each data
+    row {billing_details.name, billing_details.email, description, id}
+    beside {description}
+    note {amount|over:100|decimal:2} {currency|upper} · {created|ago}
+    icon {status|map:succeeded=dot #30a46c,failed=dot #e5484d,*=dot #f5a524}
+    open {dash}/payments/{id}
+    copy {id}
+    label Copy ID
+    ask refund {id}
+    label Refund in Full
+  end
+end
+when what = customers
+  each data
+    row {name, email, id}
+    beside {email}
+    note {created|ago}
+    open {dash}/customers/{id}
+    copy {email}
+    label Copy Mail Address
+    copy {id}
+    label Copy ID
+  end
+end
+when what = invoices
+  each data
+    row {customer_name, customer_email, id}
+    beside {number}
+    note {amount_due|over:100|decimal:2} {currency|upper} · {status}
+    icon {status|map:paid=dot #30a46c,open=dot #f5a524,uncollectible=dot #e5484d,*=dot #8b8d98}
+    open {hosted_invoice_url}
+    copy {hosted_invoice_url}
+    label Copy Payment Link
+  end
+end
+when what = transactions
+  each data
+    row {description, type}
+    beside {type|replace:_= }
+    note {amount|over:100|decimal:2} {currency|upper} · {created|ago}
+    open {dash}/balance
+    label Open
+    copy {id}
+    label Copy ID
+  end
+end
+when what = intents
+  each data
+    row {description, id}
+    beside {status|replace:_= }
+    note {amount|over:100|decimal:2} {currency|upper} · {created|ago}
+    open {dash}/payments/{id}
+    label Open
+    copy-secret {client_secret}
+    label Copy Client Secret
+  end
+end
+when what = events
+  each data
+    row {type}
+    beside {data.object.id}
+    note {created|ago}
+    open {dash}/events/{id}
+    label Open
+    copy {id}
+    label Copy ID
+  end
+end
+when what = accounts
+  each data
+    row {business_profile.name, email, id}
+    beside {country}
+    note {charges_enabled|map:true=Charges on,*=Charges off}
+    open {dash}/connect/accounts/{id}
+    label Open
+    copy {id}
+    label Copy ID
+  end
+end
+nothing Nothing there yet
+
+[do search refund]
+when set.mode = test
+  fetch https://api.stripe.com/v1/refunds
+  method POST
+  header Authorization: Bearer {secret:testkey}
+  header Content-Type: application/x-www-form-urlencoded
+  body charge={value|encode}
+else
+  fetch https://api.stripe.com/v1/refunds
+  method POST
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/x-www-form-urlencoded
+  body charge={value|encode}
+end
+when status
+  say Refunded
+else
+  say Stripe did not refund it
+end
+
+[customers]
+let dash https://dashboard.stripe.com
+when set.mode = test
+  set dash https://dashboard.stripe.com/test
+end
+when set.mode = test
+  fetch https://api.stripe.com/v1/customers?limit=100
+  header Authorization: Bearer {secret:testkey}
+else
+  fetch https://api.stripe.com/v1/customers?limit=100
+  header Authorization: Bearer {secret:key}
+end
+each data
+  match {name} {email} {id}
+  row {name, email, id}
+  beside {email}
+  note {created|ago}
+  go customer {id}
+  label Subscriptions and Invoices
+  open {dash}/customers/{id}
+  label Open
+  copy {email}
+  label Copy Mail Address
+  copy {id}
+  label Copy ID
+end
+nothing No customer is called that
+
+[customers customer]
+let dash https://dashboard.stripe.com
+when set.mode = test
+  set dash https://dashboard.stripe.com/test
+end
+when set.mode = test
+  fetch https://api.stripe.com/v1/subscriptions?customer={value}&status=all&limit=50
+  header Authorization: Bearer {secret:testkey}
+else
+  fetch https://api.stripe.com/v1/subscriptions?customer={value}&status=all&limit=50
+  header Authorization: Bearer {secret:key}
+end
+row New Subscription
+icon refresh
+go plans {value}
+label Choose a Price
+each data
+  section Subscriptions
+  row {items.data.0.price.nickname, items.data.0.price.product, id}
+  beside {status|replace:_= }
+  note {items.data.0.price.unit_amount|over:100|decimal:2} {currency|upper}
+  open {dash}/subscriptions/{id}
+  label Open
+  copy {id}
+  label Copy ID
+end
+row Create an Invoice
+icon plus
+do invoice {value}
+question amount Amount, such as 25.00
+question currency Currency
+start usd
+question description What it is for
+label Create Draft
+
+[customers plans]
+when set.mode = test
+  fetch https://api.stripe.com/v1/prices?active=true&type=recurring&limit=50&expand%5B%5D=data.product
+  header Authorization: Bearer {secret:testkey}
+else
+  fetch https://api.stripe.com/v1/prices?active=true&type=recurring&limit=50&expand%5B%5D=data.product
+  header Authorization: Bearer {secret:key}
+end
+each data
+  row {product.name}
+  beside every {recurring.interval}
+  note {unit_amount|over:100|decimal:2} {currency|upper}
+  ask subscribe {value}~{id}
+  label Subscribe
+end
+nothing No recurring price. Create one in the dashboard
+
+[do customers subscribe]
+when set.mode = test
+  fetch https://api.stripe.com/v1/subscriptions
+  method POST
+  header Authorization: Bearer {secret:testkey}
+  header Content-Type: application/x-www-form-urlencoded
+  body customer={value|before:~}&items%5B0%5D%5Bprice%5D={value|after:~}&payment_behavior=default_incomplete
+else
+  fetch https://api.stripe.com/v1/subscriptions
+  method POST
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/x-www-form-urlencoded
+  body customer={value|before:~}&items%5B0%5D%5Bprice%5D={value|after:~}&payment_behavior=default_incomplete
+end
+when id
+  copy {id}
+else
+  say Stripe did not create it
+end
+
+[do customers invoice]
+let cents {=round(answer.amount * 100)}
+when set.mode = test
+  fetch https://api.stripe.com/v1/invoices
+  method POST
+  header Authorization: Bearer {secret:testkey}
+  header Content-Type: application/x-www-form-urlencoded
+  body customer={value}&currency={answer.currency|lower|encode}
+  as invoice
+else
+  fetch https://api.stripe.com/v1/invoices
+  method POST
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/x-www-form-urlencoded
+  body customer={value}&currency={answer.currency|lower|encode}
+  as invoice
+end
+when set.mode = test
+  fetch https://api.stripe.com/v1/invoiceitems
+  method POST
+  header Authorization: Bearer {secret:testkey}
+  header Content-Type: application/x-www-form-urlencoded
+  body customer={value}&invoice={invoice.id}&amount={cents}&currency={answer.currency|lower|encode}&description={answer.description|encode}
+  as item
+else
+  fetch https://api.stripe.com/v1/invoiceitems
+  method POST
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/x-www-form-urlencoded
+  body customer={value}&invoice={invoice.id}&amount={cents}&currency={answer.currency|lower|encode}&description={answer.description|encode}
+  as item
+end
+when item.id
+  copy {invoice.id}
+else
+  say Stripe did not create it
+end
+
+[create]
+let said {typed|trim}
+let first {said|word:1|replace:%=}
+when !said
+  nothing Type a percentage, an amount with its currency, or a name
+else
+  when =first > 0
+    row Coupon for {first}% off
+    icon gift
+    do coupon percent~{first}
+    question duration Duration
+    kind choice
+    choice once Once
+    choice forever Forever
+    choice repeating For three months
+    label Create and Copy the ID
+    row Coupon for {first} off
+    beside a fixed amount
+    icon gift
+    do coupon amount~{first}
+    question currency Currency
+    start usd
+    question duration Duration
+    kind choice
+    choice once Once
+    choice forever Forever
+    choice repeating For three months
+    label Create and Copy the ID
+    row Payment of {first} {said|word:2|or:usd|upper}
+    icon dollar
+    ask payment {first}~{said|word:2|or:usd|lower}
+    label Create Payment
+  else
+    row Product called {said}
+    icon box
+    do product {said}
+    question amount Price, such as 25.00
+    question currency Currency
+    start usd
+    label Create
+    row Customer called {said}
+    icon user
+    do customer {said}
+    question email Email address
+    label Create and Copy the ID
+  end
+end
+
+[do create coupon]
+let kind {value|before:~}
+let n {value|after:~}
+let cents {=round(n * 100)}
+let body percent_off={n}
+when kind = amount
+  set body amount_off={cents}&currency={answer.currency|lower|encode}
+end
+set body {body}&duration={answer.duration|or:once}
+when answer.duration = repeating
+  set body {body}&duration_in_months=3
+end
+when set.mode = test
+  fetch https://api.stripe.com/v1/coupons
+  method POST
+  header Authorization: Bearer {secret:testkey}
+  header Content-Type: application/x-www-form-urlencoded
+  body {body}
+else
+  fetch https://api.stripe.com/v1/coupons
+  method POST
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/x-www-form-urlencoded
+  body {body}
+end
+when id
+  copy {id}
+else
+  say Stripe did not create it
+end
+
+[do create payment]
+let amount {value|before:~}
+let cents {=round(amount * 100)}
+when set.mode = test
+  fetch https://api.stripe.com/v1/payment_intents
+  method POST
+  header Authorization: Bearer {secret:testkey}
+  header Content-Type: application/x-www-form-urlencoded
+  body amount={cents}&currency={value|after:~}&automatic_payment_methods%5Benabled%5D=true
+else
+  fetch https://api.stripe.com/v1/payment_intents
+  method POST
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/x-www-form-urlencoded
+  body amount={cents}&currency={value|after:~}&automatic_payment_methods%5Benabled%5D=true
+end
+when id
+  copy {id}
+else
+  say Stripe did not create it
+end
+
+[do create product]
+let cents {=round(answer.amount * 100)}
+when set.mode = test
+  fetch https://api.stripe.com/v1/products
+  method POST
+  header Authorization: Bearer {secret:testkey}
+  header Content-Type: application/x-www-form-urlencoded
+  body name={value|encode}&default_price_data%5Bunit_amount%5D={cents}&default_price_data%5Bcurrency%5D={answer.currency|lower|encode}
+else
+  fetch https://api.stripe.com/v1/products
+  method POST
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/x-www-form-urlencoded
+  body name={value|encode}&default_price_data%5Bunit_amount%5D={cents}&default_price_data%5Bcurrency%5D={answer.currency|lower|encode}
+end
+when id
+  say Product created
+else
+  say Stripe did not create it
+end
+
+[do create customer]
+when set.mode = test
+  fetch https://api.stripe.com/v1/customers
+  method POST
+  header Authorization: Bearer {secret:testkey}
+  header Content-Type: application/x-www-form-urlencoded
+  body name={value|encode}&email={answer.email|encode}
+else
+  fetch https://api.stripe.com/v1/customers
+  method POST
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/x-www-form-urlencoded
+  body name={value|encode}&email={answer.email|encode}
+end
+when id
+  copy {id}
+else
+  say Stripe did not create it
+end
+
+[link]
+when set.mode = test
+  fetch https://api.stripe.com/v1/prices?active=true&limit=100&expand%5B%5D=data.product
+  header Authorization: Bearer {secret:testkey}
+else
+  fetch https://api.stripe.com/v1/prices?active=true&limit=100&expand%5B%5D=data.product
+  header Authorization: Bearer {secret:key}
+end
+each data
+  match {product.name}
+  row {product.name}
+  beside {recurring.interval|then:every }{recurring.interval}
+  note {unit_amount|over:100|decimal:2} {currency|upper}
+  do make {id}
+  question url Send buyers to this address afterwards, or nothing for Stripe's page
+  label Create and Copy the Link
+end
+nothing No price yet. Create a product first
+
+[do link make]
+let body line_items%5B0%5D%5Bprice%5D={value}&line_items%5B0%5D%5Bquantity%5D=1
+when answer.url
+  set body {body}&after_completion%5Btype%5D=redirect&after_completion%5Bredirect%5D%5Burl%5D={answer.url|encode}
+end
+when set.mode = test
+  fetch https://api.stripe.com/v1/payment_links
+  method POST
+  header Authorization: Bearer {secret:testkey}
+  header Content-Type: application/x-www-form-urlencoded
+  body {body}
+else
+  fetch https://api.stripe.com/v1/payment_links
+  method POST
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/x-www-form-urlencoded
+  body {body}
+end
+when url
+  copy {url}
+else
+  say Stripe did not create it
+end
+
+[cards]
+data cards
+each lines
+  match {1} {2}
+  row {1}
+  beside {2}
+  icon credit-card
+  paste {1|replace: =}
+  label Paste Number
+  copy {1|replace: =}
+  label Copy Number
+  paste {1|replace: =}\t12 / 34\t123
+  label Fill Number, Date and Code
+end
+
+[data cards]
+4242 4242 4242 4242	Visa, succeeds
+5555 5555 5555 4444	Mastercard, succeeds
+3782 822463 10005	American Express, succeeds
+4000 0000 0000 0002	Declined
+4000 0000 0000 9995	Declined, insufficient funds
+4000 0025 0000 3155	Asks for authentication

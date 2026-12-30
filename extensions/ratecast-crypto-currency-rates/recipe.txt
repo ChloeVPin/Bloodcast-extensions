@@ -1,0 +1,959 @@
+[part list]
+let items
+kept list
+each lines
+  set items {2}
+end
+when !items
+  set items c:bitcoin:BTC:Bitcoin;c:ethereum:ETH:Ethereum;
+end
+when items = -
+  set items
+end
+let lj {items|replace:"=|replace:;=","}
+read w ["{lj}"]
+
+[part opts]
+let base
+let basepref
+let cprov
+let fprov
+kept opts
+each lines
+  when 1 = base
+    set base {2}
+    set basepref {3}
+  end
+  when 1 = crypto
+    set cprov {2}
+  end
+  when 1 = fiat
+    set fprov {2}
+  end
+end
+when !base || basepref != {set.base|or:USD}
+  set base {set.base|or:USD}
+end
+when !cprov
+  set cprov {set.crypto|or:coingecko}
+end
+when !fprov
+  set fprov {set.fiat|or:yahoo}
+end
+let sign {base|map:USD=$,EUR=€,GBP=£,JPY=¥,CAD=CA$,AUD=A$,MXN=MX$,INR=₹,KRW=₩,CNY=CN¥,BRL=R$,HKD=HK$,SGD=S$,*=}
+when !sign
+  set sign {base} 
+end
+
+[watchlist]
+use opts
+use list
+let summary
+let total 0
+each w
+  when .
+    set total {=total + 1}
+  end
+end
+let ids
+each w
+  when . has c:
+    let r {.|after::}
+    set ids {ids}{r|before::},
+  end
+end
+let hasfiat
+each w
+  when . has f:
+    set hasfiat yes
+  end
+end
+when ids && filter != fiat
+  fetch https://api.coingecko.com/api/v3/coins/markets?vs_currency={base|lower}&ids={ids|encode|raw}&sparkline=true&price_change_percentage=24h,7d
+  as cg
+  failed * go on
+end
+when hasfiat && filter != crypto
+  let since {=now - 14 * 86400|iso}
+  fetch https://api.frankfurter.dev/v1/{since|cut:0,10}..?base=USD
+  as fx
+  failed * go on
+  also https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json
+  as now_
+  failed * go on
+end
+when !typed
+  section Watchlist · {total}/12 · Converting to {base}
+  each w
+    when . has c: && filter != fiat
+      let it {.}
+      let rest {it|after::}
+      let cid {rest|before::}
+      let more_ {rest|after::}
+      let sym {more_|before::}
+      let nm {more_|after::}
+      let item {it}
+      let price_
+      let chg
+      let got
+      let spark
+      each cg
+        when id = {cid}
+          set got yes
+          set price_ {current_price}
+          set chg {price_change_percentage_24h_in_currency}
+          when set.range = 7d
+            set chg {price_change_percentage_7d_in_currency}
+          end
+          let lo
+          let hi
+          let c 0
+          each sparkline_in_7d.price
+            set c {=c + 1}
+          end
+          let skip_ 0
+          when set.range != 7d && =c > 24
+            set skip_ {=c - 24}
+          end
+          let j 0
+          each sparkline_in_7d.price
+            set j {=j + 1}
+            let pv {.}
+            when =j > skip_
+              when !lo || =pv < lo
+                set lo {pv}
+              end
+              when !hi || =pv > hi
+                set hi {pv}
+              end
+            end
+          end
+          let j 0
+          let step_ {=max(1, ceil((c - skip_) / 30))}
+          each sparkline_in_7d.price
+            set j {=j + 1}
+            let pv {.}
+            when =j > skip_ && j % step_ == 0
+              let h {=hi > lo ? min(7, floor((pv - lo) / (hi - lo) * 7.99)) : 3}
+              set spark {spark}{h|map:0=▁,1=▂,2=▃,3=▄,4=▅,5=▆,6=▇,*=█}
+            end
+          end
+        end
+      end
+      when got
+        let a_ {=abs(price_)}
+        let price {=price_|thousands}
+        when =a_ < 10000
+          set price {=price_|fixed:2}
+        end
+        when =a_ >= 1000 && a_ < 10000
+          let two_ {price_|fixed:2}
+          set price {two_|before:.|thousands}.{two_|after:.}
+        end
+        when =a_ < 1
+          set price {=round(price_, 4)}
+        end
+        when =a_ < 0.01
+          set price {=round(price_, 6)}
+        end
+        when =a_ < 0.0001
+          set price {=round(price_, 10)}
+        end
+        let ch {=round(chg, 2)|fixed:2}
+        when =chg > 0
+          set ch +{ch}
+        end
+        row {sym}
+        beside {sign}{price}
+        note {nm}{chg|then: · }{chg|then:{ch}}{chg|then:%} · {spark}
+        words {nm} {sym}
+        let dot
+        when =chg >= 0.005
+          set dot #30a46c
+        end
+        when =chg <= -0.005
+          set dot #e5484d
+        end
+        icon dot {dot|or:#8e8e93}
+        copy {sign}{price}
+        label Copy Price
+        let cmc {cid}
+        let gecko {cid}
+        let cb {cid}
+        when cid = ripple
+          set cmc xrp
+        end
+        when cid = binancecoin
+          set cmc bnb
+        end
+        when cid = avalanche-2
+          set cmc avalanche
+        end
+        when cid = the-open-network
+          set cmc gram
+        end
+        when cid = ripple
+          set cb xrp
+        end
+        when cid = binancecoin
+          set cb bnb
+        end
+        when cid = avalanche-2
+          set cb avalanche
+        end
+        when cid = the-open-network
+          set cb toncoin
+        end
+        when cid = usd-coin
+          set cb usdc
+        end
+        when cid = the-open-network
+          set gecko gram
+        end
+        let ucoingecko https://www.coingecko.com/en/coins/{gecko}
+        let ucoinmarketcap https://coinmarketcap.com/currencies/{cmc}/
+        let ubinance https://www.binance.com/en/trade/{sym}_USDT
+        let utradingview https://www.tradingview.com/symbols/{sym}USD/
+        let ugoogle https://www.google.com/finance/quote/{sym}-{base}
+        let uyahoo https://finance.yahoo.com/quote/{sym}-USD/
+        let ucoinbase https://www.coinbase.com/price/{cb}
+        when cprov = coingecko
+          open {ucoingecko}
+          label Open in CoinGecko
+        end
+        when cprov = coinmarketcap
+          open {ucoinmarketcap}
+          label Open in CoinMarketCap
+        end
+        when cprov = binance
+          open {ubinance}
+          label Open in Binance
+        end
+        when cprov = tradingview
+          open {utradingview}
+          label Open in TradingView
+        end
+        when cprov = google
+          open {ugoogle}
+          label Open in Google Finance
+        end
+        when cprov = yahoo
+          open {uyahoo}
+          label Open in Yahoo Finance
+        end
+        when cprov = coinbase
+          open {ucoinbase}
+          label Open in Coinbase
+        end
+        when cprov != coingecko
+          open {ucoingecko}
+          label Open in CoinGecko
+        end
+        when cprov != coinmarketcap
+          open {ucoinmarketcap}
+          label Open in CoinMarketCap
+        end
+        when cprov != binance
+          open {ubinance}
+          label Open in Binance
+        end
+        when cprov != tradingview
+          open {utradingview}
+          label Open in TradingView
+        end
+        when cprov != google
+          open {ugoogle}
+          label Open in Google Finance
+        end
+        when cprov != yahoo
+          open {uyahoo}
+          label Open in Yahoo Finance
+        end
+        when cprov != coinbase
+          open {ucoinbase}
+          label Open in Coinbase
+        end
+        do up {item}
+        label Move Higher
+        do down {item}
+        label Move Lower
+        do remove {item}
+        label Remove from Watchlist
+        set summary {summary}{sym} {sign}{price}{chg|then: (}{chg|then:{ch}}{chg|then:%)}¶
+      else
+        row {sym}
+        beside —
+        note {nm} · Rate temporarily unavailable
+        icon close
+        do up {item}
+        label Move Higher
+        do down {item}
+        label Move Lower
+        do remove {item}
+        label Remove from Watchlist
+      end
+    end
+    when . has f: && filter != crypto
+      let it {.}
+      let rest {it|after::}
+      let from_ {rest|before::}
+      let to_ {rest|after::}
+      let item {it}
+      let rate
+      let prev
+      let spark
+      let pts
+      each pairs fx.rates
+        let a {is.{from_}}
+        let b {is.{to_}}
+        when from_ = USD
+          set a 1
+        end
+        when to_ = USD
+          set b 1
+        end
+        when a && b
+          set prev {rate}
+          let r {=b / a}
+          set rate {r}
+          set pts {pts}{r};
+        end
+      end
+      when set.range = 7d
+        let first_ {pts|before:;}
+        set prev {first_}
+      end
+      when !rate
+        let a {now_.usd.{from_|lower}}
+        let b {now_.usd.{to_|lower}}
+        when from_ = USD
+          set a 1
+        end
+        when to_ = USD
+          set b 1
+        end
+        when a && b
+          set rate {=b / a}
+        end
+        set prev
+      end
+      when rate
+        let a_ {=abs(rate)}
+        let price {=rate|thousands}
+        when =a_ < 10000
+          set price {=rate|fixed:2}
+        end
+        when =a_ >= 1000 && a_ < 10000
+          let two_ {rate|fixed:2}
+          set price {two_|before:.|thousands}.{two_|after:.}
+        end
+        when =a_ < 1
+          set price {=round(rate, 4)}
+        end
+        when =a_ < 0.01
+          set price {=round(rate, 6)}
+        end
+        when =a_ < 0.0001
+          set price {=round(rate, 10)}
+        end
+        let chg
+        when prev
+          set chg {=(rate / prev - 1) * 100}
+        end
+        let ch {=round(chg, 2)|fixed:2}
+        when chg && =chg > 0
+          set ch +{ch}
+        end
+        when pts
+          let pj {pts|replace:;=,}
+          read pl [{pj}0]
+          let lo
+          let hi
+          let c 0
+          each pl
+            set c {=c + 1}
+          end
+          let j 0
+          each pl
+            set j {=j + 1}
+            let pv {.}
+            when =j < c
+              when !lo || =pv < lo
+                set lo {pv}
+              end
+              when !hi || =pv > hi
+                set hi {pv}
+              end
+            end
+          end
+          let j 0
+          each pl
+            set j {=j + 1}
+            let pv {.}
+            when =j < c
+              let h {=hi > lo ? min(7, floor((pv - lo) / (hi - lo) * 7.99)) : 3}
+              set spark {spark}{h|map:0=▁,1=▂,2=▃,3=▄,4=▅,5=▆,6=▇,*=█}
+            end
+          end
+        end
+        row {from_}/{to_}
+        beside {price} {to_}
+        note Fiat{chg|then: · }{chg|then:{ch}}{chg|then:%}{spark|then: · }{spark}
+        let dot
+        when chg && =chg >= 0.005
+          set dot #30a46c
+        end
+        when chg && =chg <= -0.005
+          set dot #e5484d
+        end
+        icon dot {dot|or:#8e8e93}
+        copy {price}
+        label Copy Price
+        let lf {from_|lower}
+        let lt {to_|lower}
+        let uyahoo https://finance.yahoo.com/quote/{from_}{to_}=X/
+        let ugoogle https://www.google.com/finance/quote/{from_}-{to_}
+        let utradingview https://www.tradingview.com/symbols/{from_}{to_}/
+        let uwise https://wise.com/us/currency-converter/{lf}-to-{lt}-rate
+        let uxe https://www.xe.com/currencyconverter/convert/?Amount=1&From={from_}&To={to_}
+        when fprov = yahoo
+          open {uyahoo}
+          label Open in Yahoo Finance
+        end
+        when fprov = google
+          open {ugoogle}
+          label Open in Google Finance
+        end
+        when fprov = tradingview
+          open {utradingview}
+          label Open in TradingView
+        end
+        when fprov = wise
+          open {uwise}
+          label Open in Wise
+        end
+        when fprov = xe
+          open {uxe}
+          label Open in XE
+        end
+        when fprov != yahoo
+          open {uyahoo}
+          label Open in Yahoo Finance
+        end
+        when fprov != google
+          open {ugoogle}
+          label Open in Google Finance
+        end
+        when fprov != tradingview
+          open {utradingview}
+          label Open in TradingView
+        end
+        when fprov != wise
+          open {uwise}
+          label Open in Wise
+        end
+        when fprov != xe
+          open {uxe}
+          label Open in XE
+        end
+        do up {item}
+        label Move Higher
+        do down {item}
+        label Move Lower
+        do remove {item}
+        label Remove from Watchlist
+        set summary {summary}{from_}/{to_} {price}{chg|then: (}{chg|then:{ch}}{chg|then:%)}¶
+      else
+        row {from_}/{to_}
+        beside —
+        note Rate temporarily unavailable
+        icon close
+        do up {item}
+        label Move Higher
+        do down {item}
+        label Move Lower
+        do remove {item}
+        label Remove from Watchlist
+      end
+    end
+  end
+  when summary
+    section Actions
+    row Copy Summary
+    icon copy
+    copy {summary|replace:¶=\n}
+    label Copy Summary
+  end
+  section More
+  row Converting to {base}
+  note Switch the conversion currency
+  icon refresh
+  go currencies
+  row Default Providers
+  note Where rows open: {cprov} for crypto, {fprov} for fiat
+  icon globe
+  go providers
+  row Reset to Defaults (BTC & ETH)
+  icon previous
+  ask reset
+  label Reset Watchlist
+  row Powered by CoinGecko
+  icon external-link
+  open https://www.coingecko.com/en/api
+end
+when filter != fiat
+  when typed
+    fetch https://api.coingecko.com/api/v3/search?query={typed}
+    as found
+    failed 429 CoinGecko asks to slow down. Try again in a moment
+    failed * Crypto search unavailable
+    section Cryptocurrencies
+    each found.coins
+      take 12
+      let cid {id}
+      let item c:{id}:{symbol|upper|replace:;=|replace::=}:{name|replace:;=|replace::=}
+      row {symbol|upper}
+      note {name}{market_cap_rank|then: · Rank }{market_cap_rank}
+      icon dollar
+      do add {item}
+      label Add to Watchlist
+      open https://www.coingecko.com/en/coins/{cid}
+      label Open in CoinGecko
+    end
+  else
+    section Popular Cryptocurrencies
+    data popular
+    each lines
+      let item c:{1}:{2}:{3}
+      when !(items has {item})
+        row {2}
+        note {3}
+        icon dollar
+        do add {item}
+        label Add to Watchlist
+      end
+    end
+  end
+end
+when filter != crypto
+  section Fiat Pairs
+  when !typed
+    data pairs
+    each lines
+      let item f:{1}:{2}
+      when !(items has {item})
+        row {1}/{2}
+        note Fiat pair
+        icon globe
+        do add {item}
+        label Add to Watchlist
+      end
+    end
+  else
+    let q {typed|upper|replace:/=|replace:-=|replace: =}
+    let qa {q|cut:0,3}
+    let qb {q|cut:3,3}
+    let isa
+    let isb
+    data fiat
+    each lines
+      when 1 = {qa}
+        set isa yes
+      end
+      when 1 = {qb}
+        set isb yes
+      end
+    end
+    let len {q|length}
+    when len = 6 && isa && isb && qa != {qb}
+      row {qa}/{qb}
+      note Fiat pair
+      icon globe
+      do add f:{qa}:{qb}
+      label Add to Watchlist
+      row {qb}/{qa}
+      note Fiat pair
+      icon globe
+      do add f:{qb}:{qa}
+      label Add to Watchlist
+    else
+      data fiat
+      each lines
+        match {1} {2}
+        take 8
+        let c1 {1}
+        let other {base}
+        when 1 = {base}
+          set other {base|map:USD=BRL,*=USD}
+        end
+        when other = BTC || other = ETH || other = SATS
+          set other USD
+        end
+        when c1 != {other}
+          row {c1}/{other}
+          note {2} · Fiat pair
+          icon globe
+          do add f:{c1}:{other}
+          label Add to Watchlist
+          row {other}/{c1}
+          note {2} · Fiat pair
+          icon globe
+          do add f:{other}:{c1}
+          label Add to Watchlist
+        end
+      end
+    end
+  end
+end
+nothing Nothing found
+
+[watchlist currencies]
+use opts
+section Conversion Currency
+data fiat
+each lines
+  row {1}
+  note {2}
+  words {2}
+  when 1 = {base}
+    beside Active
+    icon check
+  else
+    beside Fiat
+    icon dollar
+  end
+  do base {1}
+  label Convert to {1}
+end
+when !typed || typed has btc
+  row BTC
+  note Bitcoin
+  icon dollar
+  do base BTC
+  label Convert to BTC
+end
+when !typed || typed has eth
+  row ETH
+  note Ethereum
+  icon dollar
+  do base ETH
+  label Convert to ETH
+end
+when !typed || typed has sats
+  row SATS
+  note Satoshis
+  icon dollar
+  do base SATS
+  label Convert to SATS
+end
+
+[watchlist providers]
+use opts
+section Crypto
+row CoinGecko
+when cprov = coingecko
+  beside Default
+  icon check
+else
+  icon globe
+end
+do crypto coingecko
+label Make CoinGecko the Default
+row CoinMarketCap
+when cprov = coinmarketcap
+  beside Default
+  icon check
+else
+  icon globe
+end
+do crypto coinmarketcap
+label Make CoinMarketCap the Default
+row Binance
+when cprov = binance
+  beside Default
+  icon check
+else
+  icon globe
+end
+do crypto binance
+label Make Binance the Default
+row TradingView
+when cprov = tradingview
+  beside Default
+  icon check
+else
+  icon globe
+end
+do crypto tradingview
+label Make TradingView the Default
+row Google Finance
+when cprov = google
+  beside Default
+  icon check
+else
+  icon globe
+end
+do crypto google
+label Make Google Finance the Default
+row Yahoo Finance
+when cprov = yahoo
+  beside Default
+  icon check
+else
+  icon globe
+end
+do crypto yahoo
+label Make Yahoo Finance the Default
+row Coinbase
+when cprov = coinbase
+  beside Default
+  icon check
+else
+  icon globe
+end
+do crypto coinbase
+label Make Coinbase the Default
+section Fiat
+row Yahoo Finance
+when fprov = yahoo
+  beside Default
+  icon check
+else
+  icon globe
+end
+do fiat yahoo
+label Make Yahoo Finance the Default
+row Google Finance
+when fprov = google
+  beside Default
+  icon check
+else
+  icon globe
+end
+do fiat google
+label Make Google Finance the Default
+row TradingView
+when fprov = tradingview
+  beside Default
+  icon check
+else
+  icon globe
+end
+do fiat tradingview
+label Make TradingView the Default
+row Wise
+when fprov = wise
+  beside Default
+  icon check
+else
+  icon globe
+end
+do fiat wise
+label Make Wise the Default
+row XE
+when fprov = xe
+  beside Default
+  icon check
+else
+  icon globe
+end
+do fiat xe
+label Make XE the Default
+
+[do watchlist base]
+forget opts base
+keep opts base\t{value}\t{set.base|or:USD}
+say Converting to {value}
+
+[do watchlist crypto]
+forget opts crypto
+keep opts crypto\t{value}
+say Default crypto provider saved
+
+[do watchlist fiat]
+forget opts fiat
+keep opts fiat\t{value}
+say Default fiat provider saved
+
+[do watchlist add]
+use list
+let n 0
+let dup
+let sym {value|after::}
+each w
+  when .
+    set n {=n + 1}
+  end
+  when . = {value}
+    set dup yes
+  end
+end
+when dup
+  say That is already in your watchlist
+else
+  when =n >= 12
+    say Watchlist limit reached (12). Remove a currency first
+  else
+    let next {items}{value};
+    forget list w
+    keep list w\t{next|or:-}
+    say Added to the watchlist
+  end
+end
+
+[do watchlist remove]
+use list
+let next
+each w
+  when . && . != {value}
+    set next {next}{.};
+  end
+end
+forget list w
+keep list w\t{next|or:-}
+say Removed from the watchlist
+
+[do watchlist up]
+use list
+let next
+let prev
+each w
+  when .
+    when . = {value}
+      set next {next}{.};
+    else
+      set next {next}{prev}
+      set prev {.};
+    end
+  end
+end
+set next {next}{prev}
+forget list w
+keep list w\t{next|or:-}
+say Moved higher
+
+[do watchlist down]
+use list
+let next
+let held
+each w
+  when .
+    when . = {value}
+      set held {.};
+    else
+      set next {next}{.};{held}
+      set held
+    end
+  end
+end
+set next {next}{held}
+forget list w
+keep list w\t{next|or:-}
+say Moved lower
+
+[do watchlist reset]
+forget list w
+say Watchlist is back to BTC and ETH
+
+[data fiat]
+USD	US Dollar
+EUR	Euro
+BRL	Brazilian Real
+GBP	British Pound
+JPY	Japanese Yen
+CAD	Canadian Dollar
+AUD	Australian Dollar
+CHF	Swiss Franc
+CNY	Chinese Yuan
+MXN	Mexican Peso
+ARS	Argentine Peso
+INR	Indian Rupee
+KRW	South Korean Won
+SGD	Singapore Dollar
+HKD	Hong Kong Dollar
+NZD	New Zealand Dollar
+SEK	Swedish Krona
+NOK	Norwegian Krone
+DKK	Danish Krone
+PLN	Polish Zloty
+TRY	Turkish Lira
+ZAR	South African Rand
+CLP	Chilean Peso
+COP	Colombian Peso
+PEN	Peruvian Sol
+UYU	Uruguayan Peso
+PYG	Paraguayan Guarani
+BOB	Bolivian Boliviano
+AED	UAE Dirham
+SAR	Saudi Riyal
+ILS	Israeli New Shekel
+CZK	Czech Koruna
+HUF	Hungarian Forint
+RON	Romanian Leu
+BGN	Bulgarian Lev
+ISK	Icelandic Krona
+UAH	Ukrainian Hryvnia
+RUB	Russian Ruble
+THB	Thai Baht
+IDR	Indonesian Rupiah
+MYR	Malaysian Ringgit
+PHP	Philippine Peso
+VND	Vietnamese Dong
+TWD	New Taiwan Dollar
+PKR	Pakistani Rupee
+BDT	Bangladeshi Taka
+LKR	Sri Lankan Rupee
+NGN	Nigerian Naira
+EGP	Egyptian Pound
+KES	Kenyan Shilling
+MAD	Moroccan Dirham
+GHS	Ghanaian Cedi
+QAR	Qatari Riyal
+KWD	Kuwaiti Dinar
+BHD	Bahraini Dinar
+OMR	Omani Rial
+JOD	Jordanian Dinar
+CRC	Costa Rican Colon
+DOP	Dominican Peso
+GTQ	Guatemalan Quetzal
+HNL	Honduran Lempira
+PAB	Panamanian Balboa
+JMD	Jamaican Dollar
+TTD	Trinidad and Tobago Dollar
+GEL	Georgian Lari
+KZT	Kazakhstani Tenge
+RSD	Serbian Dinar
+XAU	Gold (Troy Ounce)
+XAG	Silver (Troy Ounce)
+
+[data popular]
+bitcoin	BTC	Bitcoin
+ethereum	ETH	Ethereum
+solana	SOL	Solana
+ripple	XRP	XRP
+binancecoin	BNB	BNB
+usd-coin	USDC	USDC
+tether	USDT	Tether
+cardano	ADA	Cardano
+dogecoin	DOGE	Dogecoin
+tron	TRX	TRON
+chainlink	LINK	Chainlink
+avalanche-2	AVAX	Avalanche
+sui	SUI	Sui
+litecoin	LTC	Litecoin
+polkadot	DOT	Polkadot
+the-open-network	GRAM	Gram (prev. Toncoin)
+
+[data pairs]
+USD	BRL
+EUR	USD
+EUR	BRL
+GBP	USD
+USD	JPY
+USD	CAD
+USD	CHF
+AUD	USD
+USD	MXN
+USD	ARS
+USD	INR
+USD	CNY

@@ -1,0 +1,556 @@
+[part editor]
+let host {set.url|after://}
+when !host
+  set host {set.url}
+end
+let ref
+when host has .supabase.co
+  set ref {host|before:.}
+end
+
+[part load]
+fetch {set.url|site}/rest/v1/cron_job?select=*&order=jobname.asc
+header apikey: {secret:key}
+header Authorization: Bearer {secret:key}
+as vj
+failed 401 Supabase refused the key. Put the service role key in the settings
+failed 403 This key may not read the cron jobs. Use the service role key
+failed 404 go on
+failed * Supabase did not answer
+fetch {set.url|site}/rest/v1/cron_job_run_details?select=*&order=start_time.desc&limit=200
+header apikey: {secret:key}
+header Authorization: Bearer {secret:key}
+as vr
+failed 401 Supabase refused the key. Put the service role key in the settings
+failed 403 This key may not read the cron jobs. Use the service role key
+failed 404 go on
+failed * Supabase did not answer
+let jobs {vj|json}
+let runs {vr|json}
+let missing
+when !vj.0.jobid
+  fetch {set.url|site}/rest/v1/rpc/list_cron_jobs
+  method POST
+  header apikey: {secret:key}
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/json
+  body {}
+  as rj
+  failed 401 Supabase refused the key. Put the service role key in the settings
+  failed 403 This key may not read the cron jobs. Use the service role key
+  failed 404 go on
+  failed * Supabase did not answer
+  set jobs {rj|json}
+  when !jobs
+    set missing yes
+  end
+end
+when !vr.0.runid
+  fetch {set.url|site}/rest/v1/rpc/get_cron_job_runs
+  method POST
+  header apikey: {secret:key}
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/json
+  body {"p_jobname":null,"p_limit":200}
+  as rr
+  failed 401 Supabase refused the key. Put the service role key in the settings
+  failed 403 This key may not read the cron jobs. Use the service role key
+  failed 404 go on
+  failed * Supabase did not answer
+  set runs {rr|json}
+end
+read jl {jobs|or:[]}
+read rl {runs|or:[]}
+
+[part setup]
+row Setup required
+note The views or functions for pg_cron are missing. Copy the SQL and run it in your project
+icon database
+do copysetup
+label Copy Setup SQL
+when ref
+  open https://supabase.com/dashboard/project/{ref}/sql/new
+  label Open Supabase SQL Editor
+end
+settings
+label Open the Settings
+
+[part state]
+let st {status|lower|trim}
+let msg {return_message|lower|line}
+let state Unknown
+when st has fail || st has error
+  set state Failed
+end
+when st has success || st has succeeded
+  set state Success
+  when msg has error
+    set state Failed
+  end
+end
+when st has running || st has start
+  set state Running
+end
+let dot {state|map:Success=#30a46c,Failed=#e5484d,Running=#3b82f6,*=#8e8e93}
+
+[part took]
+let a {start_time|unix}
+let b {end_time|unix}
+let took -
+when a && b
+  let s {=max(0, round(b - a))}
+  let h {=floor(s / 3600)}
+  let m {=floor(s % 3600 / 60)}
+  let sec {=s % 60}
+  set took {sec}s
+  when =m > 0
+    set took {m}m {sec}s
+  end
+  when =h > 0
+    set took {h}h {m}m {sec}s
+  end
+end
+
+[jobs]
+use editor
+use load
+when missing
+  use setup
+else
+  each jl
+    let jid {jobid}
+    let jn {jobname}
+    let sched {schedule}
+    let cmd {command}
+    let act {active}
+    let state Unknown
+    let dot #8e8e93
+    let last No runs
+    let done
+    each rl
+      when jobid = {jid} && !done
+        set done yes
+        let st {status|lower|trim}
+        let msg {return_message|lower|line}
+        when st has fail || st has error
+          set state Failed
+          set dot #e5484d
+        end
+        when st has success || st has succeeded
+          set state Success
+          set dot #30a46c
+          when msg has error
+            set state Failed
+            set dot #e5484d
+          end
+        end
+        when st has running || st has start
+          set state Running
+          set dot #3b82f6
+        end
+        set last Last: {start_time|date} {start_time|clock}
+      end
+    end
+    row {jn|or:Job {jid}}
+    note {sched} · {last}
+    beside {act|map:true=Active,false=Paused,*=}
+    words {state} {cmd|line}
+    icon dot {dot}
+    go history {jn}
+    label View Run History
+    go job {jid}
+    label Show Details
+    copy {cmd}
+    label Copy Job Command
+    when ref
+      open https://supabase.com/dashboard/project/{ref}/sql/new
+      label Open Supabase SQL Editor
+    end
+    do copysetup
+    label Copy Setup SQL
+    settings
+    label Open the Settings
+  end
+  nothing No cron jobs found. Create a pg_cron job to see it here
+end
+
+[jobs job]
+use editor
+use load
+each jl
+  when jobid = {value}
+    let jid {jobid}
+    page # {jobname}
+    page
+    page ## Command
+    page ```
+    page {command}
+    page ```
+    page
+    page - Schedule: {schedule}
+    page - Active: {active|map:true=Yes,false=No,*=-}
+    page - Database: {database|or:-}
+    page - User: {username|or:-}
+    page - Node: {nodename|or:-}
+    page - Node Port: {nodeport|or:-}
+    let jn {jobname}
+    let cmd {command}
+    let done
+    each rl
+      when jobid = {jid} && !done
+        set done yes
+        page
+        page ## Last Run
+        page - Status: {status}
+        page - Start: {start_time|date} {start_time|clock}
+        page
+        page {return_message}
+      end
+    end
+    go history {jn}
+    label View Run History
+    copy {cmd}
+    label Copy Job Command
+    when ref
+      open https://supabase.com/dashboard/project/{ref}/sql/new
+      label Open Supabase SQL Editor
+    end
+    do copysetup
+    label Copy Setup SQL
+    settings
+    label Open the Settings
+  end
+end
+nothing This job is gone
+
+[jobs history]
+use editor
+let lim {set.limit|or:5}
+fetch {set.url|site}/rest/v1/cron_job_run_details?select=*&jobname=eq.{value}&order=start_time.desc&limit={lim}
+header apikey: {secret:key}
+header Authorization: Bearer {secret:key}
+as vr
+failed 401 Supabase refused the key. Put the service role key in the settings
+failed 403 This key may not read the cron jobs. Use the service role key
+failed 404 go on
+failed * Supabase did not answer
+let runs {vr|json}
+let missing
+when !vr.0.runid
+  fetch {set.url|site}/rest/v1/rpc/get_cron_job_runs
+  method POST
+  header apikey: {secret:key}
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/json
+  body {"p_jobname":{value|json},"p_limit":{lim|raw}}
+  as rr
+  failed 401 Supabase refused the key. Put the service role key in the settings
+  failed 403 This key may not read the cron jobs. Use the service role key
+  failed 404 go on
+  failed * Supabase did not answer
+  set runs {rr|json}
+  when !runs
+    set missing yes
+  end
+end
+read rl {runs|or:[]}
+when missing
+  use setup
+else
+  section {value}
+  each rl
+    let title_ {start_time|date} {start_time|clock}
+    use state
+    use took
+    row {state}
+    note {title_} · {took}
+    words {return_message|line} {command|line}
+    icon dot {dot}
+    go run {runid}~{value}
+    label Show Details
+    copy {return_message}
+    label Copy Return Message
+    copy {command}
+    label Copy Command
+  end
+  nothing No runs found for this job
+end
+
+[runs]
+use editor
+fetch {set.url|site}/rest/v1/cron_job_run_details?select=*&order=start_time.desc&limit=50
+header apikey: {secret:key}
+header Authorization: Bearer {secret:key}
+as vr
+failed 401 Supabase refused the key. Put the service role key in the settings
+failed 403 This key may not read the cron jobs. Use the service role key
+failed 404 go on
+failed * Supabase did not answer
+let runs {vr|json}
+let missing
+when !vr.0.runid
+  fetch {set.url|site}/rest/v1/rpc/get_cron_job_runs
+  method POST
+  header apikey: {secret:key}
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/json
+  body {"p_jobname":null,"p_limit":50}
+  as rr
+  failed 401 Supabase refused the key. Put the service role key in the settings
+  failed 403 This key may not read the cron jobs. Use the service role key
+  failed 404 go on
+  failed * Supabase did not answer
+  set runs {rr|json}
+  when !runs
+    set missing yes
+  end
+end
+read rl {runs|or:[]}
+when missing
+  use setup
+else
+  each rl
+    use state
+    use took
+    row {jobname|or:Job {jobid}}
+    note {start_time|date} {start_time|clock} · {took}
+    beside {state}
+    words {return_message|line} {command|line}
+    icon dot {dot}
+    go run {runid}~{jobname}
+    label Show Details
+    copy {return_message}
+    label Copy Return Message
+    copy {command}
+    label Copy Command
+  end
+  nothing No runs
+end
+
+[part runpage]
+let rid {value|before:~}
+let jn {value|after:~}
+fetch {set.url|site}/rest/v1/cron_job_run_details?select=*&runid=eq.{rid}
+header apikey: {secret:key}
+header Authorization: Bearer {secret:key}
+as vr
+failed 401 Supabase refused the key. Put the service role key in the settings
+failed 403 This key may not read the cron jobs. Use the service role key
+failed 404 go on
+failed * Supabase did not answer
+let one {vr|json}
+when !vr.0.runid
+  fetch {set.url|site}/rest/v1/rpc/get_cron_job_runs
+  method POST
+  header apikey: {secret:key}
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/json
+  body {"p_jobname":{jn|json},"p_limit":200}
+  as rr
+  failed 401 Supabase refused the key. Put the service role key in the settings
+  failed 403 This key may not read the cron jobs. Use the service role key
+  failed 404 go on
+  failed * Supabase did not answer
+  set one {rr|json}
+end
+read rl {one|or:[]}
+each rl
+  when runid = {rid}
+    use state
+    use took
+    page # {jn|or:Job {jobid}}
+    page
+    page - Status: {state}
+    page - Start: {start_time|date} {start_time|clock}
+    page - Duration: {took}
+    page - Database: {database|or:-}
+    page - User: {username|or:-}
+    page
+    page ## Command
+    page ```
+    page {command}
+    page ```
+    page
+    page ## Return Message
+    page {return_message|or:-}
+    copy {return_message}
+    label Copy Return Message
+    copy {command}
+    label Copy Command
+  end
+end
+nothing This run is gone
+
+[jobs run]
+use runpage
+
+[runs run]
+use runpage
+
+[monitor run]
+use runpage
+
+[monitor]
+use editor
+use load
+when missing
+  use setup
+else
+  let total 0
+  let act 0
+  let bad 0
+  let badlist
+  let newest
+  let newestname
+  each jl
+    let jid {jobid}
+    let jn {jobname}
+    set total {=total + 1}
+    let a_ {active}
+    when a_ = true
+      set act {=act + 1}
+    end
+    let done
+    each rl
+      when jobid = {jid} && !done
+        set done yes
+        use state
+        when state = Failed
+          set bad {=bad + 1}
+          set badlist {badlist}<{jid}>
+          when !newest
+            set newest {runid}
+            set newestname {jn}
+          end
+        end
+      end
+    end
+  end
+  let seen
+  kept seen
+  each lines
+    set seen {1}
+  end
+  when every && newest && seen != {newest}
+    say Supabase cron job failed: {newestname}
+  end
+  when newest && seen != {newest}
+    keep seen {newest}
+  end
+  section Health
+  row Status
+  beside {bad|map:0=Healthy,*=Failing}
+  note {act} active of {total} · {bad} failed
+  icon activity
+  when =bad > 0
+    icon dot #e5484d
+  else
+    icon dot #30a46c
+  end
+  when ref
+    open https://supabase.com/dashboard/project/{ref}
+    label Open Supabase Dashboard
+  end
+  section Jobs
+  each jl
+    let jid {jobid}
+    let jn {jobname}
+    let show_
+    when set.filter = all || !set.filter
+      set show_ yes
+    end
+    when set.filter = active && active = true
+      set show_ yes
+    end
+    when set.filter = failing && badlist has <{jid}>
+      set show_ yes
+    end
+    when show_
+      row {jn|or:Job {jid}}
+      note {schedule}
+      beside {active|map:true=Active,false=Paused,*=}
+      when badlist has <{jid}>
+        icon dot #e5484d
+      else
+        icon clock
+      end
+      go history {jn}
+      label View Run History
+    end
+  end
+  section Recent Runs
+  each rl
+    take 5
+    use state
+    row {jobname|or:Job {jobid}}
+    note {start_time|date} {start_time|clock}
+    beside {state}
+    icon dot {dot}
+    go run {runid}~{jobname}
+    label Show Details
+  end
+  nothing No jobs
+end
+
+[monitor history]
+use editor
+let lim {set.limit|or:5}
+fetch {set.url|site}/rest/v1/cron_job_run_details?select=*&jobname=eq.{value}&order=start_time.desc&limit={lim}
+header apikey: {secret:key}
+header Authorization: Bearer {secret:key}
+as vr
+failed 401 Supabase refused the key. Put the service role key in the settings
+failed 403 This key may not read the cron jobs. Use the service role key
+failed 404 go on
+failed * Supabase did not answer
+let runs {vr|json}
+let missing
+when !vr.0.runid
+  fetch {set.url|site}/rest/v1/rpc/get_cron_job_runs
+  method POST
+  header apikey: {secret:key}
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/json
+  body {"p_jobname":{value|json},"p_limit":{lim|raw}}
+  as rr
+  failed 401 Supabase refused the key. Put the service role key in the settings
+  failed 403 This key may not read the cron jobs. Use the service role key
+  failed 404 go on
+  failed * Supabase did not answer
+  set runs {rr|json}
+  when !runs
+    set missing yes
+  end
+end
+read rl {runs|or:[]}
+section {value}
+each rl
+  use state
+  use took
+  row {state}
+  note {start_time|date} {start_time|clock} · {took}
+  icon dot {dot}
+  go run {runid}~{value}
+  label Show Details
+  copy {return_message}
+  label Copy Return Message
+end
+nothing No runs found for this job
+
+[do jobs copysetup]
+data setup
+copy {sql}
+say Copied the setup SQL
+
+[do runs copysetup]
+data setup
+copy {sql}
+say Copied the setup SQL
+
+[do monitor copysetup]
+data setup
+copy {sql}
+say Copied the setup SQL
+
+[data setup]
+{"sql": "-- Migration: Setup pg_cron monitoring for Supabase Cloud\n-- This creates wrapper views and functions in the public schema\n-- to expose pg_cron data via PostgREST API\n--\n-- PROJECT: your-project-ref.supabase.co\n-- Run this in SQL Editor on Supabase Dashboard\n-- =============================================================================\n\n-- =============================================================================\n-- 1. First, ensure pg_cron extension is enabled (usually pre-enabled on Pro plans)\n-- =============================================================================\nCREATE EXTENSION IF NOT EXISTS pg_cron;\n\n-- Grant necessary permissions\nGRANT USAGE ON SCHEMA cron TO postgres;\nGRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA cron TO postgres;\n\n-- =============================================================================\n-- 2. Create wrapper views in public schema to expose cron tables\n-- =============================================================================\n\n-- Drop existing views if they exist\nDROP VIEW IF EXISTS public.cron_job CASCADE;\nDROP VIEW IF EXISTS public.cron_job_run_details CASCADE;\n\n-- View for cron.job table\n-- Maps to the app's expected CronJob model structure\nCREATE VIEW public.cron_job AS\nSELECT \n    jobid,\n    jobname,\n    schedule,\n    command,\n    nodename,\n    nodeport,\n    database,\n    username,\n    active\nFROM cron.job;\n\n-- View for cron.job_run_details table\n-- Maps to the app's expected JobRunDetail model structure\n-- Includes jobname via JOIN with cron.job\nCREATE VIEW public.cron_job_run_details AS\nSELECT \n    rd.runid,\n    rd.jobid,\n    j.jobname,  -- Added via JOIN for app compatibility\n    rd.job_pid,\n    rd.database,\n    rd.username,\n    rd.command,\n    rd.status,\n    rd.return_message,\n    rd.start_time,\n    rd.end_time\nFROM cron.job_run_details rd\nJOIN cron.job j ON rd.jobid = j.jobid;\n\n-- =============================================================================\n-- 3. Grant permissions to service_role (bypasses RLS)\n-- =============================================================================\n\nGRANT SELECT ON public.cron_job TO service_role;\nGRANT SELECT ON public.cron_job_run_details TO service_role;\n\n-- Also grant to anon for read-only access (optional, remove if not needed)\n-- GRANT SELECT ON public.cron_job TO anon;\n-- GRANT SELECT ON public.cron_job_run_details TO anon;\n\n-- =============================================================================\n-- 4. Create RPC functions for flexible querying (alternative approach)\n-- =============================================================================\n\n-- Drop existing functions if they exist\nDROP FUNCTION IF EXISTS public.list_cron_jobs();\nDROP FUNCTION IF EXISTS public.get_cron_job_runs(text, integer);\nDROP FUNCTION IF EXISTS public.get_last_job_run(text);\n\n-- Function to list all cron jobs\nCREATE FUNCTION public.list_cron_jobs()\nRETURNS TABLE (\n    jobid bigint,\n    jobname text,\n    schedule text,\n    command text,\n    nodename text,\n    nodeport integer,\n    database text,\n    username text,\n    active boolean\n)\nLANGUAGE sql\nSECURITY DEFINER\nSET search_path = pg_catalog, cron, public\nAS $$\n    SELECT jobid, jobname, schedule, command, nodename, nodeport, database, username, active\n    FROM cron.job\n    ORDER BY jobname;\n$$;\n\n-- Function to get job run details with optional filtering\nCREATE FUNCTION public.get_cron_job_runs(p_jobname text DEFAULT NULL, p_limit integer DEFAULT 50)\nRETURNS TABLE (\n    runid bigint,\n    jobid bigint,\n    job_pid integer,\n    database text,\n    username text,\n    command text,\n    status text,\n    return_message text,\n    start_time timestamptz,\n    end_time timestamptz\n)\nLANGUAGE sql\nSECURITY DEFINER\nSET search_path = pg_catalog, cron, public\nAS $$\n    SELECT rd.runid, rd.jobid, rd.job_pid, rd.database, rd.username, \n           rd.command, rd.status, rd.return_message, rd.start_time, rd.end_time\n    FROM cron.job_run_details rd\n    JOIN cron.job j ON rd.jobid = j.jobid\n    WHERE (p_jobname IS NULL OR j.jobname = p_jobname)\n    ORDER BY rd.start_time DESC\n    LIMIT p_limit;\n$$;\n\n-- Function to get the last run for a specific job\nCREATE FUNCTION public.get_last_job_run(p_jobname text)\nRETURNS TABLE (\n    runid bigint,\n    jobid bigint,\n    job_pid integer,\n    database text,\n    username text,\n    command text,\n    status text,\n    return_message text,\n    start_time timestamptz,\n    end_time timestamptz\n)\nLANGUAGE sql\nSECURITY DEFINER\nSET search_path = pg_catalog, cron, public\nAS $$\n    SELECT rd.runid, rd.jobid, rd.job_pid, rd.database, rd.username, \n           rd.command, rd.status, rd.return_message, rd.start_time, rd.end_time\n    FROM cron.job_run_details rd\n    JOIN cron.job j ON rd.jobid = j.jobid\n    WHERE j.jobname = p_jobname\n    ORDER BY rd.start_time DESC\n    LIMIT 1;\n$$;\n\n-- =============================================================================\n-- 5. Grant execute permissions on functions\n-- =============================================================================\n\nGRANT EXECUTE ON FUNCTION public.list_cron_jobs() TO service_role;\nGRANT EXECUTE ON FUNCTION public.get_cron_job_runs(text, integer) TO service_role;\nGRANT EXECUTE ON FUNCTION public.get_last_job_run(text) TO service_role;\n\n-- =============================================================================\n-- 6. Expose public schema via PostgREST (if not already)\n-- =============================================================================\n-- Note: On Supabase Cloud, the public schema is exposed by default.\n-- If you need to add the cron wrapper views to the API, they will be\n-- available at:\n--   GET /rest/v1/cron_job\n--   GET /rest/v1/cron_job_run_details\n-- Or via RPC:\n--   POST /rest/v1/rpc/list_cron_jobs\n--   POST /rest/v1/rpc/get_cron_job_runs\n--   POST /rest/v1/rpc/get_last_job_run\n\n-- =============================================================================\n-- VERIFICATION QUERIES\n-- =============================================================================\n-- After running this migration, verify with:\n-- \n-- SELECT * FROM public.cron_job;\n-- SELECT * FROM public.cron_job_run_details LIMIT 10;\n-- SELECT * FROM public.list_cron_jobs();\n-- SELECT * FROM public.get_cron_job_runs(NULL, 10);\n--\n-- =============================================================================\n\n-- =============================================================================\n-- SAMPLE TEST CRON JOB (optional - for testing)\n-- =============================================================================\n-- Create a simple test job that runs every minute:\n-- SELECT cron.schedule('test-heartbeat', '* * * * *', 'SELECT 1');\n-- \n-- To remove:\n-- SELECT cron.unschedule('test-heartbeat');\n-- =============================================================================\n"}

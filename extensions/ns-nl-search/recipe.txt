@@ -1,0 +1,228 @@
+[part name]
+each payload
+  when UICCode = {fromid}
+    set fromname {namen.lang}
+  end
+  when UICCode = {toid}
+    set toname {namen.lang}
+  end
+end
+
+[part trips]
+fetch https://gateway.apiportal.ns.nl/reisinformatie-api/api/v2/stations
+header Ocp-Apim-Subscription-Key: {secret:key}
+let fromscore 0
+let toscore 0
+let fromid
+let toid
+let fromname
+let toname
+each payload
+  let n {namen.lang|lower}
+  let k {code|lower}
+  let s {synoniemen|list|lower}
+  let central {from|lower} centraal
+  when n = {from}
+    set fromid {UICCode}
+    set fromscore 4
+  else
+    when k = {from}
+      when =4 > fromscore
+        set fromid {UICCode}
+        set fromscore 3
+      end
+    else
+      when n = {central}
+        when =3 > fromscore
+          set fromid {UICCode}
+          set fromscore 2
+        end
+      else
+        when n has {from}
+          when =1 > fromscore
+            set fromid {UICCode}
+            set fromscore 1
+          end
+        else
+          when s has {from}
+            when =1 > fromscore
+              set fromid {UICCode}
+              set fromscore 1
+            end
+          end
+        end
+      end
+    end
+  end
+end
+each payload
+  let n {namen.lang|lower}
+  let k {code|lower}
+  let s {synoniemen|list|lower}
+  let central {to|lower} centraal
+  when n = {to}
+    set toid {UICCode}
+    set toscore 4
+  else
+    when k = {to}
+      when =4 > toscore
+        set toid {UICCode}
+        set toscore 3
+      end
+    else
+      when n = {central}
+        when =3 > toscore
+          set toid {UICCode}
+          set toscore 2
+        end
+      else
+        when n has {to}
+          when =1 > toscore
+            set toid {UICCode}
+            set toscore 1
+          end
+        else
+          when s has {to}
+            when =1 > toscore
+              set toid {UICCode}
+              set toscore 1
+            end
+          end
+        end
+      end
+    end
+  end
+end
+when !fromid
+  row No station is called {from}
+  icon warning-triangle
+else
+  when !toid
+    row No station is called {to}
+    icon warning-triangle
+  else
+    use name
+    fetch https://gateway.apiportal.ns.nl/reisinformatie-api/api/v3/trips?originUicCode={fromid}&destinationUicCode={toid}&searchForArrival={arrival}&dateTime={at}
+    header Ocp-Apim-Subscription-Key: {secret:key}
+    section {fromname} → {toname}
+    each trips
+      let start
+      let stop
+      let via
+      let route
+      let track
+      each legs
+        let a {origin.actualDateTime, origin.plannedDateTime|clock}
+        let z {destination.actualDateTime, destination.plannedDateTime|clock}
+        let platform {origin.actualTrack, origin.plannedTrack}
+        let kind {product.shortCategoryName, product.categoryCode}
+        when !start
+          set start {a}
+          set track {platform}
+          set via {kind}
+          set route {a} {origin.name}{platform|then:, platform }{platform} → {z} {destination.name}
+        else
+          set via {via} → {kind}
+          set route {route}; {a} {origin.name}{platform|then:, platform }{platform} → {z} {destination.name}
+        end
+        set stop {z}
+      end
+      let changes {legs|count}
+      let changes {=changes - 1}
+      let delay {=actualDurationInMinutes - plannedDurationInMinutes}
+      let late
+      when =delay > 0
+        let late +{delay} min late
+      end
+      let dot dot #30a46c
+      when late
+        let dot dot #e5930a
+      end
+      when status = CANCELLED
+        let late Cancelled
+        let dot dot #e5484d
+      end
+      row {start} → {stop}
+      beside {plannedDurationInMinutes} min · {changes|map:0=direct,1=1 change,*=§ changes|replace:§={changes}}{track|then: · platform }{track}
+      note {late} · {via} · {crowdForecast|map:LOW=quiet,MEDIUM=busy,HIGH=crowded,*=}
+      icon {dot}
+      copy {start} {fromname} → {stop} {toname}
+      label Copy Trip
+      page # {start} → {stop}\n\n{fromname} → {toname}\n\n- {route|replace:; =§- |replace:§=\n}
+      label Show Legs
+      go back {toname}~{fromname}
+      label Reverse Direction
+      do save {fromname}~{toname}
+      label Save This Route
+    end
+  end
+end
+
+[part ask]
+let t {typed|trim|lower|replace: -> = to |replace: → = to }
+let arrival false
+let at {now|iso}
+when t has  arrive 
+  let arrival true
+  let time {t|after: arrive |replace:at =}
+  let t {t|before: arrive }
+else
+  when t has  at 
+    let time {t|after: at }
+    let t {t|before: at }
+  end
+end
+when time
+  let u {time|unix}
+  when u
+    let at {u|iso}
+  end
+end
+let t {t|replace:from =|trim}
+
+[search]
+use ask
+when t has  to 
+  let from {t|before: to |trim}
+  let to {t|after: to |trim}
+  use trips
+else
+  when !t
+    let routes
+    kept routes
+    each lines
+      set routes yes
+      row {1} → {2}
+      beside saved
+      go back {1}~{2}
+      label Search Trips
+      go back {2}~{1}
+      label Reverse Direction
+      do drop {1}
+      label Remove Saved Route
+    end
+    when !routes
+      row Amsterdam Centraal → Rotterdam Centraal
+      beside an example
+      icon search
+      go back Amsterdam Centraal~Rotterdam Centraal
+      label Search Trips
+    end
+  end
+end
+nothing Type from and to, such as utrecht to den haag at 14:30
+
+[search back]
+let arrival false
+let at {now|iso}
+let from {value|before:~|lower}
+let to {value|after:~|lower}
+use trips
+
+[do search save]
+keep routes {value|before:~}\t{value|after:~}
+say Route saved
+
+[do search drop]
+forget routes {value}
+say Route removed

@@ -1,0 +1,198 @@
+[search]
+fetch https://www.paced.email/api/v1/accounts?page={more|or:1}
+  header Authorization: Bearer {secret:token}
+  failed * Paced Email did not accept the token
+each entries
+  row {name}
+  beside {plan|capital}
+  note {subscribed|map:true=Subscribed,*=}
+  icon user
+  go inboxes {id}
+  label List Inboxes
+  go users {id}
+  label List Users
+  go domains {id}
+  label List Domains
+  copy {.|json|line}
+  label Copy Account as JSON
+  copy {id}
+  label Copy ID to Clipboard
+  settings token
+  label Open Extension Preferences
+end
+when metadata.current_page < metadata.total_pages
+  more {=metadata.current_page + 1}
+end
+nothing No accounts
+
+[search inboxes]
+fetch https://www.paced.email/api/v1/inboxes?account_id={value}&page={more|or:1}
+  header Authorization: Bearer {secret:token}
+  failed * Paced Email did not accept the token
+each entries
+  row {alias}
+  beside {periodicity|capital}
+  note {message_count|plural:message/messages} · {paused|map:true=Paused,*=}
+  icon message-circle
+  page # {alias}\n\nID: {id}\n\nPeriodicity: {periodicity|capital}\n\nMessages: {message_count}\n\nNext due: {next_due|date|or:not set}\n\nPaused: {paused|map:true=yes,*=no}\n\nCreated: {created_at|date}\n\nUpdated: {updated_at|date}
+  label Details
+  copy {alias}
+  label Copy Email to Clipboard
+  open mailto:{alias}
+  label Write to It
+  copy {id}
+  label Copy ID to Clipboard
+  ask delete {value}/{id}
+  label Delete Inbox
+end
+when metadata.current_page < metadata.total_pages
+  more {=metadata.current_page + 1}
+end
+row Create Inbox
+icon message-circle
+go create {value}
+label Create Inbox
+
+[search users]
+fetch https://www.paced.email/api/v1/users?account_id={value}&page={more|or:1}
+  header Authorization: Bearer {secret:token}
+  failed * Paced Email did not accept the token
+each entries
+  row {email}
+  beside {time_zone}
+  icon user
+  copy {email}
+  label Copy Email to Clipboard
+  copy {id}
+  label Copy ID to Clipboard
+  copy {time_zone}
+  label Copy Time Zone to Clipboard
+end
+when metadata.current_page < metadata.total_pages
+  more {=metadata.current_page + 1}
+end
+nothing No users
+
+[search domains]
+fetch https://www.paced.email/api/v1/domains?account_id={value}&page={more|or:1}
+  header Authorization: Bearer {secret:token}
+  failed * Paced Email did not accept the token
+each entries
+  row {host_name}
+  beside {valid_dns|map:true=DNS is fine,*=DNS needs attention}
+  icon globe
+  open https://{host_name}
+  label Open in Browser
+  copy {host_name}
+  label Copy Host Name to Clipboard
+  copy {id}
+  label Copy ID to Clipboard
+end
+when metadata.current_page < metadata.total_pages
+  more {=metadata.current_page + 1}
+end
+nothing No domains
+
+[search create]
+fetch https://www.paced.email/api/v1/domains?account_id={value}
+  header Authorization: Bearer {secret:token}
+  failed * Paced Email did not accept the token
+row paced.email
+beside Daily, weekly or monthly digest
+icon globe
+do make {value}/-
+label Create Inbox
+question name Name
+about Without spaces, or leave it empty
+question periodicity Periodicity
+kind choice
+choice daily Daily
+choice weekly Weekly
+choice monthly Monthly
+start weekly
+question digest Delivery
+kind choice
+choice full Full
+choice summary Basic summary
+start full
+question recipients Additional Recipients
+about Addresses, separated by commas
+question signature Signature
+kind long
+question description Description
+kind long
+question bypass Bypass First Message
+kind switch
+start no
+question paused Pause Digest
+kind switch
+start no
+each entries
+  row {host_name}
+  icon globe
+  do make {value}/{id}
+  label Create Inbox
+  question name Name
+  about Without spaces, or leave it empty
+  question periodicity Periodicity
+  kind choice
+  choice daily Daily
+  choice weekly Weekly
+  choice monthly Monthly
+  start weekly
+  question digest Delivery
+  kind choice
+  choice full Full
+  choice summary Basic summary
+  start full
+  question recipients Additional Recipients
+  about Addresses, separated by commas
+  question signature Signature
+  kind long
+  question description Description
+  kind long
+  question bypass Bypass First Message
+  kind switch
+  start no
+  question paused Pause Digest
+  kind switch
+  start no
+end
+
+[do search make]
+let account {value|before:/}
+let domain {value|after:/}
+let q account_id={account}&inbox%5Bname%5D={answer.name|encode}&inbox%5Bperiodicity%5D={answer.periodicity}&inbox%5Bdigest_format%5D={answer.digest}
+let q {q|raw}&inbox%5Badditional_recipients%5D={answer.recipients|encode}&inbox%5Bsignature%5D={answer.signature|encode}&inbox%5Bdescription%5D={answer.description|encode}
+let q {q|raw}&inbox%5Bbypass_first_message%5D={answer.bypass|map:yes=true,*=false}&inbox%5Bpaused%5D={answer.paused|map:yes=true,*=false}
+when domain != -
+  let q {q|raw}&inbox%5Bdomain_id%5D={domain}
+end
+fetch https://www.paced.email/api/v1/inboxes?{q|raw}
+  method POST
+  header Authorization: Bearer {secret:token}
+  failed * {refusal.full_message, refusal.error}
+copy {inbox}
+say Inbox created and copied
+
+[do search delete]
+fetch https://www.paced.email/api/v1/inboxes/{value|after:/}?account_id={value|before:/}
+  method DELETE
+  header Authorization: Bearer {secret:token}
+  failed * {refusal.error}
+say Inbox deleted
+
+[me]
+fetch https://www.paced.email/api/v1/me
+  header Authorization: Bearer {secret:token}
+  failed * Paced Email did not accept the token
+row {email}
+beside {time_zone}
+icon user
+copy {email}
+label Copy Email to Clipboard
+row {id}
+beside ID
+icon key
+copy {id}
+label Copy ID to Clipboard

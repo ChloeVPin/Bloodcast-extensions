@@ -1,0 +1,1071 @@
+[part unpack]
+# A search as one text: what is asked, the kind, the time, the years, the domains, the purpose, the country and the language.
+let rest {value}
+let q {rest|before:¤}
+set rest {rest|after:¤}
+let type {rest|before:¤}
+set rest {rest|after:¤}
+let time {rest|before:¤}
+set rest {rest|after:¤}
+let after {rest|before:¤}
+set rest {rest|after:¤}
+let before {rest|before:¤}
+set rest {rest|after:¤}
+let yf {rest|before:¤}
+set rest {rest|after:¤}
+let yt {rest|before:¤}
+set rest {rest|after:¤}
+let inc {rest|before:¤}
+set rest {rest|after:¤}
+let exc {rest|before:¤}
+set rest {rest|after:¤}
+let purpose {rest|before:¤}
+set rest {rest|after:¤}
+let loc {rest|before:¤}
+let lang {rest|after:¤}
+
+[part summary]
+# `sum` says what is searched.
+let sum {type|map:web=Web,news=News,research_paper=Research Papers}
+when type = research_paper
+  when yf != -
+    set sum {sum} · from {yf}
+  end
+  when yt != -
+    set sum {sum} · through {yt}
+  end
+else
+  when time = 60
+    set sum {sum} · past hour
+  end
+  when time = 1440
+    set sum {sum} · past day
+  end
+  when time = 10080
+    set sum {sum} · past week
+  end
+  when time = 43200
+    set sum {sum} · past 30 days
+  end
+  when time = 525600
+    set sum {sum} · past year
+  end
+  when time = dates && after != -
+    set sum {sum} · after {after}
+  end
+  when time = dates && before != -
+    set sum {sum} · before {before}
+  end
+end
+when inc != -
+  set sum {sum} · in {inc}
+end
+when exc != -
+  set sum {sum} · excluding {exc}
+end
+
+[part filterform]
+do filters
+label Edit Search Filters
+question time Published
+kind choice
+choice any Any Time
+choice 60 Past Hour
+choice 1440 Past Day
+choice 10080 Past Week
+choice 43200 Past 30 Days
+choice 525600 Past Year
+choice dates Custom Date Range
+about For web and news
+start {time}
+question after After
+about For a custom range, such as 2026-01-31
+start {sa}
+question before Before
+start {sb}
+question yf From Year
+about For research papers
+start {syf}
+question yt Through Year
+start {syt}
+question inc Include Domains
+about Such as github.com, arxiv.org
+start {sinc}
+question exc Exclude Domains
+start {sexc}
+question purpose Purpose
+about What you are trying to find, to help the search
+kind long
+start {spur}
+do unfilter
+label Reset Filters
+
+[part starts]
+let sa
+when after != -
+  set sa {after}
+end
+let sb
+when before != -
+  set sb {before}
+end
+let syf
+when yf != -
+  set syf {yf}
+end
+let syt
+when yt != -
+  set syt {yt}
+end
+let sinc
+when inc != -
+  set sinc {inc}
+end
+let sexc
+when exc != -
+  set sexc {exc}
+end
+let spur
+when purpose != -
+  set spur {purpose}
+end
+
+[part results]
+# `q` and the rest of a search are set.
+let pack {q}¤{type}¤{time}¤{after}¤{before}¤{yf}¤{yt}¤{inc}¤{exc}¤{purpose}¤{loc}¤{lang}
+use summary
+use starts
+let extra &domain_type={type}
+when purpose != -
+  set extra {extra}&purpose={purpose|encode}
+end
+when inc != -
+  set extra {extra}&include_domains={inc|encode}
+end
+when exc != -
+  set extra {extra}&exclude_domains={exc|encode}
+end
+when type = research_paper
+  when yf != -
+    set extra {extra}&pub_year_min={yf|encode}
+  end
+  when yt != -
+    set extra {extra}&pub_year_max={yt|encode}
+  end
+else
+  when time = dates
+    when after != -
+      set extra {extra}&after_date={after|encode}
+    end
+    when before != -
+      set extra {extra}&before_date={before|encode}
+    end
+  else
+    when time != any
+      set extra {extra}&recency_minutes={time}
+    end
+  end
+end
+when loc != -
+  set extra {extra}&location={loc|encode}
+end
+when lang != -
+  set extra {extra}&language={lang|encode}
+end
+let p {more|or:0}
+fetch https://api.search.tinyfish.ai?query={q}&page={p}{extra|raw}
+header X-API-Key: {secret:key}
+failed 401 TinyFish refused your API key
+failed * {error.message, error, message|or:TinyFish did not answer}
+as res
+let count {res.results|count}
+let all
+each res.results
+  once {url}
+  set all {all}\n\n[{title|line}]({url})
+  when snippet
+    set all {all}\n{snippet|line}
+  end
+end
+when p = 0
+  section {sum}
+end
+each res.results
+  once {url}
+  let host {url|after://|before:/}
+  let src {publisher, site_name|or:{host}}
+  let au {authors|list|or:-}
+  row {title|line}
+  beside {src}
+  let day {year, date}
+  when day has -
+    set day {day|date}
+  end
+  note {day}
+  when type = research_paper
+    icon book
+  else
+    icon globe
+  end
+  do opened {url}¤{pack}
+  label Open in Browser
+  then open {url|raw}
+  when pdf_url
+    open {pdf_url|raw}
+    label Open PDF
+  end
+  go read {url}¤-¤-¤markdown
+  label Read Content
+  go about {title|line|replace:¤=-}¤{url}¤{src|or:-}¤{date|or:-}¤{au}¤{venue|or:-}¤{year|or:-}¤{cited_by_count|or:-}¤{snippet|line|replace:¤=-|or:-}
+  label Show Details
+  copy {url}
+  label Copy URL
+  copy [{title|line}]({url})
+  label Copy Markdown Link
+  do save {url}¤{title|line|replace:¤=-}
+  label Save to Reading List
+  use filterform
+  do savesearch {pack}
+  label Save Search
+  question name Name
+  start {q}
+  copy {all|trim}
+  label Copy All Results as Markdown
+end
+when count = 0 && p = 0
+  row No Results Found
+  icon search
+  note Edit the filters
+  use filterform
+  do savesearch {pack}
+  label Save Search
+  question name Name
+  start {q}
+end
+when count > 0 && p < 10
+  more {=p+1}
+end
+
+[search]
+let q {typed|trim}
+let type {filter|or:web}
+let time any
+let after -
+let before -
+let yf -
+let yt -
+let inc -
+let exc -
+let purpose -
+kept filters
+each lines
+  set time {2}
+  set after {3}
+  set before {4}
+  set yf {5}
+  set yt {6}
+  set inc {7}
+  set exc {8}
+  set purpose {9}
+end
+let loc {set.location|trim|or:-}
+let lang {set.language|trim|or:-}
+when q
+  use results
+else
+  use starts
+  use summary
+  row Type to Search
+  icon search
+  note {sum}
+  use filterform
+end
+
+[search about]
+let rest {value}
+let title {rest|before:¤}
+set rest {rest|after:¤}
+let url {rest|before:¤}
+set rest {rest|after:¤}
+let src {rest|before:¤}
+set rest {rest|after:¤}
+let date {rest|before:¤}
+set rest {rest|after:¤}
+let au {rest|before:¤}
+set rest {rest|after:¤}
+let venue {rest|before:¤}
+set rest {rest|after:¤}
+let year {rest|before:¤}
+set rest {rest|after:¤}
+let cites {rest|before:¤}
+let snip {rest|after:¤}
+page # {title}
+page
+page {url}
+page
+when src != -
+  page **Source:** {src}
+  page
+end
+when date != -
+  page **Published:** {date}
+  page
+end
+when au != -
+  page **Authors:** {au}
+  page
+end
+when venue != -
+  page **Venue:** {venue}
+  page
+end
+when year != -
+  page **Year:** {year}
+  page
+end
+when cites != -
+  page **Citations:** {cites}
+  page
+end
+when snip != -
+  page {snip}
+end
+open {url|raw}
+label Open in Browser
+go read {url}¤-¤-¤markdown
+label Read Content
+copy {url}
+label Copy URL
+do save {url}¤{title}
+label Save to Reading List
+
+[part savedrow]
+# `name` and `pack` are one saved search.
+let value2 {pack}
+let q {pack|before:¤}
+row {name}
+when name != q
+  beside {q}
+end
+go run {pack}
+label Run Search
+when pack in pinned
+  icon bookmark #e8a33d
+  do unpin {pack}
+  label Unpin Search
+else
+  icon bookmark
+  do pin {pack}
+  label Pin Search
+end
+do rename {pack}
+label Rename Search
+question name Name
+start {name}
+ask delete {pack}
+label Delete Saved Search
+copy {q}
+label Copy Query
+
+[saved]
+kept pinned
+kept saved
+section Saved Searches
+each lines
+  let pack {1}
+  let name {2}
+  when pack in pinned
+    use savedrow
+  end
+end
+each lines
+  let pack {1}
+  let name {2}
+  when !pack in pinned
+    use savedrow
+  end
+end
+kept history
+section Recent Searches
+each lines
+  take 100
+  let pack {1}
+  let used {2}
+  let q {pack|before:¤}
+  let type {pack|after:¤|before:¤}
+  row {q}
+  icon clock
+  beside {type|map:web=Web,news=News,research_paper=Research Papers}
+  note {used|ago}
+  go run {pack}
+  label Run Search
+  do savesearch {pack}
+  label Save Search
+  question name Name
+  start {q}
+  do unhistory {pack}
+  label Remove from History
+  ask clearhistory all
+  label Clear Search History
+  copy {q}
+  label Copy Query
+end
+nothing No saved or recent searches
+
+[saved run]
+use unpack
+use results
+
+[part options]
+# What the fetching takes, as it was chosen.
+let olinks yes
+let oimages no
+let ofresh no
+let opur -
+let oinc -
+let oexc -
+kept opts
+each lines
+  set olinks {2}
+  set oimages {3}
+  set ofresh {4}
+  set opur {5}
+  set oinc {6}
+  set oexc {7}
+end
+
+[part where]
+# What is read, as one text: the addresses, what to keep, what to leave out, and the format.
+let rest {value}
+let urls {rest|before:¤}
+set rest {rest|after:¤}
+let inc {rest|before:¤}
+set rest {rest|after:¤}
+let exc {rest|before:¤}
+let fmt {rest|after:¤|or:markdown}
+
+[part get]
+# `urls`, `inc`, `exc` and `fmt` are set. `list` becomes the addresses and `res` the answer.
+use options
+when inc = opts
+  set inc {oinc}
+end
+when exc = opts
+  set exc {oexc}
+end
+let list
+let n 0
+each words {urls}
+  let one {.}
+  when !one has ://
+    set one https://{one}
+  end
+  when n < 10
+    when n = 0
+      set list {one|json}
+    else
+      set list {list},{one|json}
+    end
+    set n {=n+1}
+  end
+end
+let extra ,"image_links":{oimages|map:yes=true,*=false}
+when ofresh = yes
+  set extra {extra},"ttl":0
+end
+when opur != -
+  set extra {extra},"purpose":{opur|json}
+end
+when inc != -
+  let ji {inc|json|replace:¶=","}
+  set extra {extra},"include_selectors":[{ji}]
+end
+when exc != -
+  let je {exc|json|replace:¶=","}
+  set extra {extra},"exclude_selectors":[{je}]
+end
+fetch https://api.fetch.tinyfish.ai
+method POST
+header X-API-Key: {secret:key}
+header Content-Type: application/json
+body {"urls":[{list|raw}],"format":"{fmt}","links":{olinks|map:yes=true,*=false}{extra|raw}}
+failed 401 TinyFish refused your API key
+failed * {error.message, error, message|or:TinyFish could not fetch the pages}
+as res
+
+[part why]
+# `why` says in words what went wrong with a page.
+let why {error}
+when error = selector_not_matched
+  set why No content matched the include selectors. Change the fetch options or fetch the full page.
+  when candidate_selectors
+    set why {why} Suggested selectors: {candidate_selectors|list}
+  end
+end
+when error = selector_unsupported
+  set why This document does not support CSS selectors. Fetch the full page to read it.
+end
+when error != selector_not_matched && error != selector_unsupported && status
+  set why {error} ({status})
+end
+
+[part content]
+# Inside one page of the answer: `u`, `body` and `whole` are its address, text, and all of it as Markdown.
+let u {final_url, url}
+let body {text}
+when fmt = json
+  set body {text|json}
+end
+let head {title, url|line}
+let whole # {head}\n{u}\n\n---\n\n{body}
+let al
+each links
+  set al {al}\n{.}
+end
+let ai
+each image_links
+  set ai {ai}\n{.}
+end
+
+[part pageactions]
+copy {body}
+label Copy Content
+do keeppage {url}¤{inc}¤{exc}
+label Save Content to Reading List
+copy {whole}
+label Copy as Markdown
+open {u|raw}
+label Open in Browser
+copy {u}
+label Copy URL
+go links {value}
+label Browse Extracted Links
+when al
+  copy {al|trim}
+  label Copy All Page Links
+end
+when ai
+  copy {ai|trim}
+  label Copy All Image URLs
+end
+
+[part showpages]
+# `value` says what to read.
+use where
+use get
+let good {res.results|count}
+let bad {res.errors|count}
+let total {=good+bad}
+let many {urls|tally:words}
+when many = 1
+  each res.results
+    take 1
+    use content
+    page # {head}
+    page
+    page {u}
+    page
+    page {description}
+    page
+    page ---
+    page
+    when fmt = markdown
+      page {body}
+    else
+      page ```{fmt}
+      page {body}
+      page ```
+    end
+    page
+    page ---
+    page
+    when author
+      page - **Author:** {author}
+    end
+    when published_date
+      page - **Published:** {published_date}
+    end
+    when language
+      page - **Language:** {language}
+    end
+    page - **Format:** {fmt|capital}
+    when links
+      page - **Links:** {links|count}
+    end
+    when image_links
+      page - **Images:** {image_links|count}
+    end
+    when unmatched_selectors
+      page - **Unmatched Selectors:** {unmatched_selectors|list}
+    end
+    use pageactions
+  end
+  each res.errors
+    take 1
+    use why
+    page # Could not fetch page
+    page
+    page {url}
+    page
+    page {why}
+    open {url|raw}
+    label Open in Browser
+    go read {url}¤-¤-¤{fmt}
+    label Fetch Full Page
+    go read {value}
+    label Retry Fetch
+    copy {url}
+    label Copy URL
+  end
+  when total = 0
+    nothing No content returned
+  end
+else
+  let every
+  each res.results
+    let body {text}
+    when fmt = json
+      set body {text|json}
+    end
+    set every {every}\n\n---\n\n# {title, url|line}\n{url}\n\n{body}
+  end
+  section Fetched {good} of {many}
+  each res.results
+    use content
+    row {head}
+    icon file-text
+    beside {u|after://|before:/}
+    go read {url}¤{inc}¤{exc}¤{fmt}
+    label Read Content
+    copy {body}
+    label Copy Content
+    do keeppage {url}¤{inc}¤{exc}
+    label Save Content to Reading List
+    open {u|raw}
+    label Open in Browser
+    copy {every|after:---|trim}
+    label Copy All Content
+  end
+  when bad > 0
+    section Failed
+  end
+  each res.errors
+    use why
+    row {url|after://|before:/}
+    icon warning-triangle
+    note {error}
+    beside {why}
+    go read {url}¤{inc}¤{exc}¤{fmt}
+    label Retry Page
+    open {url|raw}
+    label Open in Browser
+    copy {url}
+    label Copy URL
+  end
+  nothing No content returned
+end
+
+[part showlinks]
+use where
+use get
+each res.results
+  section Page Links
+  each links
+    once {.}
+    row {.}
+    icon link
+    open {.|raw}
+    label Open in Browser
+    copy {.}
+    label Copy URL
+  end
+  section Images
+  each image_links
+    once {.}
+    row {.}
+    icon eye
+    open {.|raw}
+    label Open in Browser
+    copy {.}
+    label Copy URL
+  end
+end
+nothing No links or images were extracted
+
+[search read]
+use showpages
+
+[search links]
+use showlinks
+
+[saved read]
+use showpages
+
+[saved links]
+use showlinks
+
+[saved about]
+nothing Nothing to show
+
+[fetch read]
+use showpages
+
+[fetch links]
+use showlinks
+
+[reading read]
+use showpages
+
+[reading links]
+use showlinks
+
+[tab read]
+use showpages
+
+[tab links]
+use showlinks
+
+[part fetchrow]
+# `how` is what stands behind the addresses, `what` its name.
+row {what}
+icon file-text
+note {shown}
+go read {urls}¤{how}¤{fmt}
+label Fetch Pages
+
+[part optionrows]
+use options
+let shown Page links {olinks}
+section Options
+row Change Fetch Options
+icon sliders
+note Links {olinks} · images {oimages} · fresh {ofresh}
+do options all
+label Change Fetch Options
+question links Extract Page Links
+kind switch
+start {olinks}
+question images Extract Image URLs
+kind switch
+start {oimages}
+question fresh Fetch a Fresh Copy
+about Fetch again instead of taking a cached result
+kind switch
+start {ofresh}
+question purpose Purpose
+about What you need from these pages
+kind long
+question inc Include Selectors
+about CSS selectors, one per line, used by Custom Selectors
+kind long
+question exc Exclude Selectors
+about One per line, such as nav or footer
+kind long
+do unoptions all
+label Reset Fetch Options
+row Save Extraction Preset
+icon bookmark
+do preset all
+label Save Extraction Preset
+question name Name
+question inc Include Selectors
+about One per line. Leave empty for the whole page
+kind long
+question exc Exclude Selectors
+about One per line
+kind long
+
+[fetch]
+let fmt {filter|or:markdown}
+let urls {typed|trim}
+let from
+when !urls && clipboard has ://
+  set urls {clipboard|line}
+  set from From the Clipboard
+end
+use options
+when urls
+  section {from|or:Read as {fmt|capital}}
+  row Full Page
+  icon file-text
+  go read {urls}¤-¤-¤{fmt}
+  label Fetch Pages
+  row Article or Main Content
+  icon file-text
+  go read {urls}¤article¶main¶[role="main"]¤nav¶header¶footer¶aside¤{fmt}
+  label Fetch Pages
+  row Without Navigation and Footers
+  icon file-text
+  go read {urls}¤-¤nav¶header¶footer¶aside¤{fmt}
+  label Fetch Pages
+  when oinc != - || oexc != -
+    row Custom Selectors
+    icon sliders
+    go read {urls}¤opts¤opts¤{fmt}
+    label Fetch Pages
+  end
+  kept presets
+  each lines
+    let pname {1}
+    let pinc {2}
+    let pexc {3}
+    row {pname}
+    icon bookmark
+    note Saved Preset
+    go read {urls}¤{pinc}¤{pexc}¤{fmt}
+    label Fetch Pages
+    ask unpreset {pname}
+    label Delete Preset
+  end
+end
+use optionrows
+
+# ---------- reading list ----------
+[reading]
+let show {filter|or:all}
+kept content
+kept read
+kept reading
+let every
+kept content
+each lines
+  let ptext {4|replace:¶=\n}
+  set every {every}\n\n---\n\n# {3}\n{1}\n\n{ptext}
+end
+kept reading
+each lines
+  let u {1}
+  let t {2}
+  let has Link
+  when u in content
+    set has Offline
+  end
+  let seen no
+  when u in read
+    set seen yes
+  end
+  when show = all || show = unread && seen = no || show = read && seen = yes || show = offline && has = Offline
+    row {t}
+    beside {u|after://|before:/}
+    note {has}
+    when seen = yes
+      icon check #30a46c
+    else
+      icon bookmark
+    end
+    when has = Offline
+      go offline {u}
+      label Read Saved Content
+    else
+      go read {u}¤-¤-¤markdown
+      label Read Page
+      do keeppage {u}¤-¤-
+      label Fetch and Save Content
+    end
+    when seen = yes
+      do unmark {u}
+      label Mark as Unread
+    else
+      do mark {u}
+      label Mark as Read
+    end
+    open {u|raw}
+    label Open in Browser
+    copy {u}
+    label Copy URL
+    when has = Offline
+      do keeppage {u}¤-¤-
+      label Refresh Saved Content
+    end
+    do again {u}
+    label Refresh List
+    when every
+      copy {every|after:---|trim}
+      label Copy All Saved Content
+    end
+    ask remove {u}
+    label Remove from Reading List
+  end
+end
+nothing Your reading list is empty
+
+[reading offline]
+let u {value}
+kept content
+each lines
+  let cu {1}
+  when cu = {u}
+    let when {2}
+    let t {3}
+    let body {4|replace:¶=\n}
+    page # {t}
+    page
+    page {cu}
+    page
+    page Offline copy of {when|date}
+    page
+    page ---
+    page
+    page {body}
+    copy {body}
+    label Copy Content
+    copy # {t}\n{cu}\n\n{body}
+    label Copy as Markdown
+    open {cu|raw}
+    label Open in Browser
+    copy {cu}
+    label Copy URL
+  end
+end
+when !u in content
+  nothing No saved copy of this page
+end
+
+# ---------- current tab ----------
+[tab]
+let app {set.browser|map:chrome=Google Chrome,brave=Brave Browser,edge=Microsoft Edge,arc=Arc,*=Safari|or:Safari}
+when app = Safari
+  script tell application "Safari" to get URL of front document
+  failed * go on
+else
+  script tell application "{app}" to get URL of active tab of front window
+  failed * go on
+end
+let urls {.|line|trim}
+let inc -
+let exc -
+let fmt markdown
+when urls has ://
+  set value {urls}¤-¤-¤markdown
+  use showpages
+else
+  nothing No tab to read. Open one in {app}, and allow Bloodcast to control it
+end
+
+# ---------- what is done ----------
+[do * opened]
+let u {value|before:¤}
+let pack {value|after:¤}
+when set.history != no
+  keep history {pack}\t{now}
+end
+
+[do * save]
+let u {value|before:¤}
+let t {value|after:¤}
+keep reading {u}\t{t|or:{u}}\t{now}
+say Saved to the reading list
+
+[do * keeppage]
+let urls {value|before:¤}
+let rest {value|after:¤}
+let inc {rest|before:¤}
+let exc {rest|after:¤}
+let fmt markdown
+use get
+let saved 0
+each res.results
+  take 1
+  let t {title, url|line}
+  keep reading {urls}\t{t}\t{now}
+  keep content {urls}\t{now}\t{t}\t{text|replace:\n=¶|replace:\t= }
+  set saved 1
+end
+when saved = 1
+  say Saved for offline reading
+else
+  say Could not fetch the page
+end
+
+[do * mark]
+keep read {value}
+say Marked as read
+
+[do * unmark]
+forget read {value}
+say Marked as unread
+
+[do * again]
+say Refreshed
+
+[do * remove]
+forget reading {value}
+forget content {value}
+forget read {value}
+say Removed
+
+[do * filters]
+let au {answer.after|unix}
+let bu {answer.before|unix}
+let good yes
+when answer.after && !au
+  set good no
+  say Write the After date as 2026-01-31
+end
+when answer.before && !bu
+  set good no
+  say Write the Before date as 2026-01-31
+end
+when au && bu && au > {bu}
+  set good no
+  say The start date must not follow the end date
+end
+when answer.yf && answer.yt && answer.yf > {answer.yt}
+  set good no
+  say The start year must not follow the end year
+end
+when good = yes
+  keep filters f\t{answer.time|or:any}\t{answer.after|or:-}\t{answer.before|or:-}\t{answer.yf|or:-}\t{answer.yt|or:-}\t{answer.inc|replace: =|or:-}\t{answer.exc|replace: =|or:-}\t{answer.purpose|line|or:-}
+  say Filters set
+end
+
+[do * unfilter]
+forget filters
+say Filters reset
+
+[do * savesearch]
+let q {value|before:¤}
+keep saved {value}\t{answer.name|line|or:{q}}
+say Search saved
+
+[do * rename]
+let q {value|before:¤}
+keep saved {value}\t{answer.name|line|or:{q}}
+say Renamed
+
+[do * pin]
+keep pinned {value}
+say Pinned
+
+[do * unpin]
+forget pinned {value}
+say Unpinned
+
+[do * delete]
+forget saved {value}
+forget pinned {value}
+say Deleted
+
+[do * unhistory]
+forget history {value}
+say Removed
+
+[do * clearhistory]
+forget history
+say Search history cleared
+
+[do * options]
+keep opts o\t{answer.links|or:yes}\t{answer.images|or:no}\t{answer.fresh|or:no}\t{answer.purpose|line|or:-}\t{answer.inc|replace:\n=¶|or:-}\t{answer.exc|replace:\n=¶|or:-}
+say Options set
+
+[do * unoptions]
+forget opts
+say Options reset
+
+[do * preset]
+keep presets {answer.name|line}\t{answer.inc|replace:\n=¶|or:-}\t{answer.exc|replace:\n=¶|or:-}
+say Preset saved
+
+[do * unpreset]
+forget presets {value}
+say Deleted

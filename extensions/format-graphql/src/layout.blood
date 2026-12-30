@@ -1,0 +1,237 @@
+/// Reads the signs and words of GraphQL and lays them out: one field in a line, what fits into 80 letters side by side.
+namespace format_graphql
+
+priv const WIDE: u64 = 80
+priv const STARTS: str = " query mutation subscription fragment type input enum interface union scalar directive schema extend "
+
+/// 1 word, 2 text, 3 number, 4 note, 5 sign. `rows` is how many new lines stand in front.
+priv struct Piece { text: str, kind: u8, rows: u64, line: u64 }
+
+/// The whole laid out, or what is wrong with it.
+pub fn laid_out(text: str, unit: str) -> Result<str, str> {
+    let all = match pieces(text) { .Err(why) => return .Err(why), .Ok(p) => p.clone() }
+    if all.len() == 0u64 { return .Err("There is nothing in it") }
+    let open: Vec<(str, u64)> = []
+    for p in all {
+        if p.kind != 5u8 { continue }
+        if p.text is "{" | "(" | "[" { open.push((p.text.clone(), p.line)) }
+        if p.text is "}" | ")" | "]" {
+            let want = match p.text { "}" => "{", ")" => "(", _ => "[" }
+            let last = open.pop() catch { _ => return .Err("Line ${p.line} closes a ${p.text} that was never opened") }
+            if last.0 != want { return .Err("Line ${p.line} has a ${p.text}, but the ${last.0} of line ${last.1} is still open") }
+        }
+    }
+    if open.len() > 0u64 { return .Err("The ${open[open.len() - 1u64].0} of line ${open[open.len() - 1u64].1} is never closed") }
+    let w = Writer { all, unit: unit.clone() }
+    w.blocks()
+    .Ok(w.out.trim_end())
+}
+
+priv fn pieces(t: str) -> Result<Vec<Piece>, str> {
+    let out: Vec<Piece> = []
+    let (i, line, rows): (u64, u64, u64) = (0, 1, 0)
+    while i < t.len() {
+        let b = t.byte(i)
+        if b == 10u8 { line += 1u64; rows += 1u64; i += 1u64; continue }
+        // Commas say nothing in GraphQL.
+        if b <= 32u8 || b == 44u8 { i += 1u64; continue }
+        if std.text.matches_at(t, i, "\u{FEFF}") { i += 3u64; continue }
+        let (end, kind) = (i + 1u64, 5u8)
+        if b == 35u8 { end = std.text.skip_bytes(t, i, |x| x != 10u8); kind = 4 } else if std.text.matches_at(t, i, "\"\"\"") {
+            end = i + 3u64
+            while end < t.len() && !std.text.matches_at(t, end, "\"\"\"") { end += if std.text.matches_at(t, end, "\\\"\"\"") { 4u64 } else { 1u64 } }
+            if end >= t.len() { return .Err("Line $line begins a text that never ends") }
+            end += 3u64
+            kind = 2
+        } else if b == 34u8 {
+            while end < t.len() && !(t.byte(end) is 34u8 | 10u8) { end += if t.byte(end) == 92u8 { 2u64 } else { 1u64 } }
+            if end >= t.len() || t.byte(end) == 10u8 { return .Err("Line $line begins a text that never ends") }
+            end += 1u64
+            kind = 2
+        } else if std.text.is_ascii_alpha(b) || b == 95u8 { end = std.text.skip_bytes(t, i, |x| x == 95u8 || std.text.is_ascii_alnum(x)); kind = 1 } else if std.text.is_ascii_digit(b) || b == 45u8 {
+            end = std.text.skip_bytes(t, end, |x| x is 46u8 | 43u8 | 45u8 || std.text.is_ascii_alnum(x))
+            kind = 3
+        } else if std.text.matches_at(t, i, "...") { end = i + 3u64 } else if !(b is 33u8 | 36u8 | 38u8 | 40u8 | 41u8 | 58u8 | 61u8 | 64u8 | 91u8 | 93u8 | 123u8 | 124u8 | 125u8) {
+            return .Err("Line $line has ${t[i..std.text.next_grapheme(t, i)]}, which GraphQL does not know")
+        }
+        end = std.num.min(end, t.len())
+        out.push(Piece { text: t[i..end].clone(), kind, rows, line })
+        line += std.text.count(t[i..end].clone(), "\n")
+        rows = 0
+        i = end
+    }
+    .Ok(out)
+}
+
+priv struct Writer { all: Vec<Piece>, unit: str, at: u64 = 0, deep: u64 = 0, out: str = "", line: str = "" }
+
+priv fn Writer.fresh(mut w: Writer) { if w.line.trim().len() > 0u64 { w.out.push("${w.line.trim_end()}\n") }; w.line = "" }
+
+priv fn Writer.say(mut w: Writer, text: str, space: bool) { if w.line.len() == 0u64 { w.line = "${w.unit.repeat(w.deep)}$text" } else { w.line.push("${if space { " " } else { "" }}$text") } }
+
+/// A line that stands empty before what comes, where the text had one.
+priv fn Writer.apart(mut w: Writer) { w.fresh(); if w.out.len() > 0u64 && !w.out.ends_with("\n\n") && !w.out.ends_with("{\n") { w.out.push("\n") } }
+
+/// A note or a text over several lines, moved in as deep as it stands.
+priv fn Writer.described(mut w: Writer, text: str) {
+    if !text.starts_with("\"\"\"") || !text.contains("\n") { w.say(text, false); w.fresh(); return }
+    let rows = text[3u64..text.len() - 3u64].clone().lines()
+    let least: u64 = 1000
+    for i in 0u64..rows.len() { if i > 0u64 && rows[i].trim().len() > 0u64 { least = std.num.min(least, std.text.skip_bytes(rows[i], 0, |b| b == 32u8 || b == 9u8)) } }
+    w.say("\"\"\"", false)
+    w.fresh()
+    let some: Vec<str> = []
+    for i in 0u64..rows.len() { some.push(if rows[i].trim().len() == 0u64 { "" } else if i == 0u64 { rows[i].trim() } else { rows[i][least..].trim_end() }) }
+    while some.len() > 0u64 && some[0u64].len() == 0u64 { some = some.slice(1, some.len()) }
+    while some.len() > 0u64 && some[some.len() - 1u64].len() == 0u64 { some.truncate(some.len() - 1u64) }
+    for l in some { if l.len() == 0u64 { w.out.push("\n") } else { w.say(l, false); w.fresh() } }
+    w.say("\"\"\"", false)
+    w.fresh()
+}
+
+/// Whether what came before is finished, so that a word begins something new.
+priv fn Writer.finished(w: Writer) -> bool {
+    if w.at == 0u64 { return true }
+    let p = w.all[w.at - 1u64].text.clone()
+    if w.all[w.at - 1u64].kind == 5u8 { return p is "}" | ")" | "]" | "!" | "{" }
+    !(p == "on" && w.at > 1u64 && w.all[w.at - 2u64].text == "...")
+}
+
+/// All of it: what stands at the top, and the blocks in braces below.
+priv fn Writer.blocks(mut w: Writer) {
+    while w.at < w.all.len() {
+        let (t, kind, rows, number) = (w.all[w.at].text.clone(), w.all[w.at].kind, w.all[w.at].rows, w.all[w.at].line)
+        let last = if w.at > 0u64 { w.all[w.at - 1u64].text.clone() } else { "" }
+        if kind == 4u8 {
+            // A note behind something stays there.
+            if rows == 0u64 && w.line.len() > 0u64 { w.say(t, true); w.fresh() } else {
+                if rows > 1u64 || (w.deep == 0u64 && last == "}") { w.apart() } else { w.fresh() }
+                w.say(t, false)
+                w.fresh()
+            }
+            w.at += 1u64
+            continue
+        }
+        let done = w.finished() && !(last is "=" | ":" | "|" | "&")
+        let begins = w.deep == 0u64 && done && last != "extend" && ((kind == 1u8 && STARTS.contains(" $t ") && (last == "}" || rows > 0u64 || w.at == 0u64 || w.all[w.at - 1u64].kind == 2u8)) || kind == 2u8 || (t == "{" && (w.at == 0u64 || last == "}")))
+        if begins {
+            // What describes it, or a note above it, stays with it.
+            let near = w.at > 0u64 && rows < 2u64 && (w.all[w.at - 1u64].kind == 4u8 || (w.all[w.at - 1u64].kind == 2u8 && w.line.len() == 0u64))
+            if near { w.fresh() } else { w.apart() }
+            if kind == 2u8 { w.described(t); w.at += 1u64; continue }
+        }
+        if t == "{" {
+            if w.at + 1u64 < w.all.len() && w.all[w.at + 1u64].text == "}" { w.say("{}", true); w.at += 2u64; w.fresh(); continue }
+            w.say("{", true)
+            w.fresh()
+            w.deep += 1u64
+            w.at += 1u64
+            continue
+        }
+        if t == "}" { w.fresh(); w.deep -= 1u64; w.say("}", false); w.fresh(); w.at += 1u64; continue }
+        if t == "(" || t == "[" || (t == "{" && last is "=" | ":") { w.group(last); continue }
+        if w.deep > 0u64 && done && last != "@" && (kind is 1u8 | 2u8 || t == "...") {
+            if rows > 1u64 { w.apart() } else { w.fresh() }
+            if kind == 2u8 { w.described(t); w.at += 1u64; continue }
+        }
+        let tight = last is "@" | "$" | "(" | "[" || (last == "..." && t != "@" && t != "on") || t is ":" | "!" | "]" | ")"
+        // The types of a union, one below the other when they do not fit.
+        if t is "|" | "&" && w.deep == 0u64 && w.line.len() > 0u64 && !w.fits() { w.listed(t); continue }
+        w.say(t, !tight)
+        w.at += 1u64
+        if number == 0u64 { break }
+    }
+    w.fresh()
+}
+
+/// Whether the names of a union that follow go into this line.
+priv fn Writer.fits(w: Writer) -> bool {
+    let (long, i) = (w.line.len(), w.at)
+    while i < w.all.len() && w.all[i].kind != 4u8 && (w.all[i].text is "|" | "&" || w.all[i - 1u64].text is "|" | "&") { long += w.all[i].text.len() + 1u64; i += 1u64 }
+    long <= WIDE
+}
+
+priv fn Writer.listed(mut w: Writer, sign: str) {
+    // The name in front of the first sign moves down as well.
+    let at = std.text.rfind(w.line, if sign == "|" { "= " } else { "implements " }) ?? 0u64
+    if at > 0u64 {
+        let from = at + if sign == "|" { 2u64 } else { 11u64 }
+        let first = w.line[from..].clone()
+        w.line = w.line[0u64..from].trim_end()
+        w.fresh()
+        w.line = "${w.unit}$sign ${first.trim()}"
+    }
+    while w.at + 1u64 < w.all.len() && w.all[w.at].text == sign {
+        w.fresh()
+        w.line = "${w.unit}$sign ${w.all[w.at + 1u64].text}"
+        w.at += 2u64
+    }
+}
+
+/// What stands in brackets from `at` on in one line, and where it ends. A note in it, or a text over several lines, does not go.
+priv fn Writer.flat(w: Writer, from: u64) -> (str, u64, bool) {
+    let out = ""
+    let (deep, i): (u64, u64) = (0, from)
+    let fits = true
+    while i < w.all.len() {
+        let t = w.all[i].text.clone()
+        if w.all[i].kind == 4u8 || t.contains("\n") { fits = false }
+        let last = if i > from { w.all[i - 1u64].text.clone() } else { "" }
+        let sign = w.all[i].kind == 5u8
+        if sign && t is ")" | "]" | "}" { deep -= 1u64 }
+        if i > from {
+            let new = !(last is "(" | "[" | "{" | ":" | "=" | "@" | "$" | "...") && (!sign || t is "$" | "[" | "{") && !(last is ":" | "=")
+            out.push(if last is "(" | "[" | "@" | "$" | "..." || (sign && t is ")" | "]" | ":" | "!" | "(") { "" } else if t == "}" || last == "{" || t is "=" | "@" | "|" || last is ":" | "=" | "|" { if last == "{" && t == "}" { "" } else { " " } } else if new { ", " } else { " " })
+        }
+        out.push(t)
+        if sign && t is "(" | "[" | "{" { deep += 1u64 }
+        i += 1u64
+        if deep == 0u64 { break }
+    }
+    (out, i, fits)
+}
+
+/// A bracket: in this line when it fits, else each part on a line of its own.
+priv fn Writer.group(mut w: Writer, last: str) {
+    let open = w.all[w.at].text.clone()
+    let (text, end, fits) = w.flat(w.at)
+    let space = open != "(" && last is ":" | "="
+    // What still comes behind it in the line counts too: ` {`, `: Type!`.
+    if fits && w.line.len() + text.len() + 3u64 <= WIDE { w.say(text, space || (open == "(" && last == "directive")); w.at = end; return }
+    w.say(open, space)
+    w.fresh()
+    w.deep += 1u64
+    w.at += 1u64
+    let first = true
+    while w.at + 1u64 < end {
+        let (t, kind) = (w.all[w.at].text.clone(), w.all[w.at].kind)
+        let before = w.all[w.at - 1u64].text.clone()
+        if kind == 4u8 { if w.all[w.at].rows == 0u64 && w.line.len() > 0u64 { w.say(t, true) } else { w.fresh(); w.say(t, false) }; w.fresh(); w.at += 1u64; continue }
+        let new = !first && !(before is ":" | "=" | "@" | "$" | "|") && (kind != 5u8 || t is "$" | "[" | "{")
+        if new { w.fresh() }
+        first = false
+        if kind == 2u8 && !(before is ":" | "=") { w.described(t); w.at += 1u64; continue }
+        if t is "(" | "[" | "{" { w.group(before); continue }
+        w.say(t, !(before is "@" | "$" || t is ":" | "!"))
+        w.at += 1u64
+    }
+    w.fresh()
+    w.deep -= 1u64
+    w.say(w.all[w.at].text.clone(), false)
+    w.at += 1u64
+}
+
+/// The same in one line, for a request.
+pub fn in_line(text: str) -> str {
+    let all = match pieces(text) { .Err(_) => return text.trim(), .Ok(p) => p.clone() }
+    let out = ""
+    let word = false
+    for p in all {
+        if p.kind == 4u8 { continue }
+        let now = p.kind != 5u8
+        if out.len() > 0u64 && now && word { out.push(" ") }
+        out.push(p.text)
+        word = now
+    }
+    out
+}

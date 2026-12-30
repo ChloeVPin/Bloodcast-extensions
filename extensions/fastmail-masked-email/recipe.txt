@@ -1,0 +1,165 @@
+[part account]
+fetch https://api.fastmail.com/jmap/session
+header Authorization: Bearer {secret:token}
+let account
+each pairs primaryAccounts
+  when key has maskedemail
+    set account {is}
+  end
+  when !account
+    set account {is}
+  end
+end
+
+[create]
+let domain
+let prefix {set.prefix}
+let what
+let gap
+each words {typed}
+  when . has prefix:
+    set prefix {.|after:prefix:}
+  else
+    set what {what}{gap}{.}
+    set gap ·
+    when . has .
+      set domain {.}
+    end
+  end
+end
+set what {what|replace:·= }
+row Create a masked address
+beside {what}
+note {domain|then:for }{domain}
+words {typed}
+icon plus
+when typed
+  do create {typed}
+  label Create and Copy
+else
+  do create
+  label Create and Copy
+end
+
+[quick]
+row Create a masked address now
+note Copied as soon as it is made
+icon mail
+do create
+label Create and Copy
+
+[do * create]
+use account
+let domain
+let prefix {set.prefix}
+let what
+let gap
+each words {value}
+  when . has prefix:
+    set prefix {.|after:prefix:}
+  else
+    set what {what}{gap}{.}
+    set gap ·
+    when . has .
+      set domain {.}
+    end
+  end
+end
+set what {what|replace:·= }
+let start {prefix|lower|replace: =|replace:-=|replace:.=}
+fetch https://api.fastmail.com/jmap/api/
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"using":["urn:ietf:params:jmap:core","https://www.fastmail.com/dev/maskedemail"],"methodCalls":[["MaskedEmail/set",{"accountId":"{account}","create":{"new":{"state":"enabled","description":"{what}","emailPrefix":"{start}","forDomain":"{domain}"}}},"0"]]}
+copy {methodResponses.0.1.created.new.email}
+
+[list]
+use account
+fetch https://api.fastmail.com/jmap/api/
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"using":["urn:ietf:params:jmap:core","https://www.fastmail.com/dev/maskedemail"],"methodCalls":[["MaskedEmail/get",{"accountId":"{account}","ids":null},"0"]]}
+each methodResponses.0.1.list
+  match {email} {description} {forDomain}
+  sort createdAt down
+  let keep
+  when filter = all
+    set keep yes
+  end
+  when filter = {state}
+    set keep yes
+  end
+  when !filter
+    set keep yes
+  end
+  when keep
+    row {email}
+    beside {description, forDomain}
+    note {state|map:enabled=Active,disabled=Blocked,pending=Pending,deleted=Deleted} · {lastMessageAt|then:last mail }{lastMessageAt|ago}
+    icon mail
+    when state = enabled
+      icon dot #30a46c
+    end
+    when state = disabled
+      icon dot #e5484d
+    end
+    copy {email}
+    label Copy Masked Email
+    paste {email}
+    label Paste Masked Email
+    open https://app.fastmail.com/settings/masked/{id}
+    label View in Fastmail
+    when state = deleted
+      do restore {id}
+      label Restore Masked Email
+    else
+      when state = disabled
+        do restore {id}
+        label Restore Masked Email
+      else
+        do block {id}
+        label Block Masked Email
+      end
+      ask delete {id}
+      label Delete Masked Email
+    end
+    go new
+    label Create Masked Email
+  end
+end
+nothing No masked address matches that
+
+[list new]
+row Create a masked address
+icon plus
+do create
+label Create Masked Email
+
+[do * delete]
+use account
+fetch https://api.fastmail.com/jmap/api/
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"using":["urn:ietf:params:jmap:core","https://www.fastmail.com/dev/maskedemail"],"methodCalls":[["MaskedEmail/set",{"accountId":"{account}","update":{"{value}":{"state":"deleted"}}},"0"]]}
+say Deleted
+
+[do * restore]
+use account
+fetch https://api.fastmail.com/jmap/api/
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"using":["urn:ietf:params:jmap:core","https://www.fastmail.com/dev/maskedemail"],"methodCalls":[["MaskedEmail/set",{"accountId":"{account}","update":{"{value}":{"state":"enabled"}}},"0"]]}
+say Restored
+
+[do * block]
+use account
+fetch https://api.fastmail.com/jmap/api/
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"using":["urn:ietf:params:jmap:core","https://www.fastmail.com/dev/maskedemail"],"methodCalls":[["MaskedEmail/set",{"accountId":"{account}","update":{"{value}":{"state":"disabled"}}},"0"]]}
+say Blocked

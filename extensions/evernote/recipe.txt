@@ -1,0 +1,75 @@
+[notes]
+let columns n.label title, n.snippet body, b.label parent, n.updated stamp
+let tables Nodes_Note n LEFT JOIN Nodes_Notebook b ON b.id=n.parent_Notebook_id
+let condition n.deleted IS NULL
+let order n.updated DESC
+let mode notes
+use search
+
+[tasks]
+let columns t.label title, n.snippet body, n.label parent, t.dueDate stamp
+let tables Nodes_Task t JOIN Nodes_Note n ON n.id=t.parent_Note_id
+let condition n.deleted IS NULL AND t.status IS NOT 'completed'
+let order t.dueDate IS NULL, t.dueDate, t.updated DESC
+let mode tasks
+use search
+
+[part search]
+when set.database
+  let suffix {set.database|last:+}
+  when suffix = RemoteGraph.sql
+    let phrase {typed|replace:'=''|replace:\n= }
+    run sqlite3
+      with -init
+      with /dev/null
+      with -safe
+      with -readonly
+      with -batch
+      with -json
+      with {set.database}
+      input SELECT * FROM (SELECT {columns}, n.id guid, CAST(n.owner AS INTEGER) account, n.shardId shard, n.source_URL source FROM {tables} WHERE {condition} ORDER BY {order}) WHERE instr(lower(coalesce(title,'') || ' ' || coalesce(parent,'') || ' ' || coalesce(body,'')),lower('{phrase}')) > 0 LIMIT 50;
+      failed * Cannot read the database. Let Evernote finish syncing or choose its file again
+    each .
+      let link evernote:///view/{account}/{shard}/{guid}/{guid}
+      row {title|or:Untitled}
+      beside {parent}
+      when mode = notes
+        icon note
+        note {stamp|ago}
+      else
+        icon choice
+        note {stamp|date}
+      end
+      open {link|raw}
+      label Open in Evernote
+      when body
+        page # {title|or:Untitled}\n\n{parent}\n\n{body}
+        label Read Excerpt
+      end
+      let scheme {source|before::|lower}
+      when scheme = https || scheme = http
+        open {source|raw}
+        label Open Source
+      end
+      copy {link}
+      label Copy Note Link
+      copy {title}
+      label Copy Title
+    end
+    nothing No matching {mode}. Try fewer words
+  else
+    nothing Choose the Evernote file ending in +RemoteGraph.sql
+  end
+else
+  row Choose an Evernote Database
+  beside Look for +RemoteGraph.sql
+  settings database
+  label Choose File
+  let tail Evernote/conduit-storage/https%3A%2F%2Fwww.evernote.com
+  row Show the Evernote Account Folder
+  icon folder
+  open {home|raw}/Library/Application Support/{tail|raw}
+  row Show the Mac App Store Account Folder
+  icon folder
+  open {home|raw}/Library/Containers/com.evernote.Evernote/Data/Library/Application Support/{tail|raw}
+end

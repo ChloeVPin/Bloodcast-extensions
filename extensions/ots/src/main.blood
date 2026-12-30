@@ -1,0 +1,89 @@
+/// One-time links of ots.sniptt.com. A secret is locked here, and the key only stands in the link, behind the `#` that no site gets to see.
+namespace ots
+
+priv const MOST: u64 = 2048
+/// The key of each region says which program asks. It is the public one of the open command line tool of OTS.
+priv const REGIONS: [(str, str, str); 2] = [("us-east-1", "The United States", "V3aFLdJneB21Cyd5m6peY7TEMy9H13kH3KQUHGnC"), ("eu-central-1", "Europe", "xLNkEyYKlS4Fu3ieSZtjY34rG9DeQXeY3a3QvGwA")]
+priv const TIMES: [(str, str); 7] = [("300", "5 Minutes"), ("1800", "30 Minutes"), ("3600", "1 Hour"), ("21600", "6 Hours"), ("86400", "24 Hours"), ("259200", "3 Days"), ("604800", "7 Days")]
+
+priv fn known_time(said: str) -> (str, str) { for t in TIMES { if t.0 == said { return t.clone() } }; TIMES[4].clone() }
+priv fn known_region(said: str) -> (str, str, str) { for g in REGIONS { if g.0 == said { return g.clone() } }; REGIONS[0].clone() }
+
+/// Why this can't be sent, or `""`.
+pub fn wrong(secret: str) -> str {
+    if secret.trim().len() == 0u64 { return "There is no text to share" }
+    let n = 0u64
+    for _ in secret.chars() { n += 1u64 }
+    if n > MOST { "This is too long: ${kit.thousands(n.to_i64())} letters, and ${kit.thousands(MOST.to_i64())} at most" } else { "" }
+}
+
+/// What is sent, and the key for the link. `chance` has 44 bytes that nobody can guess.
+pub fn locked(secret: str, seconds: str, chance: [u8]) -> (str, str) {
+    let (key, nonce) = (chance[0u64..32u64], chance[32u64..44u64])
+    let all = [b for b in nonce]
+    for b in kit.sealed(key, nonce, [], std.bytes.of_str(secret)) { all.push(b) }
+    ("{\"encryptedBytes\":\"${kit.base64(all.view_of())}\",\"expiresIn\":$seconds}", std.enc.base64_str(key, .Url))
+}
+
+/// The link that one hands on, or `""` when the site named another place than its own.
+pub fn link(view: str, kept_in: str, key: str) -> str {
+    if !view.starts_with("https://ots.sniptt.com/") || key.len() == 0u64 || view.contains("#") { return "" }
+    "$view${if view.contains("?") { "&" } else { "?" }}region=$kept_in#$key"
+}
+
+priv fn share(mut r: kit.Rows, a: kit.Ask, secret: str, seconds: str, kept_in: str, chance: [u8]) needs { std.sys.Fs } {
+    let (time, place) = (known_time(seconds), known_region(kept_in))
+    if a.came.len() == 0u64 {
+        let why = wrong(secret)
+        if why.len() > 0u64 { kit.say(mut r, why); return }
+        let (body, key) = locked(secret, time.0, chance)
+        if !kit.hold_text(key) { kit.say(mut r, "The key can’t be kept, so nothing was sent"); return }
+        kit.fetch(mut r, "https://ots.${place.0}.api.sniptt.com/secrets")
+        kit.method(mut r, "POST")
+        kit.header(mut r, "Content-Type", "application/json")
+        kit.header(mut r, "X-Api-Key", place.2)
+        kit.header(mut r, "X-Client-Name", "bloodcast")
+        kit.header(mut r, "X-Client-Version", "0.1.0")
+        kit.answer_header(mut r, "x-view-url")
+        kit.body(mut r, body)
+        return
+    }
+    let key = kit.held_text()
+    if kit.came(a, 0u64) is .None { kit.say(mut r, "${kit.trouble(kit.failed(a, 0u64), "OTS")}. Nothing was copied"); return }
+    let one = link(kit.header_of(a, 0u64, "x-view-url"), place.0, key)
+    if one.len() == 0u64 { kit.say(mut r, "OTS sent no link. Nothing was copied"); return }
+    kit.copy_secret(mut r, one, "")
+    kit.say(mut r, "One-time link copied. It works for ${time.1.lower()}")
+}
+
+pub fn rows_for(a: kit.Ask, chance: [u8]) -> kit.Rows needs { std.sys.Fs } {
+    let r = kit.Rows {}
+    let (time, place) = (kit.setting(a, "expiry"), kit.setting(a, "region"))
+    let copied = kit.fact(a, "clipboard")
+    if a.does {
+        if a.command == "clipboard" || a.value == "copied" { share(mut r, a, copied, time, place, chance) } else { share(mut r, a, kit.answered(a, "secret"), kit.answered(a, "expiry"), kit.answered(a, "region"), chance) }
+        return r
+    }
+    kit.row(mut r, "New One-Time Link")
+    kit.beside(mut r, "Whoever opens it first can read it, and nobody after")
+    kit.icon(mut r, "lock")
+    kit.do_it(mut r, "new", "Write the Secret")
+    kit.question(mut r, "secret", "Secret", "long", "")
+    kit.write(mut r, "about", "It is locked on this computer. OTS never gets the key")
+    kit.question(mut r, "expiry", "Works For", "choice", known_time(time).0)
+    for (id, name) in TIMES { kit.choice(mut r, id, name) }
+    kit.question(mut r, "region", "Kept In", "choice", known_region(place).0)
+    for (id, name, _) in REGIONS { kit.choice(mut r, id, name) }
+    if wrong(copied).len() == 0u64 {
+        kit.row(mut r, "Link to What Was Copied")
+        kit.beside(mut r, "${kit.plural(std.text.char_count(copied.trim()).to_i64(), "letter", "letters")}, for ${known_time(time).1.lower()}")
+        kit.icon(mut r, "clipboard")
+        kit.do_it(mut r, "copied", "Share It")
+    }
+    r
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Random } {
+    let chance = std.sys.Random.bytes(44u64) catch { _ => return 1u8 }
+    kit.answer(rows_for(kit.asked(), chance.view_of()))
+}

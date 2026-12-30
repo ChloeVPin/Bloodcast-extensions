@@ -1,0 +1,70 @@
+[search]
+when typed
+  row Start an Agent: {typed}
+  beside {set.repo}
+  ask start {typed}
+  label Start
+end
+fetch https://api.cursor.com/v0/agents?limit=30
+header Authorization: Bearer {secret:key}
+each agents
+  row {name}
+  beside {source.repository|replace:https://github.com/=|replace:github.com/=}
+  note {status|lower} · {createdAt|ago}
+  icon {status|map:FINISHED=dot #30a46c,RUNNING=dot #3b82f6,CREATING=dot #3b82f6,ERROR=dot #e5484d,*=dot #8b8d98}
+  open {target.prUrl, target.url}
+  label Open
+  copy {target.url}
+  label Copy Link
+  go agent {id}
+  label Show the Conversation
+end
+
+[do search start]
+fetch https://api.cursor.com/v0/agents
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"prompt":{"text":"{value}"},"source":{"repository":"{set.repo}"},"model":"{set.model|or:default}"}
+say Agent started
+
+[search agent]
+fetch https://api.cursor.com/v0/agents/{value}
+header Authorization: Bearer {secret:key}
+also https://api.cursor.com/v0/agents/{value}/conversation
+header Authorization: Bearer {secret:key}
+failed * go on
+as talk
+row {name}
+beside {status|lower|capital}
+open {target.prUrl, target.url}
+label Open
+when typed
+  row Follow Up: {typed}
+  ask follow {value} {typed}
+  label Send
+end
+row Delete This Agent
+ask erase {value}
+label Delete
+each talk.messages
+  section Conversation
+  row {text|line}
+  beside {type|replace:_= |capital}
+  copy {text}
+  label Copy
+end
+
+[do search follow]
+fetch https://api.cursor.com/v0/agents/{value|word:1}/followup
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"prompt":{"text":"{value|after: }"}}
+say Sent
+
+[do search erase]
+fetch https://api.cursor.com/v0/agents/{value}
+method DELETE
+header Authorization: Bearer {secret:key}
+say Deleted

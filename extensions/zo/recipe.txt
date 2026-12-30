@@ -1,0 +1,122 @@
+[search]
+when typed
+  row {typed}
+  beside ask Zo
+  icon search
+  go answer -\t{typed}
+  label Ask
+  kept last
+  each lines
+    take 1
+    row {typed}
+    beside follow up on “{2|line}”
+    icon clock
+    go answer {1}\t{typed}
+    label Follow Up
+  end
+end
+when !typed
+  kept last
+  each lines
+    take 1
+    row Type to Follow Up or Start Fresh
+    beside {2|line}
+    icon clock
+    do forget
+    label Forget This Conversation
+  end
+  nothing Type a question for Zo
+end
+
+[search answer]
+kept model
+let model
+each lines
+  take 1
+  set model {1}
+end
+let chat {value.1}
+let q {value.2}
+let extra
+when model
+  let extra ,"model_name":"{model}"
+end
+when chat != -
+  set extra {extra},"conversation_id":"{chat}"
+end
+fetch https://api.zo.computer/zo/ask
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"input":"{q}","stream":false,"output_format":{"type":"object","required":["answer","thinking"],"additionalProperties":false,"properties":{"answer":{"type":"string","description":"The answer for the user, in markdown"},"thinking":{"type":"string","description":"The reasoning, or an empty string"}}}{extra|raw}}
+failed 401 Zo did not accept the API key. Check it in this extension's settings.
+failed * {refusal.error|or:{refusal}}
+let answer {output.answer|or:{output}}
+copy {answer}
+label Copy Answer
+when conversation_id
+  do remember {conversation_id}\t{q|line}
+  label Continue This Conversation
+end
+copy {output.thinking}
+label Copy Thinking
+copy {q}\n\n{answer}
+label Copy Entire Conversation
+when error
+  page Zo says: {error}
+  page
+end
+page {answer}
+
+[do search remember]
+forget last
+keep last {value.1}\t{value.2}
+say Type the next question and choose Follow Up
+
+[do search forget]
+forget last
+say Forgotten
+then again
+
+[models]
+kept model
+let chosen
+each lines
+  take 1
+  set chosen {1}
+end
+fetch https://api.zo.computer/models/available
+header Authorization: Bearer {secret:key}
+failed 401 Zo did not accept the API key. Check it in this extension's settings.
+each models
+  let id {model_name|or:{id}}
+  when !id
+    let id {.}
+  end
+  let label {label|or:{display_name}}
+  when !label
+    let label {name|or:{id}}
+  end
+  let hay {id} {label}
+  when !typed || hay has {typed}
+    row {label}
+    beside {description|line}
+    let mark
+    when id = {chosen}
+      let mark Default
+    end
+    note {mark}
+    icon star
+    do default {id}
+    label Set as Default
+    copy {id}
+    label Copy Model ID
+  end
+end
+nothing No model is called that
+
+[do models default]
+forget model
+keep model {value}
+say Zo now answers with this model
+then again

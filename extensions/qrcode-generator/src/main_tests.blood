@@ -1,0 +1,64 @@
+namespace qrcodegenerator
+
+test "the capacities are those of level M in byte mode" {
+    assert capacity(1u64) == 14u64 && capacity(2u64) == 26u64 && capacity(10u64) == 213u64 && capacity(0u64) == 0u64 && capacity(11u64) == 0u64
+    assert pick_version(14u64) == 1u64 && pick_version(15u64) == 2u64 && pick_version(213u64) == 10u64 && pick_version(214u64) == 0u64
+}
+
+test "Reed-Solomon gives the standard's check bytes" {
+    assert generator(2u64) == [1u8, 3u8, 2u8]
+    let data: Vec<u8> = [32u8, 91, 11, 120, 209, 114, 220, 77, 67, 64, 236, 17, 236, 17, 236, 17]
+    assert ecc_for(data, 10u64) == [196u8, 35, 39, 119, 235, 215, 231, 226, 93, 23]
+    // The data codewords of a text: mode, count, bytes, terminator, padding.
+    let text = std.bytes.of_str("HELLO WORLD".clone())
+    assert data_codewords(text, 1u64) == [64u8, 180, 132, 84, 196, 196, 242, 5, 116, 245, 36, 196, 64, 236, 17, 236]
+    // A link of 19 bytes in version 2: 28 data codewords and the 16 check bytes of the standard.
+    assert final_codewords(std.bytes.of_str("https://example.com".clone()), 2u64) == [65u8, 54, 135, 71, 71, 7, 51, 162, 242, 246, 87, 134, 22, 215, 6, 198, 82, 230, 54, 246, 208, 236, 17, 236, 17, 236, 17, 236, 246, 93, 114, 227, 43, 155, 236, 36, 201, 44, 85, 184, 133, 146, 141, 215]
+}
+
+test "format and version bits are the ones the standard lists" {
+    assert format_bits(0u64) == 0x5412u32 && format_bits(2u64) == 0x5e7cu32 && format_bits(7u64) == 0x4aa0u32
+    assert version_bits(7u64) == 0x07c94u32 && version_bits(8u64) == 0x085bcu32 && version_bits(10u64) == 0x0a4d3u32
+}
+
+test "a QR code is made for text, and not for too much" {
+    let .Some(q) = qr_of("https://example.com".clone()) else { assert false; return }
+    assert q.version == 2u64 && q.size == 25u64 && q.cells.len() == 625u64
+    // The three finder patterns have dark edges and a dark core of three by three.
+    assert dark_at(q, 0u64, 0u64) && dark_at(q, 24u64, 0u64) && dark_at(q, 0u64, 24u64) && !dark_at(q, 1u64, 1u64) && dark_at(q, 3u64, 3u64) && dark_at(q, 20u64, 3u64) && dark_at(q, 3u64, 20u64)
+    let .Some(big) = qr_of("x".repeat(213u64)) else { assert false; return }
+    assert big.version == 10u64 && big.size == 57u64
+    assert qr_of("x".repeat(214u64)) is .None && qr_of("") is .None
+    assert qr_of("Größe 🚀") is .Some(_)
+}
+
+test "the PNG has its checksums and the right size" {
+    assert crc32(std.bytes.of_str("123456789")) == 0xcbf43926u32
+    assert adler32(std.bytes.of_str("Wikipedia")) == 0x11e60398u32
+    let .Some(q) = qr_of("https://example.com".clone()) else { assert false; return }
+    let png = png_of(q, 0x000000u32, 0xffffffffu32, 8u64, false)
+    assert png[0u64] == 137u8 && png[1u64] == 80u8 && png[2u64] == 78u8 && png[3u64] == 71u8
+    // Width and height in IHDR are (25 + 8) * 8 = 264.
+    assert png[16u64] == 0u8 && png[17u64] == 0u8 && png[18u64] == 1u8 && png[19u64] == 8u8
+    assert png[20u64] == 0u8 && png[21u64] == 0u8 && png[22u64] == 1u8 && png[23u64] == 8u8
+    assert png.len() > 2000u64 && png.len() < 20000u64
+}
+
+test "the rows are tiles, with the text copied and the picture shown, and what return does first" {
+    let files: Vec<str> = ["qr-0.png".clone(), "qr-1.png".clone(), "qr-2.png".clone(), "qr-3.png".clone()]
+    let got = rows_for(kit.Ask { typed: "hi" }, "hi".clone(), swatches(""), files.clone(), "").text
+    assert got.starts_with("tiles\nrow Black on White\npicture qr-0.png\ncopy hi\nlabel Copy Text\nshow qr-0.png\nlabel Show Picture in Finder\nopen qr-0.png\nlabel Open Picture\nrow Blue on White\npicture qr-1.png\n")
+    assert got.contains("row White on Black\npicture qr-3.png\n")
+    assert got.split("\nrow ").len() == 5u64
+    assert rows_for(kit.Ask {}, "", [], [], "").text == "nothing Type a link or a text, or copy one first\n"
+    assert rows_for(kit.Ask { typed: "x" }, "x".clone(), [], [], "That text is too long for a QR code").text == "nothing That text is too long for a QR code\n"
+}
+
+test "a color of one's own stands first, and the SVG draws in it" {
+    assert swatches("#ff8800").len() == 5u64 && swatches("#ff8800")[0u64].name == "Your Color"
+    assert swatches("#000000").len() == 4u64 && swatches("orange").len() == 4u64
+    assert hex_of(0x1d4ed8u32) == "#1d4ed8"
+    let .Some(q) = qr_of("hi".clone()) else { assert false; return }
+    let svg = svg_of(q, 0x1d4ed8u32, 0xffffffu32)
+    assert svg.starts_with("<svg ") && svg.contains("viewBox=\"0 0 29 29\"") && svg.contains("fill=\"#1d4ed8\"") && svg.contains("M4 4h1v1h-1z")
+}

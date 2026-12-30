@@ -1,0 +1,148 @@
+[part resolve]
+# Whole, from the server's root, from the same scheme, or beside the manifest; ".." goes one up.
+let url {folder}{ref}
+let first {ref|cut:0,1}
+let two {ref|cut:0,2}
+when first = /
+  set url {scheme}://{origin}{ref}
+end
+when two = //
+  set url {scheme}:{ref}
+end
+when ref has ://
+  set url {ref}
+end
+when url has ..
+  let query {url|after:?}
+  let plain {url|before:?|after:://|replace:/=\n}
+  let path
+  let skip {=0}
+  each lines plain
+    reverse
+    when . = ..
+      set skip {=skip + 1}
+    else
+      when . != .
+        when skip > 0
+          set skip {=skip - 1}
+        else
+          set path {.}{path|then:/}{path}
+        end
+      end
+    end
+  end
+  set url {scheme}://{path}{query|then:?}{query}
+end
+
+[part link]
+row {ref|or:{url}}
+beside {beside_}
+icon link
+go search {url}
+label Open Linked Resource
+copy {url}
+label Copy Linked URL
+
+[search]
+when typed has ://
+  row {typed|before:?|last:/|or:{typed}}
+  beside {typed|after://|before:/}
+  icon file-text
+  go search {typed}
+  label View Manifest
+  open {typed}
+  label Open in Browser
+else
+  nothing Type or paste the address of a .m3u8 or .mpd
+end
+
+[search search]
+# Read on Return: Bloodcast asks about each new site, and not at every letter that is typed
+when value has ://
+  fetch {value|raw}
+    failed * The address answered with an error: {refusal}
+  let body {.}
+  let base {value|before:?}
+  let file {base|last:/}
+  let folder {base|replace:{file}=}
+  let origin {value|after://|before:/}
+  let scheme {value|before:://}
+  let info
+  when body has <MPD
+    each tags BaseURL
+      let ref {in|trim|unescape}
+      let beside_ base address
+      use resolve
+      section Linked
+      use link
+    end
+    each tags Representation
+      let size {said|attribute:width|then:x}
+      let size {said|attribute:width}{size|then:x}{said|attribute:height}
+      section Representations
+      row {said|attribute:id|or:Representation}
+      beside {said|attribute:mimeType}
+      note {said|attribute:codecs}{said|attribute:width|then: · }{said|attribute:width}{said|attribute:height|then:x}{said|attribute:height}{said|attribute:bandwidth|then: · }{said|attribute:bandwidth}
+      icon file-text
+      copy {said|attribute:id}
+      label Copy ID
+    end
+    each tags SegmentTemplate
+      section Segment Templates
+      let beside_ template
+      let ref {said|attribute:initialization|unescape}
+      when ref
+        use resolve
+        use link
+      end
+      let ref {said|attribute:media|unescape}
+      when ref
+        use resolve
+        use link
+      end
+    end
+  else
+    each lines body
+      let line {.|trim}
+      when line has #EXT-X-STREAM-INF
+        set info {line|after::}
+      end
+      when line has URI="
+        let ref {line|after:URI="|before:"}
+        let beside_ {line|before::|replace:#EXT-X-=}
+        use resolve
+        section Linked
+        use link
+      end
+      let is_uri
+      when !line has #
+        when line
+          set is_uri 1
+        end
+      end
+      when is_uri
+        let ref {line}
+        let beside_ {info}
+        use resolve
+        when line has .m3u8
+          section Playlists
+        else
+          section Segments
+        end
+        use link
+      end
+    end
+  end
+  row Whole Manifest
+  beside {body|length|size}
+  icon file-text
+  page ```\n{body}\n```
+  copy {body}
+  label Copy Content
+  copy {value}
+  label Copy URL
+  open {value}
+  label Open in Browser
+else
+  nothing Type or paste the address of a .m3u8 or .mpd
+end

@@ -1,0 +1,2337 @@
+
+[repos]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+when !set.org || !set.project || !set.pat
+  row Add Your Azure DevOps
+  beside The organization, project and a personal access token
+  icon key
+  settings {set.pat|then:org|or:pat}
+  label Fill In
+else
+fetch {base}/{project}/_apis/git/repositories?api-version=7.1
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as repos
+each repos.value
+match {name}
+sort name
+  row {name}
+  beside {defaultBranch|after:refs/heads/}
+  note {project.name}
+  icon git-branch
+  open {webUrl}
+  label Open in Browser
+  copy {webUrl}
+  label Copy Web URL
+  copy {sshUrl}
+  label Copy Git SSH URL
+  copy {remoteUrl}
+  label Copy Git Remote URL
+  go prs {id}
+  label Show Its Pull Requests
+end
+nothing No repository like that
+end
+
+[repos prs]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+fetch {base}/{project}/_apis/git/repositories/{value}/pullrequests?api-version=7.1
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as p
+each p.value
+  row {title}
+  beside !{pullRequestId} · {createdBy.displayName}
+  icon git-pull-request
+  open {base}/{repository.project.name}/_git/{repository.name}/pullrequest/{pullRequestId}
+  label Open in Browser
+end
+nothing No open pull request
+
+[mywork]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+when !set.org || !set.project || !set.pat
+  row Add Your Azure DevOps
+  beside The organization, project and a personal access token
+  icon key
+  settings {set.pat|then:org|or:pat}
+  label Fill In
+else
+fetch {base}/{project}/_apis/wit/wiql?$top=100&api-version=7.1
+  method POST
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  header Content-Type: application/json
+  body {"query":"SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project AND [System.AssignedTo] = @Me AND [System.State] <> 'Removed' ORDER BY [System.ChangedDate] DESC"}
+  failed 400 {refusal.message|or:Azure DevOps refused it}
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as found
+let ids {found.workItems|list:id}
+when ids
+  fetch {base}/_apis/wit/workitemsbatch?api-version=7.1
+    method POST
+    header Authorization: Basic {base64::{secret:pat}}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"ids":[{ids|raw}],"fields":["System.Id","System.Title","System.State","System.WorkItemType","System.AssignedTo","System.ChangedDate","System.TeamProject"]}
+    failed 400 {refusal.message|or:Azure DevOps refused it}
+    failed 401 The token was refused.
+    failed 203 The token was refused.
+    failed 403 This token may not do that. {refusal.message}
+    failed 404 {refusal.message|or:Not found: check the organization and project names}
+    as batch
+end
+when ids
+each batch.value
+match {fields.System.Title} {id} {fields.System.State}
+  row {fields.System.Title}
+  beside #{id} · {fields.System.State}
+  note {fields.System.WorkItemType} · {fields.System.ChangedDate|ago}
+  icon {fields.System.WorkItemType|map:Bug=bug,Task=check,Epic=star,Feature=flag,*=clipboard}
+  open {base}/{fields.System.TeamProject}/_workitems/edit/{id}
+  label Open in Azure DevOps
+  go item {id}
+  label Show Details
+  go states {id}
+  label Change State
+  do mine {id}
+  label Assign to Me
+  do comment {id}
+  label Add Comment
+  question text Comment
+  do hours {id}
+  label Log Hours
+  question hours Completed Hours
+  about The total, not what is added
+  go sprints {id}
+  label Move to Sprint
+  do task {id}
+  label New Child Task
+  question title Title of the Task
+  do branch {id}
+  label Create Branch
+  question repo Repository
+  question from Base Branch
+  start main
+  question name Branch Name
+  about Leave empty for one from the title
+  copy {id}
+  label Copy ID
+  copy {fields.System.Title}
+  label Copy Title
+  copy {base}/{fields.System.TeamProject}/_workitems/edit/{id}
+  label Copy URL
+  copy [{id} {fields.System.Title}]({base}/{fields.System.TeamProject}/_workitems/edit/{id})
+  label Copy as Markdown Link
+  copy {id} {fields.System.Title}
+  label Copy ID and Title
+  copy {id}-{fields.System.Title|slug|cut:0,60}
+  label Copy Branch Name
+end
+end
+nothing Nothing is assigned to you
+end
+
+[mywork item]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+let type -
+let title -
+let proj -
+fetch {base}/_apis/wit/workitems/{value}?$expand=relations&api-version=7.1
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as i
+also {base}/{project}/_apis/wit/workItems/{value}/comments?api-version=7.1-preview.4
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  failed * go on
+  as c
+row {i.fields.System.Title}
+beside #{value} · {i.fields.System.State}
+note {i.fields.System.AssignedTo.displayName|or:Unassigned}
+icon clipboard
+open {base}/{i.fields.System.TeamProject}/_workitems/edit/{value}
+label Open in Azure DevOps
+go item {value}
+label Show Details
+go states {value}
+label Change State
+do mine {value}
+label Assign to Me
+do comment {value}
+label Add Comment
+question text Comment
+do hours {value}
+label Log Hours
+question hours Completed Hours
+about The total, not what is added
+go sprints {value}
+label Move to Sprint
+do task {value}
+label New Child Task
+question title Title of the Task
+do branch {value}
+label Create Branch
+question repo Repository
+question from Base Branch
+start main
+question name Branch Name
+about Leave empty for one from the title
+copy {value}
+label Copy ID
+copy {i.fields.System.Title}
+label Copy Title
+copy {base}/{i.fields.System.TeamProject}/_workitems/edit/{value}
+label Copy URL
+copy [{value} {i.fields.System.Title}]({base}/{i.fields.System.TeamProject}/_workitems/edit/{value})
+label Copy as Markdown Link
+copy {value} {i.fields.System.Title}
+label Copy ID and Title
+copy {value}-{i.fields.System.Title|slug|cut:0,60}
+label Copy Branch Name
+row {i.fields.System.IterationPath}
+beside {i.fields.System.AreaPath}
+icon calendar
+copy {i.fields.System.IterationPath}
+when i.fields.System.Description
+  row {i.fields.System.Description|plain|line}
+  beside Description
+  icon file-text
+  copy {i.fields.System.Description|plain}
+  label Copy Description
+  page {i.fields.System.Description|markdown}
+end
+section Related
+each i.relations
+  let what {attributes.name|or:{rel}}
+  set what {attributes.name|or:{rel}}
+  when url has _apis/wit/workItems/
+    row {what} #{url|last:/}
+    icon link
+    go item {url|last:/}
+    label Show Details
+    open {base}/{project}/_workitems/edit/{url|last:/}
+    label Open in Azure DevOps
+  end
+  when rel = AttachedFile
+    row {attributes.name}
+    beside Attachment
+    icon download
+    open {url}?fileName={attributes.name}
+    label Open in Browser
+    copy {url}
+    label Copy URL
+  end
+  when url has vstfs:///Git
+    row {what}
+    beside Linked in Git
+    icon git-branch
+    open {base}/{i.fields.System.TeamProject}/_workitems/edit/{value}
+    label Open in Azure DevOps
+    copy {url|replace:%2F=/|replace:%2f=/}
+    label Copy Link
+  end
+end
+section Comments
+each c.comments
+  row {text|plain|line}
+  beside {createdBy.displayName}
+  note {createdDate|ago}
+  icon message-circle
+  copy {text|plain}
+  label Copy Comment
+  page {text|markdown}
+end
+
+[mywork states]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+let type -
+fetch {base}/_apis/wit/workitems/{value}?api-version=7.1
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as i
+fetch {base}/{i.fields.System.TeamProject}/_apis/wit/workitemtypes/{i.fields.System.WorkItemType}/states?api-version=7.1
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as s
+each s.value
+  row {name}
+  beside {category}
+  when name = {i.fields.System.State}
+    icon check
+  else
+    icon dot
+  end
+  do state {value} {name}
+  label Set This State
+end
+
+[mywork sprints]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+fetch {base}/{project}{team}/_apis/work/teamsettings/iterations?api-version=7.1
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as s
+each s.value
+reverse
+  row {name}
+  beside {attributes.timeFrame}
+  note {attributes.startDate|date}
+  icon calendar
+  do move {value} {path}
+  label Move Here
+end
+
+[do mywork state]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+fetch {base}/_apis/wit/workitems/{value|word:1}?api-version=7.1
+  method PATCH
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  header Content-Type: application/json-patch+json
+  body [{"op":"add","path":"/fields/System.State","value":{value|after: |json}}]
+  failed 400 {refusal.message|or:Azure DevOps refused it}
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as done
+say #{value|word:1} is now {value|after: }
+
+[do mywork move]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+fetch {base}/_apis/wit/workitems/{value|word:1}?api-version=7.1
+  method PATCH
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  header Content-Type: application/json-patch+json
+  body [{"op":"add","path":"/fields/System.IterationPath","value":{value|after: |json}}]
+  failed 400 {refusal.message|or:Azure DevOps refused it}
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as done
+say #{value|word:1} is moved
+
+[do mywork mine]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+fetch {base}/_apis/connectionData
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as me
+fetch {base}/_apis/wit/workitems/{value}?api-version=7.1
+  method PATCH
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  header Content-Type: application/json-patch+json
+  body [{"op":"add","path":"/fields/System.AssignedTo","value":{me.authenticatedUser.providerDisplayName|json}}]
+  failed 400 {refusal.message|or:Azure DevOps refused it}
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as done
+say #{value} is assigned to you
+
+[do mywork comment]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+fetch {base}/{project}/_apis/wit/workItems/{value}/comments?api-version=7.1-preview.4
+  method POST
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  header Content-Type: application/json
+  body {"text":"{answer.text}"}
+  failed 400 {refusal.message|or:Azure DevOps refused it}
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as done
+say The comment is added to #{value}
+
+[do mywork hours]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+let h {answer.hours|replace:,=.|trim}
+when =h >= 0
+  fetch {base}/_apis/wit/workitems/{value}?api-version=7.1
+    method PATCH
+    header Authorization: Basic {base64::{secret:pat}}
+    header Accept: application/json
+    header Content-Type: application/json-patch+json
+    body [{"op":"add","path":"/fields/Microsoft.VSTS.Scheduling.CompletedWork","value":{=h + 0}}]
+    failed 400 {refusal.message|or:Azure DevOps refused it}
+    failed 401 The token was refused.
+    failed 203 The token was refused.
+    failed 403 This token may not do that. {refusal.message}
+    failed 404 {refusal.message|or:Not found: check the organization and project names}
+    as done
+  say {h} hours logged on #{value}
+else
+  say That is not a number of hours
+end
+
+[do mywork task]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+fetch {base}/_apis/wit/workitems/{value}?api-version=7.1
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as p
+fetch {base}/{p.fields.System.TeamProject}/_apis/wit/workitems/$Task?api-version=7.1
+  method POST
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  header Content-Type: application/json-patch+json
+  body [{"op":"add","path":"/fields/System.Title","value":{answer.title|json}},{"op":"add","path":"/fields/System.AreaPath","value":{p.fields.System.AreaPath|json}},{"op":"add","path":"/fields/System.IterationPath","value":{p.fields.System.IterationPath|json}},{"op":"add","path":"/relations/-","value":{"rel":"System.LinkTypes.Hierarchy-Reverse","url":"{base}/_apis/wit/workItems/{value}"}}]
+  failed 400 {refusal.message|or:Azure DevOps refused it}
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as made
+copy {base}/{p.fields.System.TeamProject}/_workitems/edit/{made.id}
+say Task #{made.id} is created, and its address is copied
+
+[do mywork branch]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+fetch {base}/_apis/wit/workitems/{value}?api-version=7.1
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as i
+also {base}/{project}/_apis/git/repositories/{answer.repo}?api-version=7.1
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as r
+let branch {answer.name|trim|or:{value}-{i.fields.System.Title|slug|cut:0,60}}
+let from {answer.from|trim|or:main}
+let ref refs/heads/{branch}
+let link -
+fetch {base}/{project}/_apis/git/repositories/{r.id}/refs?filter=heads/{from}&api-version=7.1
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as refs
+let sha -
+each refs.value
+  when name = refs/heads/{from}
+    set sha {objectId}
+  end
+end
+when sha = -
+  say There is no branch called {from} in {answer.repo}
+else
+  fetch {base}/{project}/_apis/git/repositories/{r.id}/refs?api-version=7.1
+    method POST
+    header Authorization: Basic {base64::{secret:pat}}
+    header Accept: application/json
+    header Content-Type: application/json
+    body [{"name":{ref|json},"oldObjectId":"0000000000000000000000000000000000000000","newObjectId":{sha|json}}]
+    failed 400 {refusal.message|or:Azure DevOps refused it}
+    failed 401 The token was refused.
+    failed 203 The token was refused.
+    failed 403 This token may not do that. {refusal.message}
+    failed 404 {refusal.message|or:Not found: check the organization and project names}
+    as new
+  set link vstfs:///Git/Ref/{r.project.id}%2F{r.id}%2FGB{branch|replace:/=%2F}
+  fetch {base}/_apis/wit/workitems/{value}?api-version=7.1
+    method PATCH
+    header Authorization: Basic {base64::{secret:pat}}
+    header Accept: application/json
+    header Content-Type: application/json-patch+json
+    body [{"op":"add","path":"/relations/-","value":{"rel":"ArtifactLink","url":{link|json},"attributes":{"name":"Branch"}}}]
+    failed 400 {refusal.message|or:Azure DevOps refused it}
+    failed 401 The token was refused.
+    failed 203 The token was refused.
+    failed 403 This token may not do that. {refusal.message}
+    failed 404 {refusal.message|or:Not found: check the organization and project names}
+    as done
+  copy {branch}
+  say Branch {branch} is created and linked, and its name is copied
+end
+
+[pbis]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+when !set.org || !set.project || !set.pat
+  row Add Your Azure DevOps
+  beside The organization, project and a personal access token
+  icon key
+  settings {set.pat|then:org|or:pat}
+  label Fill In
+else
+fetch {base}/{project}/_apis/wit/wiql?$top=100&api-version=7.1
+  method POST
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  header Content-Type: application/json
+  body {"query":"SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project AND [System.AssignedTo] = @Me AND [System.State] <> 'Removed' AND [System.WorkItemType] = 'Product Backlog Item' AND [System.State] <> 'Done' ORDER BY [System.ChangedDate] DESC"}
+  failed 400 {refusal.message|or:Azure DevOps refused it}
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as found
+let ids {found.workItems|list:id}
+when ids
+  fetch {base}/_apis/wit/workitemsbatch?api-version=7.1
+    method POST
+    header Authorization: Basic {base64::{secret:pat}}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"ids":[{ids|raw}],"fields":["System.Id","System.Title","System.State","System.WorkItemType","System.AssignedTo","System.ChangedDate","System.TeamProject"]}
+    failed 400 {refusal.message|or:Azure DevOps refused it}
+    failed 401 The token was refused.
+    failed 203 The token was refused.
+    failed 403 This token may not do that. {refusal.message}
+    failed 404 {refusal.message|or:Not found: check the organization and project names}
+    as batch
+end
+when ids
+each batch.value
+match {fields.System.Title} {id} {fields.System.State}
+  row {fields.System.Title}
+  beside #{id} · {fields.System.State}
+  note {fields.System.WorkItemType} · {fields.System.ChangedDate|ago}
+  icon {fields.System.WorkItemType|map:Bug=bug,Task=check,Epic=star,Feature=flag,*=clipboard}
+  open {base}/{fields.System.TeamProject}/_workitems/edit/{id}
+  label Open in Azure DevOps
+  go item {id}
+  label Show Details
+  go states {id}
+  label Change State
+  do mine {id}
+  label Assign to Me
+  do comment {id}
+  label Add Comment
+  question text Comment
+  do hours {id}
+  label Log Hours
+  question hours Completed Hours
+  about The total, not what is added
+  go sprints {id}
+  label Move to Sprint
+  do task {id}
+  label New Child Task
+  question title Title of the Task
+  do branch {id}
+  label Create Branch
+  question repo Repository
+  question from Base Branch
+  start main
+  question name Branch Name
+  about Leave empty for one from the title
+  copy {id}
+  label Copy ID
+  copy {fields.System.Title}
+  label Copy Title
+  copy {base}/{fields.System.TeamProject}/_workitems/edit/{id}
+  label Copy URL
+  copy [{id} {fields.System.Title}]({base}/{fields.System.TeamProject}/_workitems/edit/{id})
+  label Copy as Markdown Link
+  copy {id} {fields.System.Title}
+  label Copy ID and Title
+  copy {id}-{fields.System.Title|slug|cut:0,60}
+  label Copy Branch Name
+end
+end
+nothing No open backlog item of yours
+end
+
+[pbis item]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+let type -
+let title -
+let proj -
+fetch {base}/_apis/wit/workitems/{value}?$expand=relations&api-version=7.1
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as i
+also {base}/{project}/_apis/wit/workItems/{value}/comments?api-version=7.1-preview.4
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  failed * go on
+  as c
+row {i.fields.System.Title}
+beside #{value} · {i.fields.System.State}
+note {i.fields.System.AssignedTo.displayName|or:Unassigned}
+icon clipboard
+open {base}/{i.fields.System.TeamProject}/_workitems/edit/{value}
+label Open in Azure DevOps
+go item {value}
+label Show Details
+go states {value}
+label Change State
+do mine {value}
+label Assign to Me
+do comment {value}
+label Add Comment
+question text Comment
+do hours {value}
+label Log Hours
+question hours Completed Hours
+about The total, not what is added
+go sprints {value}
+label Move to Sprint
+do task {value}
+label New Child Task
+question title Title of the Task
+do branch {value}
+label Create Branch
+question repo Repository
+question from Base Branch
+start main
+question name Branch Name
+about Leave empty for one from the title
+copy {value}
+label Copy ID
+copy {i.fields.System.Title}
+label Copy Title
+copy {base}/{i.fields.System.TeamProject}/_workitems/edit/{value}
+label Copy URL
+copy [{value} {i.fields.System.Title}]({base}/{i.fields.System.TeamProject}/_workitems/edit/{value})
+label Copy as Markdown Link
+copy {value} {i.fields.System.Title}
+label Copy ID and Title
+copy {value}-{i.fields.System.Title|slug|cut:0,60}
+label Copy Branch Name
+row {i.fields.System.IterationPath}
+beside {i.fields.System.AreaPath}
+icon calendar
+copy {i.fields.System.IterationPath}
+when i.fields.System.Description
+  row {i.fields.System.Description|plain|line}
+  beside Description
+  icon file-text
+  copy {i.fields.System.Description|plain}
+  label Copy Description
+  page {i.fields.System.Description|markdown}
+end
+section Related
+each i.relations
+  let what {attributes.name|or:{rel}}
+  set what {attributes.name|or:{rel}}
+  when url has _apis/wit/workItems/
+    row {what} #{url|last:/}
+    icon link
+    go item {url|last:/}
+    label Show Details
+    open {base}/{project}/_workitems/edit/{url|last:/}
+    label Open in Azure DevOps
+  end
+  when rel = AttachedFile
+    row {attributes.name}
+    beside Attachment
+    icon download
+    open {url}?fileName={attributes.name}
+    label Open in Browser
+    copy {url}
+    label Copy URL
+  end
+  when url has vstfs:///Git
+    row {what}
+    beside Linked in Git
+    icon git-branch
+    open {base}/{i.fields.System.TeamProject}/_workitems/edit/{value}
+    label Open in Azure DevOps
+    copy {url|replace:%2F=/|replace:%2f=/}
+    label Copy Link
+  end
+end
+section Comments
+each c.comments
+  row {text|plain|line}
+  beside {createdBy.displayName}
+  note {createdDate|ago}
+  icon message-circle
+  copy {text|plain}
+  label Copy Comment
+  page {text|markdown}
+end
+
+[pbis states]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+let type -
+fetch {base}/_apis/wit/workitems/{value}?api-version=7.1
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as i
+fetch {base}/{i.fields.System.TeamProject}/_apis/wit/workitemtypes/{i.fields.System.WorkItemType}/states?api-version=7.1
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as s
+each s.value
+  row {name}
+  beside {category}
+  when name = {i.fields.System.State}
+    icon check
+  else
+    icon dot
+  end
+  do state {value} {name}
+  label Set This State
+end
+
+[pbis sprints]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+fetch {base}/{project}{team}/_apis/work/teamsettings/iterations?api-version=7.1
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as s
+each s.value
+reverse
+  row {name}
+  beside {attributes.timeFrame}
+  note {attributes.startDate|date}
+  icon calendar
+  do move {value} {path}
+  label Move Here
+end
+
+[do pbis state]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+fetch {base}/_apis/wit/workitems/{value|word:1}?api-version=7.1
+  method PATCH
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  header Content-Type: application/json-patch+json
+  body [{"op":"add","path":"/fields/System.State","value":{value|after: |json}}]
+  failed 400 {refusal.message|or:Azure DevOps refused it}
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as done
+say #{value|word:1} is now {value|after: }
+
+[do pbis move]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+fetch {base}/_apis/wit/workitems/{value|word:1}?api-version=7.1
+  method PATCH
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  header Content-Type: application/json-patch+json
+  body [{"op":"add","path":"/fields/System.IterationPath","value":{value|after: |json}}]
+  failed 400 {refusal.message|or:Azure DevOps refused it}
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as done
+say #{value|word:1} is moved
+
+[do pbis mine]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+fetch {base}/_apis/connectionData
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as me
+fetch {base}/_apis/wit/workitems/{value}?api-version=7.1
+  method PATCH
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  header Content-Type: application/json-patch+json
+  body [{"op":"add","path":"/fields/System.AssignedTo","value":{me.authenticatedUser.providerDisplayName|json}}]
+  failed 400 {refusal.message|or:Azure DevOps refused it}
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as done
+say #{value} is assigned to you
+
+[do pbis comment]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+fetch {base}/{project}/_apis/wit/workItems/{value}/comments?api-version=7.1-preview.4
+  method POST
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  header Content-Type: application/json
+  body {"text":"{answer.text}"}
+  failed 400 {refusal.message|or:Azure DevOps refused it}
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as done
+say The comment is added to #{value}
+
+[do pbis hours]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+let h {answer.hours|replace:,=.|trim}
+when =h >= 0
+  fetch {base}/_apis/wit/workitems/{value}?api-version=7.1
+    method PATCH
+    header Authorization: Basic {base64::{secret:pat}}
+    header Accept: application/json
+    header Content-Type: application/json-patch+json
+    body [{"op":"add","path":"/fields/Microsoft.VSTS.Scheduling.CompletedWork","value":{=h + 0}}]
+    failed 400 {refusal.message|or:Azure DevOps refused it}
+    failed 401 The token was refused.
+    failed 203 The token was refused.
+    failed 403 This token may not do that. {refusal.message}
+    failed 404 {refusal.message|or:Not found: check the organization and project names}
+    as done
+  say {h} hours logged on #{value}
+else
+  say That is not a number of hours
+end
+
+[do pbis task]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+fetch {base}/_apis/wit/workitems/{value}?api-version=7.1
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as p
+fetch {base}/{p.fields.System.TeamProject}/_apis/wit/workitems/$Task?api-version=7.1
+  method POST
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  header Content-Type: application/json-patch+json
+  body [{"op":"add","path":"/fields/System.Title","value":{answer.title|json}},{"op":"add","path":"/fields/System.AreaPath","value":{p.fields.System.AreaPath|json}},{"op":"add","path":"/fields/System.IterationPath","value":{p.fields.System.IterationPath|json}},{"op":"add","path":"/relations/-","value":{"rel":"System.LinkTypes.Hierarchy-Reverse","url":"{base}/_apis/wit/workItems/{value}"}}]
+  failed 400 {refusal.message|or:Azure DevOps refused it}
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as made
+copy {base}/{p.fields.System.TeamProject}/_workitems/edit/{made.id}
+say Task #{made.id} is created, and its address is copied
+
+[do pbis branch]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+fetch {base}/_apis/wit/workitems/{value}?api-version=7.1
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as i
+also {base}/{project}/_apis/git/repositories/{answer.repo}?api-version=7.1
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as r
+let branch {answer.name|trim|or:{value}-{i.fields.System.Title|slug|cut:0,60}}
+let from {answer.from|trim|or:main}
+let ref refs/heads/{branch}
+let link -
+fetch {base}/{project}/_apis/git/repositories/{r.id}/refs?filter=heads/{from}&api-version=7.1
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as refs
+let sha -
+each refs.value
+  when name = refs/heads/{from}
+    set sha {objectId}
+  end
+end
+when sha = -
+  say There is no branch called {from} in {answer.repo}
+else
+  fetch {base}/{project}/_apis/git/repositories/{r.id}/refs?api-version=7.1
+    method POST
+    header Authorization: Basic {base64::{secret:pat}}
+    header Accept: application/json
+    header Content-Type: application/json
+    body [{"name":{ref|json},"oldObjectId":"0000000000000000000000000000000000000000","newObjectId":{sha|json}}]
+    failed 400 {refusal.message|or:Azure DevOps refused it}
+    failed 401 The token was refused.
+    failed 203 The token was refused.
+    failed 403 This token may not do that. {refusal.message}
+    failed 404 {refusal.message|or:Not found: check the organization and project names}
+    as new
+  set link vstfs:///Git/Ref/{r.project.id}%2F{r.id}%2FGB{branch|replace:/=%2F}
+  fetch {base}/_apis/wit/workitems/{value}?api-version=7.1
+    method PATCH
+    header Authorization: Basic {base64::{secret:pat}}
+    header Accept: application/json
+    header Content-Type: application/json-patch+json
+    body [{"op":"add","path":"/relations/-","value":{"rel":"ArtifactLink","url":{link|json},"attributes":{"name":"Branch"}}}]
+    failed 400 {refusal.message|or:Azure DevOps refused it}
+    failed 401 The token was refused.
+    failed 203 The token was refused.
+    failed 403 This token may not do that. {refusal.message}
+    failed 404 {refusal.message|or:Not found: check the organization and project names}
+    as done
+  copy {branch}
+  say Branch {branch} is created and linked, and its name is copied
+end
+
+[sprint]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+let who 
+when !set.org || !set.project || !set.pat
+  row Add Your Azure DevOps
+  beside The organization, project and a personal access token
+  icon key
+  settings {set.pat|then:org|or:pat}
+  label Fill In
+else
+fetch {base}/{project}{team}/_apis/work/teamsettings/iterations?$timeframe=current&api-version=7.1
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as now
+let path {now.value.0.path|replace:'=''}
+when filter != all
+  set who  AND [System.AssignedTo] = @Me
+end
+when !path
+  row This team has no current sprint
+  beside Set a Team in the settings
+  icon calendar
+  settings team
+else
+  fetch {base}/{project}/_apis/wit/wiql?$top=200&api-version=7.1
+    method POST
+    header Authorization: Basic {base64::{secret:pat}}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"query":"SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project AND [System.IterationPath] = '{path}' AND [System.State] <> 'Removed'{who|raw} ORDER BY [System.State] ASC, [System.Id] ASC"}
+    failed 400 {refusal.message|or:Azure DevOps refused it}
+    failed 401 The token was refused.
+    failed 203 The token was refused.
+    failed 403 This token may not do that. {refusal.message}
+    failed 404 {refusal.message|or:Not found: check the organization and project names}
+    as found
+  let ids {found.workItems|list:id}
+  when ids
+    fetch {base}/_apis/wit/workitemsbatch?api-version=7.1
+      method POST
+      header Authorization: Basic {base64::{secret:pat}}
+      header Accept: application/json
+      header Content-Type: application/json
+      body {"ids":[{ids|raw}],"fields":["System.Id","System.Title","System.State","System.WorkItemType","System.AssignedTo","System.ChangedDate","System.TeamProject"]}
+      failed 400 {refusal.message|or:Azure DevOps refused it}
+      failed 401 The token was refused.
+      failed 203 The token was refused.
+      failed 403 This token may not do that. {refusal.message}
+      failed 404 {refusal.message|or:Not found: check the organization and project names}
+      as batch
+  end
+  section {now.value.0.name}
+  when ids
+    each batch.value
+    match {fields.System.Title} {id} {fields.System.State} {fields.System.AssignedTo.displayName}
+      row {fields.System.Title}
+      beside #{id} · {fields.System.State}
+      note {fields.System.WorkItemType} · {fields.System.ChangedDate|ago}
+      icon {fields.System.WorkItemType|map:Bug=bug,Task=check,Epic=star,Feature=flag,*=clipboard}
+      open {base}/{fields.System.TeamProject}/_workitems/edit/{id}
+      label Open in Azure DevOps
+      go item {id}
+      label Show Details
+      go states {id}
+      label Change State
+      do mine {id}
+      label Assign to Me
+      do comment {id}
+      label Add Comment
+      question text Comment
+      do hours {id}
+      label Log Hours
+      question hours Completed Hours
+      about The total, not what is added
+      go sprints {id}
+      label Move to Sprint
+      do task {id}
+      label New Child Task
+      question title Title of the Task
+      do branch {id}
+      label Create Branch
+      question repo Repository
+      question from Base Branch
+      start main
+      question name Branch Name
+      about Leave empty for one from the title
+      copy {id}
+      label Copy ID
+      copy {fields.System.Title}
+      label Copy Title
+      copy {base}/{fields.System.TeamProject}/_workitems/edit/{id}
+      label Copy URL
+      copy [{id} {fields.System.Title}]({base}/{fields.System.TeamProject}/_workitems/edit/{id})
+      label Copy as Markdown Link
+      copy {id} {fields.System.Title}
+      label Copy ID and Title
+      copy {id}-{fields.System.Title|slug|cut:0,60}
+      label Copy Branch Name
+    end
+  end
+  nothing Nothing in this sprint for you
+end
+end
+
+[sprint item]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+let type -
+let title -
+let proj -
+fetch {base}/_apis/wit/workitems/{value}?$expand=relations&api-version=7.1
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as i
+also {base}/{project}/_apis/wit/workItems/{value}/comments?api-version=7.1-preview.4
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  failed * go on
+  as c
+row {i.fields.System.Title}
+beside #{value} · {i.fields.System.State}
+note {i.fields.System.AssignedTo.displayName|or:Unassigned}
+icon clipboard
+open {base}/{i.fields.System.TeamProject}/_workitems/edit/{value}
+label Open in Azure DevOps
+go item {value}
+label Show Details
+go states {value}
+label Change State
+do mine {value}
+label Assign to Me
+do comment {value}
+label Add Comment
+question text Comment
+do hours {value}
+label Log Hours
+question hours Completed Hours
+about The total, not what is added
+go sprints {value}
+label Move to Sprint
+do task {value}
+label New Child Task
+question title Title of the Task
+do branch {value}
+label Create Branch
+question repo Repository
+question from Base Branch
+start main
+question name Branch Name
+about Leave empty for one from the title
+copy {value}
+label Copy ID
+copy {i.fields.System.Title}
+label Copy Title
+copy {base}/{i.fields.System.TeamProject}/_workitems/edit/{value}
+label Copy URL
+copy [{value} {i.fields.System.Title}]({base}/{i.fields.System.TeamProject}/_workitems/edit/{value})
+label Copy as Markdown Link
+copy {value} {i.fields.System.Title}
+label Copy ID and Title
+copy {value}-{i.fields.System.Title|slug|cut:0,60}
+label Copy Branch Name
+row {i.fields.System.IterationPath}
+beside {i.fields.System.AreaPath}
+icon calendar
+copy {i.fields.System.IterationPath}
+when i.fields.System.Description
+  row {i.fields.System.Description|plain|line}
+  beside Description
+  icon file-text
+  copy {i.fields.System.Description|plain}
+  label Copy Description
+  page {i.fields.System.Description|markdown}
+end
+section Related
+each i.relations
+  let what {attributes.name|or:{rel}}
+  set what {attributes.name|or:{rel}}
+  when url has _apis/wit/workItems/
+    row {what} #{url|last:/}
+    icon link
+    go item {url|last:/}
+    label Show Details
+    open {base}/{project}/_workitems/edit/{url|last:/}
+    label Open in Azure DevOps
+  end
+  when rel = AttachedFile
+    row {attributes.name}
+    beside Attachment
+    icon download
+    open {url}?fileName={attributes.name}
+    label Open in Browser
+    copy {url}
+    label Copy URL
+  end
+  when url has vstfs:///Git
+    row {what}
+    beside Linked in Git
+    icon git-branch
+    open {base}/{i.fields.System.TeamProject}/_workitems/edit/{value}
+    label Open in Azure DevOps
+    copy {url|replace:%2F=/|replace:%2f=/}
+    label Copy Link
+  end
+end
+section Comments
+each c.comments
+  row {text|plain|line}
+  beside {createdBy.displayName}
+  note {createdDate|ago}
+  icon message-circle
+  copy {text|plain}
+  label Copy Comment
+  page {text|markdown}
+end
+
+[sprint states]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+let type -
+fetch {base}/_apis/wit/workitems/{value}?api-version=7.1
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as i
+fetch {base}/{i.fields.System.TeamProject}/_apis/wit/workitemtypes/{i.fields.System.WorkItemType}/states?api-version=7.1
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as s
+each s.value
+  row {name}
+  beside {category}
+  when name = {i.fields.System.State}
+    icon check
+  else
+    icon dot
+  end
+  do state {value} {name}
+  label Set This State
+end
+
+[sprint sprints]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+fetch {base}/{project}{team}/_apis/work/teamsettings/iterations?api-version=7.1
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as s
+each s.value
+reverse
+  row {name}
+  beside {attributes.timeFrame}
+  note {attributes.startDate|date}
+  icon calendar
+  do move {value} {path}
+  label Move Here
+end
+
+[do sprint state]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+fetch {base}/_apis/wit/workitems/{value|word:1}?api-version=7.1
+  method PATCH
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  header Content-Type: application/json-patch+json
+  body [{"op":"add","path":"/fields/System.State","value":{value|after: |json}}]
+  failed 400 {refusal.message|or:Azure DevOps refused it}
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as done
+say #{value|word:1} is now {value|after: }
+
+[do sprint move]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+fetch {base}/_apis/wit/workitems/{value|word:1}?api-version=7.1
+  method PATCH
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  header Content-Type: application/json-patch+json
+  body [{"op":"add","path":"/fields/System.IterationPath","value":{value|after: |json}}]
+  failed 400 {refusal.message|or:Azure DevOps refused it}
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as done
+say #{value|word:1} is moved
+
+[do sprint mine]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+fetch {base}/_apis/connectionData
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as me
+fetch {base}/_apis/wit/workitems/{value}?api-version=7.1
+  method PATCH
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  header Content-Type: application/json-patch+json
+  body [{"op":"add","path":"/fields/System.AssignedTo","value":{me.authenticatedUser.providerDisplayName|json}}]
+  failed 400 {refusal.message|or:Azure DevOps refused it}
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as done
+say #{value} is assigned to you
+
+[do sprint comment]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+fetch {base}/{project}/_apis/wit/workItems/{value}/comments?api-version=7.1-preview.4
+  method POST
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  header Content-Type: application/json
+  body {"text":"{answer.text}"}
+  failed 400 {refusal.message|or:Azure DevOps refused it}
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as done
+say The comment is added to #{value}
+
+[do sprint hours]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+let h {answer.hours|replace:,=.|trim}
+when =h >= 0
+  fetch {base}/_apis/wit/workitems/{value}?api-version=7.1
+    method PATCH
+    header Authorization: Basic {base64::{secret:pat}}
+    header Accept: application/json
+    header Content-Type: application/json-patch+json
+    body [{"op":"add","path":"/fields/Microsoft.VSTS.Scheduling.CompletedWork","value":{=h + 0}}]
+    failed 400 {refusal.message|or:Azure DevOps refused it}
+    failed 401 The token was refused.
+    failed 203 The token was refused.
+    failed 403 This token may not do that. {refusal.message}
+    failed 404 {refusal.message|or:Not found: check the organization and project names}
+    as done
+  say {h} hours logged on #{value}
+else
+  say That is not a number of hours
+end
+
+[do sprint task]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+fetch {base}/_apis/wit/workitems/{value}?api-version=7.1
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as p
+fetch {base}/{p.fields.System.TeamProject}/_apis/wit/workitems/$Task?api-version=7.1
+  method POST
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  header Content-Type: application/json-patch+json
+  body [{"op":"add","path":"/fields/System.Title","value":{answer.title|json}},{"op":"add","path":"/fields/System.AreaPath","value":{p.fields.System.AreaPath|json}},{"op":"add","path":"/fields/System.IterationPath","value":{p.fields.System.IterationPath|json}},{"op":"add","path":"/relations/-","value":{"rel":"System.LinkTypes.Hierarchy-Reverse","url":"{base}/_apis/wit/workItems/{value}"}}]
+  failed 400 {refusal.message|or:Azure DevOps refused it}
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as made
+copy {base}/{p.fields.System.TeamProject}/_workitems/edit/{made.id}
+say Task #{made.id} is created, and its address is copied
+
+[do sprint branch]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+fetch {base}/_apis/wit/workitems/{value}?api-version=7.1
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as i
+also {base}/{project}/_apis/git/repositories/{answer.repo}?api-version=7.1
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as r
+let branch {answer.name|trim|or:{value}-{i.fields.System.Title|slug|cut:0,60}}
+let from {answer.from|trim|or:main}
+let ref refs/heads/{branch}
+let link -
+fetch {base}/{project}/_apis/git/repositories/{r.id}/refs?filter=heads/{from}&api-version=7.1
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as refs
+let sha -
+each refs.value
+  when name = refs/heads/{from}
+    set sha {objectId}
+  end
+end
+when sha = -
+  say There is no branch called {from} in {answer.repo}
+else
+  fetch {base}/{project}/_apis/git/repositories/{r.id}/refs?api-version=7.1
+    method POST
+    header Authorization: Basic {base64::{secret:pat}}
+    header Accept: application/json
+    header Content-Type: application/json
+    body [{"name":{ref|json},"oldObjectId":"0000000000000000000000000000000000000000","newObjectId":{sha|json}}]
+    failed 400 {refusal.message|or:Azure DevOps refused it}
+    failed 401 The token was refused.
+    failed 203 The token was refused.
+    failed 403 This token may not do that. {refusal.message}
+    failed 404 {refusal.message|or:Not found: check the organization and project names}
+    as new
+  set link vstfs:///Git/Ref/{r.project.id}%2F{r.id}%2FGB{branch|replace:/=%2F}
+  fetch {base}/_apis/wit/workitems/{value}?api-version=7.1
+    method PATCH
+    header Authorization: Basic {base64::{secret:pat}}
+    header Accept: application/json
+    header Content-Type: application/json-patch+json
+    body [{"op":"add","path":"/relations/-","value":{"rel":"ArtifactLink","url":{link|json},"attributes":{"name":"Branch"}}}]
+    failed 400 {refusal.message|or:Azure DevOps refused it}
+    failed 401 The token was refused.
+    failed 203 The token was refused.
+    failed 403 This token may not do that. {refusal.message}
+    failed 404 {refusal.message|or:Not found: check the organization and project names}
+    as done
+  copy {branch}
+  say Branch {branch} is created and linked, and its name is copied
+end
+
+[search]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+let cond 
+when !set.org || !set.project || !set.pat
+  row Add Your Azure DevOps
+  beside The organization, project and a personal access token
+  icon key
+  settings {set.pat|then:org|or:pat}
+  label Fill In
+else
+let q {typed|trim|replace:'=''}
+when !typed
+  nothing Type words of the title, or a number
+else
+  set cond [System.Title] CONTAINS WORDS '{q}'
+  when =typed > 0
+    set cond [System.Id] = {=typed + 0}
+  end
+  fetch {base}/{project}/_apis/wit/wiql?$top=50&api-version=7.1
+    method POST
+    header Authorization: Basic {base64::{secret:pat}}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"query":"SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project AND {cond} ORDER BY [System.ChangedDate] DESC"}
+    failed 400 {refusal.message|or:Azure DevOps refused it}
+    failed 401 The token was refused.
+    failed 203 The token was refused.
+    failed 403 This token may not do that. {refusal.message}
+    failed 404 {refusal.message|or:Not found: check the organization and project names}
+    as found
+  let ids {found.workItems|list:id}
+  when ids
+    fetch {base}/_apis/wit/workitemsbatch?api-version=7.1
+      method POST
+      header Authorization: Basic {base64::{secret:pat}}
+      header Accept: application/json
+      header Content-Type: application/json
+      body {"ids":[{ids|raw}],"fields":["System.Id","System.Title","System.State","System.WorkItemType","System.AssignedTo","System.ChangedDate","System.TeamProject"]}
+      failed 400 {refusal.message|or:Azure DevOps refused it}
+      failed 401 The token was refused.
+      failed 203 The token was refused.
+      failed 403 This token may not do that. {refusal.message}
+      failed 404 {refusal.message|or:Not found: check the organization and project names}
+      as batch
+  end
+  when ids
+    each batch.value
+      row {fields.System.Title}
+      beside #{id} · {fields.System.State}
+      note {fields.System.WorkItemType} · {fields.System.ChangedDate|ago}
+      icon {fields.System.WorkItemType|map:Bug=bug,Task=check,Epic=star,Feature=flag,*=clipboard}
+      open {base}/{fields.System.TeamProject}/_workitems/edit/{id}
+      label Open in Azure DevOps
+      go item {id}
+      label Show Details
+      go states {id}
+      label Change State
+      do mine {id}
+      label Assign to Me
+      do comment {id}
+      label Add Comment
+      question text Comment
+      do hours {id}
+      label Log Hours
+      question hours Completed Hours
+      about The total, not what is added
+      go sprints {id}
+      label Move to Sprint
+      do task {id}
+      label New Child Task
+      question title Title of the Task
+      do branch {id}
+      label Create Branch
+      question repo Repository
+      question from Base Branch
+      start main
+      question name Branch Name
+      about Leave empty for one from the title
+      copy {id}
+      label Copy ID
+      copy {fields.System.Title}
+      label Copy Title
+      copy {base}/{fields.System.TeamProject}/_workitems/edit/{id}
+      label Copy URL
+      copy [{id} {fields.System.Title}]({base}/{fields.System.TeamProject}/_workitems/edit/{id})
+      label Copy as Markdown Link
+      copy {id} {fields.System.Title}
+      label Copy ID and Title
+      copy {id}-{fields.System.Title|slug|cut:0,60}
+      label Copy Branch Name
+    end
+  end
+  nothing No work item like that
+end
+end
+
+[search item]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+let type -
+let title -
+let proj -
+fetch {base}/_apis/wit/workitems/{value}?$expand=relations&api-version=7.1
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as i
+also {base}/{project}/_apis/wit/workItems/{value}/comments?api-version=7.1-preview.4
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  failed * go on
+  as c
+row {i.fields.System.Title}
+beside #{value} · {i.fields.System.State}
+note {i.fields.System.AssignedTo.displayName|or:Unassigned}
+icon clipboard
+open {base}/{i.fields.System.TeamProject}/_workitems/edit/{value}
+label Open in Azure DevOps
+go item {value}
+label Show Details
+go states {value}
+label Change State
+do mine {value}
+label Assign to Me
+do comment {value}
+label Add Comment
+question text Comment
+do hours {value}
+label Log Hours
+question hours Completed Hours
+about The total, not what is added
+go sprints {value}
+label Move to Sprint
+do task {value}
+label New Child Task
+question title Title of the Task
+do branch {value}
+label Create Branch
+question repo Repository
+question from Base Branch
+start main
+question name Branch Name
+about Leave empty for one from the title
+copy {value}
+label Copy ID
+copy {i.fields.System.Title}
+label Copy Title
+copy {base}/{i.fields.System.TeamProject}/_workitems/edit/{value}
+label Copy URL
+copy [{value} {i.fields.System.Title}]({base}/{i.fields.System.TeamProject}/_workitems/edit/{value})
+label Copy as Markdown Link
+copy {value} {i.fields.System.Title}
+label Copy ID and Title
+copy {value}-{i.fields.System.Title|slug|cut:0,60}
+label Copy Branch Name
+row {i.fields.System.IterationPath}
+beside {i.fields.System.AreaPath}
+icon calendar
+copy {i.fields.System.IterationPath}
+when i.fields.System.Description
+  row {i.fields.System.Description|plain|line}
+  beside Description
+  icon file-text
+  copy {i.fields.System.Description|plain}
+  label Copy Description
+  page {i.fields.System.Description|markdown}
+end
+section Related
+each i.relations
+  let what {attributes.name|or:{rel}}
+  set what {attributes.name|or:{rel}}
+  when url has _apis/wit/workItems/
+    row {what} #{url|last:/}
+    icon link
+    go item {url|last:/}
+    label Show Details
+    open {base}/{project}/_workitems/edit/{url|last:/}
+    label Open in Azure DevOps
+  end
+  when rel = AttachedFile
+    row {attributes.name}
+    beside Attachment
+    icon download
+    open {url}?fileName={attributes.name}
+    label Open in Browser
+    copy {url}
+    label Copy URL
+  end
+  when url has vstfs:///Git
+    row {what}
+    beside Linked in Git
+    icon git-branch
+    open {base}/{i.fields.System.TeamProject}/_workitems/edit/{value}
+    label Open in Azure DevOps
+    copy {url|replace:%2F=/|replace:%2f=/}
+    label Copy Link
+  end
+end
+section Comments
+each c.comments
+  row {text|plain|line}
+  beside {createdBy.displayName}
+  note {createdDate|ago}
+  icon message-circle
+  copy {text|plain}
+  label Copy Comment
+  page {text|markdown}
+end
+
+[search states]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+let type -
+fetch {base}/_apis/wit/workitems/{value}?api-version=7.1
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as i
+fetch {base}/{i.fields.System.TeamProject}/_apis/wit/workitemtypes/{i.fields.System.WorkItemType}/states?api-version=7.1
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as s
+each s.value
+  row {name}
+  beside {category}
+  when name = {i.fields.System.State}
+    icon check
+  else
+    icon dot
+  end
+  do state {value} {name}
+  label Set This State
+end
+
+[search sprints]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+fetch {base}/{project}{team}/_apis/work/teamsettings/iterations?api-version=7.1
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as s
+each s.value
+reverse
+  row {name}
+  beside {attributes.timeFrame}
+  note {attributes.startDate|date}
+  icon calendar
+  do move {value} {path}
+  label Move Here
+end
+
+[do search state]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+fetch {base}/_apis/wit/workitems/{value|word:1}?api-version=7.1
+  method PATCH
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  header Content-Type: application/json-patch+json
+  body [{"op":"add","path":"/fields/System.State","value":{value|after: |json}}]
+  failed 400 {refusal.message|or:Azure DevOps refused it}
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as done
+say #{value|word:1} is now {value|after: }
+
+[do search move]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+fetch {base}/_apis/wit/workitems/{value|word:1}?api-version=7.1
+  method PATCH
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  header Content-Type: application/json-patch+json
+  body [{"op":"add","path":"/fields/System.IterationPath","value":{value|after: |json}}]
+  failed 400 {refusal.message|or:Azure DevOps refused it}
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as done
+say #{value|word:1} is moved
+
+[do search mine]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+fetch {base}/_apis/connectionData
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as me
+fetch {base}/_apis/wit/workitems/{value}?api-version=7.1
+  method PATCH
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  header Content-Type: application/json-patch+json
+  body [{"op":"add","path":"/fields/System.AssignedTo","value":{me.authenticatedUser.providerDisplayName|json}}]
+  failed 400 {refusal.message|or:Azure DevOps refused it}
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as done
+say #{value} is assigned to you
+
+[do search comment]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+fetch {base}/{project}/_apis/wit/workItems/{value}/comments?api-version=7.1-preview.4
+  method POST
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  header Content-Type: application/json
+  body {"text":"{answer.text}"}
+  failed 400 {refusal.message|or:Azure DevOps refused it}
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as done
+say The comment is added to #{value}
+
+[do search hours]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+let h {answer.hours|replace:,=.|trim}
+when =h >= 0
+  fetch {base}/_apis/wit/workitems/{value}?api-version=7.1
+    method PATCH
+    header Authorization: Basic {base64::{secret:pat}}
+    header Accept: application/json
+    header Content-Type: application/json-patch+json
+    body [{"op":"add","path":"/fields/Microsoft.VSTS.Scheduling.CompletedWork","value":{=h + 0}}]
+    failed 400 {refusal.message|or:Azure DevOps refused it}
+    failed 401 The token was refused.
+    failed 203 The token was refused.
+    failed 403 This token may not do that. {refusal.message}
+    failed 404 {refusal.message|or:Not found: check the organization and project names}
+    as done
+  say {h} hours logged on #{value}
+else
+  say That is not a number of hours
+end
+
+[do search task]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+fetch {base}/_apis/wit/workitems/{value}?api-version=7.1
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as p
+fetch {base}/{p.fields.System.TeamProject}/_apis/wit/workitems/$Task?api-version=7.1
+  method POST
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  header Content-Type: application/json-patch+json
+  body [{"op":"add","path":"/fields/System.Title","value":{answer.title|json}},{"op":"add","path":"/fields/System.AreaPath","value":{p.fields.System.AreaPath|json}},{"op":"add","path":"/fields/System.IterationPath","value":{p.fields.System.IterationPath|json}},{"op":"add","path":"/relations/-","value":{"rel":"System.LinkTypes.Hierarchy-Reverse","url":"{base}/_apis/wit/workItems/{value}"}}]
+  failed 400 {refusal.message|or:Azure DevOps refused it}
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as made
+copy {base}/{p.fields.System.TeamProject}/_workitems/edit/{made.id}
+say Task #{made.id} is created, and its address is copied
+
+[do search branch]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+fetch {base}/_apis/wit/workitems/{value}?api-version=7.1
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as i
+also {base}/{project}/_apis/git/repositories/{answer.repo}?api-version=7.1
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as r
+let branch {answer.name|trim|or:{value}-{i.fields.System.Title|slug|cut:0,60}}
+let from {answer.from|trim|or:main}
+let ref refs/heads/{branch}
+let link -
+fetch {base}/{project}/_apis/git/repositories/{r.id}/refs?filter=heads/{from}&api-version=7.1
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as refs
+let sha -
+each refs.value
+  when name = refs/heads/{from}
+    set sha {objectId}
+  end
+end
+when sha = -
+  say There is no branch called {from} in {answer.repo}
+else
+  fetch {base}/{project}/_apis/git/repositories/{r.id}/refs?api-version=7.1
+    method POST
+    header Authorization: Basic {base64::{secret:pat}}
+    header Accept: application/json
+    header Content-Type: application/json
+    body [{"name":{ref|json},"oldObjectId":"0000000000000000000000000000000000000000","newObjectId":{sha|json}}]
+    failed 400 {refusal.message|or:Azure DevOps refused it}
+    failed 401 The token was refused.
+    failed 203 The token was refused.
+    failed 403 This token may not do that. {refusal.message}
+    failed 404 {refusal.message|or:Not found: check the organization and project names}
+    as new
+  set link vstfs:///Git/Ref/{r.project.id}%2F{r.id}%2FGB{branch|replace:/=%2F}
+  fetch {base}/_apis/wit/workitems/{value}?api-version=7.1
+    method PATCH
+    header Authorization: Basic {base64::{secret:pat}}
+    header Accept: application/json
+    header Content-Type: application/json-patch+json
+    body [{"op":"add","path":"/relations/-","value":{"rel":"ArtifactLink","url":{link|json},"attributes":{"name":"Branch"}}}]
+    failed 400 {refusal.message|or:Azure DevOps refused it}
+    failed 401 The token was refused.
+    failed 203 The token was refused.
+    failed 403 This token may not do that. {refusal.message}
+    failed 404 {refusal.message|or:Not found: check the organization and project names}
+    as done
+  copy {branch}
+  say Branch {branch} is created and linked, and its name is copied
+end
+
+[create]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+when !set.org || !set.project || !set.pat
+  row Add Your Azure DevOps
+  beside The organization, project and a personal access token
+  icon key
+  settings {set.pat|then:org|or:pat}
+  label Fill In
+else
+fetch {base}/{project}/_apis/wit/workitemtypes?api-version=7.1
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as types
+let want {set.type|or:Task}
+each types.value
+match {name}
+  when isDisabled != true && name = {want}
+    row New {name}
+    beside {description|plain|line}
+    icon plus
+    do new {name}
+    label Fill In
+    question title Title
+    question body Description
+    about Plain text, or leave empty
+    question who Assignee
+    kind choice
+    choice me Me
+    choice none Unassigned
+    question sprint Sprint
+    kind choice
+    choice current The current sprint
+    choice none No sprint
+    question area Area Path
+    about Leave empty for the project's default
+    question parent Parent Work Item Number
+    question estimate Estimate
+    about Only with a Custom Estimate Field in the settings
+  end
+end
+section Other Types
+each types.value
+match {name}
+sort name
+  when isDisabled != true && name != {want}
+    row New {name}
+    beside {description|plain|line}
+    icon clipboard
+    do new {name}
+    label Fill In
+    question title Title
+    question body Description
+    about Plain text, or leave empty
+    question who Assignee
+    kind choice
+    choice me Me
+    choice none Unassigned
+    question sprint Sprint
+    kind choice
+    choice current The current sprint
+    choice none No sprint
+    question area Area Path
+    about Leave empty for the project's default
+    question parent Parent Work Item Number
+    question estimate Estimate
+    about Only with a Custom Estimate Field in the settings
+  end
+end
+end
+
+[do create new]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+let extra
+let path -
+let me -
+let field {set.estimate|trim}
+when !answer.title
+  say A work item needs a title
+else
+  when answer.body
+    set extra ,{"op":"add","path":"/fields/System.Description","value":{answer.body|json}}
+  end
+  when answer.area
+    set extra {extra},{"op":"add","path":"/fields/System.AreaPath","value":{answer.area|json}}
+  end
+  when answer.parent
+    set extra {extra},{"op":"add","path":"/relations/-","value":{"rel":"System.LinkTypes.Hierarchy-Reverse","url":"{base}/_apis/wit/workItems/{answer.parent}"}}
+  end
+  when answer.estimate && field
+    set extra {extra},{"op":"add","path":"/fields/{field}","value":{answer.estimate|json}}
+  end
+  fetch {base}/_apis/connectionData
+    header Authorization: Basic {base64::{secret:pat}}
+    header Accept: application/json
+    failed 401 The token was refused.
+    failed 203 The token was refused.
+    failed 403 This token may not do that. {refusal.message}
+    failed 404 {refusal.message|or:Not found: check the organization and project names}
+    as c
+  also {base}/{project}{team}/_apis/work/teamsettings/iterations?$timeframe=current&api-version=7.1
+    header Authorization: Basic {base64::{secret:pat}}
+    header Accept: application/json
+    failed 401 The token was refused.
+    failed 203 The token was refused.
+    failed 403 This token may not do that. {refusal.message}
+    failed 404 {refusal.message|or:Not found: check the organization and project names}
+    failed * go on
+    as it
+  when answer.who = me
+    set extra {extra},{"op":"add","path":"/fields/System.AssignedTo","value":{c.authenticatedUser.providerDisplayName|json}}
+  end
+  when answer.sprint = current && it.value.0.path
+    set extra {extra},{"op":"add","path":"/fields/System.IterationPath","value":{it.value.0.path|json}}
+  end
+  fetch {base}/{project}/_apis/wit/workitems/${value}?api-version=7.1
+    method POST
+    header Authorization: Basic {base64::{secret:pat}}
+    header Accept: application/json
+    header Content-Type: application/json-patch+json
+    body [{"op":"add","path":"/fields/System.Title","value":{answer.title|json}}{extra|raw}]
+    failed 400 {refusal.message|or:Azure DevOps refused it}
+    failed 401 The token was refused.
+    failed 203 The token was refused.
+    failed 403 This token may not do that. {refusal.message}
+    failed 404 {refusal.message|or:Not found: check the organization and project names}
+    as made
+  copy {base}/{project}/_workitems/edit/{made.id}
+  say {value} #{made.id} is created, and its address is copied
+end
+
+[pipelines]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+when !set.org || !set.project || !set.pat
+  row Add Your Azure DevOps
+  beside The organization, project and a personal access token
+  icon key
+  settings {set.pat|then:org|or:pat}
+  label Fill In
+else
+fetch {base}/{project}/_apis/pipelines?api-version=7.1
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as p
+each p.value
+match {name} {folder}
+sort name
+  row {name}
+  beside {folder|after:\}
+  icon play
+  open {base}/{project}/_build?definitionId={id}
+  label Open in Browser
+  copy {base}/{project}/_build?definitionId={id}
+  label Copy URL
+  go runs {id}
+  label Show Runs
+end
+nothing No pipeline like that
+end
+
+[pipelines runs]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+fetch {base}/{project}/_apis/pipelines/{value}/runs?api-version=7.1
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as r
+each r.value
+take 30
+  row {name}
+  beside {result|or:{state}}
+  note {createdDate|ago}
+  when result = succeeded
+    icon check
+  else
+    when result = failed
+      icon close
+    else
+      icon clock
+    end
+  end
+  open {base}/{project}/_build/results?buildId={id}
+  label Open in Browser
+  copy {base}/{project}/_build/results?buildId={id}
+  label Copy URL
+end
+nothing This pipeline has not run
+
+[myprs]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+when !set.org || !set.project || !set.pat
+  row Add Your Azure DevOps
+  beside The organization, project and a personal access token
+  icon key
+  settings {set.pat|then:org|or:pat}
+  label Fill In
+else
+fetch {base}/_apis/connectionData
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as me
+fetch {base}/_apis/git/pullrequests?searchCriteria.creatorId={me.authenticatedUser.id}&api-version=7.1
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as p
+each p.value
+match {title} {repository.name}
+  row {title}
+  beside !{pullRequestId} · {repository.name}
+  note {createdBy.displayName} · {creationDate|ago}
+  when isDraft = true
+    icon file-text
+  else
+    icon git-pull-request
+  end
+  open {base}/{repository.project.name}/_git/{repository.name}/pullrequest/{pullRequestId}
+  label Open in Browser
+  copy {base}/{repository.project.name}/_git/{repository.name}/pullrequest/{pullRequestId}
+  label Copy URL
+  copy [{title}]({base}/{repository.project.name}/_git/{repository.name}/pullrequest/{pullRequestId})
+  label Copy as Markdown Link
+end
+nothing You have no open pull request
+end
+
+[openprs]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+when !set.org || !set.project || !set.pat
+  row Add Your Azure DevOps
+  beside The organization, project and a personal access token
+  icon key
+  settings {set.pat|then:org|or:pat}
+  label Fill In
+else
+fetch {base}/{project}/_apis/git/pullrequests?api-version=7.1
+  header Authorization: Basic {base64::{secret:pat}}
+  header Accept: application/json
+  failed 401 The token was refused.
+  failed 203 The token was refused.
+  failed 403 This token may not do that. {refusal.message}
+  failed 404 {refusal.message|or:Not found: check the organization and project names}
+  as p
+each p.value
+match {title} {repository.name} {createdBy.displayName}
+  row {title}
+  beside !{pullRequestId} · {repository.name}
+  note {createdBy.displayName} · {creationDate|ago}
+  when isDraft = true
+    icon file-text
+  else
+    icon git-pull-request
+  end
+  open {base}/{repository.project.name}/_git/{repository.name}/pullrequest/{pullRequestId}
+  label Open in Browser
+  copy {base}/{repository.project.name}/_git/{repository.name}/pullrequest/{pullRequestId}
+  label Copy URL
+  copy [{title}]({base}/{repository.project.name}/_git/{repository.name}/pullrequest/{pullRequestId})
+  label Copy as Markdown Link
+end
+nothing No open pull request
+end
+
+[do alert]
+let org {set.org|trim}
+let project {set.project|trim}
+let base https://dev.azure.com/{org}
+let team {set.team|then:/}{set.team}
+let seen 0
+let new 0
+let last -
+let first yes
+when set.org && set.project && set.pat
+  kept alert
+  each lines
+  take 1
+    set first no
+    set seen {2}
+  end
+  fetch {base}/{project}/_apis/git/pullrequests?api-version=7.1
+    header Authorization: Basic {base64::{secret:pat}}
+    header Accept: application/json
+    failed 401 The token was refused.
+    failed 203 The token was refused.
+    failed 403 This token may not do that. {refusal.message}
+    failed 404 {refusal.message|or:Not found: check the organization and project names}
+    as p
+  let top {seen}
+  each p.value
+    when pullRequestId > {seen}
+      set new {=new + 1}
+      set last {title}
+      when pullRequestId > {top}
+        set top {pullRequestId}
+      end
+    end
+  end
+  when new > 0
+    keep alert top\t{top}
+    when first = no
+      say {new|plural:new pull request/new pull requests}: {last}
+    end
+  end
+end

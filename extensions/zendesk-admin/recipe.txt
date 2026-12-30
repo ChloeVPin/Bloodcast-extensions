@@ -1,0 +1,170 @@
+[search]
+let kind {filter|or:ticket}
+let base https://{set.subdomain}.zendesk.com
+when kind = trigger
+  let path triggers.json
+  when typed
+    let path triggers/search.json?query={typed|encode}
+  end
+  fetch https://{set.subdomain|raw}.zendesk.com/api/v2/{path|raw}
+  header Authorization: Basic {base64:{set.email}/token:{secret:token}}
+  each triggers
+    match {title}
+    row {title}
+    beside {active|map:true=Active,*=Off}
+    icon refresh
+    open {base|raw}/admin/objects-rules/rules/triggers/{id}
+    copy {base|raw}/admin/objects-rules/rules/triggers/{id}
+    label Copy Link
+  end
+  nothing No trigger is called that
+end
+when kind = automation
+  let path automations.json
+  when typed
+    let path automations/search.json?query={typed|encode}
+  end
+  fetch https://{set.subdomain|raw}.zendesk.com/api/v2/{path|raw}
+  header Authorization: Basic {base64:{set.email}/token:{secret:token}}
+  each automations
+    match {title}
+    row {title}
+    beside {active|map:true=Active,*=Off}
+    icon clock
+    open {base|raw}/admin/objects-rules/rules/automations/{id}
+    copy {base|raw}/admin/objects-rules/rules/automations/{id}
+    label Copy Link
+  end
+  nothing No automation is called that
+end
+when kind = macro
+  let path macros.json
+  when typed
+    let path macros/search.json?query={typed|encode}
+  end
+  fetch https://{set.subdomain|raw}.zendesk.com/api/v2/{path|raw}
+  header Authorization: Basic {base64:{set.email}/token:{secret:token}}
+  each macros
+    match {title}
+    row {title}
+    beside {active|map:true=Active,*=Off}
+    icon file-text
+    open {base|raw}/admin/workspaces/agent-workspace/macros/{id}
+    copy {base|raw}/admin/workspaces/agent-workspace/macros/{id}
+    label Copy Link
+  end
+  nothing No macro is called that
+end
+when kind = brand
+  fetch https://{set.subdomain|raw}.zendesk.com/api/v2/brands.json
+  header Authorization: Basic {base64:{set.email}/token:{secret:token}}
+  each brands
+    match {name} {subdomain}
+    row {name}
+    beside {subdomain}.zendesk.com
+    note {active|map:true=Active,*=Off}
+    icon building
+    open https://{subdomain}.zendesk.com
+    copy https://{subdomain}.zendesk.com
+    label Copy Link
+  end
+  nothing No brand is called that
+end
+when kind != trigger
+  when kind != automation
+    when kind != macro
+      when kind != brand
+        when kind = view
+          fetch https://{set.subdomain|raw}.zendesk.com/api/v2/views/search.json?query={typed}
+          header Authorization: Basic {base64:{set.email}/token:{secret:token}}
+          each views
+            row {title}
+            beside {description}
+            icon list
+            open {base|raw}/agent/filters/{id}
+            copy {base|raw}/agent/filters/{id}
+            label Copy Link
+          end
+          nothing No view is called that
+        else
+          fetch https://{set.subdomain|raw}.zendesk.com/api/v2/search.json?query=type:{kind} {typed}&per_page=40&sort_by=updated_at&sort_order=desc
+          header Authorization: Basic {base64:{set.email}/token:{secret:token}}
+          each results
+            row {subject, name}
+            when result_type = ticket
+              beside #{id}
+              note {status|capital} · {updated_at|ago}
+              icon {status|map:new=dot #f5a524,open=dot #e5484d,pending=dot #30a46c,*=dot #8b8d98}
+              open {base|raw}/agent/tickets/{id}
+              copy {base|raw}/agent/tickets/{id}
+              label Copy Link
+              copy {id}
+              label Copy Number
+              go ticket {id}
+              label Show Comments
+            end
+            when result_type = user
+              beside {email}
+              note {role|capital}
+              icon user
+              open {base|raw}/agent/users/{id}
+              copy {email}
+              label Copy Email
+              copy {base|raw}/agent/users/{id}
+              label Copy Link
+            end
+            when result_type = organization
+              beside {domain_names|list}
+              icon building
+              open {base|raw}/agent/organizations/{id}
+              copy {base|raw}/agent/organizations/{id}
+              label Copy Link
+            end
+            when result_type = group
+              beside {description}
+              icon users
+              open {base|raw}/admin/people/team/groups/{id}
+              copy {name}
+              label Copy Name
+            end
+          end
+          nothing Nothing matches that
+        end
+      end
+    end
+  end
+end
+
+[search ticket]
+let base https://{set.subdomain}.zendesk.com
+fetch https://{set.subdomain|raw}.zendesk.com/api/v2/tickets/{value}/comments.json
+header Authorization: Basic {base64:{set.email}/token:{secret:token}}
+let all # Ticket {value}
+each comments
+  set all {all}\n\n**{created_at|date}**{public|map:false= · Internal Note,*=}\n\n{plain_body}
+end
+page {all}
+open {base|raw}/agent/tickets/{value}
+label Open Ticket
+copy {base|raw}/agent/tickets/{value}
+label Copy Link
+
+[products]
+let base https://{set.subdomain}.zendesk.com
+data products
+each lines
+  row {1}
+  open {base|raw}/{2}
+  copy {base|raw}/{2}
+  label Copy Link
+end
+
+[data products]
+Agent Workspace	agent
+Admin Center	admin
+Help Center	hc
+Guide Admin	knowledge
+Explore	explore
+Sell	sell
+Talk	talk
+Chat	chat

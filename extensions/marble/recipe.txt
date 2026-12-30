@@ -1,0 +1,478 @@
+[part ask-new]
+question slug Slug
+about Left empty, it is made from the title
+start
+question description Description
+start
+question content Content in Markdown
+kind long
+start
+question tags Tags
+start
+about Names with spaces between
+question status Status
+kind choice
+start draft
+choice draft Draft
+choice published Published
+question featured Featured
+kind switch
+start no
+question cover Cover Image Address
+start
+
+[part categories-for]
+fetch https://api.marblecms.com/v1/categories?limit=100
+  header Authorization: {secret:key}
+each categories
+  section Category of “{typed}”
+  row {name}
+  icon folder
+  go author {id}~{typed}
+  label Choose Category
+end
+nothing Make a category first
+
+[part post]
+section Posts
+row {title}
+beside {status|capital}
+note {category.name} · {publishedAt|date} · {featured|map:true=featured,*=}
+icon file-text
+page # {title}\n\n{description|or:}\n\nStatus: {status|capital} · Category: {category.name|or:none} · Tags: {tags|list:name|or:none} · Authors: {authors|list:name|or:none} · Slug: {slug}\n\n{content|or:}
+copy {slug}
+label Copy Slug
+copy {id}
+label Copy Post ID
+do edit {id}
+label Edit Post
+question title Title
+when title
+  start {title}
+end
+question slug Slug
+when slug
+  start {slug}
+end
+question description Description
+when description|line
+  start {description}
+end
+question content Content in Markdown
+kind long
+when content
+  start {content}
+end
+question status Status
+kind choice
+start {status}
+choice draft Draft
+choice published Published
+question cover Cover Image Address
+when coverImage
+  start {coverImage}
+end
+go pick categories~{id}
+label Change Category
+go pick authors~{id}
+label Change Authors
+go pick tags~{id}
+label Change Tags
+when featured = true
+  do set {id}~featured~false
+  label Stop Featuring
+else
+  do set {id}~featured~true
+  label Feature
+end
+ask delete {id}
+label Delete Post
+go new
+label Create Post
+
+[search]
+fetch https://api.marblecms.com/v1/posts?limit=40&status={filter|or:all}&format=markdown
+  header Authorization: {secret:key}
+each posts
+  match {title} {description} {category.name} {tags|list:name}
+  use post
+end
+nothing No post
+
+[search new]
+when typed
+  use categories-for
+else
+  nothing Type the title of the post
+end
+
+[create]
+when typed
+  use categories-for
+else
+  nothing Type the title of the post
+end
+
+[create author]
+let category {value|before:~}
+let title {value|after:~}
+fetch https://api.marblecms.com/v1/authors?limit=100
+  header Authorization: {secret:key}
+each authors
+  section Author of “{title}”
+  row {name}
+  icon user
+  do post {category}~{id}~{title}
+  label Create Post
+  use ask-new
+end
+nothing Make an author first
+
+[do create post]
+let category {value|before:~}
+let rest {value|after:~}
+let author {rest|before:~}
+let title {rest|after:~}
+let slug {answer.slug|or:{title}|slug}
+fetch https://api.marblecms.com/v1/tags?limit=100
+  header Authorization: {secret:key}
+  as all
+let wanted |
+each words {answer.tags}
+  set wanted {wanted}{.|lower}|
+end
+let list
+each all.tags
+  let n {name|lower}
+  when wanted has |{n}|
+    set list {list}{list|then:,}{id|json}
+  end
+end
+let featured {answer.featured|map:yes=true,*=false}
+fetch https://api.marblecms.com/v1/posts
+  method POST
+  header Authorization: {secret:key}
+  header Content-Type: application/json
+  body {"title":{title|json},"slug":{slug|json},"description":{answer.description|json},"content":{answer.content|json},"categoryId":{category|json},"authors":[{author|json}],"tags":[{list|raw}],"status":"{answer.status|or:draft}","featured":{featured}{answer.cover|then:,"coverImage":}{answer.cover|json}}
+  failed * Marble did not take it: {refusal}
+say Post created
+
+[do search edit]
+let cover {answer.cover|trim}
+fetch https://api.marblecms.com/v1/posts/{value}
+  method PATCH
+  header Authorization: {secret:key}
+  header Content-Type: application/json
+  body {"title":{answer.title|json},"slug":{answer.slug|json},"description":{answer.description|json},"content":{answer.content|json},"status":"{answer.status}"{cover|then:,"coverImage":}{cover|json}}
+  failed * Marble did not take it: {refusal}
+say Saved
+
+[search pick]
+let kind {value|before:~}
+let post {value|after:~}
+fetch https://api.marblecms.com/v1/posts/{post}?status=all&format=markdown
+  header Authorization: {secret:key}
+  as got
+also https://api.marblecms.com/v1/{kind}?limit=100
+  header Authorization: {secret:key}
+  as all
+let have |
+when kind = categories
+  set have |{got.post.category.id}|
+end
+when kind = authors
+  each got.post.authors
+    set have {have}{id}|
+  end
+end
+when kind = tags
+  each got.post.tags
+    set have {have}{id}|
+  end
+end
+let ids {have|replace:\|=\n}
+when kind = categories
+  each all.categories
+    use choose
+  end
+end
+when kind = authors
+  each all.authors
+    use choose
+  end
+end
+when kind = tags
+  each all.tags
+    use choose
+  end
+end
+nothing There is none yet
+
+[part choose]
+let me {id}
+let on
+when have has |{me}|
+  set on yes
+end
+row {name}
+beside {on|then:on this post}
+when on
+  icon check #30a46c
+else
+  icon dot #8b8d98
+end
+when kind = categories
+  do set {post}~categoryId~{me|json}
+  label Choose
+else
+  let new
+  each lines ids
+    when . != {me}
+      set new {new}{new|then:,}{.|json}
+    end
+  end
+  when !on
+    set new {new}{new|then:,}{me|json}
+  end
+  do set {post}~{kind}~[{new}]
+  when on
+    label Take Off
+  else
+    label Put On
+  end
+end
+
+[do * set]
+let id {value|before:~}
+let rest {value|after:~}
+let field {rest|before:~}
+let data {rest|after:~}
+fetch https://api.marblecms.com/v1/posts/{id}
+  method PATCH
+  header Authorization: {secret:key}
+  header Content-Type: application/json
+  body {"{field}":{data|raw}}
+  failed * Marble did not take it: {refusal}
+say Saved
+
+[do search delete]
+fetch https://api.marblecms.com/v1/posts/{value}
+  method DELETE
+  header Authorization: {secret:key}
+say Deleted
+
+[authors]
+fetch https://api.marblecms.com/v1/authors?limit=100
+  header Authorization: {secret:key}
+  as got
+let same
+each got.authors
+  let n {name|lower}
+  let t {typed|lower}
+  when n = {t}
+    set same yes
+  end
+  let show
+  when !typed
+    set show 1
+  end
+  when name has {typed}
+    set show 1
+  end
+  when show
+    row {name}
+    beside {bio|line}
+    note {role|or:} · {count.posts} posts
+    icon user
+    do edit {id}
+    label Edit Author
+    question name Name
+    when name
+      start {name}
+    end
+    question bio Bio
+    start {bio|or:}
+    ask delete {id}
+    label Delete Author
+    copy {id}
+    label Copy Author ID
+    copy {slug}
+    label Copy Slug
+  end
+end
+when typed && !same
+  row Create Author: {typed}
+  icon plus
+  do new {typed}
+  label Create Author
+  question bio Bio
+  start
+end
+nothing Type a name to make one
+
+[do authors new]
+let slug {value|slug}
+fetch https://api.marblecms.com/v1/authors
+  method POST
+  header Authorization: {secret:key}
+  header Content-Type: application/json
+  body {"name":"{value}","slug":"{slug}","bio":"{answer.bio|or:}"}
+say Author created
+
+[do authors edit]
+fetch https://api.marblecms.com/v1/authors/{value}
+  method PATCH
+  header Authorization: {secret:key}
+  header Content-Type: application/json
+  body {"name":"{answer.name}","bio":"{answer.bio|or:}"}
+say Saved
+
+[do authors delete]
+fetch https://api.marblecms.com/v1/authors/{value}
+  method DELETE
+  header Authorization: {secret:key}
+say Deleted
+
+[categories]
+fetch https://api.marblecms.com/v1/categories?limit=100
+  header Authorization: {secret:key}
+  as got
+let same
+each got.categories
+  let n {name|lower}
+  let t {typed|lower}
+  when n = {t}
+    set same yes
+  end
+  let show
+  when !typed
+    set show 1
+  end
+  when name has {typed}
+    set show 1
+  end
+  when show
+    row {name}
+    beside {description|line}
+    note {role|or:} · {count.posts} posts
+    icon folder
+    do edit {id}
+    label Edit Category
+    question name Name
+    when name
+      start {name}
+    end
+    question description Description
+    start {description|or:}
+    ask delete {id}
+    label Delete Category
+    copy {id}
+    label Copy Category ID
+    copy {slug}
+    label Copy Slug
+  end
+end
+when typed && !same
+  row Create Category: {typed}
+  icon plus
+  do new {typed}
+  label Create Category
+  question description Description
+  start
+end
+nothing Type a name to make one
+
+[do categories new]
+let slug {value|slug}
+fetch https://api.marblecms.com/v1/categories
+  method POST
+  header Authorization: {secret:key}
+  header Content-Type: application/json
+  body {"name":"{value}","slug":"{slug}","description":"{answer.description|or:}"}
+say Category created
+
+[do categories edit]
+fetch https://api.marblecms.com/v1/categories/{value}
+  method PATCH
+  header Authorization: {secret:key}
+  header Content-Type: application/json
+  body {"name":"{answer.name}","description":"{answer.description|or:}"}
+say Saved
+
+[do categories delete]
+fetch https://api.marblecms.com/v1/categories/{value}
+  method DELETE
+  header Authorization: {secret:key}
+say Deleted
+
+[tags]
+fetch https://api.marblecms.com/v1/tags?limit=100
+  header Authorization: {secret:key}
+  as got
+let same
+each got.tags
+  let n {name|lower}
+  let t {typed|lower}
+  when n = {t}
+    set same yes
+  end
+  let show
+  when !typed
+    set show 1
+  end
+  when name has {typed}
+    set show 1
+  end
+  when show
+    row {name}
+    beside {description|line}
+    note {role|or:} · {count.posts} posts
+    icon tag
+    do edit {id}
+    label Edit Tag
+    question name Name
+    when name
+      start {name}
+    end
+    question description Description
+    start {description|or:}
+    ask delete {id}
+    label Delete Tag
+    copy {id}
+    label Copy Tag ID
+    copy {slug}
+    label Copy Slug
+  end
+end
+when typed && !same
+  row Create Tag: {typed}
+  icon plus
+  do new {typed}
+  label Create Tag
+  question description Description
+  start
+end
+nothing Type a name to make one
+
+[do tags new]
+let slug {value|slug}
+fetch https://api.marblecms.com/v1/tags
+  method POST
+  header Authorization: {secret:key}
+  header Content-Type: application/json
+  body {"name":"{value}","slug":"{slug}","description":"{answer.description|or:}"}
+say Tag created
+
+[do tags edit]
+fetch https://api.marblecms.com/v1/tags/{value}
+  method PATCH
+  header Authorization: {secret:key}
+  header Content-Type: application/json
+  body {"name":"{answer.name}","description":"{answer.description|or:}"}
+say Saved
+
+[do tags delete]
+fetch https://api.marblecms.com/v1/tags/{value}
+  method DELETE
+  header Authorization: {secret:key}
+say Deleted

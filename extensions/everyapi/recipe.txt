@@ -1,0 +1,271 @@
+[ask]
+let base {set.server|site|or:https://api.everyapi.ai}
+let question {typed|or:{selection}|trim}
+let model -
+kept model
+each lines
+take 1
+  set model {2}
+end
+let asked -
+let answer -
+kept chat
+each lines
+take 1
+  set asked {2}
+  set answer {3}
+end
+when model = -
+  fetch {base|raw}/v1/models
+  header Authorization: Bearer {secret:key}
+  each data
+  sort id
+  take 1
+    set model {id}
+  end
+end
+when typed
+  section {model}
+  row Ask
+  beside {typed}
+  icon plus
+  do new {model} {typed}
+  label Ask
+  when asked != -
+    row Ask as a Follow-Up
+    beside {asked}
+    icon note
+    do follow {model} {typed}
+    label Ask Follow-Up
+  end
+end
+when answer != -
+  section {asked}
+  row {answer|replace:␤= }
+  icon note
+  go answer
+  label Read
+  copy {answer|replace:␤=\n}
+  label Copy Last Answer
+  paste {answer|replace:␤=\n}
+  label Paste Last Answer
+  do clear
+  label Clear Conversation
+end
+when !typed && question != -
+  when selection
+    section {model}
+    row Ask about the Selection
+    beside {selection|line}
+    icon plus
+    do new {model} {selection|line}
+    label Ask
+  end
+end
+nothing Type a question
+
+[ask answer]
+let answer -
+kept chat
+each lines
+take 1
+  set answer {3}
+end
+page {answer|replace:␤=\n}
+copy {answer|replace:␤=\n}
+label Copy Last Answer
+paste {answer|replace:␤=\n}
+label Paste Last Answer
+
+[do ask new]
+let base {set.server|site|or:https://api.everyapi.ai}
+let model {value|word:1}
+let question {value|after: }
+fetch {base|raw}/v1/chat/completions
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"model":"{model}","stream":false,"messages":[{"role":"user","content":"{question}"}]}
+keep chat {now}\t{question}\t{choices.0.message.content|replace:\n=␤}
+
+[do ask follow]
+let base {set.server|site|or:https://api.everyapi.ai}
+let model {value|word:1}
+let question {value|after: }
+let asked -
+let answer -
+kept chat
+each lines
+take 1
+  set asked {2}
+  set answer {3}
+end
+let before {answer|replace:␤=\n}
+fetch {base|raw}/v1/chat/completions
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"model":"{model}","stream":false,"messages":[{"role":"user","content":"{asked}"},{"role":"assistant","content":"{before}"},{"role":"user","content":"{question}"}]}
+keep chat {now}\t{question}\t{choices.0.message.content|replace:\n=␤}
+
+[do ask clear]
+forget chat
+say Conversation cleared
+
+[model]
+let base {set.server|site|or:https://api.everyapi.ai}
+let model -
+kept model
+each lines
+take 1
+  set model {2}
+end
+fetch {base|raw}/v1/models
+header Authorization: Bearer {secret:key}
+section Models
+each data
+sort id
+  let mark -
+  when id = {model}
+    set mark Default
+  end
+  row {id}
+  beside {owned_by}
+  note {context_length|short|then:{context_length|short} context}
+  when mark = Default
+    icon check
+  else
+    icon dot
+  end
+  do use {id}
+  label Set as Default
+  copy {id}
+  label Copy Model ID
+end
+nothing No model
+
+[do model use]
+keep model current\t{value}
+say {value} is the default
+
+[logs]
+let base {set.server|site|or:https://api.everyapi.ai}
+let unit 500000
+fetch {base|raw}/api/status
+failed * go on
+as state
+when state.data.quota_per_unit
+  set unit {state.data.quota_per_unit}
+end
+fetch {base|raw}/api/log/token
+header Authorization: Bearer {secret:key}
+section Recent Requests
+each data
+take 50
+  row {model_name}
+  beside {token_name}
+  note ${=quota / unit|decimal:4} · {=prompt_tokens + completion_tokens} tokens · {use_time} s · {created_at|ago}
+  icon clock
+  copy {request_id|or:{id}}
+  label Copy Request ID
+  open https://app.everyapi.ai/logs
+  label Open Logs in Dashboard
+end
+nothing No recent request
+
+[account]
+let base {set.server|site|or:https://api.everyapi.ai}
+let unit 500000
+fetch {base|raw}/api/status
+failed * go on
+as state
+when state.data.quota_per_unit
+  set unit {state.data.quota_per_unit}
+end
+fetch {base|raw}/api/usage/account
+header Authorization: Bearer {secret:key}
+failed * go on
+as account
+when account.data.username
+  section {account.data.display_name|or:{account.data.username}}
+  row ${=account.data.wallet.quota / unit|fixed:2} available
+  beside Wallet
+  icon check
+  open https://app.everyapi.ai/wallet
+  label Open Wallet
+  row ${=account.data.usage.today.quota / unit|fixed:2} today
+  beside {account.data.usage.today.requests} requests
+  icon clock
+  open https://app.everyapi.ai/logs
+  label Open Recent Requests
+  row ${=account.data.usage.last_7_days.quota / unit|fixed:2} in 7 days
+  beside {account.data.usage.last_7_days.requests} requests
+  icon clock
+  open https://app.everyapi.ai/logs
+  label Open Recent Requests
+  section Top Models
+  each account.data.usage.top_models
+    row {model}
+    beside {requests} requests
+    note ${=quota / unit|fixed:2}
+    icon dot
+    copy {model}
+  end
+else
+  section Dashboard
+  row Open Wallet
+  beside Balance and top up
+  icon globe
+  open https://app.everyapi.ai/wallet
+  row Open Usage Logs
+  beside What was spent
+  icon globe
+  open https://app.everyapi.ai/logs
+end
+section EveryAPI
+row Open Dashboard
+icon globe
+open https://app.everyapi.ai
+label Open EveryAPI Dashboard
+row Change or Remove the Key
+icon key
+settings key
+label Sign out
+
+[status]
+let base {set.server|site|or:https://api.everyapi.ai}
+fetch {base|raw}/api/upstream-status
+let strip -
+section Problems
+each data.providers
+  when indicator != none
+    row {name}
+    beside {description}
+    note {indicator|capital}
+    icon dot #e5484d
+    open {status_url}
+    label Open Status Page
+    open https://app.everyapi.ai/performance
+    label Open Performance Dashboard
+    each incidents
+      row {name}
+      beside {status}
+      note {impact}
+      icon warning-triangle
+      copy {name}
+    end
+  end
+end
+section Running
+each data.providers
+  when indicator = none
+    row {name}
+    beside {description}
+    icon dot #30a46c
+    open {status_url}
+    label Open Status Page
+    open https://app.everyapi.ai/performance
+    label Open Performance Dashboard
+  end
+end
+nothing No status

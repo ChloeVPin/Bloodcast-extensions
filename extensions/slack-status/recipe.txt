@@ -1,0 +1,1323 @@
+# Slack answers a refusal like any other answer, with `ok` and an `error`.
+
+[part wrong]
+when bad
+  say {bad|map:missing_scope=The token may not do that. Make a new one from the address in the settings,invalid_auth=Slack does not accept the token,token_revoked=Slack does not accept the token,token_expired=Slack does not accept the token,not_authed=Slack does not accept the token,account_inactive=This account is no longer active,ratelimited=Slack was asked too often. Try again in a minute,too_long=This is too long. Slack takes 100 letters,profile_status_set_failed_not_valid_emoji=This workspace does not know the emoji,profile_status_set_failed_not_emoji_syntax=This is no emoji,cannot_update_admin_user=Slack does not let this account change its status,*=Slack could not do that}
+end
+
+[part day]
+# `base` is midnight, `zone` how far the clock here is from the one of the world
+let first 1970-01-02
+let zone {=86400 - {first|unix}}
+let today {=now + zone|iso|cut:0,10}
+let base {today|unix}
+let weekday_ {=(floor((now + zone) / 86400) + 3) % 7}
+
+[part until]
+# `left` is how long: minutes, today or week. `till` is when, in seconds, 0 for as long as nobody clears it
+use day
+let till 0
+when =left > 0
+  set till {=now + left * 60}
+end
+when left = today
+  set till {=base + 86399}
+end
+when left = week
+  set till {=base + (7 - weekday_) * 86400 - 1}
+end
+when left has @
+  set till {left|after:@}
+end
+
+[part ends]
+# `ends_` is `till` in words: a time today, a day and a time later
+let ends_ {none}
+when till > 0
+  use day
+  set ends_ until {=till + zone|iso|cut:0,10|date} {till|clock}
+  when =till < base + 86400
+    set ends_ until {till|clock}
+  end
+  when =till >= base + 86399 && till <= base + 86400
+    set ends_ until midnight
+  end
+end
+
+[part title]
+# An emoji of the workspace itself has no sign here
+let glyph {emoji|look:emoji}
+let title_ {words_}
+when glyph
+  set title_ {glyph}  {words_}
+end
+
+[part acts]
+do set {words_}\t{emoji}\t{left}\t{pause_|or:-}
+label Set It
+go until {words_}\t{emoji}\t{pause_|or:-}
+label Choose for How Long
+go emoji {words_}\t{left}\t{pause_|or:-}
+label Choose Another Emoji
+when pause_ = pause
+  do set {words_}\t{emoji}\t{left}\t-
+  label Set It and Leave Notifications On
+else
+  do set {words_}\t{emoji}\t{left}\tpause
+  label Set It and Pause Notifications
+end
+
+[part now]
+use ends
+let hush_ {none}
+when which_ = token && quiet_.snooze_enabled = true
+  set hush_ Notifications paused
+end
+let words_ {text_, emoji|or:No Status}
+use title
+section Now
+row {title_}
+beside {place_}
+note {ends_|capital} · {hush_}
+icon {text_, emoji|then:check|or:dot} {text_, emoji|then:#30a46c|or:#8b8d98}
+when !glyph
+  picture {shown_}
+end
+when which_ in out
+  note Left out
+  icon dot #8b8d98
+end
+when text_ || emoji
+  do clear
+  label Clear It
+  when till > 0
+    let minutes_ {=ceil((till - now) / 60) + 30}
+    do set {text_}\t{emoji|or:-}\t{minutes_}\t-\tlonger
+    label Keep It 30 Minutes Longer
+  end
+  do keep {text_}\t{emoji|or:-}\t0\t-
+  label Keep It in Your List
+  copy {text_}
+  label Copy It
+end
+when hush_
+  do loud
+  label Turn Notifications On
+end
+when more_
+  when which_ in out
+    do in {which_}
+    label Set It Here Too
+  else
+    do out {which_}
+    label Leave This Workspace Out
+  end
+end
+
+[part typed]
+let words_ {typed|trim}
+let emoji {none}
+let left 0
+let known_ {none}
+when typed has :
+  let inner_ {words_|after::|before::}
+  let behind_ {words_|after::|after::|trim}
+  let front_ {words_|cut:0,1}
+  when front_ = : && behind_
+    set emoji :{inner_}:
+    set words_ {behind_}
+  end
+end
+let ahead_ {none}
+let tail_ {none}
+let how_ {none}
+each words {words_}
+  let low_ {.|lower}
+  let key_ {low_|map:for=for,until=until,till=until,til=until,today=today,*=}
+  when key_
+    set ahead_ {ahead_}{ahead_|then: }{how_}{how_|then: }{tail_}{tail_|then: }
+    set ahead_ {ahead_|trim}
+    set how_ {.}
+    set tail_ {none}
+  else
+    when how_
+      set tail_ {tail_}{tail_|then: }{.}
+    else
+      set ahead_ {ahead_}{ahead_|then: }{.}
+    end
+  end
+end
+when how_ && ahead_
+  let how_ {how_|lower}
+  let t_ {tail_|lower|replace: =}
+  when how_ = today && !t_
+    set left today
+  end
+  when how_ = for && t_
+    let c_ {t_|replace:minutes=m|replace:minute=m|replace:mins=m|replace:min=m|replace:hours=h|replace:hour=h|replace:hrs=h|replace:hr=h|replace:days=d|replace:day=d|replace:weeks=w|replace:week=w|replace:half=0.5|replace:an=1|replace:a=1|replace:one=1|replace:two=2|replace:three=3|replace:0.51=0.5}
+    let unit_ {none}
+    each words m h d w
+      let u_ {.}
+      when c_ has {u_} && !unit_
+        set unit_ {u_}
+      end
+    end
+    let size_ {unit_|map:m=1,h=60,d=1440,w=10080}
+    let n_ {c_|replace:{unit_}=}
+    let whole_ {n_}{unit_}
+    let count_ {=n_ * size_}
+    when =count_ > 0 && count_ < 525600
+      when whole_ = {c_}
+        set left {=round(count_)}
+      end
+    end
+  end
+  when how_ != for && how_ != today && t_
+    use day
+    let at_ {none}
+    let index_ {t_|cut:0,3|map:mon=0,tue=1,wed=2,thu=3,fri=4,sat=5,sun=6,*=}
+    let day_ {t_|map:monday=yes,mon=yes,tuesday=yes,tue=yes,wednesday=yes,wed=yes,thursday=yes,thu=yes,friday=yes,fri=yes,saturday=yes,sat=yes,sunday=yes,sun=yes,*=}
+    when day_
+      let ahead_days_ {=(index_ - weekday_ + 6) % 7 + 1}
+      set at_ {=base + ahead_days_ * 86400 - 1}
+    end
+    when t_ = tomorrow || t_ = midnight || t_ = tonight
+      set at_ today
+    end
+    when t_ = nextweek
+      set at_ week
+    end
+    when t_ has -
+      let date_ {t_|unix}
+      when =date_ > now
+        set at_ {=date_ - 1}
+      end
+    end
+    when !at_
+      let clock_ {t_|replace:noon=12|replace:o'clock=|replace:.=:}
+      let half_ {none}
+      when clock_ has pm
+        set half_ pm
+      end
+      when clock_ has am
+        set half_ am
+      end
+      let bare_ {clock_|replace:pm=|replace:am=}
+      let hour_ {bare_}
+      let minute_ 0
+      when bare_ has :
+        set hour_ {bare_|before::}
+        set minute_ {bare_|after::}
+      end
+      when half_ = pm
+        set hour_ {=hour_ % 12 + 12}
+      end
+      when half_ = am
+        set hour_ {=hour_ % 12}
+      end
+      when =hour_ >= 0 && hour_ < 25 && minute_ >= 0 && minute_ < 60
+        set at_ {=base + hour_ * 3600 + minute_ * 60}
+        when !half_
+          when =at_ <= now && hour_ < 12
+            set at_ {=at_ + 43200}
+          end
+        end
+        when =at_ <= now
+          set at_ {=base + hour_ * 3600 + minute_ * 60 + 86400}
+        end
+      end
+    end
+    when at_
+      set left {at_|map:today=today,week=week,*=@}
+      when left = @
+        set left @{at_}
+      end
+    end
+  end
+  when left != 0
+    set words_ {ahead_}
+    set known_ yes
+  end
+end
+when !emoji
+  each words {words_}
+    when !emoji
+      set emoji {.|lower|look:guess}
+    end
+  end
+end
+when !emoji
+  set emoji :speech_balloon:
+end
+
+[search]
+when typed
+  use typed
+  use until
+  use ends
+  use title
+  let pause_ {none}
+  section Set It
+  row {title_}
+  when !glyph
+    beside {emoji}
+  end
+  note {ends_|capital}
+  icon message-circle
+  use acts
+  do keep {words_}\t{emoji}\t{left}\t-
+  label Keep It in Your List
+else
+  let first_ {none}
+  fetch https://slack.com/api/users.profile.get
+    header Authorization: Bearer {secret:token}
+    as me_token
+  also https://slack.com/api/dnd.info
+    header Authorization: Bearer {secret:token}
+    as quiet_
+  when set.second
+    fetch https://slack.com/api/users.profile.get
+      header Authorization: Bearer {secret:second}
+      as me_second
+    also https://slack.com/api/auth.test
+      header Authorization: Bearer {secret:second}
+      as team_second
+  end
+  when set.third
+    fetch https://slack.com/api/users.profile.get
+      header Authorization: Bearer {secret:third}
+      as me_third
+    also https://slack.com/api/auth.test
+      header Authorization: Bearer {secret:third}
+      as team_third
+  end
+  when set.second || set.third
+    fetch https://slack.com/api/auth.test
+      header Authorization: Bearer {secret:token}
+      as team_token
+  end
+  let more_ {none}
+  when set.second || set.third
+    set more_ yes
+  end
+  let bad {me_token.error}
+  let which_ token
+  let place_ {none}
+  when more_
+    set place_ {team_token.team|or:Your Workspace}
+  end
+  when bad
+    row Slack Refuses the Token{place_|then: of }{place_}
+    beside {bad|map:missing_scope=The token may not do that. Make a new one from the address in the settings,invalid_auth=Slack does not accept the token,token_revoked=Slack does not accept the token,token_expired=Slack does not accept the token,not_authed=Slack does not accept the token,account_inactive=This account is no longer active,ratelimited=Slack was asked too often. Try again in a minute,too_long=This is too long. Slack takes 100 letters,profile_status_set_failed_not_valid_emoji=This workspace does not know the emoji,profile_status_set_failed_not_emoji_syntax=This is no emoji,cannot_update_admin_user=Slack does not let this account change its status,*=Slack could not do that}
+    icon key #f76b15
+    settings token
+    label Change the Token
+  else
+    let till {me_token.profile.status_expiration|or:0}
+    let text_ {me_token.profile.status_text|unescape}
+    let emoji {me_token.profile.status_emoji}
+    let shown_ {me_token.profile.status_emoji_display_info.0.display_url}
+    use now
+  end
+  when set.second
+    let bad {me_second.error}
+    let which_ second
+    let place_ {none}
+    when more_
+      set place_ {team_second.team|or:Your Second Workspace}
+    end
+    when bad
+      row Slack Refuses the Token{place_|then: of }{place_}
+      beside {bad|map:missing_scope=The token may not do that. Make a new one from the address in the settings,invalid_auth=Slack does not accept the token,token_revoked=Slack does not accept the token,token_expired=Slack does not accept the token,not_authed=Slack does not accept the token,account_inactive=This account is no longer active,ratelimited=Slack was asked too often. Try again in a minute,too_long=This is too long. Slack takes 100 letters,profile_status_set_failed_not_valid_emoji=This workspace does not know the emoji,profile_status_set_failed_not_emoji_syntax=This is no emoji,cannot_update_admin_user=Slack does not let this account change its status,*=Slack could not do that}
+      icon key #f76b15
+      settings second
+      label Change the Token
+    else
+      let till {me_second.profile.status_expiration|or:0}
+      let text_ {me_second.profile.status_text|unescape}
+      let emoji {me_second.profile.status_emoji}
+      let shown_ {me_second.profile.status_emoji_display_info.0.display_url}
+      use now
+    end
+  end
+  when set.third
+    let bad {me_third.error}
+    let which_ third
+    let place_ {none}
+    when more_
+      set place_ {team_third.team|or:Your Third Workspace}
+    end
+    when bad
+      row Slack Refuses the Token{place_|then: of }{place_}
+      beside {bad|map:missing_scope=The token may not do that. Make a new one from the address in the settings,invalid_auth=Slack does not accept the token,token_revoked=Slack does not accept the token,token_expired=Slack does not accept the token,not_authed=Slack does not accept the token,account_inactive=This account is no longer active,ratelimited=Slack was asked too often. Try again in a minute,too_long=This is too long. Slack takes 100 letters,profile_status_set_failed_not_valid_emoji=This workspace does not know the emoji,profile_status_set_failed_not_emoji_syntax=This is no emoji,cannot_update_admin_user=Slack does not let this account change its status,*=Slack could not do that}
+      icon key #f76b15
+      settings third
+      label Change the Token
+    else
+      let till {me_third.profile.status_expiration|or:0}
+      let text_ {me_third.profile.status_text|unescape}
+      let emoji {me_third.profile.status_emoji}
+      let shown_ {me_third.profile.status_emoji_display_info.0.display_url}
+      use now
+    end
+  end
+end
+kept statuses
+each lines
+  match {1}
+  let words_ {1}
+  let emoji {2}
+  let left {3|or:0}
+  let pause_ {4|replace:-=}
+  let gone_ {none}
+  when !gone_
+    use title
+    section Yours
+    row {title_}
+    note {left|map:15=15 minutes,30=30 minutes,45=45 minutes,60=1 hour,90=1.5 hours,120=2 hours,180=3 hours,240=4 hours,300=5 hours,today=Today,week=This week,0=} · {pause_|then:Notifications paused}
+    icon star
+    use acts
+    go form {words_}\t{emoji}\t{left}\t{pause_|or:-}
+    label Change It
+    ask unkeep {words_}
+    label Take It Out of the List
+  end
+end
+kept used
+each lines
+  match {1}
+  take 8
+  let words_ {1}
+  let emoji {2}
+  let left {3|or:0}
+  let pause_ {4|replace:-=}
+  let gone_ {none}
+  when words_ in statuses
+    set gone_ yes
+  end
+  when !gone_
+    use title
+    section Used Last
+    row {title_}
+    note {left|map:15=15 minutes,30=30 minutes,45=45 minutes,60=1 hour,90=1.5 hours,120=2 hours,180=3 hours,240=4 hours,300=5 hours,today=Today,week=This week,0=} · {pause_|then:Notifications paused}
+    icon clock
+    use acts
+    do keep {words_}\t{emoji}\t{left}\t{pause_|or:-}
+    label Keep It in Your List
+    do unuse {words_}
+    label Forget It
+  end
+end
+data ready
+each lines
+  match {1}
+  let words_ {1}
+  let emoji {2}
+  let left {3|or:0}
+  let pause_ {4|replace:-=}
+  let gone_ {none}
+  when words_ in statuses
+    set gone_ yes
+  end
+  when words_ in used
+    set gone_ yes
+  end
+  when words_ in hidden
+    set gone_ yes
+  end
+  when !gone_
+    use title
+    section Ready to Use
+    row {title_}
+    note {left|map:15=15 minutes,30=30 minutes,45=45 minutes,60=1 hour,90=1.5 hours,120=2 hours,180=3 hours,240=4 hours,300=5 hours,today=Today,week=This week,0=} · {pause_|then:Notifications paused}
+    icon clock
+    use acts
+    go form {words_}\t{emoji}\t{left}\t{pause_|or:-}
+    label Change It
+    do hide {words_}
+    label Hide It Here
+  end
+end
+when !typed
+  section More
+  row New Status for Your List
+  icon plus
+  go form
+  label Fill It In
+  kept hidden
+  let some_ {none}
+  each lines
+    set some_ yes
+  end
+  when some_
+    row Show the Hidden Ones Again
+    icon history
+    do unhide
+    label Show Them
+  end
+end
+
+[* until]
+section {value.1}
+each words 15 30 45 60 90 120 180 240 300 today week 0
+  match {.|map:15=For 15 Minutes,30=For 30 Minutes,45=For 45 Minutes,60=For 1 Hour,90=For 1.5 Hours,120=For 2 Hours,180=For 3 Hours,240=For 4 Hours,300=For 5 Hours,today=Today,week=This Week,0=Until You Clear It}
+  let left {.}
+  use until
+  use ends
+  row {left|map:15=For 15 Minutes,30=For 30 Minutes,45=For 45 Minutes,60=For 1 Hour,90=For 1.5 Hours,120=For 2 Hours,180=For 3 Hours,240=For 4 Hours,300=For 5 Hours,today=Today,week=This Week,0=Until You Clear It}
+  note {ends_|capital}
+  icon clock
+  do set {value.1}\t{value.2}\t{left}\t{value.3}
+  label Set It
+  do set {value.1}\t{value.2}\t{left}\tpause
+  label Set It and Pause Notifications
+end
+
+[* emoji]
+section {value.1}
+data emoji
+each lines
+  match {3}
+  row {2}  {4}
+  beside {1}
+  icon sparkles
+  do set {value.1}\t{1}\t{value.2}\t{value.3}
+  label Set It
+end
+fetch https://slack.com/api/emoji.list
+  header Authorization: Bearer {secret:token}
+  as own_
+each pairs own_.emoji
+  match {key}
+  when !is has alias:
+    section Of Your Workspace
+    row :{key}:
+    picture {is}
+    do set {value.1}\t:{key}:\t{value.2}\t{value.3}
+    label Set It
+  end
+end
+nothing No emoji is called that
+
+[* form]
+read choices_ {"all":[{"name": "spiral_calendar_pad", "sign": "🗓️", "words": "Spiral calendar pad"},{"name": "headphones", "sign": "🎧", "words": "Headphones"},{"name": "technologist", "sign": "🧑‍💻", "words": "Technologist"},{"name": "computer", "sign": "💻", "words": "Computer"},{"name": "hamburger", "sign": "🍔", "words": "Hamburger"},{"name": "pizza", "sign": "🍕", "words": "Pizza"},{"name": "coffee", "sign": "☕", "words": "Coffee"},{"name": "tea", "sign": "🍵", "words": "Tea"},{"name": "croissant", "sign": "🥐", "words": "Croissant"},{"name": "beer", "sign": "🍺", "words": "Beer"},{"name": "hourglass_flowing_sand", "sign": "⏳", "words": "Hourglass flowing sand"},{"name": "walking", "sign": "🚶", "words": "Walking"},{"name": "runner", "sign": "🏃", "words": "Runner"},{"name": "bus", "sign": "🚌", "words": "Bus"},{"name": "train", "sign": "🚋", "words": "Train"},{"name": "car", "sign": "🚗", "words": "Car"},{"name": "bike", "sign": "🚲", "words": "Bike"},{"name": "airplane", "sign": "✈️", "words": "Airplane"},{"name": "house_with_garden", "sign": "🏡", "words": "House with garden"},{"name": "office", "sign": "🏢", "words": "Office"},{"name": "hospital", "sign": "🏥", "words": "Hospital"},{"name": "tooth", "sign": "🦷", "words": "Tooth"},{"name": "face_with_thermometer", "sign": "🤒", "words": "Face with thermometer"},{"name": "pill", "sign": "💊", "words": "Pill"},{"name": "palm_tree", "sign": "🌴", "words": "Palm tree"},{"name": "beach_with_umbrella", "sign": "🏖️", "words": "Beach with umbrella"},{"name": "camping", "sign": "🏕️", "words": "Camping"},{"name": "mountain", "sign": "⛰️", "words": "Mountain"},{"name": "ski", "sign": "⛷️", "words": "Ski"},{"name": "christmas_tree", "sign": "🎄", "words": "Christmas tree"},{"name": "gift", "sign": "🎁", "words": "Gift"},{"name": "tada", "sign": "🎉", "words": "Tada"},{"name": "books", "sign": "📚", "words": "Books"},{"name": "pencil2", "sign": "✏️", "words": "Pencil"},{"name": "art", "sign": "🎨", "words": "Art"},{"name": "bug", "sign": "🐛", "words": "Bug"},{"name": "wrench", "sign": "🔧", "words": "Wrench"},{"name": "hammer_and_wrench", "sign": "🛠️", "words": "Hammer and wrench"},{"name": "rocket", "sign": "🚀", "words": "Rocket"},{"name": "fire", "sign": "🔥", "words": "Fire"},{"name": "rotating_light", "sign": "🚨", "words": "Rotating light"},{"name": "eyes", "sign": "👀", "words": "Eyes"},{"name": "brain", "sign": "🧠", "words": "Brain"},{"name": "bar_chart", "sign": "📊", "words": "Bar chart"},{"name": "chart_with_upwards_trend", "sign": "📈", "words": "Chart with upwards trend"},{"name": "phone", "sign": "☎️", "words": "Phone"},{"name": "speech_balloon", "sign": "💬", "words": "Speech balloon"},{"name": "email", "sign": "📧", "words": "Email"},{"name": "microphone", "sign": "🎤", "words": "Microphone"},{"name": "movie_camera", "sign": "🎥", "words": "Movie camera"},{"name": "camera", "sign": "📷", "words": "Camera"},{"name": "video_game", "sign": "🎮", "words": "Video game"},{"name": "soccer", "sign": "⚽", "words": "Soccer"},{"name": "basketball", "sign": "🏀", "words": "Basketball"},{"name": "tennis", "sign": "🎾", "words": "Tennis"},{"name": "swimmer", "sign": "🏊", "words": "Swimmer"},{"name": "weight_lifter", "sign": "🏋️", "words": "Weight lifter"},{"name": "person_in_lotus_position", "sign": "🧘", "words": "Person in lotus position"},{"name": "haircut", "sign": "💇", "words": "Haircut"},{"name": "shopping_trolley", "sign": "🛒", "words": "Shopping trolley"},{"name": "package", "sign": "📦", "words": "Package"},{"name": "baby", "sign": "👶", "words": "Baby"},{"name": "family", "sign": "👪", "words": "Family"},{"name": "dog", "sign": "🐶", "words": "Dog"},{"name": "cat", "sign": "🐱", "words": "Cat"},{"name": "zzz", "sign": "💤", "words": "Zzz"},{"name": "bed", "sign": "🛏️", "words": "Bed"},{"name": "no_entry", "sign": "⛔", "words": "No entry"},{"name": "no_bell", "sign": "🔕", "words": "No bell"},{"name": "red_circle", "sign": "🔴", "words": "Red circle"},{"name": "large_green_circle", "sign": "🟢", "words": "Large green circle"},{"name": "sunny", "sign": "☀️", "words": "Sunny"},{"name": "umbrella", "sign": "☔", "words": "Umbrella"},{"name": "snowflake", "sign": "❄️", "words": "Snowflake"},{"name": "house", "sign": "🏠", "words": "House"},{"name": "key", "sign": "🔑", "words": "Key"},{"name": "wave", "sign": "👋", "words": "Wave"},{"name": "handshake", "sign": "🤝", "words": "Handshake"},{"name": "thinking_face", "sign": "🤔", "words": "Thinking face"},{"name": "seedling", "sign": "🌱", "words": "Seedling"},{"name": "globe_with_meridians", "sign": "🌐", "words": "Globe with meridians"},{"name": "moneybag", "sign": "💰", "words": "Moneybag"},{"name": "mortar_board", "sign": "🎓", "words": "Mortar board"},{"name": "ballot_box_with_ballot", "sign": "☑️", "words": "Ballot box with ballot"},{"name": "church", "sign": "⛪", "words": "Church"},{"name": "candle", "sign": "🕯️", "words": "Candle"},{"name": "heart", "sign": "❤️", "words": "Heart"},{"name": "star", "sign": "⭐", "words": "Star"},{"name": "calendar", "sign": "📆", "words": "Calendar"},{"name": "clock3", "sign": "🕒", "words": "Clock"},{"name": "white_check_mark", "sign": "✅", "words": "White check mark"}]}
+section {value|then:Change|or:New Status}
+row {value.1|or:Say What It Is}
+icon plus
+do write {value.1|or:-}
+label Fill It In
+  question text What are you doing?
+  start {value.1}
+  question emoji Emoji
+  kind choice
+  start {value.2|replace::=|or:speech_balloon}
+  each choices_.all
+    choice {name} {sign}  {words}
+  end
+  question left For How Long
+  kind choice
+  start {value.3|or:60}
+  choice 15 15 Minutes
+  choice 30 30 Minutes
+  choice 45 45 Minutes
+  choice 60 1 Hour
+  choice 90 1.5 Hours
+  choice 120 2 Hours
+  choice 180 3 Hours
+  choice 240 4 Hours
+  choice 300 5 Hours
+  choice today Today
+  choice week This Week
+  choice 0 Until You Clear It
+  question pause Notifications
+  kind choice
+  start {value.4|or:-}
+  choice - Leave them as they are
+  choice pause Pause them as long
+
+[do * set]
+let left {value.3}
+use until
+use ends
+let emoji {value.2|replace:-=|or:}
+let paused_ yes
+let minutes_ 720
+when till > 0
+  set minutes_ {=ceil((till - now) / 60)}
+end
+let mute_ {none}
+let went_ 0
+let bad {none}
+let lost_ {none}
+let which_ token
+when !which_ in out
+  fetch https://slack.com/api/users.profile.set
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Content-Type: application/json; charset=utf-8
+    body {"profile":{"status_text":"{value.1}","status_emoji":"{emoji}","status_expiration":{till}}}
+    as done_
+  when done_.error
+    set bad {bad, done_.error}
+    set lost_ {lost_}{lost_|then:, }your workspace
+  else
+    set went_ {=went_ + 1}
+    when value.4 = pause
+      fetch https://slack.com/api/dnd.setSnooze?num_minutes={minutes_}
+        method POST
+        header Authorization: Bearer {secret:token}
+        header Content-Type: application/json; charset=utf-8
+        body {}
+        as mute_
+    else
+      when value.5 != longer
+        when paused_ in quiet
+          fetch https://slack.com/api/dnd.endSnooze
+            method POST
+            header Authorization: Bearer {secret:token}
+            header Content-Type: application/json; charset=utf-8
+            body {}
+            as loud_
+        end
+      end
+    end
+  end
+end
+when set.second
+  let which_ second
+  when !which_ in out
+    fetch https://slack.com/api/users.profile.set
+      method POST
+      header Authorization: Bearer {secret:second}
+      header Content-Type: application/json; charset=utf-8
+      body {"profile":{"status_text":"{value.1}","status_emoji":"{emoji}","status_expiration":{till}}}
+      as done_
+    when done_.error
+      set bad {bad, done_.error}
+      set lost_ {lost_}{lost_|then:, }your second workspace
+    else
+      set went_ {=went_ + 1}
+      when value.4 = pause
+        fetch https://slack.com/api/dnd.setSnooze?num_minutes={minutes_}
+          method POST
+          header Authorization: Bearer {secret:second}
+          header Content-Type: application/json; charset=utf-8
+          body {}
+          as mute_
+      else
+        when value.5 != longer
+          when paused_ in quiet
+            fetch https://slack.com/api/dnd.endSnooze
+              method POST
+              header Authorization: Bearer {secret:second}
+              header Content-Type: application/json; charset=utf-8
+              body {}
+              as loud_
+          end
+        end
+      end
+    end
+  end
+end
+when set.third
+  let which_ third
+  when !which_ in out
+    fetch https://slack.com/api/users.profile.set
+      method POST
+      header Authorization: Bearer {secret:third}
+      header Content-Type: application/json; charset=utf-8
+      body {"profile":{"status_text":"{value.1}","status_emoji":"{emoji}","status_expiration":{till}}}
+      as done_
+    when done_.error
+      set bad {bad, done_.error}
+      set lost_ {lost_}{lost_|then:, }your third workspace
+    else
+      set went_ {=went_ + 1}
+      when value.4 = pause
+        fetch https://slack.com/api/dnd.setSnooze?num_minutes={minutes_}
+          method POST
+          header Authorization: Bearer {secret:third}
+          header Content-Type: application/json; charset=utf-8
+          body {}
+          as mute_
+      else
+        when value.5 != longer
+          when paused_ in quiet
+            fetch https://slack.com/api/dnd.endSnooze
+              method POST
+              header Authorization: Bearer {secret:third}
+              header Content-Type: application/json; charset=utf-8
+              body {}
+              as loud_
+          end
+        end
+      end
+    end
+  end
+end
+when went_ > 0
+  when value.4 = pause
+    keep quiet yes
+  else
+    when value.5 != longer
+      forget quiet
+    end
+  end
+  when value.5 != longer
+    when left has @
+      set left {minutes_}
+    end
+    keep used {value.1}\t{value.2}\t{left}\t{value.4}
+  end
+end
+when went_ = 0 && !bad
+  say Every workspace is left out. Take one in again
+end
+when went_ > 0 && bad
+  say Not in {lost_}: {bad|map:missing_scope=The token may not do that. Make a new one from the address in the settings,invalid_auth=Slack does not accept the token,token_revoked=Slack does not accept the token,token_expired=Slack does not accept the token,not_authed=Slack does not accept the token,account_inactive=This account is no longer active,ratelimited=Slack was asked too often. Try again in a minute,too_long=This is too long. Slack takes 100 letters,profile_status_set_failed_not_valid_emoji=This workspace does not know the emoji,profile_status_set_failed_not_emoji_syntax=This is no emoji,cannot_update_admin_user=Slack does not let this account change its status,*=Slack could not do that}
+end
+when went_ = 0
+  use wrong
+end
+when went_ > 0 && !bad
+  when mute_.error
+    say Set, but the token may not pause notifications
+  else
+    say {value.1}{ends_|then: }{ends_}
+  end
+end
+
+[do * clear]
+let paused_ yes
+let went_ 0
+let bad {none}
+let lost_ {none}
+let which_ token
+when !which_ in out
+  fetch https://slack.com/api/users.profile.set
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Content-Type: application/json; charset=utf-8
+    body {"profile":{"status_text":"","status_emoji":"","status_expiration":0}}
+    as done_
+  when done_.error
+    set bad {bad, done_.error}
+    set lost_ {lost_}{lost_|then:, }your workspace
+  else
+    set went_ {=went_ + 1}
+    when paused_ in quiet
+      fetch https://slack.com/api/dnd.endSnooze
+        method POST
+        header Authorization: Bearer {secret:token}
+        header Content-Type: application/json; charset=utf-8
+        body {}
+        as loud_
+    end
+  end
+end
+when set.second
+  let which_ second
+  when !which_ in out
+    fetch https://slack.com/api/users.profile.set
+      method POST
+      header Authorization: Bearer {secret:second}
+      header Content-Type: application/json; charset=utf-8
+      body {"profile":{"status_text":"","status_emoji":"","status_expiration":0}}
+      as done_
+    when done_.error
+      set bad {bad, done_.error}
+      set lost_ {lost_}{lost_|then:, }your second workspace
+    else
+      set went_ {=went_ + 1}
+      when paused_ in quiet
+        fetch https://slack.com/api/dnd.endSnooze
+          method POST
+          header Authorization: Bearer {secret:second}
+          header Content-Type: application/json; charset=utf-8
+          body {}
+          as loud_
+      end
+    end
+  end
+end
+when set.third
+  let which_ third
+  when !which_ in out
+    fetch https://slack.com/api/users.profile.set
+      method POST
+      header Authorization: Bearer {secret:third}
+      header Content-Type: application/json; charset=utf-8
+      body {"profile":{"status_text":"","status_emoji":"","status_expiration":0}}
+      as done_
+    when done_.error
+      set bad {bad, done_.error}
+      set lost_ {lost_}{lost_|then:, }your third workspace
+    else
+      set went_ {=went_ + 1}
+      when paused_ in quiet
+        fetch https://slack.com/api/dnd.endSnooze
+          method POST
+          header Authorization: Bearer {secret:third}
+          header Content-Type: application/json; charset=utf-8
+          body {}
+          as loud_
+      end
+    end
+  end
+end
+when went_ > 0
+  forget quiet
+end
+when went_ = 0 && !bad
+  say Every workspace is left out. Take one in again
+end
+when went_ > 0 && bad
+  say Not in {lost_}: {bad|map:missing_scope=The token may not do that. Make a new one from the address in the settings,invalid_auth=Slack does not accept the token,token_revoked=Slack does not accept the token,token_expired=Slack does not accept the token,not_authed=Slack does not accept the token,account_inactive=This account is no longer active,ratelimited=Slack was asked too often. Try again in a minute,too_long=This is too long. Slack takes 100 letters,profile_status_set_failed_not_valid_emoji=This workspace does not know the emoji,profile_status_set_failed_not_emoji_syntax=This is no emoji,cannot_update_admin_user=Slack does not let this account change its status,*=Slack could not do that}
+end
+when went_ = 0
+  use wrong
+end
+when went_ > 0 && !bad
+  say Status cleared
+end
+
+[do clear]
+let paused_ yes
+let went_ 0
+let bad {none}
+let lost_ {none}
+let which_ token
+when !which_ in out
+  fetch https://slack.com/api/users.profile.set
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Content-Type: application/json; charset=utf-8
+    body {"profile":{"status_text":"","status_emoji":"","status_expiration":0}}
+    as done_
+  when done_.error
+    set bad {bad, done_.error}
+    set lost_ {lost_}{lost_|then:, }your workspace
+  else
+    set went_ {=went_ + 1}
+    when paused_ in quiet
+      fetch https://slack.com/api/dnd.endSnooze
+        method POST
+        header Authorization: Bearer {secret:token}
+        header Content-Type: application/json; charset=utf-8
+        body {}
+        as loud_
+    end
+  end
+end
+when set.second
+  let which_ second
+  when !which_ in out
+    fetch https://slack.com/api/users.profile.set
+      method POST
+      header Authorization: Bearer {secret:second}
+      header Content-Type: application/json; charset=utf-8
+      body {"profile":{"status_text":"","status_emoji":"","status_expiration":0}}
+      as done_
+    when done_.error
+      set bad {bad, done_.error}
+      set lost_ {lost_}{lost_|then:, }your second workspace
+    else
+      set went_ {=went_ + 1}
+      when paused_ in quiet
+        fetch https://slack.com/api/dnd.endSnooze
+          method POST
+          header Authorization: Bearer {secret:second}
+          header Content-Type: application/json; charset=utf-8
+          body {}
+          as loud_
+      end
+    end
+  end
+end
+when set.third
+  let which_ third
+  when !which_ in out
+    fetch https://slack.com/api/users.profile.set
+      method POST
+      header Authorization: Bearer {secret:third}
+      header Content-Type: application/json; charset=utf-8
+      body {"profile":{"status_text":"","status_emoji":"","status_expiration":0}}
+      as done_
+    when done_.error
+      set bad {bad, done_.error}
+      set lost_ {lost_}{lost_|then:, }your third workspace
+    else
+      set went_ {=went_ + 1}
+      when paused_ in quiet
+        fetch https://slack.com/api/dnd.endSnooze
+          method POST
+          header Authorization: Bearer {secret:third}
+          header Content-Type: application/json; charset=utf-8
+          body {}
+          as loud_
+      end
+    end
+  end
+end
+when went_ > 0
+  forget quiet
+end
+when went_ = 0 && !bad
+  say Every workspace is left out. Take one in again
+end
+when went_ > 0 && bad
+  say Not in {lost_}: {bad|map:missing_scope=The token may not do that. Make a new one from the address in the settings,invalid_auth=Slack does not accept the token,token_revoked=Slack does not accept the token,token_expired=Slack does not accept the token,not_authed=Slack does not accept the token,account_inactive=This account is no longer active,ratelimited=Slack was asked too often. Try again in a minute,too_long=This is too long. Slack takes 100 letters,profile_status_set_failed_not_valid_emoji=This workspace does not know the emoji,profile_status_set_failed_not_emoji_syntax=This is no emoji,cannot_update_admin_user=Slack does not let this account change its status,*=Slack could not do that}
+end
+when went_ = 0
+  use wrong
+end
+when went_ > 0 && !bad
+  say Status cleared
+end
+
+[do * loud]
+fetch https://slack.com/api/dnd.endSnooze
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json; charset=utf-8
+  body {}
+  as done_
+let bad {done_.error}
+forget quiet
+use wrong
+when !bad
+  say Notifications are on
+end
+
+[do * out]
+keep out {value}
+say Left out from now on
+
+[do * in]
+forget out {value}
+say Taken in again
+
+[do * keep]
+keep statuses {value.1}\t{value.2}\t{value.3}\t{value.4}
+forget hidden {value.1}
+say Kept
+
+[do * unkeep]
+forget statuses {value}
+say Taken out
+
+[do * unuse]
+forget used {value}
+say Forgotten
+
+[do * hide]
+keep hidden {value}
+say Hidden
+
+[do * unhide]
+forget hidden
+say They are back
+
+[do * write]
+when !answer.text
+  say It needs a few words
+else
+  when value != - && value != {answer.text}
+    forget statuses {value}
+    keep hidden {value}
+  end
+  keep statuses {answer.text|line}\t:{answer.emoji}:\t{answer.left}\t{answer.pause}
+  say Kept
+end
+
+[data ready]
+In a Meeting	:spiral_calendar_pad:	30	-
+Focusing	:headphones:	120	pause
+Out for Lunch	:hamburger:	60	-
+Coffee Break	:coffee:	15	-
+Be Right Back	:hourglass_flowing_sand:	15	-
+Commuting	:bus:	30	-
+Away from the Keyboard	:walking:	0	-
+Working from Home	:house_with_garden:	today	-
+Out Sick	:face_with_thermometer:	today	-
+On Vacation	:palm_tree:	week	-
+
+[data guess]
+meeting	:spiral_calendar_pad:
+meetings	:spiral_calendar_pad:
+call	:spiral_calendar_pad:
+calls	:spiral_calendar_pad:
+sync	:spiral_calendar_pad:
+standup	:spiral_calendar_pad:
+interview	:spiral_calendar_pad:
+1:1	:spiral_calendar_pad:
+workshop	:spiral_calendar_pad:
+conference	:spiral_calendar_pad:
+focus	:headphones:
+focusing	:headphones:
+focused	:headphones:
+concentrating	:headphones:
+music	:headphones:
+podcast	:headphones:
+listening	:headphones:
+coding	:technologist:
+code	:technologist:
+programming	:technologist:
+hacking	:technologist:
+debugging	:technologist:
+developing	:technologist:
+computer	:computer:
+laptop	:computer:
+remote	:computer:
+online	:computer:
+lunch	:hamburger:
+eating	:hamburger:
+food	:hamburger:
+burger	:hamburger:
+pizza	:pizza:
+dinner	:pizza:
+coffee	:coffee:
+break	:coffee:
+pause	:coffee:
+espresso	:coffee:
+tea	:tea:
+breakfast	:croissant:
+bakery	:croissant:
+beer	:beer:
+party	:beer:
+drinks	:beer:
+brb	:hourglass_flowing_sand:
+soon	:hourglass_flowing_sand:
+back	:hourglass_flowing_sand:
+waiting	:hourglass_flowing_sand:
+wait	:hourglass_flowing_sand:
+moment	:hourglass_flowing_sand:
+afk	:walking:
+walk	:walking:
+walking	:walking:
+out	:walking:
+away	:walking:
+stroll	:walking:
+run	:runner:
+running	:runner:
+jogging	:runner:
+race	:runner:
+bus	:bus:
+commuting	:bus:
+commute	:bus:
+train	:train:
+tram	:train:
+car	:car:
+driving	:car:
+drive	:car:
+road	:car:
+bike	:bike:
+cycling	:bike:
+bicycle	:bike:
+flight	:airplane:
+flying	:airplane:
+plane	:airplane:
+airport	:airplane:
+travelling	:airplane:
+traveling	:airplane:
+travel	:airplane:
+trip	:airplane:
+home	:house_with_garden:
+wfh	:house_with_garden:
+office	:office:
+onsite	:office:
+headquarters	:office:
+hospital	:hospital:
+doctor	:hospital:
+appointment	:hospital:
+medical	:hospital:
+dentist	:tooth:
+tooth	:tooth:
+teeth	:tooth:
+sick	:face_with_thermometer:
+ill	:face_with_thermometer:
+unwell	:face_with_thermometer:
+flu	:face_with_thermometer:
+fever	:face_with_thermometer:
+cold	:face_with_thermometer:
+medicine	:pill:
+pharmacy	:pill:
+vacation	:palm_tree:
+holiday	:palm_tree:
+holidays	:palm_tree:
+pto	:palm_tree:
+leave	:palm_tree:
+beach	:beach_with_umbrella:
+sea	:beach_with_umbrella:
+camping	:camping:
+hiking	:camping:
+mountains	:mountain:
+mountain	:mountain:
+skiing	:ski:
+ski	:ski:
+snow	:ski:
+christmas	:christmas_tree:
+xmas	:christmas_tree:
+birthday	:gift:
+present	:gift:
+gift	:gift:
+celebrating	:tada:
+celebration	:tada:
+reading	:books:
+studying	:books:
+study	:books:
+learning	:books:
+exam	:books:
+school	:books:
+writing	:pencil2:
+write	:pencil2:
+notes	:pencil2:
+drafting	:pencil2:
+design	:art:
+designing	:art:
+drawing	:art:
+painting	:art:
+bugs	:bug:
+bug	:bug:
+fixing	:bug:
+repair	:wrench:
+maintenance	:wrench:
+plumber	:wrench:
+building	:hammer_and_wrench:
+build	:hammer_and_wrench:
+shipping	:rocket:
+launch	:rocket:
+release	:rocket:
+deploying	:rocket:
+deploy	:rocket:
+launching	:rocket:
+incident	:fire:
+fire	:fire:
+outage	:fire:
+urgent	:fire:
+call-out	:rotating_light:
+emergency	:rotating_light:
+oncall	:rotating_light:
+on-call	:rotating_light:
+pager	:rotating_light:
+review	:eyes:
+reviewing	:eyes:
+looking	:eyes:
+thinking	:brain:
+planning	:brain:
+brainstorming	:brain:
+report	:bar_chart:
+numbers	:bar_chart:
+analysis	:bar_chart:
+sales	:chart_with_upwards_trend:
+growth	:chart_with_upwards_trend:
+phone	:phone:
+telephone	:phone:
+chatting	:speech_balloon:
+talking	:speech_balloon:
+email	:email:
+mail	:email:
+inbox	:email:
+talk	:microphone:
+speaking	:microphone:
+presenting	:microphone:
+presentation	:microphone:
+webinar	:microphone:
+recording	:movie_camera:
+filming	:movie_camera:
+video	:movie_camera:
+photos	:camera:
+photo	:camera:
+gaming	:video_game:
+game	:video_game:
+playing	:video_game:
+football	:soccer:
+soccer	:soccer:
+match	:soccer:
+basketball	:basketball:
+tennis	:tennis:
+swimming	:swimmer:
+swim	:swimmer:
+pool	:swimmer:
+gym	:weight_lifter:
+workout	:weight_lifter:
+training	:weight_lifter:
+sport	:weight_lifter:
+exercise	:weight_lifter:
+yoga	:person_in_lotus_position:
+meditation	:person_in_lotus_position:
+meditating	:person_in_lotus_position:
+haircut	:haircut:
+hairdresser	:haircut:
+barber	:haircut:
+shopping	:shopping_trolley:
+groceries	:shopping_trolley:
+errands	:shopping_trolley:
+errand	:shopping_trolley:
+moving	:package:
+parcel	:package:
+delivery	:package:
+baby	:baby:
+parental	:baby:
+parenting	:baby:
+family	:family:
+kids	:family:
+children	:family:
+daycare	:family:
+dog	:dog:
+vet	:dog:
+cat	:cat:
+sleeping	:zzz:
+asleep	:zzz:
+nap	:zzz:
+tired	:zzz:
+night	:zzz:
+bed	:bed:
+resting	:bed:
+rest	:bed:
+busy	:no_entry:
+disturb	:no_entry:
+dnd	:no_entry:
+quiet	:no_bell:
+silence	:no_bell:
+silent	:no_bell:
+unavailable	:red_circle:
+available	:large_green_circle:
+free	:large_green_circle:
+sunny	:sunny:
+sun	:sunny:
+rain	:umbrella:
+raining	:umbrella:
+winter	:snowflake:
+house	:house:
+locked	:key:
+keys	:key:
+hello	:wave:
+new	:wave:
+leaving	:wave:
+bye	:wave:
+pairing	:handshake:
+customer	:handshake:
+client	:handshake:
+partner	:handshake:
+wondering	:thinking_face:
+garden	:seedling:
+gardening	:seedling:
+abroad	:globe_with_meridians:
+internet	:globe_with_meridians:
+budget	:moneybag:
+taxes	:moneybag:
+tax	:moneybag:
+finance	:moneybag:
+course	:mortar_board:
+university	:mortar_board:
+graduation	:mortar_board:
+class	:mortar_board:
+voting	:ballot_box_with_ballot:
+errands-done	:ballot_box_with_ballot:
+church	:church:
+wedding	:church:
+mourning	:candle:
+funeral	:candle:
+bereavement	:candle:
+volunteering	:heart:
+love	:heart:
+star	:star:
+calendar	:calendar:
+late	:clock3:
+later	:clock3:
+done	:white_check_mark:
+finished	:white_check_mark:
+
+[data emoji]
+:spiral_calendar_pad:	🗓️	spiral calendar pad meeting meetings call calls sync standup interview 1:1 workshop conference	Spiral calendar pad
+:headphones:	🎧	headphones focus focusing focused concentrating music podcast listening	Headphones
+:technologist:	🧑‍💻	technologist coding code programming hacking debugging developing	Technologist
+:computer:	💻	computer computer laptop remote online	Computer
+:hamburger:	🍔	hamburger lunch eating food burger	Hamburger
+:pizza:	🍕	pizza pizza dinner	Pizza
+:coffee:	☕	coffee coffee break pause espresso	Coffee
+:tea:	🍵	tea tea	Tea
+:croissant:	🥐	croissant breakfast bakery	Croissant
+:beer:	🍺	beer beer party drinks	Beer
+:hourglass_flowing_sand:	⏳	hourglass flowing sand brb soon back waiting wait moment	Hourglass flowing sand
+:walking:	🚶	walking afk walk walking out away stroll	Walking
+:runner:	🏃	runner run running jogging race	Runner
+:bus:	🚌	bus bus commuting commute	Bus
+:train:	🚋	train train tram	Train
+:car:	🚗	car car driving drive road	Car
+:bike:	🚲	bike bike cycling bicycle	Bike
+:airplane:	✈️	airplane flight flying plane airport travelling traveling travel trip	Airplane
+:house_with_garden:	🏡	house with garden home wfh	House with garden
+:office:	🏢	office office onsite headquarters	Office
+:hospital:	🏥	hospital hospital doctor appointment medical	Hospital
+:tooth:	🦷	tooth dentist tooth teeth	Tooth
+:face_with_thermometer:	🤒	face with thermometer sick ill unwell flu fever cold	Face with thermometer
+:pill:	💊	pill medicine pharmacy	Pill
+:palm_tree:	🌴	palm tree vacation holiday holidays pto leave	Palm tree
+:beach_with_umbrella:	🏖️	beach with umbrella beach sea	Beach with umbrella
+:camping:	🏕️	camping camping hiking	Camping
+:mountain:	⛰️	mountain mountains mountain	Mountain
+:ski:	⛷️	ski skiing ski snow	Ski
+:christmas_tree:	🎄	christmas tree christmas xmas	Christmas tree
+:gift:	🎁	gift birthday present gift	Gift
+:tada:	🎉	tada celebrating celebration	Tada
+:books:	📚	books reading studying study learning exam school	Books
+:pencil2:	✏️	pencil2 writing write notes drafting	Pencil
+:art:	🎨	art design designing drawing painting	Art
+:bug:	🐛	bug bugs bug fixing	Bug
+:wrench:	🔧	wrench repair maintenance plumber	Wrench
+:hammer_and_wrench:	🛠️	hammer and wrench building build	Hammer and wrench
+:rocket:	🚀	rocket shipping launch release deploying deploy launching	Rocket
+:fire:	🔥	fire incident fire outage urgent	Fire
+:rotating_light:	🚨	rotating light call-out emergency oncall on-call pager	Rotating light
+:eyes:	👀	eyes review reviewing looking	Eyes
+:brain:	🧠	brain thinking planning brainstorming	Brain
+:bar_chart:	📊	bar chart report numbers analysis	Bar chart
+:chart_with_upwards_trend:	📈	chart with upwards trend sales growth	Chart with upwards trend
+:phone:	☎️	phone phone telephone	Phone
+:speech_balloon:	💬	speech balloon chatting talking	Speech balloon
+:email:	📧	email email mail inbox	Email
+:microphone:	🎤	microphone talk speaking presenting presentation webinar	Microphone
+:movie_camera:	🎥	movie camera recording filming video	Movie camera
+:camera:	📷	camera photos photo	Camera
+:video_game:	🎮	video game gaming game playing	Video game
+:soccer:	⚽	soccer football soccer match	Soccer
+:basketball:	🏀	basketball basketball	Basketball
+:tennis:	🎾	tennis tennis	Tennis
+:swimmer:	🏊	swimmer swimming swim pool	Swimmer
+:weight_lifter:	🏋️	weight lifter gym workout training sport exercise	Weight lifter
+:person_in_lotus_position:	🧘	person in lotus position yoga meditation meditating	Person in lotus position
+:haircut:	💇	haircut haircut hairdresser barber	Haircut
+:shopping_trolley:	🛒	shopping trolley shopping groceries errands errand	Shopping trolley
+:package:	📦	package moving parcel delivery	Package
+:baby:	👶	baby baby parental parenting	Baby
+:family:	👪	family family kids children daycare	Family
+:dog:	🐶	dog dog vet	Dog
+:cat:	🐱	cat cat	Cat
+:zzz:	💤	zzz sleeping asleep nap tired night	Zzz
+:bed:	🛏️	bed bed resting rest	Bed
+:no_entry:	⛔	no entry busy disturb dnd	No entry
+:no_bell:	🔕	no bell quiet silence silent	No bell
+:red_circle:	🔴	red circle unavailable	Red circle
+:large_green_circle:	🟢	large green circle available free	Large green circle
+:sunny:	☀️	sunny sunny sun	Sunny
+:umbrella:	☔	umbrella rain raining	Umbrella
+:snowflake:	❄️	snowflake winter	Snowflake
+:house:	🏠	house house	House
+:key:	🔑	key locked keys	Key
+:wave:	👋	wave hello new leaving bye	Wave
+:handshake:	🤝	handshake pairing customer client partner	Handshake
+:thinking_face:	🤔	thinking face wondering	Thinking face
+:seedling:	🌱	seedling garden gardening	Seedling
+:globe_with_meridians:	🌐	globe with meridians abroad internet	Globe with meridians
+:moneybag:	💰	moneybag budget taxes tax finance	Moneybag
+:mortar_board:	🎓	mortar board course university graduation class	Mortar board
+:ballot_box_with_ballot:	☑️	ballot box with ballot voting errands-done	Ballot box with ballot
+:church:	⛪	church church wedding	Church
+:candle:	🕯️	candle mourning funeral bereavement	Candle
+:heart:	❤️	heart volunteering love	Heart
+:star:	⭐	star star	Star
+:calendar:	📆	calendar calendar	Calendar
+:clock3:	🕒	clock3 late later	Clock
+:white_check_mark:	✅	white check mark done finished	White check mark

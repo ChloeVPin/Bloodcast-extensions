@@ -1,0 +1,418 @@
+[part times]
+let from null
+when answer.start
+  let x {answer.start|unix|iso}
+  when x
+    set from {x|json}
+  else
+    set from bad
+  end
+else
+  let x {now|iso}
+  set from {x|json}
+end
+let to null
+when answer.end
+  let y {answer.end|unix|iso}
+  when y
+    set to {y|json}
+  else
+    set to bad
+  end
+end
+let note null
+when answer.note
+  set note {answer.note|json}
+end
+
+[part startq]
+question tags Tags
+about Names, separated by commas
+question start Start time
+about Such as 09:30 or 2027-01-05 18:30, empty for now
+question end End time
+about Empty starts a timer
+question note Note
+kind long
+
+[track]
+let n {typed|trim}
+when n
+  row Start “{n}”
+  note A timer with this note
+  icon play
+  do quick {n}
+  label Start Timer
+end
+row Start or Add a Time Span
+note Tags, start, end and note
+icon plus
+do new
+use startq
+label Start Timer
+
+[do track quick]
+let flag true
+when set.stop = no
+  set flag false
+end
+let note {value|json}
+let x {now|iso}
+fetch {set.url|site}/graphql
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"query":"mutation($i: CreateTimeSpan!) { createTimeSpan(input: $i) { id } }","variables":{"i":{"tags":[],"start":"{x}","note":{note|raw},"stopPreviousRunning":{flag|raw}}}}
+failed 401 Zeitraum does not accept this token
+when errors
+  say Zeitraum said: {errors.0.message}
+else
+  say Timer started
+end
+
+[do track new]
+let flag true
+when set.stop = no
+  set flag false
+end
+use tags
+use times
+when from = bad || to = bad
+  say Write a time as 09:30 or 2027-01-05 18:30
+else
+  fetch {set.url|site}/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"query":"mutation($i: CreateTimeSpan!) { createTimeSpan(input: $i) { id } }","variables":{"i":{"tags":[{arr|raw}],"start":{from|raw},"end":{to|raw},"note":{note|raw},"stopPreviousRunning":{flag|raw}}}}
+  failed 401 Zeitraum does not accept this token
+  when errors
+    say Zeitraum said: {errors.0.message}
+  else
+    when to = null
+      say Timer started
+    else
+      say Time span created
+    end
+  end
+end
+
+[part tags]
+let arr
+let names {answer.tags|replace:,=\n}
+each lines names
+  let t {.|trim}
+  when t
+    set arr {arr},{t|json}
+  end
+end
+let arr {arr|after:,}
+
+[spans]
+let a 00:00
+let a {a|unix|iso}
+let b 23:59
+let b {b|unix|iso}
+fetch {set.url|site}/graphql
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"query":"query($r: TimeSpanSearch, $d: TimeSpanSearch) { running: timeSpans(input: $r) { items { id start end note running tags { id name } } } today: timeSpans(input: $d) { items { id start end note running tags { id name } } } }","variables":{"r":{"running":true},"d":{"fromInclusive":"{a}","toInclusive":"{b}","running":false}}}
+failed 401 Zeitraum does not accept this token
+when errors
+  nothing Zeitraum said: {errors.0.message}
+else
+  each data.running.items
+    section Running
+    use span
+    do stop {id}
+    label Stop
+    use spanacts
+  end
+  each data.today.items
+    section Today
+    use span
+    use spanacts
+  end
+  nothing No time spans today
+end
+
+[part span]
+let names {tags|list:name}
+let tagged {names|replace:\n=, }
+let title {note|line|or:{tagged|or:Unnamed Timer}}
+let from {start|unix}
+let until {end|unix|or:{now}}
+let s {=until - from}
+let d {=floor(s / 86400)}
+let h {=floor((s % 86400) / 3600)}
+let m {=floor((s % 3600) / 60)}
+let sec {=s % 60}
+let dd
+when d > 0
+  set dd {d}d
+end
+let hh
+when h > 0
+  set hh {h}h
+end
+let mm
+when m > 0
+  set mm {m}m
+end
+row {title}
+beside {dd} {hh} {mm} {sec|pad:2}s
+note Started {start|date} {start|clock} · {end|clock|then:Stopped} {end|clock} · {tagged}
+when running = true
+  icon timer
+else
+  icon clock
+end
+
+[part spanacts]
+do edit {id}
+question tags Tags
+about Names, separated by commas, empty keeps: {names|replace:\n=, |clip:40}
+question start Start time
+about Such as 09:30, empty keeps {start|clock}
+question end End time
+about Such as 17:00, empty keeps {end|clock|or:it running}
+question note Note
+kind long
+label Edit
+ask delete {id}
+label Delete
+copy {title}
+label Copy
+
+[do spans stop]
+fetch {set.url|site}/graphql
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"query":"mutation($id: ID) { closeTimeSpan(id: $id) { id } }","variables":{"id":"{value}"}}
+failed 401 Zeitraum does not accept this token
+when errors
+  say Zeitraum said: {errors.0.message}
+else
+  say Timer stopped
+end
+
+[do spans delete]
+fetch {set.url|site}/graphql
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"query":"mutation($id: ID!) { deleteTimeSpan(id: $id) }","variables":{"id":"{value}"}}
+failed 401 Zeitraum does not accept this token
+when errors
+  say Zeitraum said: {errors.0.message}
+else
+  say Time span deleted
+end
+
+[do spans edit]
+fetch {set.url|site}/graphql
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"query":"query($id: ID!) { timeSpan(id: $id) { id start end note running tags { id name } } }","variables":{"id":"{value}"}}
+failed 401 Zeitraum does not accept this token
+let tagged {data.timeSpan.tags|list:name}
+let oldfrom {data.timeSpan.start}
+let oldto {data.timeSpan.end}
+let oldnote {data.timeSpan.note}
+use tags
+when !answer.tags
+  let names {tagged}
+  each lines names
+    set arr {arr},{.|json}
+  end
+  set arr {arr|after:,}
+end
+use times
+when !answer.start
+  set from {oldfrom|json}
+end
+when !answer.end && oldto
+  set to {oldto|json}
+end
+when !answer.note && oldnote
+  set note {oldnote|json}
+end
+when from = bad || to = bad
+  say Write a time as 09:30 or 2027-01-05 18:30
+else
+  fetch {set.url|site}/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"query":"mutation($id: ID!, $i: UpdateTimeSpan!) { updateTimeSpan(id: $id, input: $i) { id } }","variables":{"id":"{value}","i":{"tags":[{arr|raw}],"start":{from|raw},"end":{to|raw},"note":{note|raw}}}}
+  failed 401 Zeitraum does not accept this token
+  when errors
+    say Zeitraum said: {errors.0.message}
+  else
+    say Changes saved
+  end
+end
+
+[newpreset]
+let n {typed|trim}
+when n
+  row Create Preset “{n}”
+  icon plus
+  do make {n}
+  question tags Tags
+  about Names, separated by commas
+  question note Note
+  kind long
+  label Create Preset
+else
+  nothing Type the name of the preset
+end
+
+[do newpreset make]
+use tags
+let note null
+when answer.note
+  set note {answer.note|json}
+end
+fetch {set.url|site}/graphql
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"query":"mutation($i: CreatePreset!) { createPreset(input: $i) { id } }","variables":{"i":{"name":"{value}","tags":[{arr|raw}],"note":{note|raw}}}}
+failed 401 Zeitraum does not accept this token
+when errors
+  say Zeitraum said: {errors.0.message}
+else
+  say Preset created
+end
+
+[presets]
+fetch {set.url|site}/graphql
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"query":"query($s: PresetSearch) { presets(input: $s) { items { id sortIndex name note tags { id name } } } }","variables":{"s":{"limit":1000}}}
+failed 401 Zeitraum does not accept this token
+when errors
+  nothing Zeitraum said: {errors.0.message}
+else
+  each data.presets.items
+    let names {tags|list:name}
+    let tagged {names|replace:\n=, }
+    row {name}
+    note {tagged} · {note|line}
+    icon file-text
+    do track {id}
+    label Track
+    do edit {id}
+    question name Name
+    about Empty keeps {name|clip:40}
+    question tags Tags
+    about Names, separated by commas, empty keeps: {tagged|clip:40}
+    question note Note
+    kind long
+    label Edit
+    ask delete {id}
+    label Delete
+    copy {name}
+    label Copy Name
+  end
+  nothing No presets yet: make one with Create Preset
+end
+
+[do presets track]
+let flag true
+when set.stop = no
+  set flag false
+end
+let x {now|iso}
+fetch {set.url|site}/graphql
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"query":"mutation($i: CreateTimeSpanFromPreset!) { createTimeSpanFromPreset(input: $i) { id } }","variables":{"i":{"presetId":"{value}","start":"{x}","stopPreviousRunning":{flag|raw}}}}
+failed 401 Zeitraum does not accept this token
+when errors
+  say Zeitraum said: {errors.0.message}
+else
+  say Timer started
+end
+
+[do presets delete]
+fetch {set.url|site}/graphql
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"query":"mutation($id: ID!) { deletePreset(id: $id) }","variables":{"id":"{value}"}}
+failed 401 Zeitraum does not accept this token
+when errors
+  say Zeitraum said: {errors.0.message}
+else
+  say Preset deleted
+end
+
+[do presets edit]
+fetch {set.url|site}/graphql
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"query":"query($id: ID!) { preset(id: $id) { id sortIndex name note tags { id name } } }","variables":{"id":"{value}"}}
+failed 401 Zeitraum does not accept this token
+let sort {data.preset.sortIndex}
+let oldname {data.preset.name}
+let oldnote {data.preset.note}
+let tagged {data.preset.tags|list:name}
+use tags
+when !answer.tags
+  each lines tagged
+    set arr {arr},{.|json}
+  end
+  set arr {arr|after:,}
+end
+let name {answer.name|trim|or:{oldname}}
+let note null
+when answer.note
+  set note {answer.note|json}
+else
+  when oldnote
+    set note {oldnote|json}
+  end
+end
+fetch {set.url|site}/graphql
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"query":"mutation($id: ID!, $i: UpdatePreset!) { updatePreset(id: $id, input: $i) { id } }","variables":{"id":"{value}","i":{"sortIndex":{sort|raw},"name":"{name}","tags":[{arr|raw}],"note":{note|raw}}}}
+failed 401 Zeitraum does not accept this token
+when errors
+  say Zeitraum said: {errors.0.message}
+else
+  say Changes saved
+end
+
+[newtag]
+let n {typed|trim}
+when n
+  row Create Tag “{n}”
+  icon plus
+  do make {n}
+  label Create Tag
+else
+  nothing Type the name of the tag
+end
+
+[do newtag make]
+fetch {set.url|site}/graphql
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"query":"mutation($i: CreateTag!) { createTag(input: $i) { id } }","variables":{"i":{"name":"{value}"}}}
+failed 401 Zeitraum does not accept this token
+when errors
+  say Zeitraum said: {errors.0.message}
+else
+  say Tag created
+end

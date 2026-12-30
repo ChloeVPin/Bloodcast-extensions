@@ -1,0 +1,204 @@
+[search]
+fetch https://openrouter.ai/api/v1/credits
+  header Authorization: Bearer {secret:key}
+  failed * Could not read the credits, check the key
+row Credits Left
+beside ${=data.total_credits - data.total_usage|fixed:2}
+icon dot
+copy {=data.total_credits - data.total_usage|fixed:2}
+label Copy
+row Bought
+beside ${data.total_credits|fixed:2}
+icon dot
+copy {data.total_credits|fixed:2}
+label Copy
+row Used
+beside ${data.total_usage|fixed:2}
+icon dot
+copy {data.total_usage|fixed:2}
+label Copy
+
+[keys]
+fetch https://openrouter.ai/api/v1/keys?include_disabled=true
+  header Authorization: Bearer {secret:key}
+  failed * Could not read the keys, check the key
+each data
+  match {name} {label}
+  row {name}
+  beside ${usage|fixed:2}{limit|then: of ${limit}}
+  note {disabled|map:true=Disabled,*=} · {label}
+  icon key
+  page # {name}\n\n{label}\n\nHash: {hash}\n\nUsed: ${usage} (today ${usage_daily}, week ${usage_weekly}, month ${usage_monthly})\n\nLimit: {limit|or:none}, left: {limit_remaining|or:no limit}, reset: {limit_reset|or:never}\n\nCreated: {created_at|date}\n\nExpires: {expires_at|date|or:never}
+  label Details
+  copy {hash}
+  label Copy Hash
+  do edit {hash}
+  label Edit Key
+  question name Name
+  about Leave empty to keep it
+  question limit Limit in Dollars
+  about Leave empty to keep it
+  question reset Limit Reset
+  kind choice
+  choice none None
+  choice daily Daily
+  choice weekly Weekly
+  choice monthly Monthly
+  start none
+  when disabled = true
+    do enable {hash}
+    label Enable Key
+  else
+    do disable {hash}
+    label Disable Key
+  end
+  ask delete {hash}
+  label Delete Key
+end
+row Create New Key
+icon key
+go create
+label Create New Key
+nothing No keys
+
+[create]
+use all-create
+
+[* create]
+use all-create
+
+[update]
+when !typed
+  nothing Type or paste the hash of a key
+else
+  row Change This Key
+  beside {typed}
+  icon key
+  do edit {typed}
+  label Submit
+  question name Name
+  about Leave empty to keep it
+  question limit Limit in Dollars
+  about Leave empty to keep it
+  question reset Limit Reset
+  kind choice
+  choice none None
+  choice daily Daily
+  choice weekly Weekly
+  choice monthly Monthly
+  start none
+end
+
+[do keys edit]
+let fields
+when answer.reset != none
+  set fields {fields},"limit_reset":"{answer.reset}"
+else
+  set fields {fields},"limit_reset":null
+end
+when answer.name
+  set fields {fields},"name":"{answer.name|replace:\=\\|replace:"=\"}"
+end
+when answer.limit
+  set fields {fields},"limit":{=answer.limit}
+end
+fetch https://openrouter.ai/api/v1/keys/{value}
+  method PATCH
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/json
+  body {{fields|after:,|raw}}
+  failed * {refusal.error.message}
+say Saved
+
+[do update edit]
+let fields
+when answer.reset != none
+  set fields {fields},"limit_reset":"{answer.reset}"
+else
+  set fields {fields},"limit_reset":null
+end
+when answer.name
+  set fields {fields},"name":"{answer.name|replace:\=\\|replace:"=\"}"
+end
+when answer.limit
+  set fields {fields},"limit":{=answer.limit}
+end
+fetch https://openrouter.ai/api/v1/keys/{value}
+  method PATCH
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/json
+  body {{fields|after:,|raw}}
+  failed * {refusal.error.message}
+say Saved
+
+[do keys enable]
+fetch https://openrouter.ai/api/v1/keys/{value}
+  method PATCH
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/json
+  body {"disabled":false}
+  failed * {refusal.error.message}
+say Enabled
+
+[do keys disable]
+fetch https://openrouter.ai/api/v1/keys/{value}
+  method PATCH
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/json
+  body {"disabled":true}
+  failed * {refusal.error.message}
+say Disabled
+
+[do keys delete]
+fetch https://openrouter.ai/api/v1/keys/{value}
+  method DELETE
+  header Authorization: Bearer {secret:key}
+  failed * {refusal.error.message}
+say Deleted
+
+[do * create]
+let fields
+when answer.limit
+  set fields {fields},"limit":{=answer.limit}
+end
+when answer.reset != none
+  set fields {fields},"limit_reset":"{answer.reset}"
+end
+when answer.expires
+  set fields {fields},"expires_at":"{answer.expires}T23:59:59Z"
+end
+when answer.byok = yes
+  set fields {fields},"include_byok_in_limit":true
+end
+fetch https://openrouter.ai/api/v1/keys
+  method POST
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/json
+  body {"name":"{value}"{fields|raw}}
+  failed * {refusal.error.message}
+copy {key}
+say Key copied
+
+[part all-create]
+when !typed
+  nothing Type a name for the key
+else
+  row Create Key
+  beside {typed}
+  icon key
+  do create {typed}
+  label Submit
+  question limit Limit in Dollars
+  question reset Limit Reset
+  kind choice
+  choice none None
+  choice daily Daily
+  choice weekly Weekly
+  choice monthly Monthly
+  start none
+  question expires Expires On
+  about As 2027-12-31
+  question byok Include BYOK in the Limit
+  kind switch
+  start no
+end

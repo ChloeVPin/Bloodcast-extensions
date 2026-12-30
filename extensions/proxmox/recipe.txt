@@ -1,0 +1,56 @@
+[machines]
+fetch {set.server|site}/api2/json/cluster/resources?type=vm
+header Authorization: PVEAPIToken={set.token}={secret:secret}
+each data
+  sort name
+  let skip {filter|map:qemu=lxc,lxc=qemu,*=none}
+  when type != {skip}
+    row {name}
+    beside {type|map:qemu=VM,lxc=Container,*=} {vmid} · {node}
+    note {status|capital} · {mem|size}
+    icon {status|map:running=dot #30a46c,paused=dot #f5a524,*=dot #8b8d98}
+    when status = running
+      ask power shutdown {node}/{type}/{vmid}
+      label Shut Down
+      ask power reboot {node}/{type}/{vmid}
+      label Reboot
+      ask power suspend {node}/{type}/{vmid}
+      label Suspend
+      ask power stop {node}/{type}/{vmid}
+      label Stop at Once
+    else
+      do power start {node}/{type}/{vmid}
+      label Start
+      when status = paused
+        do power resume {node}/{type}/{vmid}
+        label Resume
+      end
+    end
+    open {set.server|site}/#v1:0:={type}/{vmid}
+    label Open in the Browser
+    copy {name}
+    label Copy Name
+  end
+end
+nothing No machines
+
+[storage]
+fetch {set.server|site}/api2/json/cluster/resources?type=storage
+header Authorization: PVEAPIToken={set.token}={secret:secret}
+each data
+  row {storage}
+  beside {node} · {plugintype}
+  note {disk|size} of {maxdisk|size}
+  icon {status|map:available=dot #30a46c,*=dot #e5484d}
+  open {set.server|site}
+  label Open in the Browser
+end
+nothing No storage
+
+[do machines power]
+let action {value|word:1}
+let machine {value|word:2}
+fetch {set.server|site}/api2/json/nodes/{machine|before:/}/{machine|after:/}/status/{action}
+method POST
+header Authorization: PVEAPIToken={set.token}={secret:secret}
+say Sent: {action}

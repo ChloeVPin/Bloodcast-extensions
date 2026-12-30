@@ -1,0 +1,1020 @@
+[part pen-row]
+let pid {id}
+let link {urls.editor}
+row {title|or:Untitled}
+beside {description|line}
+let kind {editor|map:V2=2.0,*=Classic}
+let live
+when deployment.url
+  set live Deployed
+end
+note {access} · {kind} · {live} · {updated_at|ago}
+icon code
+go pen {pid}
+label Show Pen Details
+open {link}
+label Open Pen in CodePen
+copy {link}
+label Copy Pen URL
+open {urls.preview}
+label Open Preview
+open {deployment.url}
+label Open Deployment
+go files {pid}
+label Browse Source Files
+go addto {pid}
+label Add to Collection
+
+[pens]
+let q {typed|trim}
+let f {filter|or:all}
+let extra
+when q
+  set extra &search_term={q|encode}
+end
+when f = V2 || f = Classic
+  set extra {extra|raw}&editor={f}
+end
+when f = templates
+  set extra {extra|raw}&template=true
+end
+when f = deployed
+  set extra {extra|raw}&deployed=true
+end
+when f = Public || f = Private || f = Protected || f = Collaborators
+  set extra {extra|raw}&access={f}
+end
+let url https://api.codepen.io/v2/pens?per_page=50&sort=updated&direction=desc{extra|raw}
+when more
+  set url {more}
+end
+fetch {url|raw}
+header Authorization: Bearer {secret:key}
+header Accept: application/json
+answer-header Link
+failed 401 CodePen does not accept this API key
+failed 429 Wait until your CodePen allowance resets
+failed * {refusal.message|or:CodePen did not do that}
+let next {header.link.next}
+each .
+  use pen-row
+end
+when next
+  more {next}
+end
+row Create Pen
+icon plus
+do newpen
+label Create Pen
+question title Title
+about My next idea
+question description Description
+kind long
+question tags Tags
+about Such as demo, css, animation
+question access Privacy
+kind choice
+choice default Account Default
+choice Public Public
+choice Private Private (PRO)
+choice Protected Password Protected (PRO)
+choice Collaborators Collaborators Only (PRO)
+start default
+question password Password
+about Only for a protected Pen, at least 8 characters
+kind secret
+question template Template
+kind choice
+choice no No
+choice yes Yes
+start no
+
+[part files]
+# {value} is the Pen
+fetch https://api.codepen.io/v2/pens/{value}
+header Authorization: Bearer {secret:key}
+header Accept: application/json
+failed 401 CodePen does not accept this API key
+failed 429 Wait until your CodePen allowance resets
+failed * {refusal.message|or:CodePen did not do that}
+let kind {editor}
+let version {saved_version.id}
+let name {title}
+when kind != Classic && version
+  fetch https://api.codepen.io/v2/versions/{version}
+  header Authorization: Bearer {secret:key}
+  header Accept: application/json
+  failed 401 CodePen does not accept this API key
+  failed 429 Wait until your CodePen allowance resets
+  failed * {refusal.message|or:CodePen did not do that}
+  each files
+    use file-row
+  end
+  row Add Text File
+  icon plus
+  do addfile {value} {version}
+  label Add Text File
+  question path Path
+  about /src/app.js
+  question content Source
+  kind long
+else
+  fetch https://api.codepen.io/v2/pens/{value}/files
+  header Authorization: Bearer {secret:key}
+  header Accept: application/json
+  failed 401 CodePen does not accept this API key
+  failed 429 Wait until your CodePen allowance resets
+  failed * {refusal.message|or:CodePen did not do that}
+  each .
+    use file-row
+  end
+end
+nothing No source files
+
+[part file-row]
+row {path}
+let bin
+when is_binary = true
+  set bin Binary
+end
+note {bin}
+icon file-text
+when content
+  go file {value}~{id}
+  label View Source
+  copy {content}
+  label Copy Source
+end
+open {url}
+label Open Raw File
+
+[part file]
+let pen {value|before:~}
+let fid {value|after:~}
+fetch https://api.codepen.io/v2/pens/{pen}
+header Authorization: Bearer {secret:key}
+header Accept: application/json
+failed 401 CodePen does not accept this API key
+failed 429 Wait until your CodePen allowance resets
+failed * {refusal.message|or:CodePen did not do that}
+let kind {editor}
+let version {saved_version.id}
+when kind != Classic && version
+  fetch https://api.codepen.io/v2/versions/{version}
+  header Authorization: Bearer {secret:key}
+  header Accept: application/json
+  failed 401 CodePen does not accept this API key
+  failed 429 Wait until your CodePen allowance resets
+  failed * {refusal.message|or:CodePen did not do that}
+  each files
+    when id = {fid}
+      use file-page
+      do editfile {pen} {version} {fid}
+      label Edit Source File
+      question content Source
+      kind long
+      start {content}
+    end
+  end
+else
+  fetch https://api.codepen.io/v2/pens/{pen}/files
+  header Authorization: Bearer {secret:key}
+  header Accept: application/json
+  failed 401 CodePen does not accept this API key
+  failed 429 Wait until your CodePen allowance resets
+  failed * {refusal.message|or:CodePen did not do that}
+  each .
+    when id = {fid}
+      use file-page
+    end
+  end
+end
+
+[part file-page]
+page # {path}
+page ```
+page {content}
+page ```
+copy {content}
+label Copy Source
+open {url}
+label Open Raw File
+
+[part editfile]
+let pen {value|word:1}
+let version {value|word:2}
+let fid {value|word:3}
+fetch https://api.codepen.io/v2/versions/{version}
+header Authorization: Bearer {secret:key}
+header Accept: application/json
+failed 401 CodePen does not accept this API key
+failed 429 Wait until your CodePen allowance resets
+failed * {refusal.message|or:CodePen did not do that}
+let path
+each files
+  when id = {fid}
+    set path {path}
+  end
+end
+let at
+each files
+  when id = {fid}
+    set at {.path}
+  end
+end
+fetch https://api.codepen.io/v2/pens/{pen}/files
+header Authorization: Bearer {secret:key}
+header Accept: application/json
+method PUT
+header Content-Type: application/json
+body {"files":[{"path":{at|json},"content":{answer.content|json}}],"expected_version_id":{version|json},"wait":20}
+failed 401 CodePen does not accept this API key
+failed 429 Wait until your CodePen allowance resets
+failed * {refusal.message|or:CodePen did not do that}
+say Saved and built: {build.status}
+
+[part addfile]
+let pen {value|word:1}
+let version {value|word:2}
+let path {answer.path|trim}
+when !path
+  say Enter a file path
+else
+  fetch https://api.codepen.io/v2/pens/{pen}/files
+  header Authorization: Bearer {secret:key}
+  header Accept: application/json
+  method PUT
+  header Content-Type: application/json
+  body {"files":[{"path":{path|json},"content":{answer.content|json}}],"expected_version_id":{version|json},"wait":20}
+  failed 401 CodePen does not accept this API key
+  failed 429 Wait until your CodePen allowance resets
+  failed * {refusal.message|or:CodePen did not do that}
+  say Saved and built: {build.status}
+end
+
+[part pen-page]
+fetch https://api.codepen.io/v2/pens/{value}
+header Authorization: Bearer {secret:key}
+header Accept: application/json
+failed 401 CodePen does not accept this API key
+failed 429 Wait until your CodePen allowance resets
+failed * {refusal.message|or:CodePen did not do that}
+let pid {id}
+let link {urls.editor}
+let name {title|or:Untitled}
+let version {saved_version.id}
+let built {saved_version.build.status}
+page # {name}
+page {description}
+page - **Editor** {editor|map:V2=CodePen 2.0,*=Classic}
+page - **Privacy** {access}
+page - **Updated** {updated_at|date}
+page - **Template** {template|map:true=Yes,*=No}
+page - **Tags** {tags|list|or:—}
+when version
+  page - **Build** {built|or:—}
+end
+when deployment.url
+  page - **Deployment** {deployment.url}
+end
+open {link}
+label Open in CodePen
+go files {pid}
+label Browse Source Files
+open {urls.preview}
+label Open Preview
+open {deployment.url}
+label Open Deployment
+copy {link}
+label Copy Pen URL
+go addto {pid}
+label Add to Collection
+when editor = V2
+  do editpen {pid}
+  label Edit Pen Details
+  question title Title
+  when title
+    start {title}
+  end
+  question description Description
+  kind long
+  when description
+    start {description}
+  end
+  question tags Tags
+  when tags|list
+    start {tags|list}
+  end
+  question access Privacy
+  kind choice
+  choice Public Public
+  choice Private Private (PRO)
+  choice Protected Password Protected (PRO)
+  choice Collaborators Collaborators Only (PRO)
+  when access
+    start {access}
+  end
+  question password Password
+  about Only to set a new one for a protected Pen
+  kind secret
+  question template Template
+  kind choice
+  choice no No
+  choice yes Yes
+  start {template|map:true=yes,*=no}
+  do fork {pid}
+  label Fork Pen
+  question title Title
+  start {title} (fork)
+  go versions {pid}
+  label Browse Versions
+  when built = Success
+    ask deploy {pid} {version}
+    when deployment.url
+      label Deploy Latest Version
+    else
+      label Deploy Pen
+    end
+  end
+  when deployment.url
+    ask undeploy {pid}
+    label Take Deployment Down
+  end
+  ask trash {pid}
+  label Trash Pen
+else
+  go versions {pid}
+  label Browse Versions
+end
+
+[part versions]
+fetch https://api.codepen.io/v2/pens/{value}/versions?per_page=50
+header Authorization: Bearer {secret:key}
+header Accept: application/json
+answer-header Link
+failed 401 CodePen does not accept this API key
+failed 429 Wait until your CodePen allowance resets
+failed * {refusal.message|or:CodePen did not do that}
+each .
+  let vid {id}
+  row {created_at|date} · {created_at|ago}
+  let dep
+  when deployed = true
+    set dep Deployed
+  end
+  note {build.status} · {dep}
+  icon history
+  go version {value}~{vid}
+  label Browse Source Files
+  open {preview_url}
+  label Open Version Preview
+  copy {vid}
+  label Copy Version ID
+end
+nothing No saved versions: save your Pen in CodePen to create one
+
+[part version]
+let vid {value|after:~}
+fetch https://api.codepen.io/v2/versions/{vid}
+header Authorization: Bearer {secret:key}
+header Accept: application/json
+failed 401 CodePen does not accept this API key
+failed 429 Wait until your CodePen allowance resets
+failed * {refusal.message|or:CodePen did not do that}
+each files
+  row {path}
+  icon file-text
+  copy {content}
+  label Copy Source
+  open {url}
+  label Open Raw File
+  page # {path}
+  page ```
+  page {content}
+  page ```
+end
+nothing No source files
+
+[part body]
+# the parts of a Pen's details, for create and edit
+let title {answer.title|trim}
+let body "title":{title|json}
+let text {answer.description|trim}
+set body {body|raw},"description":{text|json}
+let tags
+let sep
+let raw {answer.tags|replace:, =,}
+each words {raw|replace: =_|replace:,= }
+  let tag {.|replace:_= }
+  set tags {tags|raw}{sep}{tag|json}
+  set sep ,
+end
+set body {body|raw},"tags":[{tags|raw}]
+let access {answer.access|or:default}
+when access != default
+  set body {body|raw},"access":{access|json}
+end
+when answer.password
+  set body {body|raw},"password":"{answer.password}"
+end
+when answer.template = yes
+  set body {body|raw},"template":true
+else
+  set body {body|raw},"template":false
+end
+
+[part newpen]
+when !answer.title|trim
+  say Enter a title
+else
+  when answer.access = Protected && !answer.password
+    say A protected Pen needs a password of at least 8 characters
+  else
+    use body
+    let files
+    let sep
+    when answer.css
+      set files {files|raw}{sep}{"path":"/style.css","content":{answer.css|json}}
+      set sep ,
+    end
+    when answer.js
+      set files {files|raw}{sep}{"path":"/script.js","content":{answer.js|json}}
+      set sep ,
+    end
+    when answer.html || answer.css || answer.js
+      let head
+      let tail
+      when answer.css
+        set head <link rel="stylesheet" href="/style.css">
+      end
+      when answer.js
+        set tail <script type="module" src="/script.js"></script>
+      end
+      let doc <!doctype html>¶<html lang="en">¶<head>¶<meta charset="UTF-8">¶<meta name="viewport" content="width=device-width, initial-scale=1.0">¶{head|raw}¶</head>¶<body>¶{answer.html}¶{tail|raw}¶</body>¶</html>
+      set doc {doc|replace:¶=\n}
+      set files {files|raw}{sep}{"path":"/index.html","content":{doc|json}}
+      set body {body|raw},"files":[{files|raw}]
+    end
+    fetch https://api.codepen.io/v2/pens
+    header Authorization: Bearer {secret:key}
+    header Accept: application/json
+    method POST
+    header Content-Type: application/json
+    body { {body|raw},"wait":20}
+    failed 401 CodePen does not accept this API key
+    failed 429 Wait until your CodePen allowance resets
+    failed * {refusal.message|or:CodePen did not do that}
+    open {urls.editor}
+    say Pen created
+  end
+end
+
+[part editpen]
+use body
+fetch https://api.codepen.io/v2/pens/{value}
+header Authorization: Bearer {secret:key}
+header Accept: application/json
+method PATCH
+header Content-Type: application/json
+body { {body|raw} }
+failed 401 CodePen does not accept this API key
+failed 429 Wait until your CodePen allowance resets
+failed * {refusal.message|or:CodePen did not do that}
+say Pen saved
+
+[part fork]
+fetch https://api.codepen.io/v2/pens/{value}/fork
+header Authorization: Bearer {secret:key}
+header Accept: application/json
+method POST
+header Content-Type: application/json
+body {"title":{answer.title|trim|json},"wait":20}
+failed 401 CodePen does not accept this API key
+failed 429 Wait until your CodePen allowance resets
+failed * {refusal.message|or:CodePen did not do that}
+open {urls.editor}
+say Pen forked
+
+[part deploy]
+let pid {value|word:1}
+let version {value|word:2}
+fetch https://api.codepen.io/v2/pens/{pid}/deployment
+header Authorization: Bearer {secret:key}
+header Accept: application/json
+method PUT
+header Content-Type: application/json
+body {"version_id":{version|json}}
+failed 401 CodePen does not accept this API key
+failed 429 Wait until your CodePen allowance resets
+failed * {refusal.message|or:CodePen did not do that}
+say Pen deployed
+
+[part undeploy]
+fetch https://api.codepen.io/v2/pens/{value}/deployment
+header Authorization: Bearer {secret:key}
+header Accept: application/json
+method DELETE
+header Content-Type: application/json
+failed 401 CodePen does not accept this API key
+failed 429 Wait until your CodePen allowance resets
+failed * {refusal.message|or:CodePen did not do that}
+say Deployment taken down
+
+[part trash]
+fetch https://api.codepen.io/v2/pens/{value}
+header Authorization: Bearer {secret:key}
+header Accept: application/json
+method DELETE
+header Content-Type: application/json
+failed 401 CodePen does not accept this API key
+failed 429 Wait until your CodePen allowance resets
+failed * {refusal.message|or:CodePen did not do that}
+say Pen trashed
+
+[part addto]
+# {value} is the Pen: the collections to put it in
+fetch https://api.codepen.io/v2/collections?per_page=100&sort=updated
+header Authorization: Bearer {secret:key}
+header Accept: application/json
+failed 401 CodePen does not accept this API key
+failed 429 Wait until your CodePen allowance resets
+failed * {refusal.message|or:CodePen did not do that}
+each .
+  row {title}
+  note {items_count|plural:Pen}
+  icon folder
+  do add {id} {value}
+  label Add to Collection
+end
+nothing No collections yet
+
+[part add]
+fetch https://api.codepen.io/v2/collections/{value|word:1}/pens/{value|word:2}
+header Authorization: Bearer {secret:key}
+header Accept: application/json
+method PUT
+header Content-Type: application/json
+failed 401 CodePen does not accept this API key
+failed 429 Wait until your CodePen allowance resets
+failed * {refusal.message|or:CodePen did not do that}
+say Added to the collection
+
+[part remove]
+fetch https://api.codepen.io/v2/collections/{value|word:1}/pens/{value|word:2}
+header Authorization: Bearer {secret:key}
+header Accept: application/json
+method DELETE
+header Content-Type: application/json
+failed 401 CodePen does not accept this API key
+failed 429 Wait until your CodePen allowance resets
+failed * {refusal.message|or:CodePen did not do that}
+say Removed from the collection
+
+[part coll-pens]
+# {value} is the collection
+let url https://api.codepen.io/v2/collections/{value}/pens?per_page=50
+when more
+  set url {more}
+end
+fetch {url|raw}
+header Authorization: Bearer {secret:key}
+header Accept: application/json
+answer-header Link
+failed 401 CodePen does not accept this API key
+failed 429 Wait until your CodePen allowance resets
+failed * {refusal.message|or:CodePen did not do that}
+let next {header.link.next}
+each .
+  use pen-row
+  ask remove {value} {pid}
+  label Remove from Collection
+end
+when next
+  more {next}
+end
+nothing No Pens in this collection
+
+[part pick]
+# {value} is the collection: your Pens, to add one
+fetch https://api.codepen.io/v2/pens?per_page=50&sort=updated&direction=desc
+header Authorization: Bearer {secret:key}
+header Accept: application/json
+failed 401 CodePen does not accept this API key
+failed 429 Wait until your CodePen allowance resets
+failed * {refusal.message|or:CodePen did not do that}
+each .
+  row {title|or:Untitled}
+  beside {description|line}
+  icon code
+  do add {value} {id}
+  label Add to Collection
+end
+
+[collections]
+let q {typed|trim}
+let url https://api.codepen.io/v2/collections?per_page=100&sort=updated
+when more
+  set url {more}
+end
+fetch {url|raw}
+header Authorization: Bearer {secret:key}
+header Accept: application/json
+answer-header Link
+failed 401 CodePen does not accept this API key
+failed 429 Wait until your CodePen allowance resets
+failed * {refusal.message|or:CodePen did not do that}
+let next {header.link.next}
+each .
+  match {title} {description}
+  let cid {id}
+  row {title}
+  beside {description|line}
+  note {access} · {items_count|plural:Pen}
+  icon folder
+  go pens {cid}
+  label Browse Pens
+  go pick {cid}
+  label Add Pen to Collection
+  open {url}
+  label Open Collection in CodePen
+  copy {url}
+  label Copy Collection URL
+  do editcol {cid}
+  label Edit Collection
+  question title Title
+  when title
+    start {title}
+  end
+  question description Description
+  kind long
+  when description
+    start {description}
+  end
+  question access Privacy
+  kind choice
+  choice Public Public
+  choice Private Private (PRO)
+  start {access}
+  ask trashcol {cid}
+  label Trash Collection
+end
+when next
+  more {next}
+end
+row Create Collection
+icon plus
+do newcol
+label Create Collection
+use col-form
+
+[part col-form]
+question title Title
+about Creative coding
+question description Description
+kind long
+question access Privacy
+kind choice
+choice default Account Default
+choice Public Public
+choice Private Private (PRO)
+start default
+
+[newcollection]
+row Create Collection
+icon plus
+do newcol
+label Create Collection
+use col-form
+
+[part newcol]
+let title {answer.title|trim}
+when !title
+  say Enter a title
+else
+  let body "title":{title|json},"description":{answer.description|trim|json}
+  when answer.access && answer.access != default
+    set body {body|raw},"access":{answer.access|json}
+  end
+  fetch https://api.codepen.io/v2/collections
+  header Authorization: Bearer {secret:key}
+  header Accept: application/json
+  method POST
+  header Content-Type: application/json
+  body { {body|raw} }
+  failed 401 CodePen does not accept this API key
+  failed 429 Wait until your CodePen allowance resets
+  failed * {refusal.message|or:CodePen did not do that}
+  say Collection created
+end
+
+[part editcol]
+fetch https://api.codepen.io/v2/collections/{value}
+header Authorization: Bearer {secret:key}
+header Accept: application/json
+method PATCH
+header Content-Type: application/json
+body {"title":{answer.title|trim|json},"description":{answer.description|trim|json},"access":{answer.access|json}}
+failed 401 CodePen does not accept this API key
+failed 429 Wait until your CodePen allowance resets
+failed * {refusal.message|or:CodePen did not do that}
+say Collection saved
+
+[part trashcol]
+fetch https://api.codepen.io/v2/collections/{value}
+header Authorization: Bearer {secret:key}
+header Accept: application/json
+method DELETE
+header Content-Type: application/json
+failed 401 CodePen does not accept this API key
+failed 429 Wait until your CodePen allowance resets
+failed * {refusal.message|or:CodePen did not do that}
+say Collection trashed
+
+[assets]
+let url https://api.codepen.io/v2/assets?per_page=100&sort=updated
+when more
+  set url {more}
+end
+fetch {url|raw}
+header Authorization: Bearer {secret:key}
+header Accept: application/json
+answer-header Link
+failed 401 CodePen does not accept this API key
+failed 429 Wait until your CodePen allowance resets
+failed * {refusal.message|or:CodePen did not do that}
+let next {header.link.next}
+each .
+  match {filename}
+  let aid {id}
+  row {filename}
+  note {updated_at|ago}
+  icon file-text
+  copy {url}
+  label Copy Asset URL
+  open {url}
+  label Open Asset
+  when content
+    go asset {aid}
+    label View Source
+  end
+  do rename {aid}
+  label Rename Asset
+  question filename Filename
+  start {filename}
+  ask delasset {aid}
+  label Delete Asset
+end
+when next
+  more {next}
+end
+row Upload Asset
+icon upload
+do put
+label Upload Asset
+use upload-form
+
+[part upload-form]
+question file File
+kind file
+question filename Filename
+about Empty keeps the file's own name
+
+[upload]
+row Upload Asset
+beside Up to 30 MB, and its address is copied
+icon upload
+do put
+label Upload Asset
+use upload-form
+
+[part put]
+let name {answer.filename|trim}
+when !name
+  set name {answer.file|last:/}
+end
+when !answer.file
+  say Choose a file
+else
+  when name has /
+    say Filenames cannot contain slashes
+  else
+    fetch https://api.codepen.io/v2/assets
+    method POST
+    header Authorization: Bearer {secret:key}
+    header Accept: application/json
+    part filename {name}
+    attach file {answer.file}
+    failed 401 CodePen does not accept this API key
+    failed * {refusal.message|or:CodePen did not take the file}
+    copy {url}
+    say Uploaded, and its address is copied
+  end
+end
+
+[part rename]
+let name {answer.filename|trim}
+when !name || name has /
+  say Enter a filename without slashes
+else
+  fetch https://api.codepen.io/v2/assets/{value}
+  header Authorization: Bearer {secret:key}
+  header Accept: application/json
+  method PATCH
+  header Content-Type: application/json
+  body {"filename":{name|json}}
+  failed 401 CodePen does not accept this API key
+  failed 429 Wait until your CodePen allowance resets
+  failed * {refusal.message|or:CodePen did not do that}
+  say Asset renamed
+end
+
+[part delasset]
+fetch https://api.codepen.io/v2/assets/{value}
+header Authorization: Bearer {secret:key}
+header Accept: application/json
+method DELETE
+header Content-Type: application/json
+failed 401 CodePen does not accept this API key
+failed 429 Wait until your CodePen allowance resets
+failed * {refusal.message|or:CodePen did not do that}
+say Asset deleted
+
+[part asset]
+fetch https://api.codepen.io/v2/assets/{value}
+header Authorization: Bearer {secret:key}
+header Accept: application/json
+failed 401 CodePen does not accept this API key
+failed 429 Wait until your CodePen allowance resets
+failed * {refusal.message|or:CodePen did not do that}
+page # {filename}
+page ```
+page {content}
+page ```
+copy {content}
+label Copy Source
+copy {url}
+label Copy Asset URL
+open {url}
+label Open Asset
+
+[create]
+row Create Pen
+beside Title, privacy and a first HTML, CSS and JavaScript
+icon plus
+do newpen
+label Create Pen
+question title Title
+about My next idea
+question description Description
+kind long
+question tags Tags
+about Such as demo, css, animation
+question access Privacy
+kind choice
+choice default Account Default
+choice Public Public
+choice Private Private (PRO)
+choice Protected Password Protected (PRO)
+choice Collaborators Collaborators Only (PRO)
+start default
+question password Password
+about Only for a protected Pen, at least 8 characters
+kind secret
+question template Template
+kind choice
+choice no No
+choice yes Yes
+start no
+question html HTML Body
+kind long
+question css CSS
+kind long
+question js JavaScript
+kind long
+
+[pens pen]
+use pen-page
+
+[pens files]
+use files
+
+[pens file]
+use file
+
+[pens versions]
+use versions
+
+[pens version]
+use version
+
+[pens addto]
+use addto
+
+[collections pens]
+use coll-pens
+
+[collections pick]
+use pick
+
+[collections pen]
+use pen-page
+
+[collections files]
+use files
+
+[collections file]
+use file
+
+[collections versions]
+use versions
+
+[collections version]
+use version
+
+[collections addto]
+use addto
+
+[assets asset]
+use asset
+
+[do pens newpen]
+use newpen
+
+[do pens editpen]
+use editpen
+
+[do pens fork]
+use fork
+
+[do pens deploy]
+use deploy
+
+[do pens undeploy]
+use undeploy
+
+[do pens trash]
+use trash
+
+[do pens add]
+use add
+
+[do pens editfile]
+use editfile
+
+[do pens addfile]
+use addfile
+
+[do collections editpen]
+use editpen
+
+[do collections fork]
+use fork
+
+[do collections deploy]
+use deploy
+
+[do collections undeploy]
+use undeploy
+
+[do collections trash]
+use trash
+
+[do collections add]
+use add
+
+[do collections remove]
+use remove
+
+[do collections editfile]
+use editfile
+
+[do collections addfile]
+use addfile
+
+[do collections newcol]
+use newcol
+
+[do collections editcol]
+use editcol
+
+[do collections trashcol]
+use trashcol
+
+[do newcollection newcol]
+use newcol
+
+[do create newpen]
+use newpen
+
+[do assets put]
+use put
+
+[do assets rename]
+use rename
+
+[do assets delasset]
+use delasset
+
+[do upload put]
+use put
+

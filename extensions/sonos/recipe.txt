@@ -1,0 +1,1026 @@
+# Where the speaker is that was used last, or the one in the settings
+[part at]
+let at {none}
+let me {none}
+when set.speaker
+  set at {set.speaker|replace:http://=|before:/|before::}:1400
+end
+kept speaker
+each lines
+  take 1
+  set at {1}
+  set me {2}
+end
+
+# Asks the whole network. Each speaker says where it is, and the first will do
+[part look]
+talk udp://255.255.255.255:1900
+  bytes
+  tell 4d2d534541524348202a20485454502f312e310d0a484f53543a203235352e3235352e3235352e3235353a313930300d0a4d414e3a2022737364703a646973636f766572220d0a4d583a20310d0a53543a2075726e3a736368656d61732d75706e702d6f72673a6465766963653a5a6f6e65506c617965723a310d0a0d0a
+  hear
+  as found_
+  failed * No Sonos speaker answers. Is this Mac in the same network?
+let there_ {found_.0|lower|after:687474703a2f2f|before:2f}
+set at {there_|replace:30=G|replace:31=H|replace:32=I|replace:33=J|replace:34=K|replace:35=L|replace:36=M|replace:37=N|replace:38=O|replace:39=P|replace:2e=Q|replace:3a=R|replace:G=0|replace:H=1|replace:I=2|replace:J=3|replace:K=4|replace:L=5|replace:M=6|replace:N=7|replace:O=8|replace:P=9|replace:Q=.|replace:R=:}
+
+# Every speaker knows all rooms, and which of them play together. The first of a group is the one to talk to
+[part mine]
+let lead_ {none}
+let leadid_ {none}
+let group_ {none}
+let here_ {none}
+each part zones_
+  each tags ZoneGroupState
+    let all_ {in|unescape}
+    each part all_
+      each tags ZoneGroup
+        let boss_ {said|attribute:Coordinator}
+        let host_ {none}
+        let names_ {none}
+        let mine_ {none}
+        let self_ {none}
+        each part in
+          each tags ZoneGroupMember
+            let id_ {said|attribute:UUID}
+            let at_ {said|attribute:Location|after:http://|before:/}
+            let hidden_ {said|attribute:Invisible|or:0}
+            let name_ {said|attribute:ZoneName}
+            when id_ = {boss_}
+              set host_ {at_}
+            end
+            when hidden_ != 1
+              set names_ {names_|then:{names_}, }{name_}
+            end
+            when me
+              when id_ = {me}
+                set mine_ yes
+                set self_ {at_}
+              end
+            else when at_ = {at}
+              set mine_ yes
+              set self_ {at_}
+            end
+          end
+        end
+        when mine_
+          set lead_ {host_}
+          set leadid_ {boss_}
+          set group_ {names_}
+          set here_ {self_}
+        end
+      end
+    end
+  end
+end
+
+# For what is done: looks for the speakers again when they do not answer
+[part lead]
+use at
+let zones_ {none}
+when at
+  fetch http://{at|raw}/ZoneGroupTopology/Control
+    method POST
+    header Content-Type: text/xml; charset="utf-8"
+    header SOAPAction: "urn:schemas-upnp-org:service:ZoneGroupTopology:1#GetZoneGroupState"
+    body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetZoneGroupState xmlns:u="urn:schemas-upnp-org:service:ZoneGroupTopology:1"></u:GetZoneGroupState></s:Body></s:Envelope>
+    as zones_
+    failed * go on
+end
+when !zones_
+  use look
+  fetch http://{at|raw}/ZoneGroupTopology/Control
+    method POST
+    header Content-Type: text/xml; charset="utf-8"
+    header SOAPAction: "urn:schemas-upnp-org:service:ZoneGroupTopology:1#GetZoneGroupState"
+    body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetZoneGroupState xmlns:u="urn:schemas-upnp-org:service:ZoneGroupTopology:1"></u:GetZoneGroupState></s:Body></s:Envelope>
+    as zones_
+    failed * No Sonos speaker answers. Is this Mac in the same network?
+end
+use mine
+# The one that was used last is gone: the one that answered
+when !lead_
+  set me {none}
+  use mine
+end
+
+[part keep-lead]
+forget speaker
+keep speaker {lead_}\t{leadid_}\t{group_}
+
+[part find-row]
+row Find Your Speakers
+beside Bloodcast asks once whether it may talk to one
+icon search
+do find
+label Find Them
+settings speaker
+label Type an Address
+
+# The rooms that play together, one row for each group
+[part rooms]
+each part zones_
+  each tags ZoneGroupState
+    let all_ {in|unescape}
+    each part all_
+      each tags ZoneGroup
+        let boss_ {said|attribute:Coordinator}
+        let host_ {none}
+        let names_ {none}
+        let many_ 0
+        each part in
+          each tags ZoneGroupMember
+            let hidden_ {said|attribute:Invisible|or:0}
+            let id_ {said|attribute:UUID}
+            when id_ = {boss_}
+              set host_ {said|attribute:Location|after:http://|before:/}
+            end
+            when hidden_ != 1
+              set names_ {names_|then:{names_}, }{said|attribute:ZoneName}
+              set many_ {=many_ + 1}
+            end
+          end
+        end
+        each part names_
+          match {names_}
+          section Rooms
+          row {names_}
+          when boss_ = {leadid_}
+            note This one is steered
+            icon check #30a46c
+          else
+            icon volume
+            do use {host_}\t{boss_}\t{names_}
+            label Steer This One
+            do join {host_}\t{names_}
+            label Play the Same Here
+          end
+          when many_ > 1
+            go members {boss_}
+            label Take a Room Out
+          end
+        end
+      end
+    end
+  end
+end
+
+[search]
+use at
+when !at
+  use find-row
+else
+  fetch http://{at|raw}/ZoneGroupTopology/Control
+    method POST
+    header Content-Type: text/xml; charset="utf-8"
+    header SOAPAction: "urn:schemas-upnp-org:service:ZoneGroupTopology:1#GetZoneGroupState"
+    body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetZoneGroupState xmlns:u="urn:schemas-upnp-org:service:ZoneGroupTopology:1"></u:GetZoneGroupState></s:Body></s:Envelope>
+    as zones_
+    failed * go on
+  when !zones_
+    nothing The speaker does not answer
+    use find-row
+  else
+    use mine
+    let first_ {typed|word:1}
+    when !lead_
+      use rooms
+    else
+      fetch http://{lead_|raw}/MediaRenderer/AVTransport/Control
+        method POST
+        header Content-Type: text/xml; charset="utf-8"
+        header SOAPAction: "urn:schemas-upnp-org:service:AVTransport:1#GetTransportInfo"
+        body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetTransportInfo xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID></u:GetTransportInfo></s:Body></s:Envelope>
+        as how_
+        failed * go on
+      also http://{lead_|raw}/MediaRenderer/AVTransport/Control
+        method POST
+        header Content-Type: text/xml; charset="utf-8"
+        header SOAPAction: "urn:schemas-upnp-org:service:AVTransport:1#GetPositionInfo"
+        body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetPositionInfo xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID></u:GetPositionInfo></s:Body></s:Envelope>
+        as pos_
+        failed * go on
+      also http://{lead_|raw}/MediaRenderer/AVTransport/Control
+        method POST
+        header Content-Type: text/xml; charset="utf-8"
+        header SOAPAction: "urn:schemas-upnp-org:service:AVTransport:1#GetMediaInfo"
+        body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetMediaInfo xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID></u:GetMediaInfo></s:Body></s:Envelope>
+        as media_
+        failed * go on
+      also http://{lead_|raw}/MediaRenderer/AVTransport/Control
+        method POST
+        header Content-Type: text/xml; charset="utf-8"
+        header SOAPAction: "urn:schemas-upnp-org:service:AVTransport:1#GetTransportSettings"
+        body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetTransportSettings xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID></u:GetTransportSettings></s:Body></s:Envelope>
+        as mode_
+        failed * go on
+      also http://{lead_|raw}/MediaRenderer/GroupRenderingControl/Control
+        method POST
+        header Content-Type: text/xml; charset="utf-8"
+        header SOAPAction: "urn:schemas-upnp-org:service:GroupRenderingControl:1#GetGroupVolume"
+        body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetGroupVolume xmlns:u="urn:schemas-upnp-org:service:GroupRenderingControl:1"><InstanceID>0</InstanceID></u:GetGroupVolume></s:Body></s:Envelope>
+        as vol_
+        failed * go on
+      also http://{lead_|raw}/MediaRenderer/GroupRenderingControl/Control
+        method POST
+        header Content-Type: text/xml; charset="utf-8"
+        header SOAPAction: "urn:schemas-upnp-org:service:GroupRenderingControl:1#GetGroupMute"
+        body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetGroupMute xmlns:u="urn:schemas-upnp-org:service:GroupRenderingControl:1"><InstanceID>0</InstanceID></u:GetGroupMute></s:Body></s:Envelope>
+        as mute_
+        failed * go on
+      let state_ {how_|inside:CurrentTransportState}
+      let volume_ {vol_|inside:CurrentVolume}
+      let quiet_ {mute_|inside:CurrentMute}
+      let play_ {mode_|inside:PlayMode}
+      when !state_
+        # Bloodcast asks about an address only after a Return
+        row Steer {group_}
+        beside Bloodcast asks once whether it may talk to it
+        icon volume
+        do use {lead_}\t{leadid_}\t{group_}
+        label Steer This One
+      else when typed
+        when =typed >= 0 && typed <= 100
+          row Set the Volume to {typed}
+          beside {group_}
+          note {volume_} now
+          icon volume
+          do volume {typed}
+          label Set It
+        end
+      else
+        use playing
+      end
+      when state_
+        data controls
+        each lines
+          match {2} {4}
+          let what_ {1}
+          let says_ {none}
+          when what_ = louder
+            set says_ Volume {volume_}
+          else when what_ = mute
+            when quiet_ = 1
+              set says_ On
+            end
+          else when what_ = shuffle
+            when play_ has SHUFFLE
+              set says_ On
+            end
+          else when what_ = repeat
+            set says_ {play_|map:REPEAT_ALL=All,SHUFFLE=All,REPEAT_ONE=One Song,SHUFFLE_REPEAT_ONE=One Song,*=}
+          end
+          section Controls
+          row {2}
+          note {says_}
+          words {4}
+          icon {3}
+          when what_ = louder
+            do step {set.step|or:5}
+            label Louder by {set.step|or:5}
+          else when what_ = quieter
+            do step -{set.step|or:5}
+            label Quieter by {set.step|or:5}
+          else when what_ = sleep
+            go sleep
+            label Choose When
+          else when what_ = favorites
+            go favorites
+            label Show Them
+          else when what_ = queue
+            go queue
+            label Show It
+          else
+            do {what_}
+            label {5}
+          end
+        end
+      end
+      use rooms
+      nothing Type a volume from 0 to 100, a room or what to do
+    end
+  end
+end
+
+[part playing]
+let title_ {none}
+let artist_ {none}
+let album_ {none}
+let art_ {none}
+let from_ {none}
+each part pos_
+  each tags TrackMetaData
+    let didl_ {in|unescape}
+    set title_ {didl_|inside:dc:title}
+    set artist_ {didl_|inside:dc:creator}
+    set album_ {didl_|inside:upnp:album}
+    set art_ {didl_|inside:upnp:albumArtURI}
+    # A station says what it plays in a line of its own
+    let line_ {didl_|inside:r:streamContent}
+    when line_
+      set title_ {line_}
+    end
+  end
+end
+each part media_
+  each tags CurrentURIMetaData
+    let didl_ {in|unescape}
+    set from_ {didl_|inside:dc:title}
+    when !art_
+      set art_ {didl_|inside:upnp:albumArtURI}
+    end
+  end
+end
+let long_ {pos_|inside:TrackDuration|replace:NOT_IMPLEMENTED=|map:0:00:00=}
+section {group_}
+row {title_, from_|or:Nothing to Play}
+beside {artist_} · {album_, from_}
+when long_
+  let done_ ¦{pos_|inside:RelTime}
+  let whole_ ¦{long_}
+  note {done_|replace:¦0:0=|replace:¦0:=|replace:¦=} of {whole_|replace:¦0:0=|replace:¦0:=|replace:¦=}
+end
+icon {state_|map:PLAYING=play,TRANSITIONING=play,*=M5.5 3.5v9M10.5 3.5v9}
+when art_
+  when art_ has http
+    picture {art_}
+  else
+    picture http://{lead_|raw}{art_|raw}
+  end
+end
+do toggle
+label {state_|map:PLAYING=Pause,TRANSITIONING=Pause,*=Play}
+do next
+label Next
+do previous
+label Previous
+copy {artist_|then:{artist_} – }{title_}
+label Copy Its Name
+
+[* members]
+use at
+fetch http://{at|raw}/ZoneGroupTopology/Control
+  method POST
+  header Content-Type: text/xml; charset="utf-8"
+  header SOAPAction: "urn:schemas-upnp-org:service:ZoneGroupTopology:1#GetZoneGroupState"
+  body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetZoneGroupState xmlns:u="urn:schemas-upnp-org:service:ZoneGroupTopology:1"></u:GetZoneGroupState></s:Body></s:Envelope>
+  as zones_
+  failed * The speaker does not answer
+each part zones_
+  each tags ZoneGroupState
+    let all_ {in|unescape}
+    each part all_
+      each tags ZoneGroup
+        let boss_ {said|attribute:Coordinator}
+        when boss_ = {value}
+          each part in
+            each tags ZoneGroupMember
+              let hidden_ {said|attribute:Invisible|or:0}
+              when hidden_ != 1
+                section Who Stops Playing Along?
+                row {said|attribute:ZoneName}
+                icon volume
+                do leave {said|attribute:Location|after:http://|before:/}\t{said|attribute:ZoneName}
+                label Take It Out
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+end
+nothing These rooms play on their own
+
+[rooms]
+use at
+when !at
+  use find-row
+else
+  fetch http://{at|raw}/ZoneGroupTopology/Control
+    method POST
+    header Content-Type: text/xml; charset="utf-8"
+    header SOAPAction: "urn:schemas-upnp-org:service:ZoneGroupTopology:1#GetZoneGroupState"
+    body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetZoneGroupState xmlns:u="urn:schemas-upnp-org:service:ZoneGroupTopology:1"></u:GetZoneGroupState></s:Body></s:Envelope>
+    as zones_
+    failed * go on
+  when !zones_
+    nothing The speaker does not answer
+    use find-row
+  else
+    use mine
+    use rooms
+  end
+end
+
+[part view]
+use at
+when at
+  fetch http://{at|raw}/ZoneGroupTopology/Control
+    method POST
+    header Content-Type: text/xml; charset="utf-8"
+    header SOAPAction: "urn:schemas-upnp-org:service:ZoneGroupTopology:1#GetZoneGroupState"
+    body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetZoneGroupState xmlns:u="urn:schemas-upnp-org:service:ZoneGroupTopology:1"></u:GetZoneGroupState></s:Body></s:Envelope>
+    as zones_
+    failed * go on
+  use mine
+end
+
+[* favorites]
+use favorites-list
+
+[favorites]
+use favorites-list
+
+[part favorites-list]
+use view
+when !lead_
+  use find-row
+else
+  fetch http://{lead_|raw}/MediaServer/ContentDirectory/Control
+    method POST
+    header Content-Type: text/xml; charset="utf-8"
+    header SOAPAction: "urn:schemas-upnp-org:service:ContentDirectory:1#Browse"
+    body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:Browse xmlns:u="urn:schemas-upnp-org:service:ContentDirectory:1"><ObjectID>FV:2</ObjectID><BrowseFlag>BrowseDirectChildren</BrowseFlag><Filter>*</Filter><StartingIndex>0</StartingIndex><RequestedCount>100</RequestedCount><SortCriteria></SortCriteria></u:Browse></s:Body></s:Envelope>
+    as list_
+    failed * The speaker does not answer
+  each part list_
+    each tags Result
+      let didl_ {in|unescape}
+      each part didl_
+        each tags item
+          let kind_ {in|inside:r:type}
+          let art_ {in|inside:upnp:albumArtURI|before: }
+          when kind_ != shortcut
+            row {in|inside:dc:title}
+            beside {in|inside:r:description}
+            icon star
+            when art_ has http
+              picture {art_}
+            else when art_
+              picture http://{lead_|raw}{art_|raw}
+            end
+            do play {said|attribute:id}
+            label Play
+            do enqueue {said|attribute:id}
+            label Add to the Queue
+          end
+        end
+      end
+    end
+  end
+  nothing Nothing is a favorite in the Sonos app yet
+end
+
+[* queue]
+use queue-list
+
+[queue]
+use queue-list
+
+[part queue-list]
+use view
+when !lead_
+  use find-row
+else
+  fetch http://{lead_|raw}/MediaServer/ContentDirectory/Control
+    method POST
+    header Content-Type: text/xml; charset="utf-8"
+    header SOAPAction: "urn:schemas-upnp-org:service:ContentDirectory:1#Browse"
+    body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:Browse xmlns:u="urn:schemas-upnp-org:service:ContentDirectory:1"><ObjectID>Q:0</ObjectID><BrowseFlag>BrowseDirectChildren</BrowseFlag><Filter>*</Filter><StartingIndex>{more|or:0}</StartingIndex><RequestedCount>100</RequestedCount><SortCriteria></SortCriteria></u:Browse></s:Body></s:Envelope>
+    as list_
+    failed * The speaker does not answer
+  also http://{lead_|raw}/MediaRenderer/AVTransport/Control
+    method POST
+    header Content-Type: text/xml; charset="utf-8"
+    header SOAPAction: "urn:schemas-upnp-org:service:AVTransport:1#GetPositionInfo"
+    body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetPositionInfo xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID></u:GetPositionInfo></s:Body></s:Envelope>
+    as pos_
+    failed * go on
+  also http://{lead_|raw}/MediaRenderer/AVTransport/Control
+    method POST
+    header Content-Type: text/xml; charset="utf-8"
+    header SOAPAction: "urn:schemas-upnp-org:service:AVTransport:1#GetMediaInfo"
+    body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetMediaInfo xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID></u:GetMediaInfo></s:Body></s:Envelope>
+    as media_
+    failed * go on
+  let now_ {none}
+  let from_ {media_|inside:CurrentURI}
+  when from_ has x-rincon-queue
+    set now_ {pos_|inside:Track}
+  end
+  each part list_
+    each tags Result
+      let didl_ {in|unescape}
+      each part didl_
+        each tags item
+          let place_ {said|attribute:id|after:/}
+          let art_ {in|inside:upnp:albumArtURI}
+          row {in|inside:dc:title}
+          beside {in|inside:dc:creator} · {in|inside:upnp:album}
+          when place_ = {now_}
+            note Plays now
+          else
+            note {place_}
+          end
+          icon music
+          when art_ has http
+            picture {art_}
+          else when art_
+            picture http://{lead_|raw}{art_|raw}
+          end
+          do jump {place_}
+          label Play from Here
+          do drop {place_}
+          label Take It Out of the Queue
+          ask clear
+          label Empty the Queue
+          about All songs in the queue of {group_} go. What plays stops
+        end
+      end
+    end
+  end
+  let got_ {list_|inside:NumberReturned}
+  let all_ {list_|inside:TotalMatches}
+  let next_ {=got_ + 0}
+  when more
+    set next_ {=more + got_}
+  end
+  when =got_ > 0 && all_ > next_
+    more {next_}
+  end
+  nothing The queue is empty
+end
+
+[* sleep]
+use sleep-list
+
+[sleep]
+use sleep-list
+
+[part sleep-list]
+use view
+when !lead_
+  use find-row
+else
+  fetch http://{lead_|raw}/MediaRenderer/AVTransport/Control
+    method POST
+    header Content-Type: text/xml; charset="utf-8"
+    header SOAPAction: "urn:schemas-upnp-org:service:AVTransport:1#GetRemainingSleepTimerDuration"
+    body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetRemainingSleepTimerDuration xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID></u:GetRemainingSleepTimerDuration></s:Body></s:Envelope>
+    as left_
+    failed * go on
+  let rest_ {left_|inside:RemainingSleepTimerDuration}
+  when rest_ && !typed
+    section Asleep in {rest_}
+    row Stay Awake
+    beside {group_} plays on
+    icon close
+    do sleep off
+    label Turn the Timer Off
+  end
+  when =typed > 0 && typed <= 600 && typed == floor(typed)
+    let hours_ {=floor(typed / 60)|pad:2}
+    let rest_ {=typed % 60|pad:2}
+    section Stop Playing
+    row In {typed} {typed|plural:minute/minutes|last: }
+    icon clock
+    do sleep {hours_}:{rest_}:00
+    label Set the Timer
+  else
+    data naps
+    each lines
+      match {2}
+      section Stop Playing
+      row In {2}
+      icon clock
+      do sleep {1}
+      label Set the Timer
+    end
+  end
+  nothing Type a number of minutes, up to 600
+end
+
+[do * find]
+use at
+set at {none}
+set me {none}
+use look
+fetch http://{at|raw}/ZoneGroupTopology/Control
+  method POST
+  header Content-Type: text/xml; charset="utf-8"
+  header SOAPAction: "urn:schemas-upnp-org:service:ZoneGroupTopology:1#GetZoneGroupState"
+  body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetZoneGroupState xmlns:u="urn:schemas-upnp-org:service:ZoneGroupTopology:1"></u:GetZoneGroupState></s:Body></s:Envelope>
+  as zones_
+  failed * Bloodcast may not talk to the speaker at {at}
+use mine
+fetch http://{lead_|raw}/MediaRenderer/AVTransport/Control
+  method POST
+  header Content-Type: text/xml; charset="utf-8"
+  header SOAPAction: "urn:schemas-upnp-org:service:AVTransport:1#GetTransportInfo"
+  body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetTransportInfo xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID></u:GetTransportInfo></s:Body></s:Envelope>
+  as how_
+  failed * Bloodcast may not talk to {group_}
+use keep-lead
+say Found. {group_} is steered now
+
+[do * use]
+fetch http://{value.1|raw}/MediaRenderer/AVTransport/Control
+  method POST
+  header Content-Type: text/xml; charset="utf-8"
+  header SOAPAction: "urn:schemas-upnp-org:service:AVTransport:1#GetTransportInfo"
+  body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetTransportInfo xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID></u:GetTransportInfo></s:Body></s:Envelope>
+  as how_
+  failed * {value.3} does not answer
+forget speaker
+keep speaker {value.1}\t{value.2}\t{value.3}
+say {value.3} is steered now
+
+[do * join]
+use lead
+fetch http://{value.1|raw}/MediaRenderer/AVTransport/Control
+  method POST
+  header Content-Type: text/xml; charset="utf-8"
+  header SOAPAction: "urn:schemas-upnp-org:service:AVTransport:1#SetAVTransportURI"
+  body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:SetAVTransportURI xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID><CurrentURI>x-rincon:{leadid_}</CurrentURI><CurrentURIMetaData></CurrentURIMetaData></u:SetAVTransportURI></s:Body></s:Envelope>
+  failed * {value.2} does not play along
+say {value.2} plays along with {group_}
+
+[do * leave]
+fetch http://{value.1|raw}/MediaRenderer/AVTransport/Control
+  method POST
+  header Content-Type: text/xml; charset="utf-8"
+  header SOAPAction: "urn:schemas-upnp-org:service:AVTransport:1#BecomeCoordinatorOfStandaloneGroup"
+  body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:BecomeCoordinatorOfStandaloneGroup xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID></u:BecomeCoordinatorOfStandaloneGroup></s:Body></s:Envelope>
+  failed * {value.2} stays
+say {value.2} is on its own
+
+[part do-toggle]
+use lead
+fetch http://{lead_|raw}/MediaRenderer/AVTransport/Control
+  method POST
+  header Content-Type: text/xml; charset="utf-8"
+  header SOAPAction: "urn:schemas-upnp-org:service:AVTransport:1#GetTransportInfo"
+  body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetTransportInfo xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID></u:GetTransportInfo></s:Body></s:Envelope>
+  as how_
+  failed * Sonos does not do that now
+let state_ {how_|inside:CurrentTransportState}
+when state_ = PLAYING
+  fetch http://{lead_|raw}/MediaRenderer/AVTransport/Control
+    method POST
+    header Content-Type: text/xml; charset="utf-8"
+    header SOAPAction: "urn:schemas-upnp-org:service:AVTransport:1#Pause"
+    body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:Pause xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID></u:Pause></s:Body></s:Envelope>
+    failed * This cannot be paused
+  say Paused in {group_}
+else
+  fetch http://{lead_|raw}/MediaRenderer/AVTransport/Control
+    method POST
+    header Content-Type: text/xml; charset="utf-8"
+    header SOAPAction: "urn:schemas-upnp-org:service:AVTransport:1#Play"
+    body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:Play xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID><Speed>1</Speed></u:Play></s:Body></s:Envelope>
+    failed * There is nothing to play
+  say Plays in {group_}
+end
+
+[do * toggle]
+use do-toggle
+
+[do toggle]
+use do-toggle
+
+[part do-next]
+use lead
+fetch http://{lead_|raw}/MediaRenderer/AVTransport/Control
+  method POST
+  header Content-Type: text/xml; charset="utf-8"
+  header SOAPAction: "urn:schemas-upnp-org:service:AVTransport:1#Next"
+  body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:Next xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID></u:Next></s:Body></s:Envelope>
+  failed * Nothing comes after this
+say Next
+
+[do * next]
+use do-next
+
+[do next]
+use do-next
+
+[part do-previous]
+use lead
+fetch http://{lead_|raw}/MediaRenderer/AVTransport/Control
+  method POST
+  header Content-Type: text/xml; charset="utf-8"
+  header SOAPAction: "urn:schemas-upnp-org:service:AVTransport:1#Previous"
+  body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:Previous xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID></u:Previous></s:Body></s:Envelope>
+  failed * Nothing came before this
+say Previous
+
+[do * previous]
+use do-previous
+
+[do previous]
+use do-previous
+
+[part do-mute]
+use lead
+fetch http://{lead_|raw}/MediaRenderer/GroupRenderingControl/Control
+  method POST
+  header Content-Type: text/xml; charset="utf-8"
+  header SOAPAction: "urn:schemas-upnp-org:service:GroupRenderingControl:1#GetGroupMute"
+  body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetGroupMute xmlns:u="urn:schemas-upnp-org:service:GroupRenderingControl:1"><InstanceID>0</InstanceID></u:GetGroupMute></s:Body></s:Envelope>
+  as mute_
+  failed * Sonos does not do that now
+let quiet_ {mute_|inside:CurrentMute}
+let want_ {quiet_|map:1=0,*=1}
+fetch http://{lead_|raw}/MediaRenderer/GroupRenderingControl/Control
+  method POST
+  header Content-Type: text/xml; charset="utf-8"
+  header SOAPAction: "urn:schemas-upnp-org:service:GroupRenderingControl:1#SetGroupMute"
+  body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:SetGroupMute xmlns:u="urn:schemas-upnp-org:service:GroupRenderingControl:1"><InstanceID>0</InstanceID><DesiredMute>{want_}</DesiredMute></u:SetGroupMute></s:Body></s:Envelope>
+  failed * Sonos does not do that now
+say {group_} {want_|map:1=is muted,*=is heard again}
+
+[do * mute]
+use do-mute
+
+[do mute]
+use do-mute
+
+[do louder]
+use lead
+fetch http://{lead_|raw}/MediaRenderer/GroupRenderingControl/Control
+  method POST
+  header Content-Type: text/xml; charset="utf-8"
+  header SOAPAction: "urn:schemas-upnp-org:service:GroupRenderingControl:1#SetRelativeGroupVolume"
+  body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:SetRelativeGroupVolume xmlns:u="urn:schemas-upnp-org:service:GroupRenderingControl:1"><InstanceID>0</InstanceID><Adjustment>{set.step|or:5}</Adjustment></u:SetRelativeGroupVolume></s:Body></s:Envelope>
+  as vol_
+  failed * Sonos does not do that now
+say Volume {vol_|inside:NewVolume} in {group_}
+
+[do quieter]
+use lead
+fetch http://{lead_|raw}/MediaRenderer/GroupRenderingControl/Control
+  method POST
+  header Content-Type: text/xml; charset="utf-8"
+  header SOAPAction: "urn:schemas-upnp-org:service:GroupRenderingControl:1#SetRelativeGroupVolume"
+  body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:SetRelativeGroupVolume xmlns:u="urn:schemas-upnp-org:service:GroupRenderingControl:1"><InstanceID>0</InstanceID><Adjustment>-{set.step|or:5}</Adjustment></u:SetRelativeGroupVolume></s:Body></s:Envelope>
+  as vol_
+  failed * Sonos does not do that now
+say Volume {vol_|inside:NewVolume} in {group_}
+
+[do * step]
+use lead
+fetch http://{lead_|raw}/MediaRenderer/GroupRenderingControl/Control
+  method POST
+  header Content-Type: text/xml; charset="utf-8"
+  header SOAPAction: "urn:schemas-upnp-org:service:GroupRenderingControl:1#SetRelativeGroupVolume"
+  body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:SetRelativeGroupVolume xmlns:u="urn:schemas-upnp-org:service:GroupRenderingControl:1"><InstanceID>0</InstanceID><Adjustment>{value}</Adjustment></u:SetRelativeGroupVolume></s:Body></s:Envelope>
+  as vol_
+  failed * Sonos does not do that now
+say Volume {vol_|inside:NewVolume} in {group_}
+
+[do * volume]
+use lead
+fetch http://{lead_|raw}/MediaRenderer/GroupRenderingControl/Control
+  method POST
+  header Content-Type: text/xml; charset="utf-8"
+  header SOAPAction: "urn:schemas-upnp-org:service:GroupRenderingControl:1#SetGroupVolume"
+  body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:SetGroupVolume xmlns:u="urn:schemas-upnp-org:service:GroupRenderingControl:1"><InstanceID>0</InstanceID><DesiredVolume>{value}</DesiredVolume></u:SetGroupVolume></s:Body></s:Envelope>
+  failed * Sonos does not do that now
+say Volume {value} in {group_}
+
+[do * shuffle]
+use lead
+fetch http://{lead_|raw}/MediaRenderer/AVTransport/Control
+  method POST
+  header Content-Type: text/xml; charset="utf-8"
+  header SOAPAction: "urn:schemas-upnp-org:service:AVTransport:1#GetTransportSettings"
+  body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetTransportSettings xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID></u:GetTransportSettings></s:Body></s:Envelope>
+  as mode_
+  failed * Sonos does not do that now
+let play_ {mode_|inside:PlayMode}
+let want_ {play_|map:NORMAL=SHUFFLE_NOREPEAT,REPEAT_ALL=SHUFFLE,REPEAT_ONE=SHUFFLE_REPEAT_ONE,SHUFFLE_NOREPEAT=NORMAL,SHUFFLE=REPEAT_ALL,SHUFFLE_REPEAT_ONE=REPEAT_ONE}
+fetch http://{lead_|raw}/MediaRenderer/AVTransport/Control
+  method POST
+  header Content-Type: text/xml; charset="utf-8"
+  header SOAPAction: "urn:schemas-upnp-org:service:AVTransport:1#SetPlayMode"
+  body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:SetPlayMode xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID><NewPlayMode>{want_}</NewPlayMode></u:SetPlayMode></s:Body></s:Envelope>
+  failed * Only the queue can do that
+say {want_|map:SHUFFLE_NOREPEAT=Shuffles,SHUFFLE=Shuffles,SHUFFLE_REPEAT_ONE=Shuffles,*=Plays in order}
+
+[do * repeat]
+use lead
+fetch http://{lead_|raw}/MediaRenderer/AVTransport/Control
+  method POST
+  header Content-Type: text/xml; charset="utf-8"
+  header SOAPAction: "urn:schemas-upnp-org:service:AVTransport:1#GetTransportSettings"
+  body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:GetTransportSettings xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID></u:GetTransportSettings></s:Body></s:Envelope>
+  as mode_
+  failed * Sonos does not do that now
+let play_ {mode_|inside:PlayMode}
+let want_ {play_|map:NORMAL=REPEAT_ALL,REPEAT_ALL=REPEAT_ONE,REPEAT_ONE=NORMAL,SHUFFLE_NOREPEAT=SHUFFLE,SHUFFLE=SHUFFLE_REPEAT_ONE,SHUFFLE_REPEAT_ONE=SHUFFLE_NOREPEAT}
+fetch http://{lead_|raw}/MediaRenderer/AVTransport/Control
+  method POST
+  header Content-Type: text/xml; charset="utf-8"
+  header SOAPAction: "urn:schemas-upnp-org:service:AVTransport:1#SetPlayMode"
+  body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:SetPlayMode xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID><NewPlayMode>{want_}</NewPlayMode></u:SetPlayMode></s:Body></s:Envelope>
+  failed * Only the queue can do that
+say {want_|map:REPEAT_ALL=Repeats all,SHUFFLE=Repeats all,REPEAT_ONE=Repeats this song,SHUFFLE_REPEAT_ONE=Repeats this song,*=Repeats nothing}
+
+[do * play]
+use lead
+fetch http://{lead_|raw}/MediaServer/ContentDirectory/Control
+  method POST
+  header Content-Type: text/xml; charset="utf-8"
+  header SOAPAction: "urn:schemas-upnp-org:service:ContentDirectory:1#Browse"
+  body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:Browse xmlns:u="urn:schemas-upnp-org:service:ContentDirectory:1"><ObjectID>FV:2</ObjectID><BrowseFlag>BrowseDirectChildren</BrowseFlag><Filter>*</Filter><StartingIndex>0</StartingIndex><RequestedCount>100</RequestedCount><SortCriteria></SortCriteria></u:Browse></s:Body></s:Envelope>
+  as list_
+  failed * Sonos does not do that now
+let uri_ {none}
+let meta_ {none}
+let name_ {none}
+each part list_
+  each tags Result
+    let didl_ {in|unescape}
+    each part didl_
+      each tags item
+        let id_ {said|attribute:id}
+        when id_ = {value}
+          set name_ {in|inside:dc:title}
+          each part in
+            each tags res
+              set uri_ {in}
+            end
+            each tags r:resMD
+              set meta_ {in}
+            end
+          end
+        end
+      end
+    end
+  end
+end
+let way_ {uri_|before::|map:x-sonosapi-stream=station,x-sonosapi-radio=station,x-sonosapi-hls=station,x-sonosapi-hls-static=song,x-rincon-mp3radio=station,hls-radio=station,aac=station,*=song}
+when !uri_
+  say It is no favorite any more
+else when way_ = station
+  fetch http://{lead_|raw}/MediaRenderer/AVTransport/Control
+    method POST
+    header Content-Type: text/xml; charset="utf-8"
+    header SOAPAction: "urn:schemas-upnp-org:service:AVTransport:1#SetAVTransportURI"
+    body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:SetAVTransportURI xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID><CurrentURI>{uri_|raw}</CurrentURI><CurrentURIMetaData>{meta_|raw}</CurrentURIMetaData></u:SetAVTransportURI></s:Body></s:Envelope>
+    failed * {name_} does not play
+  fetch http://{lead_|raw}/MediaRenderer/AVTransport/Control
+    method POST
+    header Content-Type: text/xml; charset="utf-8"
+    header SOAPAction: "urn:schemas-upnp-org:service:AVTransport:1#Play"
+    body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:Play xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID><Speed>1</Speed></u:Play></s:Body></s:Envelope>
+    failed * It does not begin
+  say {name_} plays in {group_}
+else
+  # Songs go behind the queue and begin there, so nothing that waits in it is lost
+  fetch http://{lead_|raw}/MediaRenderer/AVTransport/Control
+    method POST
+    header Content-Type: text/xml; charset="utf-8"
+    header SOAPAction: "urn:schemas-upnp-org:service:AVTransport:1#AddURIToQueue"
+    body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:AddURIToQueue xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID><EnqueuedURI>{uri_|raw}</EnqueuedURI><EnqueuedURIMetaData>{meta_|raw}</EnqueuedURIMetaData><DesiredFirstTrackNumberEnqueued>0</DesiredFirstTrackNumberEnqueued><EnqueueAsNext>0</EnqueueAsNext></u:AddURIToQueue></s:Body></s:Envelope>
+    as added_
+    failed * {name_} does not go into the queue
+  fetch http://{lead_|raw}/MediaRenderer/AVTransport/Control
+    method POST
+    header Content-Type: text/xml; charset="utf-8"
+    header SOAPAction: "urn:schemas-upnp-org:service:AVTransport:1#SetAVTransportURI"
+    body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:SetAVTransportURI xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID><CurrentURI>x-rincon-queue:{leadid_}#0</CurrentURI><CurrentURIMetaData></CurrentURIMetaData></u:SetAVTransportURI></s:Body></s:Envelope>
+    failed * Sonos does not do that now
+  fetch http://{lead_|raw}/MediaRenderer/AVTransport/Control
+    method POST
+    header Content-Type: text/xml; charset="utf-8"
+    header SOAPAction: "urn:schemas-upnp-org:service:AVTransport:1#Seek"
+    body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:Seek xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID><Unit>TRACK_NR</Unit><Target>{added_|inside:FirstTrackNumberEnqueued}</Target></u:Seek></s:Body></s:Envelope>
+    failed * Sonos does not do that now
+  fetch http://{lead_|raw}/MediaRenderer/AVTransport/Control
+    method POST
+    header Content-Type: text/xml; charset="utf-8"
+    header SOAPAction: "urn:schemas-upnp-org:service:AVTransport:1#Play"
+    body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:Play xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID><Speed>1</Speed></u:Play></s:Body></s:Envelope>
+    failed * It does not begin
+  say {name_} plays in {group_}
+end
+
+[do * enqueue]
+use lead
+fetch http://{lead_|raw}/MediaServer/ContentDirectory/Control
+  method POST
+  header Content-Type: text/xml; charset="utf-8"
+  header SOAPAction: "urn:schemas-upnp-org:service:ContentDirectory:1#Browse"
+  body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:Browse xmlns:u="urn:schemas-upnp-org:service:ContentDirectory:1"><ObjectID>FV:2</ObjectID><BrowseFlag>BrowseDirectChildren</BrowseFlag><Filter>*</Filter><StartingIndex>0</StartingIndex><RequestedCount>100</RequestedCount><SortCriteria></SortCriteria></u:Browse></s:Body></s:Envelope>
+  as list_
+  failed * Sonos does not do that now
+let uri_ {none}
+let meta_ {none}
+let name_ {none}
+each part list_
+  each tags Result
+    let didl_ {in|unescape}
+    each part didl_
+      each tags item
+        let id_ {said|attribute:id}
+        when id_ = {value}
+          set name_ {in|inside:dc:title}
+          each part in
+            each tags res
+              set uri_ {in}
+            end
+            each tags r:resMD
+              set meta_ {in}
+            end
+          end
+        end
+      end
+    end
+  end
+end
+fetch http://{lead_|raw}/MediaRenderer/AVTransport/Control
+  method POST
+  header Content-Type: text/xml; charset="utf-8"
+  header SOAPAction: "urn:schemas-upnp-org:service:AVTransport:1#AddURIToQueue"
+  body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:AddURIToQueue xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID><EnqueuedURI>{uri_|raw}</EnqueuedURI><EnqueuedURIMetaData>{meta_|raw}</EnqueuedURIMetaData><DesiredFirstTrackNumberEnqueued>0</DesiredFirstTrackNumberEnqueued><EnqueueAsNext>0</EnqueueAsNext></u:AddURIToQueue></s:Body></s:Envelope>
+  as added_
+  failed * {name_} does not go into the queue
+say {name_} is in the queue
+
+[do * jump]
+use lead
+fetch http://{lead_|raw}/MediaRenderer/AVTransport/Control
+  method POST
+  header Content-Type: text/xml; charset="utf-8"
+  header SOAPAction: "urn:schemas-upnp-org:service:AVTransport:1#SetAVTransportURI"
+  body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:SetAVTransportURI xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID><CurrentURI>x-rincon-queue:{leadid_}#0</CurrentURI><CurrentURIMetaData></CurrentURIMetaData></u:SetAVTransportURI></s:Body></s:Envelope>
+  failed * Sonos does not do that now
+fetch http://{lead_|raw}/MediaRenderer/AVTransport/Control
+  method POST
+  header Content-Type: text/xml; charset="utf-8"
+  header SOAPAction: "urn:schemas-upnp-org:service:AVTransport:1#Seek"
+  body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:Seek xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID><Unit>TRACK_NR</Unit><Target>{value}</Target></u:Seek></s:Body></s:Envelope>
+  failed * Sonos does not do that now
+fetch http://{lead_|raw}/MediaRenderer/AVTransport/Control
+  method POST
+  header Content-Type: text/xml; charset="utf-8"
+  header SOAPAction: "urn:schemas-upnp-org:service:AVTransport:1#Play"
+  body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:Play xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID><Speed>1</Speed></u:Play></s:Body></s:Envelope>
+  failed * It does not begin
+say Plays in {group_}
+
+[do * drop]
+use lead
+fetch http://{lead_|raw}/MediaRenderer/AVTransport/Control
+  method POST
+  header Content-Type: text/xml; charset="utf-8"
+  header SOAPAction: "urn:schemas-upnp-org:service:AVTransport:1#RemoveTrackFromQueue"
+  body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:RemoveTrackFromQueue xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID><ObjectID>Q:0/{value}</ObjectID><UpdateID>0</UpdateID></u:RemoveTrackFromQueue></s:Body></s:Envelope>
+  failed * It stays in the queue
+say It is out of the queue
+
+[do * clear]
+use lead
+fetch http://{lead_|raw}/MediaRenderer/AVTransport/Control
+  method POST
+  header Content-Type: text/xml; charset="utf-8"
+  header SOAPAction: "urn:schemas-upnp-org:service:AVTransport:1#RemoveAllTracksFromQueue"
+  body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:RemoveAllTracksFromQueue xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID></u:RemoveAllTracksFromQueue></s:Body></s:Envelope>
+  failed * The queue is empty already
+say The queue is empty
+
+[do * sleep]
+use lead
+let when_ {value|map:off=}
+fetch http://{lead_|raw}/MediaRenderer/AVTransport/Control
+  method POST
+  header Content-Type: text/xml; charset="utf-8"
+  header SOAPAction: "urn:schemas-upnp-org:service:AVTransport:1#ConfigureSleepTimer"
+  body <?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:ConfigureSleepTimer xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID><NewSleepTimerDuration>{when_}</NewSleepTimerDuration></u:ConfigureSleepTimer></s:Body></s:Envelope>
+  failed * Only what plays can stop
+when when_
+  say {group_} stops in {value|cut:0,5} hours
+else
+  say {group_} plays on
+end
+
+[data controls]
+louder	Louder	volume	volume up	Louder
+quieter	Quieter	volume	volume down	Quieter
+next	Next	next	skip forward	Skip It
+previous	Previous	previous	back	Go Back
+mute	Mute	volume-off	silence quiet unmute	Turn It On or Off
+favorites	Favorites	star	stations radio playlists	Show Them
+queue	Queue	list	songs up next	Show It
+shuffle	Shuffle	M2 5h2.5l6 6H13M2 11h2.5l6-6H13M11.5 3l2 2-2 2M11.5 9l2 2-2 2	random mix	Turn It On or Off
+repeat	Repeat	refresh	loop	All, One Song or Nothing
+sleep	Sleep Timer	moon	stop later	Choose When
+
+[data naps]
+00:15:00	15 minutes
+00:30:00	30 minutes
+00:45:00	45 minutes
+01:00:00	1 hour
+01:30:00	90 minutes
+02:00:00	2 hours

@@ -1,0 +1,270 @@
+[sessions]
+when !set.key
+  use setup
+else
+  fetch https://jules.googleapis.com/v1alpha/sessions?pageSize=40{more|then:&pageToken={more|encode}|raw}
+  header X-Goog-Api-Key: {secret:key}
+  each sessions
+    match {title} {prompt} {sourceContext.source} {state}
+    row {title, prompt, id|line}
+    beside {sourceContext.source|after:sources/github/}
+    note {state|replace:_= |lower|capital} · {updateTime, createTime|ago}
+    when state = COMPLETED
+      icon dot #30a46c
+    end
+    when state = FAILED
+      icon dot #e5484d
+    end
+    when state = AWAITING_PLAN_APPROVAL
+      icon dot #f5a524
+    end
+    go session {id}
+    label Review Session
+    go activity {id} {set.show|or:all}
+    label View Activities
+    open {url}
+    label Open Jules
+    use message
+    open {outputs.0.pullRequest.url}
+    label Open Pull Request
+  end
+  more {nextPageToken}
+  nothing No matching sessions. Try Launch Jules
+end
+
+[part setup]
+row Connect Google Jules
+settings key
+label Settings
+
+[part message]
+do message {id}
+label Send Message
+question message Message to Jules
+kind long
+
+[sessions session]
+fetch https://jules.googleapis.com/v1alpha/sessions/{value}
+header X-Goog-Api-Key: {secret:key}
+section {title, prompt|line}
+row {state|lower|replace:_= |capital}
+beside {sourceContext.githubRepoContext.startingBranch}
+go activity {id} {set.show|or:all}
+label View Activities
+open {url}
+label Open Jules
+use message
+copy {prompt}
+label Copy Task
+when state = AWAITING_PLAN_APPROVAL
+  row Review Plan
+  go activity {id} milestones
+  label Show Plan
+end
+each outputs
+  when pullRequest.url
+    row {pullRequest.title|or:Pull Request}
+    beside {pullRequest.headRef}
+    open {pullRequest.url}
+    label Open Pull Request
+    copy {pullRequest.url}
+    label Copy Link
+    copy gh pr review --approve '{pullRequest.url|replace:'=}'
+    label Copy Approve Command
+    copy gh pr merge --squash '{pullRequest.url|replace:'=}'
+    label Copy Merge Command
+  end
+  use patch
+end
+section Activities
+data views
+each lines
+  row {2}
+  go activity {value} {1}
+  label Show
+end
+
+[sessions activity]
+fetch https://jules.googleapis.com/v1alpha/sessions/{value.1}/activities?pageSize=40{more|then:&pageToken={more|encode}|raw}
+header X-Goog-Api-Key: {secret:key}
+let scope {value.2|or:all}
+each activities
+  reverse
+  let who {originator|lower|capital}
+  let text {agentMessaged.agentMessage, userMessaged.userMessage}
+  when scope = all || scope = talk
+    when text
+      row {text|line}
+      beside {who}
+      note {createTime|ago}
+      go read {text}
+      label Read Message
+      copy {text}
+      label Copy Message
+      do message {value.1}
+      label Reply
+      question message Reply to Jules
+      kind long
+    end
+  end
+  when scope = all || scope = milestones
+    when planGenerated.plan.id
+      let plan # Proposed plan
+      each planGenerated.plan.steps
+        set plan {plan}\n\n## {title}\n\n{description}
+      end
+      row Proposed Plan
+      note {planGenerated.plan.steps|count|plural:step/steps}
+      go plan {value.1} {plan}
+      label Review Plan
+      copy {plan}
+      label Copy Plan
+    else
+      when !text && description
+        row {progressUpdated.title, description|line}
+        note {createTime|ago}
+        go read {progressUpdated.description, description}
+        label Read Update
+      end
+    end
+  end
+  when scope = all || scope = files
+    each artifacts
+      use patch
+      when media.data
+        row {media.mimeType|or:Media attachment}
+        open https://jules.google.com/session/{value.1}
+        label View or Download in Jules
+      end
+    end
+  end
+end
+more {nextPageToken}
+nothing No activity in this view yet
+
+[part patch]
+when changeSet.gitPatch.unidiffPatch
+  let patch {changeSet.gitPatch.unidiffPatch}
+  row {changeSet.gitPatch.suggestedCommitMessage|line|or:Code Changes}
+  beside {changeSet.source|after:sources/github/}
+  go read ```diff\n{patch}\n```
+  label Review Changes
+  copy {patch}
+  label Copy All Changes
+  copy {changeSet.gitPatch.suggestedCommitMessage}
+  label Copy Commit Message
+  copy git diff {changeSet.gitPatch.baseCommitId}
+  label Copy Diff Command
+  large {patch}
+  label Show Large
+end
+
+[sessions read]
+page {value}
+copy {value}
+label Copy
+large {value}
+label Show Large
+
+[sessions plan]
+page {value|after: }
+copy {value|after: }
+label Copy Plan
+ask approve {value.1}
+label Approve Plan
+do decline {value.1}
+label Request Changes
+question reason What should Jules change?
+kind long
+
+[do sessions approve]
+fetch https://jules.googleapis.com/v1alpha/sessions/{value}:approvePlan
+method POST
+header X-Goog-Api-Key: {secret:key}
+header Content-Type: application/json
+body {}
+say Plan approved
+
+[do sessions decline]
+let message Please revise the plan before starting. {answer.reason}
+use send
+
+[do sessions message]
+let message {answer.message}
+use send
+
+[part send]
+when message
+  fetch https://jules.googleapis.com/v1alpha/sessions/{value}:sendMessage
+  method POST
+  header X-Goog-Api-Key: {secret:key}
+  header Content-Type: application/json
+  body {"prompt":"{message}"}
+  say Message sent
+else
+  say Write a message first
+end
+
+[sources]
+when !set.key
+  use setup
+else
+  fetch https://jules.googleapis.com/v1alpha/sources?pageSize=40{more|then:&pageToken={more|encode}|raw}
+  header X-Goog-Api-Key: {secret:key}
+  each sources
+    match {githubRepo.owner} {githubRepo.repo}
+    row {githubRepo.owner}/{githubRepo.repo}
+    beside {githubRepo.defaultBranch.displayName}
+    do launch {name}
+    label Compose Task
+    question task Describe the change and how to test it
+    kind long
+    question branch Starting Branch
+    start {githubRepo.defaultBranch.displayName|or:main}
+    open https://github.com/{githubRepo.owner}/{githubRepo.repo}
+    label Open Repository
+    copy {name}
+    label Copy Source ID
+  end
+  more {nextPageToken}
+  when !typed
+    row Start Without a Repository
+    do launch
+    label Compose Task
+    question task Describe the task
+    kind long
+  end
+  nothing No connected repository matches
+end
+
+[do sources launch]
+let review {set.approval|map:no=false,*=true|or:true}
+let mode {set.pull|map:yes=AUTO_CREATE_PR,*=AUTOMATION_MODE_UNSPECIFIED|or:AUTOMATION_MODE_UNSPECIFIED}
+when !answer.task
+  say Describe the task first
+else
+  when value
+    fetch https://jules.googleapis.com/v1alpha/sessions
+    method POST
+    header X-Goog-Api-Key: {secret:key}
+    header Content-Type: application/json
+    body {"prompt":"{answer.task}","sourceContext":{"source":"{value}","githubRepoContext":{"startingBranch":"{answer.branch|or:main}"}},"requirePlanApproval":{review},"automationMode":"{mode}"}
+  else
+    fetch https://jules.googleapis.com/v1alpha/sessions
+    method POST
+    header X-Goog-Api-Key: {secret:key}
+    header Content-Type: application/json
+    body {"prompt":"{answer.task}","requirePlanApproval":{review},"automationMode":"{mode}"}
+  end
+  when url
+    open {url}
+  else
+    say Session created
+  end
+end
+
+[data views]
+all	All Activities
+talk	Conversation
+files	Results and Files
+milestones	Milestones

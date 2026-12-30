@@ -1,0 +1,359 @@
+/// Tailwind CSS: what a class sets and which class sets something, the palette, the documentation to read, and the blocks.
+/// All of it stands in the program, only a page to read is fetched.
+namespace tailwindcss
+
+priv const POPULAR: [str; 16] = ["flex", "padding", "margin", "width", "height", "font-size", "color", "background-color", "grid-template-columns", "gap", "display", "position", "border-radius", "box-shadow", "dark-mode", "responsive-design"]
+priv const FAMILIES: [str; 9] = ["bg", "text", "border", "ring", "shadow", "outline", "fill", "stroke", "from"]
+priv const FAMILY_NAMES: [str; 9] = ["Background", "Text", "Border", "Ring", "Shadow", "Outline", "Fill", "Stroke", "Gradient"]
+priv const SITE: str = "https://tailwindcss.com/docs/"
+
+/// A page of the documentation.
+pub struct Page {
+    pub slug: str = ""
+    pub title: str = ""
+    /// Version 3 has it too.
+    pub older: bool = false
+}
+
+pub fn pages() -> Vec<Page> {
+    let out: Vec<Page> = []
+    for line in DOCS.lines() {
+        if line.len() == 0u64 { continue }
+        let f = line.split("\t")
+        let title = if f.len() > 1u64 && f[1u64].len() > 0u64 { f[1u64].clone() } else { f[0u64].clone() }
+        out.push(Page { slug: f[0u64].clone(), title: title, older: f.len() > 2u64 })
+    }
+    out
+}
+
+priv fn capital(text: str) -> str { if text.len() == 0u64 { "" } else { "${text[0u64..1u64].upper()}${text[1u64..]}" } }
+
+/// `line-height` as Line Height.
+pub fn worded(slug: str) -> str { std.text.join([capital(w) for w in slug.split("-")], " ") }
+
+// The classes.
+
+priv fn class_row(mut r: kit.Rows, a: kit.Ask, k: Class) {
+    let name = readable(k.name)
+    let css = readable(k.css)
+    kit.row(mut r, name)
+    // How much it is stands at the right.
+    let said = ""
+    let short = css.clone()
+    if css.ends_with("*/") && css.split("/*").len() == 2u64 {
+        let at = std.text.find(css, " /* ") ?? css.len()
+        said = css[at + 4u64..css.len() - 3u64].clone()
+        short = css[0u64..at].clone()
+    }
+    kit.beside(mut r, short)
+    if said.len() > 0u64 { kit.note(mut r, said) }
+    if color_in(css) is .Some(hex) { kit.icon(mut r, hex) }
+    let whole = pretty(css)
+    if kit.setting(a, "first") == "css" { kit.copy(mut r, whole, "Copy CSS"); kit.copy(mut r, name, "Copy Class") } else { kit.copy(mut r, name, "Copy Class"); kit.copy(mut r, whole, "Copy CSS") }
+    kit.paste(mut r, name, "Paste Class")
+    kit.copy(mut r, selector(name), "Copy Selector")
+    kit.copy(mut r, "${selector(name)} {\n  ${whole.replace("\n", "\n  ")}\n}", "Copy as CSS Rule")
+    if a.value != "in ${k.page}" { kit.go(mut r, "in ${k.page}", "Show All of ${worded(k.page)}") }
+    kit.go(mut r, "read ${k.page}", "Read About It")
+    kit.open(mut r, "$SITE${k.page}", "Open Documentation")
+}
+
+/// The color that a class of the palette says behind its value.
+priv fn color_in(css: str) -> Option<str> {
+    let .Some(at) = find(css, "/* #") else { return .None }
+    if at + 10u64 > css.len() { return .None }
+    .Some(css[at + 3u64..at + 10u64].clone())
+}
+
+/// A class as CSS names it: `.w-1\/2`.
+pub fn selector(name: str) -> str {
+    let out = "."
+    for i in 0u64..name.len() {
+        if "/:.[]()#%,!&>*@'\"=".contains(name[i..i + 1u64]) { out.push("\\") }
+        out.push(name[i..i + 1u64])
+    }
+    out
+}
+
+/// The classes in what is typed or pasted: also out of `class="…"`.
+pub fn listed(typed: str) -> Vec<str> {
+    let text = typed.replace("\n", " ").replace("'", "\"").replace("`", "\"")
+    if find(text, "=\"") is .Some(at) {
+        text = text[at + 2u64..].clone()
+        text = text[0u64..std.text.find(text, "\"") ?? text.len()].clone()
+    }
+    [w.clone() for w in text.split(" ") if w.len() > 0u64]
+}
+
+/// Many classes at once: what all of them set, and then each. Nothing when they are rather words to search.
+priv fn list_rows(mut r: kit.Rows, a: kit.Ask, all: Vec<Class>, names: Vec<str>) -> bool {
+    let known: Vec<Class> = []
+    let strange: Vec<str> = []
+    for n in names { if meaning(all, n) is .Some(k) { known.push(k) } else { strange.push(n.clone()) } }
+    if names.len() < 2u64 || known.len() <= strange.len() { return false }
+    let css = std.text.join([pretty(k.css) for k in known], "\n")
+    kit.section(mut r, "All Together")
+    kit.row(mut r, kit.plural(known.len().to_i64(), "Class", "Classes"))
+    kit.beside(mut r, std.text.join([k.css.clone() for k in known], " "))
+    kit.icon(mut r, "code")
+    kit.copy(mut r, css, "Copy CSS")
+    kit.copy(mut r, ".name {\n  ${css.replace("\n", "\n  ")}\n}", "Copy as CSS Rule")
+    kit.copy(mut r, std.text.join(names, " "), "Copy Classes")
+    kit.section(mut r, "One by One")
+    for k in known { class_row(mut r, a, k) }
+    if strange.len() > 0u64 { kit.section(mut r, "Not from Tailwind") }
+    for n in strange { kit.row(mut r, n); kit.copy(mut r, n, "Copy") }
+    true
+}
+
+/// The pages that have classes, each with its first ones.
+priv fn page_rows(mut r: kit.Rows, all: Vec<Class>) {
+    let last = ""
+    for p in POPULAR { page_row(mut r, all, p) }
+    for k in all {
+        if k.page == last { continue }
+        last = k.page.clone()
+        if !POPULAR.any(|p| p == last) { page_row(mut r, all, last) }
+    }
+}
+
+priv fn page_row(mut r: kit.Rows, all: Vec<Class>, page: str) {
+    let some: Vec<str> = []
+    let count: i64 = 0
+    for k in all { if k.page == page { count += 1; if some.len() < 6u64 { some.push(readable(k.name)) } } }
+    if count == 0 { return }
+    kit.row(mut r, worded(page))
+    kit.beside(mut r, std.text.join(some, "  "))
+    kit.note(mut r, "$count")
+    kit.go(mut r, "in $page", "Show Its Classes")
+    kit.go(mut r, "read $page", "Read About It")
+    kit.open(mut r, "$SITE$page", "Open Documentation")
+}
+
+pub fn class_rows(a: kit.Ask) -> kit.Rows {
+    let r = kit.Rows {}
+    let all = classes()
+    let typed = a.typed.trim().clone()
+    if strip_prefix(a.value, "in ") is .Some(page) {
+        kit.section(mut r, worded(page))
+        let words = typed.lower().split(" ")
+        for k in all { if k.page == page && words.all(|w| k.name.contains(w) || k.css.contains(w)) { class_row(mut r, a, k) } }
+        kit.nothing(mut r, "No class of ${worded(page)} is like that")
+        return r
+    }
+    if typed.len() == 0u64 { page_rows(mut r, all); return r }
+    if list_rows(mut r, a, all, listed(typed)) { return r }
+    let one = std.text.trim_matches(typed, ";").clone()
+    let seen = ""
+    if meaning(all, one) is .Some(k) { kit.section(mut r, "This Class"); class_row(mut r, a, k); seen = k.name.clone() }
+    if halves(one, ":") is .Some((prop, value)) {
+        let got = setting(all, prop.trim().lower(), value.trim().lower())
+        if got.len() > 0u64 {
+            kit.section(mut r, "Sets ${prop.trim()}")
+            for k in got { if k.name != seen { class_row(mut r, a, k) } }
+        }
+        kit.nothing(mut r, "No class does that")
+        return r
+    }
+    let more = searched(all, one.lower())
+    if more.len() > 0u64 { kit.section(mut r, "Classes") }
+    for k in more { if k.name != seen { class_row(mut r, a, k) } }
+    kit.nothing(mut r, "No class is called that or sets that")
+    r
+}
+
+// The documentation.
+
+priv fn doc_row(mut r: kit.Rows, p: Page, starts: str) {
+    kit.row(mut r, if p.title == p.slug { worded(p.slug) } else { capital(p.title) })
+    if starts.len() > 0u64 { kit.beside(mut r, starts.replace(" ", "  ")) }
+    kit.words(mut r, "${p.slug} ${p.slug.replace("-", " ")} $starts")
+    kit.icon(mut r, "book")
+    kit.open(mut r, "$SITE${p.slug}", "Open Documentation")
+    if p.slug != "installation" { kit.go(mut r, "read ${p.slug}", "Read Here") }
+    if starts.len() > 0u64 { kit.go(mut r, "in ${p.slug}", "Show Its Classes") }
+    if p.older { kit.open(mut r, "https://v3.tailwindcss.com/docs/${p.slug}", "Open for Version 3") }
+    kit.copy(mut r, "$SITE${p.slug}", "Copy Link")
+}
+
+/// What the classes of a page begin with, such as `p px py`, or their names when none takes a value.
+priv fn starts_of(all: Vec<Class>, page: str) -> str {
+    let out: Vec<str> = []
+    let names: Vec<str> = []
+    for k in all {
+        if k.page != page { continue }
+        if names.len() < 8u64 { names.push(k.name.clone()) }
+        let cut = if find(k.name, "-<") is .Some(n) { n } else if find(k.name, "-[]") is .Some(n) { n } else { continue }
+        let start = k.name[0u64..cut].clone()
+        if out.len() < 12u64 && !out.any(|o| o == start) { out.push(start) }
+    }
+    if out.len() == 0u64 { out = names }
+    std.text.join(out, " ")
+}
+
+pub fn doc_rows(a: kit.Ask) -> kit.Rows {
+    let r = kit.Rows {}
+    let all = pages()
+    if kit.fact(a, "filter") == "3" {
+        for p in OLDER.split(" ") { all.push(Page { slug: p.clone(), title: worded(p), older: true }) }
+        all.sort_by { a, b => a.slug.cmp(b.slug) }
+        for p in all {
+            if !p.older { continue }
+            let link = "https://v3.tailwindcss.com/docs/${p.slug}"
+            kit.row(mut r, if p.title == p.slug { worded(p.slug) } else { capital(p.title) })
+            kit.words(mut r, p.slug.replace("-", " "))
+            kit.icon(mut r, "book")
+            kit.open(mut r, link, "Open Documentation")
+            kit.copy(mut r, link, "Copy Link")
+        }
+        return r
+    }
+    let known = classes()
+    kit.section(mut r, "Often Needed")
+    for s in POPULAR { if all.find_index(|p| p.slug == s) is .Some(i) { doc_row(mut r, all[i], starts_of(known, s)) } }
+    for part in ["Guides", "Classes"] {
+        kit.section(mut r, part)
+        for p in all {
+            if POPULAR.any(|s| s == p.slug) { continue }
+            let starts = starts_of(known, p.slug)
+            if (starts.len() > 0u64) == (part == "Classes") { doc_row(mut r, p, starts) }
+        }
+    }
+    r
+}
+
+/// A page of the documentation to read here, its classes on top.
+pub fn read(a: kit.Ask, slug: str) -> kit.Rows {
+    let r = kit.Rows {}
+    let .Some(text) = kit.get(mut r, a, "https://raw.githubusercontent.com/tailwindlabs/tailwindcss.com/main/src/docs/$slug.mdx", "Tailwind CSS") else { return r }
+    let table = ""
+    let count = 0u64
+    let more = 0u64
+    for k in classes() {
+        if k.page != slug { continue }
+        if count == 24u64 { more += 1u64; continue }
+        count += 1u64
+        table.push("- `${readable(k.name)}` ${readable(k.css)}\n")
+    }
+    if more > 0u64 { table.push("- And $more more\n") }
+    kit.page(mut r, readable_page(text, slug, if table.len() > 0u64 { "## Classes\n\n$table\n" } else { "" }))
+    kit.open(mut r, "$SITE$slug", "Open Documentation")
+    if count > 0u64 { kit.go(mut r, "in $slug", "Show Its Classes") }
+    kit.copy(mut r, "$SITE$slug", "Copy Link")
+    r
+}
+
+// The palette.
+
+/// Red, green and blue of `#rrggbb`, `#rgb`, `rrggbb` or `rgb(…)`.
+pub fn color_of(text: str) -> Option<(i64, i64, i64)> {
+    let t = text.trim().lower()
+    if t.starts_with("rgb") {
+        let numbers = t.replace("rgba", "").replace("rgb", "").replace("(", " ").replace(")", " ").replace(",", " ")
+        let n = [std.num.parse_i64(w) ?? 0 for w in numbers.split(" ") if w.len() > 0u64]
+        return if n.len() > 2u64 { .Some((n[0u64], n[1u64], n[2u64])) } else { .None }
+    }
+    let marked = t.starts_with("#")
+    let hex = if marked { t[1u64..].clone() } else { t }
+    if hex.len() == 3u64 && marked {
+        hex = "${hex[0u64..1u64]}${hex[0u64..1u64]}${hex[1u64..2u64]}${hex[1u64..2u64]}${hex[2u64..3u64]}${hex[2u64..3u64]}"
+    }
+    if hex.len() != 6u64 { return .None }
+    let read: Option<u64> = try std.num.parse_u64_radix(hex, 16u8)
+    let .Some(n) = read else { return .None }
+    let all = n.to_i64()
+    .Some((all / 65536, all / 256 % 256, all % 256))
+}
+
+/// How far two colors are from each other to the eye, roughly.
+priv fn apart(a: (i64, i64, i64), b: (i64, i64, i64)) -> i64 {
+    let red = (a.0 + b.0) / 2
+    let (dr, dg, db) = (a.0 - b.0, a.1 - b.1, a.2 - b.2)
+    (512 + red) * dr * dr / 256 + 4 * dg * dg + (767 - red) * db * db / 256
+}
+
+pub fn hsl(c: (i64, i64, i64)) -> str {
+    let (r, g, b) = (c.0.to_f64() / 255.0, c.1.to_f64() / 255.0, c.2.to_f64() / 255.0)
+    let high = std.num.max(c.0, std.num.max(c.1, c.2)).to_f64() / 255.0
+    let low = std.num.min(c.0, std.num.min(c.1, c.2)).to_f64() / 255.0
+    let light = (high + low) / 2.0
+    let wide = high - low
+    if wide == 0.0 { return "hsl(0 0% ${kit.decimal(light * 100.0, 0u64)}%)" }
+    let full = wide / (1.0 - std.f64.abs(2.0 * light - 1.0))
+    let turn = if high == r { (g - b) / wide } else if high == g { (b - r) / wide + 2.0 } else { (r - g) / wide + 4.0 }
+    if turn < 0.0 { turn += 6.0 }
+    "hsl(${kit.decimal(turn * 60.0, 0u64)} ${kit.decimal(full * 100.0, 0u64)}% ${kit.decimal(light * 100.0, 0u64)}%)"
+}
+
+priv fn color_row(mut r: kit.Rows, a: kit.Ask, c: Color) {
+    let rgb = color_of(c.hex) ?? (0, 0, 0)
+    kit.row(mut r, c.name)
+    kit.beside(mut r, c.hex)
+    kit.icon(mut r, c.hex)
+    kit.words(mut r, "${c.name.replace("-", " ")} ${c.name.replace("-", "")} ${c.hex[1u64..]}")
+    let can: Vec<(str, str, str)> = [("name", c.name.clone(), "Copy Name"), ("hex", c.hex.clone(), "Copy Hex")]
+    for i in 0u64..FAMILIES.len() { can.push((FAMILIES[i].clone(), "${FAMILIES[i]}-${c.name}", "Copy ${FAMILY_NAMES[i]} Class")) }
+    can.push(("oklch", c.value.clone(), "Copy OKLCH"))
+    can.push(("rgb", "rgb(${rgb.0} ${rgb.1} ${rgb.2})", "Copy RGB"))
+    can.push(("hsl", hsl(rgb), "Copy HSL"))
+    can.push(("var", "var(--color-${c.name})", "Copy CSS Variable"))
+    let first = kit.setting(a, "copies")
+    for one in can { if one.0 == first { kit.copy(mut r, one.1, one.2) } }
+    for one in can { if one.0 != first { kit.copy(mut r, one.1, one.2) } }
+}
+
+pub fn color_rows(a: kit.Ask) -> kit.Rows {
+    let r = kit.Rows {}
+    let all = colors()
+    let typed = a.typed.trim().lower()
+    if color_of(typed) is .Some(want) {
+        all.sort_by { a, b => apart(color_of(a.hex) ?? (0, 0, 0), want).cmp(apart(color_of(b.hex) ?? (0, 0, 0), want)) }
+        kit.section(mut r, if apart(color_of(all[0u64].hex) ?? (0, 0, 0), want) == 0 { "The Same Color, and Those Near It" } else { "The Nearest Colors" })
+        for i in 0u64..12u64 { color_row(mut r, a, all[i]) }
+        return r
+    }
+    // A class finds its color too.
+    let words = [w.clone() for w in typed.replace("-", " ").replace("#", "").split(" ") if w.len() > 0u64 && !FAMILIES.any(|f| f == w)]
+    let family = ""
+    for c in all {
+        if !words.all(|w| c.name.contains(w) || c.name.replace("-", "").contains(w) || c.hex.contains(w)) { continue }
+        let (name, _) = halves(c.name, "-") ?? ("black and white", "")
+        if name != family { family = name.clone(); kit.section(mut r, worded(name).replace("Black and white", "Black and White")) }
+        color_row(mut r, a, c)
+    }
+    kit.nothing(mut r, "No color is called that. A hex value such as #3b82f6 finds the nearest ones")
+    r
+}
+
+// The blocks.
+
+pub fn block_rows() -> kit.Rows {
+    let r = kit.Rows {}
+    for line in BLOCKS.lines() {
+        let (place, names) = halves(line, "\t") ?? ("", "")
+        let (kind, part) = halves(place, "/") ?? ("", "")
+        kit.section(mut r, "${worded(kind).replace(" Ui", " UI")}, ${worded(part)}")
+        for n in names.split(" ") {
+            let link = "https://tailwindcss.com/plus/ui-blocks/$place/$n"
+            kit.row(mut r, worded(n).replace("Cta ", "CTA ").replace("Faq ", "FAQ "))
+            kit.words(mut r, "${worded(kind)} ${worded(part)}")
+            kit.icon(mut r, "box")
+            kit.open(mut r, link, "Open")
+            kit.copy(mut r, link, "Copy Link")
+        }
+    }
+    r
+}
+
+pub fn rows(a: kit.Ask) -> kit.Rows {
+    if strip_prefix(a.value, "read ") is .Some(slug) { return read(a, slug) }
+    if a.value.starts_with("in ") { return class_rows(a) }
+    match a.command {
+        "classes" => class_rows(a)
+        "colors" => color_rows(a)
+        "blocks" => block_rows()
+        _ => doc_rows(a)
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } { kit.answer(rows(kit.asked())) }

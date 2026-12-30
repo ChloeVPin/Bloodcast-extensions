@@ -1,0 +1,95 @@
+[search]
+let mode {filter|or:all}
+when typed
+  fetch https://v6.bvg.transport.rest/locations?results=15&poi=false&addresses=false&query={typed}
+  each .
+    row {name}
+    go stop {id}
+    label Show Departures
+    do fav {id}\t{name}
+    label Keep as Favorite
+    copy {id}
+    label Copy Stop Number
+  end
+  nothing No stop is called that
+else
+  kept stops
+  each lines
+    section Favorites
+    row {2}
+    go stop {1}
+    label Show Departures
+    do drop {1}
+    label Remove
+  end
+  when set.stop
+    fetch https://v6.bvg.transport.rest/stops/{set.stop}/departures?results=30&duration=60
+    each departures
+      let show yes
+      when mode != all
+        set show 
+        when line.product = {mode}
+          set show yes
+        end
+      end
+      when show
+      section Your Stop
+      row {line.name} {direction}
+      when platform has Pos
+        beside {platform}
+      else
+        beside {platform|then:Platform }{platform}
+      end
+      note {when, plannedWhen|clock}
+      copy {line.name} {direction}, {when, plannedWhen|clock}
+      label Copy Departure
+      end
+    end
+    nothing Nothing leaves in the next hour
+  else
+    nothing Type a station, such as Alexanderplatz
+  end
+end
+
+[search stop]
+let mode {filter|or:all}
+fetch https://v6.bvg.transport.rest/stops/{value}/departures?results=30&duration=60
+each departures
+  let show yes
+  when mode != all
+    set show 
+    when line.product = {mode}
+      set show yes
+    end
+  end
+  when show
+    row {line.name} {direction}
+    when platform has Pos
+      beside {platform}
+    else
+      beside {platform|then:Platform }{platform}
+    end
+    let late {delay|over:60}
+    when when
+      when late > 0
+        note {when|clock} · {late} min late
+      else
+        note {when|clock}
+      end
+    else
+      note Cancelled
+      icon dot #e5484d
+    end
+    copy {line.name} {direction}, {when, plannedWhen|clock}
+    label Copy Departure
+  end
+end
+nothing Nothing leaves in the next hour
+
+[do search fav]
+keep stops {value}
+say Kept
+
+[do search drop]
+forget stops {value}
+say Removed

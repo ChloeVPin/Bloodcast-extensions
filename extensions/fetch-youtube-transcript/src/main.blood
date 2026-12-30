@@ -1,0 +1,134 @@
+namespace fetch_youtube_transcript
+
+priv fn code(s: str) -> bool {
+    for c in std.bytes.of_str(s) {
+        if !(c >= 65u8 && c <= 90u8) && !(c >= 97u8 && c <= 122u8) && !(c >= 48u8 && c <= 57u8) && c != 45u8 && c != 95u8 { return false }
+    }
+    s.len() > 0u64
+}
+
+priv fn video(s: str) -> str {
+    let url = s.trim().split("#")[0u64].clone()
+    if url.len() == 11u64 && code(url) { return url }
+    let raw = std.text.strip_prefix(url, "https://") ?? std.text.strip_prefix(url, "http://") ?? url
+    let pieces = raw.split("?")
+    let path = pieces[0u64].split("/")
+    if path.len() < 2u64 { return "" }
+    let host = path[0u64].lower()
+    let id = ""
+    if host == "youtu.be" || host == "www.youtu.be" { id = path[1u64].clone() }
+    else if ["www.youtube.com", "youtube.com", "m.youtube.com", "music.youtube.com"].any(|x| x == host) {
+        if path[1u64] == "watch" && pieces.len() > 1u64 {
+            for param in pieces[1u64].split("&") { if param.starts_with("v=") { id = param[2u64..].clone(); break } }
+        } else if path.len() > 2u64 && ["shorts", "embed", "live"].any(|x| x == path[1u64]) { id = path[2u64].clone() }
+    }
+    if id.len() == 11u64 && code(id) { id } else { "" }
+}
+
+// Rolling captions repeat the last line at the start of the next cue.
+priv fn transcript(s: str) -> str {
+    let words: Vec<str> = []
+    let cue = false
+    let last = ""
+    for line in s.lines() {
+        if line.len() == 0u64 { cue = false; continue }
+        if line.contains(" --> ") { cue = true; continue }
+        if !cue { continue }
+        let text = ""
+        let tag = false
+        for c in line.chars() {
+            if c == 60u32 { tag = true }
+            if !tag { std.text.push_scalar(mut text, c) }
+            if c == 62u32 { tag = false }
+        }
+        let phrase = kit.unescaped(text.trim())
+        if phrase.len() > 0u64 && phrase != last { words.push(phrase.clone()); last = phrase }
+    }
+    std.text.join(words, " ")
+}
+
+priv fn problem(a: kit.Ask, message: str) -> kit.Rows {
+    let r = kit.Rows {}
+    if a.does { kit.say(mut r, message) } else { kit.nothing(mut r, message) }
+    r
+}
+
+priv fn action(mut r: kit.Rows, what: str, id: str) {
+    match what {
+        "read" => kit.go(mut r, "read $id", "Read Here")
+        "save" => kit.do_it(mut r, "save $id", "Save Text File")
+        _ => kit.do_it(mut r, "copy $id", "Copy Transcript")
+    }
+}
+
+priv fn start(a: kit.Ask, lang: str) -> kit.Rows {
+    let id = video(a.typed)
+    if id.len() == 0u64 { return problem(a, "Paste a YouTube link or an 11-character video ID") }
+    let folder = kit.setting(a, "folder")
+    let first = kit.setting(a, "action")
+    if !["save", "read"].any(|x| x == first) || (first == "save" && folder.len() == 0u64) { first = "copy" }
+    let r = kit.Rows {}
+    kit.row(mut r, "Get Transcript")
+    kit.beside(mut r, id)
+    kit.note(mut r, lang)
+    action(mut r, first, id)
+    for other in ["copy", "read", "save"] {
+        if other != first && (other != "save" || folder.len() > 0u64) { action(mut r, other, id) }
+    }
+    if folder.len() == 0u64 { kit.settings(mut r, "folder"); kit.write(mut r, "label", "Choose Transcript Folder") }
+    kit.open(mut r, "https://www.youtube.com/watch?v=$id", "Open Video")
+    r
+}
+
+priv fn save_file(folder: str, stem: str, text: str) -> kit.Rows needs { std.sys.Fs } {
+    let r = kit.Rows {}
+    if folder.starts_with("/") {
+        for i in 1..101 {
+            let path = "$folder/$stem${if i > 1 { " $i" } else { "" }}.txt"
+            if std.sys.Fs.exists(path) ?? false { continue }
+            let opened = try std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .ReadWriteCreateNew, 384u32)
+            match move opened {
+                .Err(_) => break
+                .Ok(fd) => {
+                    let wrote = try std.sys.Fs.write_all(fd, text)
+                    let closed = try std.sys.Fs.close(move fd)
+                    if wrote is .Ok && closed is .Ok { kit.show(mut r, path, ""); return r }
+                    break
+                }
+            }
+        }
+    }
+    kit.say(mut r, "Could not save the file. Check the transcript folder")
+    r
+}
+
+pub fn rows_for(a: kit.Ask) -> kit.Rows needs { std.sys.Fs } {
+    let lang = kit.setting(a, "language")
+    if lang.len() == 0u64 { lang = "en" }
+    if !code(lang) || lang.starts_with("-") || lang.len() > 25u64 { return problem(a, "Choose a caption language such as en in Settings") }
+    if a.value.len() == 0u64 { return start(a, lang) }
+    let parts = a.value.split(" ")
+    if parts.len() != 2u64 || parts[1u64].len() != 11u64 || !code(parts[1u64]) { return problem(a, "Check the video ID") }
+    let id = parts[1u64].clone()
+    let r = kit.Rows {}
+    if a.came.len() == 0u64 {
+        kit.run(mut r, "yt-dlp", ["--ignore-config", "--no-plugin-dirs", "--no-cache-dir", "--no-playlist", "--simulate", "--write-subs", "--write-auto-subs", "--sub-langs", lang.clone(), "--sub-format", "vtt", "--print", "%(.{title,requested_subtitles})j", "--", "https://www.youtube.com/watch?v=$id"])
+        return r
+    }
+    let .Some(reply) = kit.came(a, 0u64) else { return problem(a, "Check the video link and make sure yt-dlp is up to date") }
+    let info = kit.json(reply)
+    let track = info.at("requested_subtitles.$lang")
+    let url = track.say("url")
+    if !url.starts_with("https://www.youtube.com/api/timedtext?") || track.say("ext") != "vtt" {
+        return problem(a, "No captions in $lang. Try another language in Settings")
+    }
+    if a.came.len() == 1u64 { kit.fetch(mut r, url); return r }
+    let text = transcript(kit.came(a, 1u64) ?? "")
+    if text.len() == 0u64 { return problem(a, "Could not load captions. Try again later") }
+    if a.does && parts[0u64] == "save" { return save_file(kit.setting(a, "folder"), "$id-$lang", text) }
+    if !a.does { kit.page(mut r, "# ${info.say("title")}\n\n$text") }
+    kit.copy(mut r, text, "Copy Transcript")
+    r
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } { kit.answer(rows_for(kit.asked())) }

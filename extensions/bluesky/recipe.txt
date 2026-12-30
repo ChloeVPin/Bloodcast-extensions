@@ -1,0 +1,1159 @@
+# Written by dist/round/TOP/blueskyrecipe.py
+[part away]
+row Sign In
+beside With your handle and an app password
+icon key
+settings password
+row Get an App Password
+beside It can be taken back at any time
+icon external-link
+open https://bsky.app/settings/app-passwords
+
+[part said]
+let who_ {author.displayName, author.handle}
+let link_ https://bsky.app/profile/{author.handle}/post/{uri|last:/}
+let said_ {record.text}
+when !said_
+  set said_ {embed.external.title, embed.images.0.alt, embed.media.images.0.alt}
+end
+when !said_
+  set said_ {embed.$type|map:app.bsky.embed.video#view=A video,app.bsky.embed.images#view=A picture,app.bsky.embed.record#view=A quote,*=A post without words}
+end
+
+[part post]
+use said
+row {said_|line}
+when whose_ = {author.did}
+else
+  beside {who_}{again_|then: · again by }{again_}
+end
+let hearts_ {none}
+when likeCount > 0
+  set hearts_ ♥ {likeCount|short}
+end
+note {hearts_} · {record.createdAt|ago}
+picture {author.avatar}
+go thread {uri}
+label Read
+use acts
+open {link_}
+label Open in Browser
+
+[part acts]
+when viewer.like
+  do undo {viewer.like}
+  label Take the Like Back
+else
+  do like {uri}\t{cid}
+  label Like
+end
+when viewer.repost
+  do undo {viewer.repost}
+  label Take the Repost Back
+else
+  do repost {uri}\t{cid}
+  label Repost
+end
+do reply {uri}\t{cid}\t{record.reply.root.uri, uri}\t{record.reply.root.cid, cid}
+label Reply
+question text Your Reply
+about At most 300 letters
+kind long
+do quote {uri}\t{cid}
+label Quote
+question text Your Words
+about At most 300 letters
+kind long
+when viewer.bookmarked = true
+  do unsave {uri}
+  label Remove from Saved
+else
+  do save {uri}\t{cid}
+  label Save
+end
+when embed.external.uri
+  open {embed.external.uri}
+  label Open the Link in It
+end
+let pictures_ {embed.images.0.thumb, embed.media.images.0.thumb, embed.thumbnail}
+when pictures_
+  go pictures {uri}
+  label Show Its Pictures
+end
+copy {said_}
+label Copy Text
+copy {link_}
+label Copy Link
+go user {author.did}
+label Show {who_|clip:24}
+when me_ = {author.did}
+  ask delete {uri}
+  label Delete
+end
+
+[part feed]
+each feed
+  once {post.uri}
+  let again_ {reason.by.displayName, reason.by.handle}
+  each part post
+    use post
+  end
+end
+when cursor
+  more {cursor}
+end
+
+[part person]
+row {displayName, handle}
+beside @{handle}{description|then: · }{description|line}
+picture {avatar}
+go user {did}
+label Show Posts
+use about
+
+[part about]
+open https://bsky.app/profile/{handle}
+label Open Profile
+do follow {did}
+label Follow or Unfollow
+do mute {did}
+label Mute or Unmute
+when did in people
+  do lower {did}
+  label Take from the Top
+else
+  do keep {did}\t{displayName, handle}\t{handle}\t{avatar}
+  label Keep on Top
+end
+copy @{handle}
+label Copy Handle
+go followers {did}
+label Show Followers
+go follows {did}
+label Show Whom They Follow
+ask block {did}
+label Block
+
+[search]
+let kind_ {filter|or:all}
+when typed
+  when kind_ != top && kind_ != latest
+    fetch https://public.api.bsky.app/xrpc/app.bsky.actor.searchActors?limit={kind_|map:people=50,*=6}&q={typed}
+      as people_
+      failed * go on
+  end
+  when kind_ != people
+    also https://api.bsky.app/xrpc/app.bsky.feed.searchPosts?limit=30&sort={kind_|map:latest=latest,*=top}&q={typed}
+      as posts_
+      failed * go on
+  end
+  when people_.actors.0.did
+    section People
+    each people_.actors
+      use person
+    end
+  end
+  section Posts
+  each posts_.posts
+    use post
+  end
+  nothing Nobody says that
+else
+  kept people
+  section On Top
+  each lines
+    row {2}
+    beside @{3}
+    picture {4}
+    go user {1}
+    label Show Posts
+    open https://bsky.app/profile/{3}
+    label Open Profile
+    do lower {1}
+    label Take from the Top
+  end
+  fetch https://public.api.bsky.app/xrpc/app.bsky.unspecced.getTrends?limit=12
+    as t
+    failed * go on
+  section Talked About
+  each t.trends
+    row {displayName}
+    beside {description}
+    note {postCount|short} posts
+    icon sparkles
+    go feed at://{link|after:/profile/|before:/}/app.bsky.feed.generator/{link|last:/}
+    label Read
+    open https://bsky.app{link|raw}
+    label Open in Browser
+  end
+  nothing Type a name or a word
+end
+
+[do * keep]
+keep people {value}
+say On top now
+
+[do * lower]
+forget people {value}
+say No longer on top
+
+[* feed]
+fetch https://public.api.bsky.app/xrpc/app.bsky.feed.getFeed?limit=40&cursor={more}&feed={value}
+  failed 400 This one is over
+  failed * Bluesky says: {refusal.message, refusal}
+use feed
+nothing Nothing in it
+
+[* user]
+let whose_ {value}
+when !more
+  fetch https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor={value}
+    as u
+    failed * go on
+end
+also https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?limit=40&filter=posts_no_replies&cursor={more}&actor={value}
+  as f
+  failed 400 This account is gone, or hidden from those who are not signed in
+  failed * Bluesky says: {refusal.message, refusal}
+when u.did
+  section {u.displayName, u.handle}
+  each part u
+    row @{handle}
+    beside {description|line}
+    note {followersCount|short} followers · {postsCount|short} posts
+    picture {avatar}
+    page # {displayName, handle}
+    page
+    page {description|replace:\n=\n\n}
+    page
+    page {followersCount|thousands} followers, follows {followsCount|thousands}, {postsCount|thousands} posts
+    label Read About Them
+    use about
+  end
+end
+section Posts
+each part f
+  use feed
+end
+nothing No posts
+
+[* followers]
+fetch https://public.api.bsky.app/xrpc/app.bsky.graph.getFollowers?limit=60&cursor={more}&actor={value}
+  failed 400 Bluesky finds nothing here
+  failed * Bluesky says: {refusal.message, refusal}
+each followers
+  use person
+end
+when cursor
+  more {cursor}
+end
+nothing Nobody
+
+[* follows]
+fetch https://public.api.bsky.app/xrpc/app.bsky.graph.getFollows?limit=60&cursor={more}&actor={value}
+  failed 400 Bluesky finds nothing here
+  failed * Bluesky says: {refusal.message, refusal}
+each follows
+  use person
+end
+when cursor
+  more {cursor}
+end
+nothing Nobody
+
+[* pictures]
+fetch https://public.api.bsky.app/xrpc/app.bsky.feed.getPosts?uris={value}
+  failed 400 Bluesky finds nothing here
+  failed * Bluesky says: {refusal.message, refusal}
+tiles
+each posts.0.embed.images
+  use picture
+end
+each posts.0.embed.media.images
+  use picture
+end
+when posts.0.embed.thumbnail
+  row {posts.0.embed.alt|or:The video}
+  picture {posts.0.embed.thumbnail}
+  open https://bsky.app/profile/{posts.0.author.handle}/post/{value|last:/}
+end
+nothing No pictures
+
+[part picture]
+row {alt|line|or:A picture}
+picture {thumb}
+open {fullsize}
+copy {alt}
+label Copy Description
+
+[part tell]
+page
+page ## {author.displayName, author.handle}
+page {record.text|replace:\n=\n\n}
+when embed.external.uri
+  page
+  page [{embed.external.title|or:{embed.external.uri}|line}]({embed.external.uri})
+end
+let quoted_ {embed.record.value.text, embed.record.record.value.text}
+when quoted_
+  page
+  page “{quoted_|replace:\n= }” {embed.record.author.displayName, embed.record.record.author.displayName, embed.record.author.handle}
+end
+each embed.images
+  page
+  page [Picture{alt|then:: }{alt|line}]({fullsize})
+end
+each embed.media.images
+  page
+  page [Picture{alt|then:: }{alt|line}]({fullsize})
+end
+page
+page {record.createdAt|ago}{likes_|then: · }{likes_}{reposts_|then: · }{reposts_}
+
+[part numbers]
+let likes_ {none}
+let reposts_ {none}
+when likeCount > 0
+  set likes_ {likeCount|plural:like/likes}
+end
+when repostCount > 0
+  set reposts_ {repostCount|plural:repost/reposts}
+end
+
+[* thread]
+fetch https://public.api.bsky.app/xrpc/app.bsky.feed.getPostThread?depth=2&parentHeight=3&uri={value}
+  failed 400 This post is gone, or hidden from those who are not signed in
+  failed * Bluesky says: {refusal.message, refusal}
+each part thread.parent.parent.parent.post
+  use numbers
+  use tell
+end
+each part thread.parent.parent.post
+  use numbers
+  use tell
+end
+each part thread.parent.post
+  use numbers
+  use tell
+end
+each part thread.post
+  use numbers
+  use tell
+end
+when thread.replies.0.post.uri
+  page
+  page # Answers
+end
+each thread.replies
+  sort post.likeCount down
+  take 30
+  each part post
+    use numbers
+    use tell
+  end
+end
+each part thread.post
+  use said
+  open {link_}
+  label Open in Browser
+  use acts
+end
+
+[timeline]
+let kind_ {filter|or:home}
+when !set.password
+  use away
+else
+  let id_ ⟧{set.handle|trim}
+  set id_ {id_|replace:⟧@=|replace:⟧=}
+  fetch {set.server|or:https://bsky.social|site}/xrpc/com.atproto.server.createSession
+    method POST
+    header Content-Type: application/json
+    body {"identifier":"{id_}","password":"{secret:password}"}
+    as session
+    failed 401 Bluesky does not accept the handle or the app password
+    failed 429 Too many sign-ins. Bluesky wants a pause
+    failed * Bluesky says: {refusal.message, refusal}
+  let jwt_ {session.accessJwt}
+  let me_ {session.did}
+  when jwt_
+    when kind_ = home
+      let where_ feed.getTimeline?limit=50
+    end
+    when kind_ = likes
+      let where_ feed.getActorLikes?limit=50&actor={me_}
+    end
+    when kind_ = saved
+      fetch {set.server|or:https://bsky.social|site}/xrpc/app.bsky.bookmark.getBookmarks?limit=50&cursor={more}
+        header Authorization: Bearer {jwt_}
+        failed 400 Bluesky finds nothing here
+        failed * Bluesky says: {refusal.message, refusal}
+      each bookmarks
+        each part item
+          when record.text || embed
+            use post
+          end
+        end
+      end
+      when cursor
+        more {cursor}
+      end
+      nothing Nothing saved yet
+    else
+      fetch {set.server|or:https://bsky.social|site}/xrpc/app.bsky.{where_|raw}&cursor={more}
+        header Authorization: Bearer {jwt_}
+        failed 400 Bluesky finds nothing here
+        failed * Bluesky says: {refusal.message, refusal}
+      use feed
+      nothing Nothing here yet
+    end
+  end
+end
+
+[mine]
+when !set.password
+  use away
+else
+  let id_ ⟧{set.handle|trim}
+  set id_ {id_|replace:⟧@=|replace:⟧=}
+  fetch {set.server|or:https://bsky.social|site}/xrpc/com.atproto.server.createSession
+    method POST
+    header Content-Type: application/json
+    body {"identifier":"{id_}","password":"{secret:password}"}
+    as session
+    failed 401 Bluesky does not accept the handle or the app password
+    failed 429 Too many sign-ins. Bluesky wants a pause
+    failed * Bluesky says: {refusal.message, refusal}
+  let jwt_ {session.accessJwt}
+  let me_ {session.did}
+  when jwt_
+    fetch {set.server|or:https://bsky.social|site}/xrpc/app.bsky.feed.getAuthorFeed?limit=50&filter={filter|or:posts_no_replies}&cursor={more}&actor={me_}
+      header Authorization: Bearer {jwt_}
+      failed 400 Bluesky finds nothing here
+      failed * Bluesky says: {refusal.message, refusal}
+    let whose_ {me_}
+    use feed
+    nothing You have not posted yet
+  end
+end
+
+[part news]
+let what_ {reasonSubject, uri}
+let text_ {record.text|line}
+when !text_
+  set text_ {map_|replace:\n{what_}\t=⟧|after:⟧|before:\n}
+end
+row {author.displayName, author.handle} {reason|map:like=liked your post,repost=reposted it,follow=follows you,mention=mentioned you,reply=answered you,quote=quoted you,starterpack-joined=joined with your starter pack,like-via-repost=liked your repost,repost-via-repost=reposted your repost,subscribed-post=posted,verified=verified you,unverified=no longer verifies you,*=wrote}
+beside {text_}
+note {indexedAt|ago}
+picture {author.avatar}
+when reason = follow || !what_ has app.bsky.feed.post
+  go user {author.did}
+  label Show Posts
+else
+  when record.text
+    go thread {uri}
+  else
+    go thread {what_}
+  end
+  label Read
+end
+do seen
+label Mark All as Read
+when record.text
+  do like {uri}\t{cid}
+  label Like
+  do reply {uri}\t{cid}\t{record.reply.root.uri, uri}\t{record.reply.root.cid, cid}
+  label Reply
+  question text Your Reply
+  about At most 300 letters
+  kind long
+end
+go user {author.did}
+label Show {author.displayName, author.handle|clip:24}
+do follow {author.did}
+label Follow or Unfollow
+open https://bsky.app/profile/{author.handle}
+label Open Profile
+
+[notifications]
+when !set.password
+  use away
+else
+  let id_ ⟧{set.handle|trim}
+  set id_ {id_|replace:⟧@=|replace:⟧=}
+  fetch {set.server|or:https://bsky.social|site}/xrpc/com.atproto.server.createSession
+    method POST
+    header Content-Type: application/json
+    body {"identifier":"{id_}","password":"{secret:password}"}
+    as session
+    failed 401 Bluesky does not accept the handle or the app password
+    failed 429 Too many sign-ins. Bluesky wants a pause
+    failed * Bluesky says: {refusal.message, refusal}
+  let jwt_ {session.accessJwt}
+  let me_ {session.did}
+  when jwt_
+    fetch {set.server|or:https://bsky.social|site}/xrpc/app.bsky.notification.listNotifications?limit=50&cursor={more}
+      header Authorization: Bearer {jwt_}
+      as n
+      failed 400 Bluesky finds nothing here
+      failed * Bluesky says: {refusal.message, refusal}
+    let ask_ {none}
+    each n.notifications
+      when reasonSubject has app.bsky.feed.post && !ask_ has {reasonSubject|encode}
+        let count_ {ask_|tally:words}
+        when count_ < 25
+          set ask_ {ask_} &uris={reasonSubject|encode}
+        end
+      end
+    end
+    let map_ {none}
+    when ask_
+      fetch {set.server|or:https://bsky.social|site}/xrpc/app.bsky.feed.getPosts?{ask_|replace: =|raw}
+        header Authorization: Bearer {jwt_}
+        as p
+        failed * go on
+      each p.posts
+        set map_ {map_}\n{uri}\t{record.text|line}\n
+      end
+    end
+    section New
+    each n.notifications
+      when isRead = false
+        use news
+      end
+    end
+    section Read
+    each n.notifications
+      when isRead = true
+        use news
+      end
+    end
+    when n.cursor
+      more {n.cursor}
+    end
+    nothing Nobody wrote to you yet
+  end
+end
+
+[do notifications]
+when every = yes && set.password
+  let last_ 0
+  kept told
+  each lines
+    take 1
+    set last_ {1}
+  end
+  let id_ ⟧{set.handle|trim}
+  set id_ {id_|replace:⟧@=|replace:⟧=}
+  fetch {set.server|or:https://bsky.social|site}/xrpc/com.atproto.server.createSession
+    method POST
+    header Content-Type: application/json
+    body {"identifier":"{id_}","password":"{secret:password}"}
+    as session
+    failed 401 Bluesky does not accept the handle or the app password
+    failed 429 Too many sign-ins. Bluesky wants a pause
+    failed * Bluesky says: {refusal.message, refusal}
+  let jwt_ {session.accessJwt}
+  let me_ {session.did}
+  when jwt_
+    fetch {set.server|or:https://bsky.social|site}/xrpc/app.bsky.notification.listNotifications?limit=50
+      header Authorization: Bearer {jwt_}
+      as n
+      failed 400 Bluesky finds nothing here
+      failed * Bluesky says: {refusal.message, refusal}
+    let many_ 0
+    let newest_ {last_}
+    let first_ {none}
+    each n.notifications
+      let at_ {indexedAt|unix}
+      when isRead = false
+        when =at_ > last_
+          set many_ {=many_ + 1}
+          when !first_
+            set first_ {author.displayName, author.handle} {reason|map:like=liked your post,repost=reposted it,follow=follows you,mention=mentioned you,reply=answered you,quote=quoted you,starterpack-joined=joined with your starter pack,like-via-repost=liked your repost,repost-via-repost=reposted your repost,subscribed-post=posted,verified=verified you,unverified=no longer verifies you,*=wrote}
+          end
+          when =at_ > newest_
+            set newest_ {at_}
+          end
+        end
+      end
+    end
+    when many_ > 0
+      forget told
+      keep told {newest_}
+      when many_ > 1
+        say {first_}, and {=many_ - 1} more
+      else
+        say {first_}
+      end
+    end
+  end
+end
+
+[restricted]
+let kind_ {filter|or:muted}
+when !set.password
+  use away
+else
+  let id_ ⟧{set.handle|trim}
+  set id_ {id_|replace:⟧@=|replace:⟧=}
+  fetch {set.server|or:https://bsky.social|site}/xrpc/com.atproto.server.createSession
+    method POST
+    header Content-Type: application/json
+    body {"identifier":"{id_}","password":"{secret:password}"}
+    as session
+    failed 401 Bluesky does not accept the handle or the app password
+    failed 429 Too many sign-ins. Bluesky wants a pause
+    failed * Bluesky says: {refusal.message, refusal}
+  let jwt_ {session.accessJwt}
+  let me_ {session.did}
+  when jwt_
+    when kind_ = blocked
+      fetch {set.server|or:https://bsky.social|site}/xrpc/app.bsky.graph.getBlocks?limit=60&cursor={more}
+        header Authorization: Bearer {jwt_}
+        failed 400 Bluesky finds nothing here
+        failed * Bluesky says: {refusal.message, refusal}
+      each blocks
+        row {displayName, handle}
+        beside @{handle}
+        picture {avatar}
+        do undo {viewer.blocking}
+        label Unblock
+        open https://bsky.app/profile/{handle}
+        label Open Profile
+      end
+      when cursor
+        more {cursor}
+      end
+      nothing You block nobody
+    else
+      fetch {set.server|or:https://bsky.social|site}/xrpc/app.bsky.graph.getMutes?limit=60&cursor={more}
+        header Authorization: Bearer {jwt_}
+        failed 400 Bluesky finds nothing here
+        failed * Bluesky says: {refusal.message, refusal}
+      each mutes
+        row {displayName, handle}
+        beside @{handle}
+        picture {avatar}
+        do mute {did}
+        label Unmute
+        open https://bsky.app/profile/{handle}
+        label Open Profile
+      end
+      when cursor
+        more {cursor}
+      end
+      nothing You muted nobody
+    end
+  end
+end
+
+[do * like]
+when !set.password
+  say Fill in an app password in the settings first
+else
+  let id_ ⟧{set.handle|trim}
+  set id_ {id_|replace:⟧@=|replace:⟧=}
+  fetch {set.server|or:https://bsky.social|site}/xrpc/com.atproto.server.createSession
+    method POST
+    header Content-Type: application/json
+    body {"identifier":"{id_}","password":"{secret:password}"}
+    as session
+    failed 401 Bluesky does not accept the handle or the app password
+    failed 429 Too many sign-ins. Bluesky wants a pause
+    failed * Bluesky says: {refusal.message, refusal}
+  let jwt_ {session.accessJwt}
+  let me_ {session.did}
+  when jwt_
+    fetch {set.server|or:https://bsky.social|site}/xrpc/com.atproto.repo.createRecord
+      method POST
+      header Authorization: Bearer {jwt_}
+      header Content-Type: application/json
+      body {"repo":"{me_}","collection":"app.bsky.feed.like","record":{"$type":"app.bsky.feed.like","subject":{"uri":"{value.1}","cid":"{value.2}"},"createdAt":"{now|iso}"}}
+      failed * Bluesky says: {refusal.message, refusal}
+    say Liked
+  end
+end
+
+[do * repost]
+when !set.password
+  say Fill in an app password in the settings first
+else
+  let id_ ⟧{set.handle|trim}
+  set id_ {id_|replace:⟧@=|replace:⟧=}
+  fetch {set.server|or:https://bsky.social|site}/xrpc/com.atproto.server.createSession
+    method POST
+    header Content-Type: application/json
+    body {"identifier":"{id_}","password":"{secret:password}"}
+    as session
+    failed 401 Bluesky does not accept the handle or the app password
+    failed 429 Too many sign-ins. Bluesky wants a pause
+    failed * Bluesky says: {refusal.message, refusal}
+  let jwt_ {session.accessJwt}
+  let me_ {session.did}
+  when jwt_
+    fetch {set.server|or:https://bsky.social|site}/xrpc/com.atproto.repo.createRecord
+      method POST
+      header Authorization: Bearer {jwt_}
+      header Content-Type: application/json
+      body {"repo":"{me_}","collection":"app.bsky.feed.repost","record":{"$type":"app.bsky.feed.repost","subject":{"uri":"{value.1}","cid":"{value.2}"},"createdAt":"{now|iso}"}}
+      failed * Bluesky says: {refusal.message, refusal}
+    say Reposted
+  end
+end
+
+[do * undo]
+when !set.password
+  say Fill in an app password in the settings first
+else
+  let id_ ⟧{set.handle|trim}
+  set id_ {id_|replace:⟧@=|replace:⟧=}
+  fetch {set.server|or:https://bsky.social|site}/xrpc/com.atproto.server.createSession
+    method POST
+    header Content-Type: application/json
+    body {"identifier":"{id_}","password":"{secret:password}"}
+    as session
+    failed 401 Bluesky does not accept the handle or the app password
+    failed 429 Too many sign-ins. Bluesky wants a pause
+    failed * Bluesky says: {refusal.message, refusal}
+  let jwt_ {session.accessJwt}
+  let me_ {session.did}
+  when jwt_
+    fetch {set.server|or:https://bsky.social|site}/xrpc/com.atproto.repo.deleteRecord
+      method POST
+      header Authorization: Bearer {jwt_}
+      header Content-Type: application/json
+      body {"repo":"{me_}","collection":"{value|after:did:|after:/|before:/}","rkey":"{value|last:/}"}
+      failed * Bluesky says: {refusal.message, refusal}
+    say Taken back
+  end
+end
+
+[do * delete]
+when !set.password
+  say Fill in an app password in the settings first
+else
+  let id_ ⟧{set.handle|trim}
+  set id_ {id_|replace:⟧@=|replace:⟧=}
+  fetch {set.server|or:https://bsky.social|site}/xrpc/com.atproto.server.createSession
+    method POST
+    header Content-Type: application/json
+    body {"identifier":"{id_}","password":"{secret:password}"}
+    as session
+    failed 401 Bluesky does not accept the handle or the app password
+    failed 429 Too many sign-ins. Bluesky wants a pause
+    failed * Bluesky says: {refusal.message, refusal}
+  let jwt_ {session.accessJwt}
+  let me_ {session.did}
+  when jwt_
+    fetch {set.server|or:https://bsky.social|site}/xrpc/com.atproto.repo.deleteRecord
+      method POST
+      header Authorization: Bearer {jwt_}
+      header Content-Type: application/json
+      body {"repo":"{me_}","collection":"{value|after:did:|after:/|before:/}","rkey":"{value|last:/}"}
+      failed * Bluesky says: {refusal.message, refusal}
+    say Deleted
+  end
+end
+
+[do * save]
+when !set.password
+  say Fill in an app password in the settings first
+else
+  let id_ ⟧{set.handle|trim}
+  set id_ {id_|replace:⟧@=|replace:⟧=}
+  fetch {set.server|or:https://bsky.social|site}/xrpc/com.atproto.server.createSession
+    method POST
+    header Content-Type: application/json
+    body {"identifier":"{id_}","password":"{secret:password}"}
+    as session
+    failed 401 Bluesky does not accept the handle or the app password
+    failed 429 Too many sign-ins. Bluesky wants a pause
+    failed * Bluesky says: {refusal.message, refusal}
+  let jwt_ {session.accessJwt}
+  let me_ {session.did}
+  when jwt_
+    fetch {set.server|or:https://bsky.social|site}/xrpc/app.bsky.bookmark.createBookmark
+      method POST
+      header Authorization: Bearer {jwt_}
+      header Content-Type: application/json
+      body {"uri":"{value.1}","cid":"{value.2}"}
+      failed * Bluesky says: {refusal.message, refusal}
+    say Saved
+  end
+end
+
+[do * unsave]
+when !set.password
+  say Fill in an app password in the settings first
+else
+  let id_ ⟧{set.handle|trim}
+  set id_ {id_|replace:⟧@=|replace:⟧=}
+  fetch {set.server|or:https://bsky.social|site}/xrpc/com.atproto.server.createSession
+    method POST
+    header Content-Type: application/json
+    body {"identifier":"{id_}","password":"{secret:password}"}
+    as session
+    failed 401 Bluesky does not accept the handle or the app password
+    failed 429 Too many sign-ins. Bluesky wants a pause
+    failed * Bluesky says: {refusal.message, refusal}
+  let jwt_ {session.accessJwt}
+  let me_ {session.did}
+  when jwt_
+    fetch {set.server|or:https://bsky.social|site}/xrpc/app.bsky.bookmark.deleteBookmark
+      method POST
+      header Authorization: Bearer {jwt_}
+      header Content-Type: application/json
+      body {"uri":"{value}"}
+      failed * Bluesky says: {refusal.message, refusal}
+    say No longer saved
+  end
+end
+
+[do * seen]
+when !set.password
+  say Fill in an app password in the settings first
+else
+  let id_ ⟧{set.handle|trim}
+  set id_ {id_|replace:⟧@=|replace:⟧=}
+  fetch {set.server|or:https://bsky.social|site}/xrpc/com.atproto.server.createSession
+    method POST
+    header Content-Type: application/json
+    body {"identifier":"{id_}","password":"{secret:password}"}
+    as session
+    failed 401 Bluesky does not accept the handle or the app password
+    failed 429 Too many sign-ins. Bluesky wants a pause
+    failed * Bluesky says: {refusal.message, refusal}
+  let jwt_ {session.accessJwt}
+  let me_ {session.did}
+  when jwt_
+    fetch {set.server|or:https://bsky.social|site}/xrpc/app.bsky.notification.updateSeen
+      method POST
+      header Authorization: Bearer {jwt_}
+      header Content-Type: application/json
+      body {"seenAt":"{now|iso}"}
+      failed * Bluesky says: {refusal.message, refusal}
+    say All read
+  end
+end
+
+[do * follow]
+when !set.password
+  say Fill in an app password in the settings first
+else
+  let id_ ⟧{set.handle|trim}
+  set id_ {id_|replace:⟧@=|replace:⟧=}
+  fetch {set.server|or:https://bsky.social|site}/xrpc/com.atproto.server.createSession
+    method POST
+    header Content-Type: application/json
+    body {"identifier":"{id_}","password":"{secret:password}"}
+    as session
+    failed 401 Bluesky does not accept the handle or the app password
+    failed 429 Too many sign-ins. Bluesky wants a pause
+    failed * Bluesky says: {refusal.message, refusal}
+  let jwt_ {session.accessJwt}
+  let me_ {session.did}
+  when jwt_
+    fetch {set.server|or:https://bsky.social|site}/xrpc/app.bsky.actor.getProfile?actor={value}
+      header Authorization: Bearer {jwt_}
+      as u
+      failed 400 Bluesky finds nothing here
+      failed * Bluesky says: {refusal.message, refusal}
+    when u.viewer.following
+      let uri_ {u.viewer.following}
+      fetch {set.server|or:https://bsky.social|site}/xrpc/com.atproto.repo.deleteRecord
+        method POST
+        header Authorization: Bearer {jwt_}
+        header Content-Type: application/json
+        body {"repo":"{me_}","collection":"{uri_|after:did:|after:/|before:/}","rkey":"{uri_|last:/}"}
+        failed * Bluesky says: {refusal.message, refusal}
+      say You no longer follow {u.displayName, u.handle}
+    else
+      when u.did
+        fetch {set.server|or:https://bsky.social|site}/xrpc/com.atproto.repo.createRecord
+          method POST
+          header Authorization: Bearer {jwt_}
+          header Content-Type: application/json
+          body {"repo":"{me_}","collection":"app.bsky.graph.follow","record":{"$type":"app.bsky.graph.follow","subject":"{value}","createdAt":"{now|iso}"}}
+          failed * Bluesky says: {refusal.message, refusal}
+        say You follow {u.displayName, u.handle}
+      end
+    end
+  end
+end
+
+[do * mute]
+when !set.password
+  say Fill in an app password in the settings first
+else
+  let id_ ⟧{set.handle|trim}
+  set id_ {id_|replace:⟧@=|replace:⟧=}
+  fetch {set.server|or:https://bsky.social|site}/xrpc/com.atproto.server.createSession
+    method POST
+    header Content-Type: application/json
+    body {"identifier":"{id_}","password":"{secret:password}"}
+    as session
+    failed 401 Bluesky does not accept the handle or the app password
+    failed 429 Too many sign-ins. Bluesky wants a pause
+    failed * Bluesky says: {refusal.message, refusal}
+  let jwt_ {session.accessJwt}
+  let me_ {session.did}
+  when jwt_
+    fetch {set.server|or:https://bsky.social|site}/xrpc/app.bsky.actor.getProfile?actor={value}
+      header Authorization: Bearer {jwt_}
+      as u
+      failed 400 Bluesky finds nothing here
+      failed * Bluesky says: {refusal.message, refusal}
+    when u.viewer.muted = true
+      fetch {set.server|or:https://bsky.social|site}/xrpc/app.bsky.graph.unmuteActor
+        method POST
+        header Authorization: Bearer {jwt_}
+        header Content-Type: application/json
+        body {"actor":"{value}"}
+        failed * Bluesky says: {refusal.message, refusal}
+      say {u.displayName, u.handle} is no longer muted
+    else
+      when u.did
+        fetch {set.server|or:https://bsky.social|site}/xrpc/app.bsky.graph.muteActor
+          method POST
+          header Authorization: Bearer {jwt_}
+          header Content-Type: application/json
+          body {"actor":"{value}"}
+          failed * Bluesky says: {refusal.message, refusal}
+        say {u.displayName, u.handle} is muted
+      end
+    end
+  end
+end
+
+[do * block]
+when !set.password
+  say Fill in an app password in the settings first
+else
+  let id_ ⟧{set.handle|trim}
+  set id_ {id_|replace:⟧@=|replace:⟧=}
+  fetch {set.server|or:https://bsky.social|site}/xrpc/com.atproto.server.createSession
+    method POST
+    header Content-Type: application/json
+    body {"identifier":"{id_}","password":"{secret:password}"}
+    as session
+    failed 401 Bluesky does not accept the handle or the app password
+    failed 429 Too many sign-ins. Bluesky wants a pause
+    failed * Bluesky says: {refusal.message, refusal}
+  let jwt_ {session.accessJwt}
+  let me_ {session.did}
+  when jwt_
+    fetch {set.server|or:https://bsky.social|site}/xrpc/com.atproto.repo.createRecord
+      method POST
+      header Authorization: Bearer {jwt_}
+      header Content-Type: application/json
+      body {"repo":"{me_}","collection":"app.bsky.graph.block","record":{"$type":"app.bsky.graph.block","subject":"{value}","createdAt":"{now|iso}"}}
+      failed * Bluesky says: {refusal.message, refusal}
+    say Blocked
+  end
+end
+
+[part spans]
+let facets_ {none}
+let rest_ ⟧{text_}
+let at_ 0
+each words {text_}
+  when . has https://
+    let from_ {=at_ + {rest_|before:https://|length} - 3}
+    set rest_ ⟧{rest_|after:https://}
+    set at_ {=from_ + 8}
+    let word_ ⟧{.}⟧
+    set word_ {word_|replace:.⟧=⟧|replace:,⟧=⟧|replace:)⟧=⟧|replace:!⟧=⟧|replace:?⟧=⟧|replace::⟧=⟧}
+    when word_ has ⟧https://
+      set word_ {word_|replace:⟧=}
+      let end_ {=from_ + {word_|length}}
+      set facets_ {facets_}{facets_|then:,}{"index":{"byteStart":{from_},"byteEnd":{end_}},"features":[{"$type":"app.bsky.richtext.facet#link","uri":{word_|json}}]}
+    end
+  end
+end
+let rest_ ⟧{text_}
+let at_ 0
+each words {text_}
+  when . has #
+    let from_ {=at_ + {rest_|before:#|length} - 3}
+    set rest_ ⟧{rest_|after:#}
+    set at_ {=from_ + 1}
+    let word_ ⟧{.}⟧
+    set word_ {word_|replace:.⟧=⟧|replace:,⟧=⟧|replace:)⟧=⟧|replace:!⟧=⟧|replace:?⟧=⟧|replace::⟧=⟧}
+    when word_ has ⟧#
+      set word_ {word_|replace:⟧=}
+      let end_ {=from_ + {word_|length}}
+      let tag_ {word_|after:#}
+      when tag_
+      set facets_ {facets_}{facets_|then:,}{"index":{"byteStart":{from_},"byteEnd":{end_}},"features":[{"$type":"app.bsky.richtext.facet#tag","tag":{tag_|json}}]}
+      end
+    end
+  end
+end
+let rest_ ⟧{text_}
+let at_ 0
+each words {text_}
+  when . has @
+    let from_ {=at_ + {rest_|before:@|length} - 3}
+    set rest_ ⟧{rest_|after:@}
+    set at_ {=from_ + 1}
+    let word_ ⟧{.}⟧
+    set word_ {word_|replace:.⟧=⟧|replace:,⟧=⟧|replace:)⟧=⟧|replace:!⟧=⟧|replace:?⟧=⟧|replace::⟧=⟧}
+    when word_ has ⟧@
+      set word_ {word_|replace:⟧=}
+      let end_ {=from_ + {word_|length}}
+      let name_ {word_|after:@}
+      let dot_ {name_|after:.}
+      when dot_
+      fetch https://public.api.bsky.app/xrpc/com.atproto.identity.resolveHandle?handle={name_}
+        as h
+        failed * go on
+      end
+      when h.did
+      set facets_ {facets_}{facets_|then:,}{"index":{"byteStart":{from_},"byteEnd":{end_}},"features":[{"$type":"app.bsky.richtext.facet#mention","did":"{h.did}"}]}
+      end
+    end
+  end
+end
+
+[do * post]
+when !set.password
+  say Fill in an app password in the settings first
+else
+  let id_ ⟧{set.handle|trim}
+  set id_ {id_|replace:⟧@=|replace:⟧=}
+  fetch {set.server|or:https://bsky.social|site}/xrpc/com.atproto.server.createSession
+    method POST
+    header Content-Type: application/json
+    body {"identifier":"{id_}","password":"{secret:password}"}
+    as session
+    failed 401 Bluesky does not accept the handle or the app password
+    failed 429 Too many sign-ins. Bluesky wants a pause
+    failed * Bluesky says: {refusal.message, refusal}
+  let jwt_ {session.accessJwt}
+  let me_ {session.did}
+  when jwt_
+    let text_ {value|or:{answer.text}|trim}
+    use spans
+    let long_ {text_|tally:chars}
+    when long_ > 300
+      say That is {long_} letters, and 300 are the most
+    else
+      when text_
+        fetch {set.server|or:https://bsky.social|site}/xrpc/com.atproto.repo.createRecord
+          method POST
+          header Authorization: Bearer {jwt_}
+          header Content-Type: application/json
+          body {"repo":"{me_}","collection":"app.bsky.feed.post","record":{"$type":"app.bsky.feed.post","text":"{text_}","langs":["{language}"],"facets":[{facets_|raw}],"createdAt":"{now|iso}"}}
+          as made
+          failed * Bluesky says: {refusal.message, refusal}
+        say Posted
+      end
+    end
+  end
+end
+
+[do * reply]
+when !set.password
+  say Fill in an app password in the settings first
+else
+  let id_ ⟧{set.handle|trim}
+  set id_ {id_|replace:⟧@=|replace:⟧=}
+  fetch {set.server|or:https://bsky.social|site}/xrpc/com.atproto.server.createSession
+    method POST
+    header Content-Type: application/json
+    body {"identifier":"{id_}","password":"{secret:password}"}
+    as session
+    failed 401 Bluesky does not accept the handle or the app password
+    failed 429 Too many sign-ins. Bluesky wants a pause
+    failed * Bluesky says: {refusal.message, refusal}
+  let jwt_ {session.accessJwt}
+  let me_ {session.did}
+  when jwt_
+    let text_ {answer.text|trim}
+    use spans
+    let long_ {text_|tally:chars}
+    when long_ > 300
+      say That is {long_} letters, and 300 are the most
+    else
+      when text_
+        fetch {set.server|or:https://bsky.social|site}/xrpc/com.atproto.repo.createRecord
+          method POST
+          header Authorization: Bearer {jwt_}
+          header Content-Type: application/json
+          body {"repo":"{me_}","collection":"app.bsky.feed.post","record":{"$type":"app.bsky.feed.post","text":"{text_}","langs":["{language}"],"facets":[{facets_|raw}],"reply":{"root":{"uri":"{value.3}","cid":"{value.4}"},"parent":{"uri":"{value.1}","cid":"{value.2}"}},"createdAt":"{now|iso}"}}
+          as made
+          failed * Bluesky says: {refusal.message, refusal}
+        say Answered
+      end
+    end
+  end
+end
+
+[do * quote]
+when !set.password
+  say Fill in an app password in the settings first
+else
+  let id_ ⟧{set.handle|trim}
+  set id_ {id_|replace:⟧@=|replace:⟧=}
+  fetch {set.server|or:https://bsky.social|site}/xrpc/com.atproto.server.createSession
+    method POST
+    header Content-Type: application/json
+    body {"identifier":"{id_}","password":"{secret:password}"}
+    as session
+    failed 401 Bluesky does not accept the handle or the app password
+    failed 429 Too many sign-ins. Bluesky wants a pause
+    failed * Bluesky says: {refusal.message, refusal}
+  let jwt_ {session.accessJwt}
+  let me_ {session.did}
+  when jwt_
+    let text_ {answer.text|trim}
+    use spans
+    let long_ {text_|tally:chars}
+    when long_ > 300
+      say That is {long_} letters, and 300 are the most
+    else
+      when text_
+        fetch {set.server|or:https://bsky.social|site}/xrpc/com.atproto.repo.createRecord
+          method POST
+          header Authorization: Bearer {jwt_}
+          header Content-Type: application/json
+          body {"repo":"{me_}","collection":"app.bsky.feed.post","record":{"$type":"app.bsky.feed.post","text":"{text_}","langs":["{language}"],"facets":[{facets_|raw}],"embed":{"$type":"app.bsky.embed.record","record":{"uri":"{value.1}","cid":"{value.2}"}},"createdAt":"{now|iso}"}}
+          as made
+          failed * Bluesky says: {refusal.message, refusal}
+        say Posted
+      end
+    end
+  end
+end
+
+[post]
+when !set.password
+  use away
+else
+  when typed
+    let long_ {typed|tally:chars}
+    when long_ > 300
+      row {=long_ - 300|plural:letter/letters} Too Long
+      beside 300 are the most
+      icon warning-triangle #f5a524
+      copy {typed}
+    else
+      row {typed}
+      note {long_} of 300
+      icon message-circle
+      do post {typed}
+      label Post It
+    end
+  else
+    row Write Several Lines
+    beside Or type it here, and Return posts it
+    icon message-circle
+    do post
+    label Write
+    question text Your Post
+    about At most 300 letters
+    kind long
+  end
+end

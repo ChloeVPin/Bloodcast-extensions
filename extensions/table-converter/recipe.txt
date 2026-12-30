@@ -1,0 +1,320 @@
+[convert]
+let source {clipboard}
+let bar |
+let trimmed {source|trim}
+let first {trimmed|cut:0,1}
+let input {set.input|or:auto}
+when input = auto
+  set input smart
+  when source has ,
+    set input csv
+  end
+  when source has \t
+    set input xls
+  end
+  when source has <td
+    set input html
+  end
+  when source has <table
+    set input html
+  end
+  when first = [
+    set input json
+  end
+  when first = {
+    set input json
+  end
+  when first = {bar}
+    set input markdown
+  end
+end
+let target {filter|or:auto}
+when target = auto
+  set target markdown
+  when input = markdown
+    set target csv
+  end
+end
+when trimmed
+  let grid
+  when input = markdown
+    use from markdown
+  end
+  when input = csv
+    use from csv
+  end
+  when input = xls
+    set grid {source|replace:\t=→}
+  end
+  when input = smart
+    set grid {trimmed|replace:    =→|replace:  =→|replace:→→=→|replace:→→=→|replace:→ =→}
+  end
+  when input = html
+    set grid {source|replace:\n= |replace:</td>=→|replace:</th>=→|replace:→</tr>=¶|replace:</tr>=¶|plain|replace: →=→|replace:→ =→|replace:¶ =¶|replace: ¶=¶}
+  end
+  when input = json
+    use from json
+  end
+  set grid {grid|replace:¶=\n}
+  let out
+  when target = markdown
+    use to markdown
+  end
+  when target = xls
+    use to xls
+  end
+  when target = csv
+    use to csv
+  end
+  when target = html
+    use to html
+  end
+  when target = json
+    use to json
+  end
+  set out {out|replace:¶=\n|replace:→=\t|replace:␣= }
+  when out
+    page ```
+    page {out}
+    page ```
+    copy {out}
+    label Copy Output
+    paste {out}
+    label Paste to App
+    about From: {input|map:markdown=Markdown,csv=CSV,xls=Excel,html=HTML,json=JSON,smart=Smart Text}
+    about To: {target|map:markdown=Markdown,csv=CSV,xls=Excel,html=HTML,json=JSON}
+  else
+    nothing No table could be read from the clipboard as {input|map:json=JSON,csv=CSV,html=HTML,markdown=Markdown,xls=Excel cells,tsv=Excel cells}
+  end
+else
+  nothing Copy a table first: Markdown, CSV, JSON, HTML or cells from a spreadsheet
+end
+
+[part from markdown]
+each lines source
+  let line {.|trim}
+  let rest {line|replace:{bar}=|replace:-=|replace::=|replace: =}
+  when rest
+    let edged §{line}§
+    let inner {edged|replace:§{bar}=|replace:{bar}§=|replace:§=|replace:\{bar}=¤|replace:{bar}=→|replace: →=→|replace:→ =→|replace:¤={bar}|trim}
+    set grid {grid}{inner}¶
+  end
+end
+
+[part from csv]
+each lines source
+  let line
+  let quoted no
+  let closed no
+  let text {.|replace: =␣}
+  each letters {text}
+    let c {.}
+    let done no
+    when c = "
+      when quoted = yes
+        set quoted no
+        set closed yes
+      else
+        set quoted yes
+        when closed = yes
+          set line {line}"
+        end
+        set closed no
+      end
+      set done yes
+    else
+      set closed no
+    end
+    when done = no
+      when c = ,
+        when quoted = no
+          set line {line}→
+        else
+          set line {line},
+        end
+      else
+        set line {line}{c}
+      end
+    end
+  end
+  set grid {grid}{line}¶
+end
+
+[part from json]
+read rows {source}
+let heads
+each pairs rows.0
+  set heads {heads}{key|replace: =␣}→
+end
+set grid {heads|replace:→§=}¶
+each rows
+  let line
+  each pairs .
+    set line {line}{is|replace: =␣}→
+  end
+  set grid {grid}{line}¶
+end
+set grid {grid|replace:→¶=¶}
+
+[part to markdown]
+let count 0
+each lines grid
+  let cells {.|replace:{bar}=\{bar}|replace:→= {bar} |replace:␣= }
+  set count {=count + 1}
+  when count = 1
+    let rule {bar}
+    let empty {bar}
+    each letters {.}
+      when . = →
+        set rule {rule}␣---␣{bar}
+        set empty {empty}␣␣{bar}
+      end
+    end
+    set rule {rule}␣---␣{bar}
+    set empty {empty}␣␣{bar}
+    when set.header = no
+      set out {empty}¶{rule}¶{bar}␣{cells}␣{bar}¶
+    else
+      set out {bar}␣{cells}␣{bar}¶{rule}¶
+    end
+  else
+    set out {out}{bar}␣{cells}␣{bar}¶
+  end
+end
+
+[part to xls]
+set out {grid}
+
+[part to csv]
+each lines grid
+  let line
+  let cell
+  let needs no
+  let text {.|replace: =␣}
+  each letters {text}
+    let c {.}
+    when c = →
+      when needs = yes
+        set cell "{cell}"
+      end
+      set line {line}{cell},
+      set cell
+      set needs no
+    else
+      when c = "
+        set cell {cell}""
+        set needs yes
+      else
+        set cell {cell}{c}
+        when c = ,
+          set needs yes
+        end
+      end
+    end
+  end
+  when needs = yes
+    set cell "{cell}"
+  end
+  set out {out}{line}{cell}¶
+end
+
+[part to html]
+let count 0
+let body
+let head
+each lines grid
+  set count {=count + 1}
+  let safe {.|replace:&=&amp;|replace:<=&lt;|replace:>=&gt;}
+  let tag td
+  when count = 1
+    when set.header != no
+      set tag th
+    end
+  end
+  let cells {safe|replace:→=</{tag}>¶␣␣␣␣␣␣<{tag}>}
+  let row ␣␣␣␣<tr>¶␣␣␣␣␣␣<{tag}>{cells}</{tag}>¶␣␣␣␣</tr>¶
+  when tag = th
+    set head ␣␣<thead>¶{row}␣␣</thead>¶
+  else
+    set body {body}{row}
+  end
+end
+set out <table>¶{head}␣␣<tbody>¶{body}␣␣</tbody>¶</table>
+
+[part to json]
+let count 0
+let objects
+let between
+let h1
+let h2
+let h3
+let h4
+let h5
+let h6
+let h7
+let h8
+let h9
+let h10
+let table {grid|replace:→=\t}
+each lines table
+  set count {=count + 1}
+  when count = 1
+    set h1 {1}
+    set h2 {2}
+    set h3 {3}
+    set h4 {4}
+    set h5 {5}
+    set h6 {6}
+    set h7 {7}
+    set h8 {8}
+    set h9 {9}
+    set h10 {10}
+  end
+  when count > 1
+    let object
+    let comma
+    when h1
+      set object {object}{comma}{h1|json}: {1|json}
+      set comma ,␣
+    end
+    when h2
+      set object {object}{comma}{h2|json}: {2|json}
+      set comma ,␣
+    end
+    when h3
+      set object {object}{comma}{h3|json}: {3|json}
+      set comma ,␣
+    end
+    when h4
+      set object {object}{comma}{h4|json}: {4|json}
+      set comma ,␣
+    end
+    when h5
+      set object {object}{comma}{h5|json}: {5|json}
+      set comma ,␣
+    end
+    when h6
+      set object {object}{comma}{h6|json}: {6|json}
+      set comma ,␣
+    end
+    when h7
+      set object {object}{comma}{h7|json}: {7|json}
+      set comma ,␣
+    end
+    when h8
+      set object {object}{comma}{h8|json}: {8|json}
+      set comma ,␣
+    end
+    when h9
+      set object {object}{comma}{h9|json}: {9|json}
+      set comma ,␣
+    end
+    when h10
+      set object {object}{comma}{h10|json}: {10|json}
+      set comma ,␣
+    end
+    set objects {objects}{between}¶␣␣{ {object} }
+    set between ,
+  end
+end
+set out [{objects}¶]

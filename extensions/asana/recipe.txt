@@ -1,0 +1,1423 @@
+[part who]
+# The workspace that was chosen, or the first. Once one is chosen, nothing has to be asked for it.
+let ws_ {none}
+let me_ {none}
+kept workspace
+each lines
+  take 1
+  set ws_ {1}
+  set me_ {3}
+end
+when !ws_
+  fetch https://app.asana.com/api/1.0/users/me?opt_fields=name,workspaces.name
+    header Authorization: Bearer {secret:token}
+    as who
+    failed 404 Asana finds nothing here, or you may not see it
+    failed * {refusal.errors.0.message}
+  set ws_ {who.data.workspaces.0.gid}
+  set me_ {who.data.gid}
+end
+
+[part days]
+# Today where the user is, as the seconds in which it began.
+let first 1970-01-02
+let zone {=86400 - {first|unix}}
+let today {=now + zone|iso|cut:0,10}
+let base {today|unix}
+
+[part face]
+let end_ {none}
+let gap_ {none}
+let from_ {due_at, due_on}
+when from_
+  set gap_ {=floor(({from_|unix} - base) / 86400)}
+  set end_ {from_|date}
+  when gap_ = 1
+    set end_ Tomorrow
+  end
+  when gap_ = 0
+    set end_ Today
+  end
+  when due_at && gap_ < 2 && gap_ >= 0
+    set end_ {end_}, {due_at|clock}
+  end
+  when gap_ < 0
+    set end_ {=0 - gap_|plural:day/days} late
+  end
+end
+let fields_ {none}
+each custom_fields
+  when enum_value.name
+    set fields_ {fields_}{fields_|then: · }{enum_value.name}
+  end
+end
+let one_ {assignee.name|word:1}
+when assignee.gid = {me_}
+  set one_ {none}
+end
+let done_ {none}
+when completed = true
+  set end_ {completed_at|ago}
+  set done_ yes
+end
+let sign_ M8 2.5a5.5 5.5 0 1 1 0 11a5.5 5.5 0 1 1 0-11
+when resource_subtype = milestone
+  set sign_ M8 2.5L13.500 8L8 13.500L2.500 8z
+end
+when resource_subtype = approval
+  set sign_ M8 2.5a5.5 5.5 0 1 1 0 11a5.5 5.5 0 1 1 0-11M5.800 8.200l1.600 1.600l3-3.400
+end
+let where_ {projects|list:name}
+when parent.name
+  set where_ In {parent.name}
+end
+row {name|or:Without a Name}
+beside {where_}
+words {assignee_section.name} {memberships|list:section.name} {tags|list:name} {fields_} {assignee.name} {gid}
+note {fields_} · {end_} · {one_}
+when done_
+  icon check #30a46c
+else
+  icon {sign_} {projects.0.color|or:none|replace:light-=|replace:dark-=|map:pink=#e93d82,hot-pink=#e93d82,magenta=#d6409f,red=#e5484d,orange=#f76b15,yellow-orange=#ffb224,yellow=#f5d90a,yellow-green=#99d52a,green=#30a46c,blue-green=#12a594,teal=#12a594,aqua=#05a2c2,blue=#0090ff,indigo=#3e63dd,purple=#8e4ec6,brown=#ad7f58,*=#8b8d98}
+end
+
+[part acts]
+go task {gid}
+label Show Details
+
+open {permalink_url}
+label Open in Asana
+when resource_subtype = approval && approval_status = pending
+  do approve {gid}\tapproved
+  label Approve
+  do approve {gid}\tchanges_requested
+  label Ask for Changes
+  ask approve {gid}\trejected
+  label Reject
+end
+when completed = true
+  do undone {gid}
+  label Not Done Yet
+else
+  do done {gid}
+  label Mark as Done
+end
+do day {gid}\t0
+label Due Today
+do day {gid}\t1
+label Due Tomorrow
+do day {gid}\t7
+label Due in a Week
+do due {gid}
+label Choose the Due Date
+question day Which day?
+about As 2027-01-31, or nothing for no day
+start {due_on}
+when assignee.gid = {me_}
+  do leave {gid}
+  label Take Me off It
+else
+  do take {gid}\tme\tyou
+  label Assign to Me
+end
+go assign {gid}
+label Assign to Somebody
+do comment {gid}
+label Add a Comment
+question text What do you want to say?
+kind long
+do under {gid}
+label Add a Subtask
+question name What is to be done?
+when num_subtasks > 0
+  go subtasks {gid}
+  label Show Its Subtasks
+end
+when parent.gid
+  go task {parent.gid}
+  label Show What It Belongs To
+  do loose {gid}
+  label Make It a Task of Its Own
+else
+  go below {gid}
+  label Put It under Another Task
+end
+when projects.0.gid
+  go sections {gid}\t{projects.0.gid}\t{projects.0.name}
+  label Move to Another Section
+end
+go places {gid}
+label Change Its Projects
+go tags {gid}
+label Change Its Tags
+when custom_fields.0.gid
+  go fields {gid}
+  label Change Its Fields
+end
+do rename {gid}
+label Rename
+question name New Name
+start {name}
+do copy {gid}
+label Make a Copy of It
+question name Its Name
+start {name}
+copy {permalink_url}
+label Copy the Link
+copy {name}
+label Copy the Name
+copy [{name}]({permalink_url})
+label Copy as a Markdown Link
+copy {gid}
+label Copy the ID
+ask delete {gid}
+label Delete
+
+[part task]
+use face
+use acts
+
+[mine]
+use days
+use who
+let how_ {filter|or:open}
+let since_ now
+when how_ = done
+  set since_ {=now - 14 * 86400|iso}
+end
+fetch https://app.asana.com/api/1.0/tasks?assignee=me&workspace={ws_}&completed_since={since_}&limit=100{more|then:&offset=}{more}&opt_fields=name,completed,completed_at,due_on,due_at,start_on,permalink_url,resource_subtype,approval_status,num_subtasks,projects.name,projects.color,memberships.project.name,memberships.section.name,assignee.name,assignee_section.name,tags.name,parent.name,custom_fields.name,custom_fields.enum_value.name
+  header Authorization: Bearer {secret:token}
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+
+when how_ = done
+  each data
+    sort completed_at down
+    when completed = true
+      section Done in the Last Two Weeks
+      use task
+    end
+  end
+end
+when how_ = sections
+  # The sections first: a task inside of a task would take over the date that it lacks.
+  let parts_ {none}
+  each data
+    once {assignee_section.gid}
+    set parts_ {parts_} {assignee_section.gid}
+  end
+  each words {parts_}
+    let part_ {.}
+    each data
+      when assignee_section.gid = {part_}
+        section {assignee_section.name|or:My Tasks}
+        use task
+      end
+    end
+  end
+end
+when how_ = open || how_ = dated
+  each data
+    sort due_on
+    let from_ {due_at, due_on}
+    let part_ No Date
+    let show_ yes
+    when from_
+      let days_ {=floor(({from_|unix} - base) / 86400)}
+      set part_ Later
+      when days_ < 7
+        set part_ The Next Days
+      end
+      when days_ = 0
+        set part_ Today
+      end
+      when days_ < 0
+        set part_ Late
+      end
+    else
+      when how_ = dated
+        set show_ {none}
+      end
+    end
+    when show_
+      section {part_}
+      use task
+    end
+  end
+end
+when next_page.offset
+  more {next_page.offset}
+end
+nothing {how_|map:done=Nothing of yours was done lately,dated=No task of yours has a due date,*=No open task is yours}
+
+[search]
+use days
+use who
+let closed_ {filter|or:open}
+let one_ {none}
+when typed has app.asana.com/
+  set one_ {typed|before:?|trim|replace:/f=}
+  when one_ has /task/
+    set one_ {one_|after:/task/|before:/}
+  else
+    set one_ {one_|last:/}
+  end
+end
+let ask_ {typed}
+when one_
+  set ask_ {none}
+end
+fetch https://app.asana.com/api/1.0/workspaces/{ws_}/typeahead?resource_type=task&count=100&query={ask_}&opt_fields=name,completed,completed_at,due_on,due_at,start_on,permalink_url,resource_subtype,approval_status,num_subtasks,projects.name,projects.color,memberships.project.name,memberships.section.name,assignee.name,assignee_section.name,tags.name,parent.name,custom_fields.name,custom_fields.enum_value.name
+  header Authorization: Bearer {secret:token}
+  as found
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+when typed && !one_
+  also https://app.asana.com/api/1.0/workspaces/{ws_}/typeahead?resource_type=project&count=5&query={typed}&opt_fields=name,color,permalink_url
+    header Authorization: Bearer {secret:token}
+    as places
+    failed * go on
+end
+when one_
+  also https://app.asana.com/api/1.0/tasks/{one_}?opt_fields=name,completed,completed_at,due_on,due_at,start_on,permalink_url,resource_subtype,approval_status,num_subtasks,projects.name,projects.color,memberships.project.name,memberships.section.name,assignee.name,assignee_section.name,tags.name,parent.name,custom_fields.name,custom_fields.enum_value.name
+    header Authorization: Bearer {secret:token}
+    as it_
+    failed * go on
+  let hit_ {it_.data.gid}
+  when hit_
+    read hits_ [{it_.data|json}]
+    each hits_
+      section This One
+      use task
+    end
+  end
+else
+  each found.data
+    when completed != true
+      section {typed|then:Tasks|or:Tasks of This Workspace}
+      use task
+    end
+  end
+  when closed_ = all
+    each found.data
+      when completed = true
+        section Done
+        use task
+      end
+    end
+  end
+  each places.data
+    section Projects
+    use project
+  end
+  when typed
+    section New
+    row Create “{typed}”
+    beside a task for you
+    icon plus
+    do add \t\t{typed}\t\tme
+    label Create It
+  end
+end
+nothing {one_|then:This task is gone, or you may not see it|or:There is no open task yet}
+
+[* task]
+use days
+use who
+fetch https://app.asana.com/api/1.0/tasks/{value}?opt_fields=name,completed,completed_at,due_on,due_at,start_on,permalink_url,resource_subtype,approval_status,num_subtasks,projects.name,projects.color,memberships.project.name,memberships.section.name,assignee.name,assignee_section.name,tags.name,parent.name,custom_fields.name,custom_fields.enum_value.name,html_notes,created_at,modified_at,custom_fields.display_value,num_likes
+  header Authorization: Bearer {secret:token}
+  as it
+  failed 404 This task is gone, or you may not see it
+  failed * {refusal.errors.0.message}
+also https://app.asana.com/api/1.0/tasks/{value}/subtasks?limit=100&opt_fields=name,completed,assignee.name
+  header Authorization: Bearer {secret:token}
+  as subs
+  failed * go on
+also https://app.asana.com/api/1.0/tasks/{value}/stories?resource_subtype=comment_added&limit=100&opt_fields=text,created_at,created_by.name,is_pinned
+  header Authorization: Bearer {secret:token}
+  as talk
+  failed * go on
+also https://app.asana.com/api/1.0/attachments?parent={value}&limit=100&opt_fields=name,permanent_url,view_url
+  header Authorization: Bearer {secret:token}
+  as files
+  failed * go on
+
+read hits_ [{it.data|json}]
+each hits_
+  let text # {name|or:Without a Name}\n\n**{completed|map:true=Done,*=To Do}**
+  when resource_subtype = approval
+    set text # {name}\n\n**{approval_status|map:pending=Waits for a Yes,approved=Approved,rejected=Rejected,changes_requested=Changes Wanted}**
+  end
+  set text {text} · {assignee.name|or:nobody has it}
+  when due_on
+    set text {text} · due {due_on|date}{due_at|then:, }{due_at|clock}{start_on|then:, begins }{start_on|date}
+  end
+  when parent.name
+    set text {text}\n\nBelongs to {parent.name}
+  end
+  each memberships
+    set text {text}\n\nIn {.project.name}{.section.name|then: / }{.section.name}
+  end
+  let tags_ {tags|list:name}
+  when tags_
+    set text {text}\n\nTags: {tags_}
+  end
+  let about_ {html_notes|replace:\n=<br/>|markdown|trim}
+  when about_
+    set text {text}\n\n{about_}
+  end
+  let part_ {none}
+  each subs.data
+    set part_ {part_}\n- {.completed|map:true=✓,*=○} {.name}{.assignee.name|then: · }{.assignee.name}
+  end
+  when part_
+    set text {text}\n\n## Subtasks\n{part_}
+  end
+  set part_ {none}
+  each custom_fields
+    when .display_value
+      set part_ {part_}\n- {.name}: {.display_value|line}
+    end
+  end
+  when part_
+    set text {text}\n\n## Fields\n{part_}
+  end
+  set part_ {none}
+  each files.data
+    set part_ {part_}\n- [{.name}]({.permanent_url, .view_url})
+  end
+  when part_
+    set text {text}\n\n## Files\n{part_}
+  end
+  set part_ {none}
+  each talk.data
+    set part_ {part_}\n\n**{.created_by.name|or:Somebody}**, {.created_at|ago}{.is_pinned|map:true= · pinned,*=}\n\n{.text|trim}
+  end
+  when part_
+    set text {text}\n\n## Comments{part_}
+  end
+  set text {text}\n\nMade {created_at|ago}. Changed {modified_at|ago}
+  page {text}
+  open {permalink_url}
+  label Open in Asana
+  when resource_subtype = approval && approval_status = pending
+    do approve {gid}\tapproved
+    label Approve
+    do approve {gid}\tchanges_requested
+    label Ask for Changes
+    ask approve {gid}\trejected
+    label Reject
+  end
+  when completed = true
+    do undone {gid}
+    label Not Done Yet
+  else
+    do done {gid}
+    label Mark as Done
+  end
+  do day {gid}\t0
+  label Due Today
+  do day {gid}\t1
+  label Due Tomorrow
+  do day {gid}\t7
+  label Due in a Week
+  do due {gid}
+  label Choose the Due Date
+  question day Which day?
+  about As 2027-01-31, or nothing for no day
+  start {due_on}
+  when assignee.gid = {me_}
+    do leave {gid}
+    label Take Me off It
+  else
+    do take {gid}\tme\tyou
+    label Assign to Me
+  end
+  go assign {gid}
+  label Assign to Somebody
+  do comment {gid}
+  label Add a Comment
+  question text What do you want to say?
+  kind long
+  do under {gid}
+  label Add a Subtask
+  question name What is to be done?
+  when num_subtasks > 0
+    go subtasks {gid}
+    label Show Its Subtasks
+  end
+  when parent.gid
+    go task {parent.gid}
+    label Show What It Belongs To
+    do loose {gid}
+    label Make It a Task of Its Own
+  else
+    go below {gid}
+    label Put It under Another Task
+  end
+  when projects.0.gid
+    go sections {gid}\t{projects.0.gid}\t{projects.0.name}
+    label Move to Another Section
+  end
+  go places {gid}
+  label Change Its Projects
+  go tags {gid}
+  label Change Its Tags
+  when custom_fields.0.gid
+    go fields {gid}
+    label Change Its Fields
+  end
+  do rename {gid}
+  label Rename
+  question name New Name
+  start {name}
+  do copy {gid}
+  label Make a Copy of It
+  question name Its Name
+  start {name}
+  copy {permalink_url}
+  label Copy the Link
+  copy {name}
+  label Copy the Name
+  copy [{name}]({permalink_url})
+  label Copy as a Markdown Link
+  copy {gid}
+  label Copy the ID
+  ask delete {gid}
+  label Delete
+end
+
+[* subtasks]
+use days
+use who
+fetch https://app.asana.com/api/1.0/tasks/{value}/subtasks?limit=100&opt_fields=name,completed,completed_at,due_on,due_at,start_on,permalink_url,resource_subtype,approval_status,num_subtasks,projects.name,projects.color,memberships.project.name,memberships.section.name,assignee.name,assignee_section.name,tags.name,parent.name,custom_fields.name,custom_fields.enum_value.name{more|then:&offset=}{more}
+  header Authorization: Bearer {secret:token}
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+each data
+  use task
+end
+when next_page.offset
+  more {next_page.offset}
+end
+nothing It has no subtasks
+
+[* assign]
+use who
+fetch https://app.asana.com/api/1.0/workspaces/{ws_}/typeahead?resource_type=user&count=100&query=&opt_fields=name,email,photo.image_60x60
+  header Authorization: Bearer {secret:token}
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+also https://app.asana.com/api/1.0/tasks/{value}?opt_fields=assignee.name
+  header Authorization: Bearer {secret:token}
+  as it
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+let has_ {it.data.assignee.gid}
+each data
+  row {name}
+  beside {email}
+  picture {photo.image_60x60}
+  icon user
+  when gid = {has_}
+    note Has it
+    do leave {value}
+    label Take Them off It
+  else
+    do take {value}\t{gid}\t{name|word:1}
+    label Assign
+  end
+end
+nothing There is nobody in this workspace
+
+[* below]
+use who
+fetch https://app.asana.com/api/1.0/workspaces/{ws_}/typeahead?resource_type=task&count=100&query=&opt_fields=name,completed,projects.name
+  header Authorization: Bearer {secret:token}
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+each data
+  when gid != {value} && completed != true
+    row {name}
+    beside {projects|list:name}
+    icon M8 2.5a5.5 5.5 0 1 1 0 11a5.5 5.5 0 1 1 0-11
+    do parent {value}\t{gid}\t{name}
+    label Put It under This One
+  end
+end
+nothing There is no other open task
+
+[* sections]
+fetch https://app.asana.com/api/1.0/projects/{value.2}/sections?limit=100&opt_fields=name
+  header Authorization: Bearer {secret:token}
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+also https://app.asana.com/api/1.0/tasks/{value.1}?opt_fields=memberships.project.name,memberships.section.name
+  header Authorization: Bearer {secret:token}
+  as it
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+let now_ {none}
+each it.data.memberships
+  when project.gid = {value.2}
+    set now_ {section.gid}
+  end
+end
+each data
+  section {value.3}
+  row {name}
+  when gid = {now_}
+    note Now
+    icon check #30a46c
+  else
+    icon list
+    do section {value.1}\t{gid}\t{name}
+    label Move It Here
+  end
+end
+nothing This project has no sections
+
+[* places]
+use who
+fetch https://app.asana.com/api/1.0/workspaces/{ws_}/typeahead?resource_type=project&count=100&query=&opt_fields=name,color
+  header Authorization: Bearer {secret:token}
+  as all_
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+also https://app.asana.com/api/1.0/tasks/{value}?opt_fields=memberships.project.name,memberships.section.name
+  header Authorization: Bearer {secret:token}
+  as it
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+let has_ {none}
+each it.data.memberships
+  set has_ {has_}|{project.gid}|
+  section It Is In
+  row {project.name}
+  beside {section.name}
+  icon check #30a46c
+  go sections {value}\t{project.gid}\t{project.name}
+  label Move to Another Section
+  ask out {value}\t{project.gid}\t{project.name}
+  label Take It out of This Project
+end
+each all_.data
+  let key_ |{gid}|
+  when !has_ has {key_}
+    section Add It To
+    row {name}
+    icon dot {color|or:none|replace:light-=|replace:dark-=|map:pink=#e93d82,hot-pink=#e93d82,magenta=#d6409f,red=#e5484d,orange=#f76b15,yellow-orange=#ffb224,yellow=#f5d90a,yellow-green=#99d52a,green=#30a46c,blue-green=#12a594,teal=#12a594,aqua=#05a2c2,blue=#0090ff,indigo=#3e63dd,purple=#8e4ec6,brown=#ad7f58,*=#8b8d98}
+    do into {value}\t{gid}\t{name}
+    label Add It Here
+  end
+end
+nothing This workspace has no projects
+
+[* tags]
+use who
+fetch https://app.asana.com/api/1.0/workspaces/{ws_}/tags?limit=100{more|then:&offset=}{more}&opt_fields=name,color
+  header Authorization: Bearer {secret:token}
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+also https://app.asana.com/api/1.0/tasks/{value}?opt_fields=tags.name
+  header Authorization: Bearer {secret:token}
+  as it
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+let has_ {none}
+each it.data.tags
+  set has_ {has_}|{gid}|
+end
+each data
+  let key_ |{gid}|
+  row {name}
+  when has_ has {key_}
+    note On it
+    icon check #30a46c
+    do untag {value}\t{gid}\t{name}
+    label Take It Off
+  else
+    icon tag {color|or:none|replace:light-=|replace:dark-=|map:pink=#e93d82,hot-pink=#e93d82,magenta=#d6409f,red=#e5484d,orange=#f76b15,yellow-orange=#ffb224,yellow=#f5d90a,yellow-green=#99d52a,green=#30a46c,blue-green=#12a594,teal=#12a594,aqua=#05a2c2,blue=#0090ff,indigo=#3e63dd,purple=#8e4ec6,brown=#ad7f58,*=#8b8d98}
+    do tag {value}\t{gid}\t{name}
+    label Put It On
+  end
+end
+when next_page.offset
+  more {next_page.offset}
+end
+nothing This workspace has no tags
+
+[* fields]
+fetch https://app.asana.com/api/1.0/tasks/{value}?opt_fields=custom_fields.name,custom_fields.resource_subtype,custom_fields.display_value,custom_fields.is_value_read_only,custom_fields.enum_value.name,custom_fields.enum_options.name,custom_fields.enum_options.color,custom_fields.enum_options.enabled
+  header Authorization: Bearer {secret:token}
+  as it
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+each it.data.custom_fields
+  let field_ {gid}
+  let title_ {name}
+  let now_ {enum_value.gid}
+  let kind_ {resource_subtype}
+  when kind_ = enum
+    each enum_options
+      when enabled != false
+        section {title_}
+        row {.name}
+        when gid = {now_}
+          note Now
+          icon check #30a46c
+          do field {value}\t{field_}\tnull\t{title_}
+          label Take It Away
+        else
+          icon dot {color|or:none|replace:light-=|replace:dark-=|map:pink=#e93d82,hot-pink=#e93d82,magenta=#d6409f,red=#e5484d,orange=#f76b15,yellow-orange=#ffb224,yellow=#f5d90a,yellow-green=#99d52a,green=#30a46c,blue-green=#12a594,teal=#12a594,aqua=#05a2c2,blue=#0090ff,indigo=#3e63dd,purple=#8e4ec6,brown=#ad7f58,*=#8b8d98}
+          do field {value}\t{field_}\t"{.gid}"\t{title_}
+          label Choose It
+        end
+      end
+    end
+  else
+    section Others
+    row {title_}
+    note {display_value|or:Empty}
+    icon align-left
+    when kind_ = text || kind_ = number
+      do write {value}\t{field_}\t{kind_}\t{title_}
+      label Write Something Else
+      question text {title_}
+      about Nothing makes it empty
+      start {display_value}
+    end
+    copy {display_value}
+    label Copy It
+  end
+end
+nothing This task has no fields
+
+[part project]
+row {name}
+beside {in_}
+note {current_status_update.title|then:}{state_} · {due_on|then:due }{due_on|date}
+icon folder {color|or:none|replace:light-=|replace:dark-=|map:pink=#e93d82,hot-pink=#e93d82,magenta=#d6409f,red=#e5484d,orange=#f76b15,yellow-orange=#ffb224,yellow=#f5d90a,yellow-green=#99d52a,green=#30a46c,blue-green=#12a594,teal=#12a594,aqua=#05a2c2,blue=#0090ff,indigo=#3e63dd,purple=#8e4ec6,brown=#ad7f58,*=#8b8d98}
+go project {gid}\t{name}
+label Show Its Tasks
+open https://app.asana.com/0/{gid}
+label Open in Asana
+do new {gid}\t{name}
+label Add a Task to It
+question name What is to be done?
+do home {gid}\t{name}
+label Put New Tasks Here
+go updates {gid}\t{name}
+label Read Its Updates
+do report {gid}\t{name}
+label Write an Update
+question state How is it going?
+kind choice
+choice on_track On track
+choice at_risk At risk
+choice off_track Off track
+choice on_hold On hold
+choice complete Complete
+question title Title
+question text What is there to say?
+kind long
+copy https://app.asana.com/0/{gid}
+label Copy the Link
+copy {gid}
+label Copy the ID
+
+[projects]
+use who
+fetch https://app.asana.com/api/1.0/projects?workspace={ws_}&archived={filter|or:open|map:old=true,*=false}&limit=100{more|then:&offset=}{more}&opt_fields=name,color,due_on,team.name,current_status.color
+  header Authorization: Bearer {secret:token}
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+when !more && filter != old
+  also https://app.asana.com/api/1.0/users/me/favorites?resource_type=project&workspace={ws_}&limit=100&opt_fields=name
+    header Authorization: Bearer {secret:token}
+    as liked
+    failed * go on
+end
+let stars_ {none}
+each liked.data
+  set stars_ {stars_}|{gid}|
+end
+each data
+  let key_ |{gid}|
+  when stars_ has {key_}
+    let in_ {team.name}
+    let state_ {current_status.color|or:none|map:green=On track,yellow=At risk,red=Off track,blue=On hold,complete=Complete,*=}
+    section Favorites
+    use project
+  end
+end
+each data
+  sort team.name
+  let key_ |{gid}|
+  when !stars_ has {key_}
+    let state_ {current_status.color|or:none|map:green=On track,yellow=At risk,red=Off track,blue=On hold,complete=Complete,*=}
+    section {team.name|or:Projects}
+    use project
+  end
+end
+when next_page.offset
+  more {next_page.offset}
+end
+nothing {filter|or:open|map:old=No project is put away,*=This workspace has no projects}
+
+[* project]
+use days
+use who
+fetch https://app.asana.com/api/1.0/projects/{value.1}/tasks?completed_since=now&limit=100{more|then:&offset=}{more}&opt_fields=name,completed,completed_at,due_on,due_at,start_on,permalink_url,resource_subtype,approval_status,num_subtasks,projects.name,projects.color,memberships.project.name,memberships.section.name,assignee.name,assignee_section.name,tags.name,parent.name,custom_fields.name,custom_fields.enum_value.name
+  header Authorization: Bearer {secret:token}
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+let place_ {value.1}
+each data
+  let part_ {none}
+  let sec_ {none}
+  each memberships
+    when project.gid = {place_}
+      set part_ {section.name}
+      set sec_ {section.gid}
+    end
+  end
+  section {part_|or:Tasks}
+  let projects {none}
+  use task
+  do new {value.1}\t{value.2}\t{sec_}
+  label Add a Task to This Section
+  question name What is to be done?
+end
+when next_page.offset
+  more {next_page.offset}
+end
+when !data.0.gid && !more
+  row Add a Task to {value.2}
+  beside Nothing is open here
+  icon plus
+  do new {value.1}\t{value.2}
+  label Add It
+  question name What is to be done?
+end
+
+[* updates]
+fetch https://app.asana.com/api/1.0/status_updates?parent={value.1}&limit=50&opt_fields=title,text,html_text,status_type,created_at,created_by.name{more|then:&offset=}{more}
+  header Authorization: Bearer {secret:token}
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+each data
+  row {title|or:Without a Title}
+  beside {status_type|map:on_track=On track,at_risk=At risk,off_track=Off track,on_hold=On hold,complete=Complete,achieved=Achieved,partial=Partly achieved,missed=Missed,dropped=Dropped}
+  note {created_by.name} · {created_at|ago}
+  icon dot {status_type|map:on_track=#30a46c,complete=#30a46c,achieved=#30a46c,at_risk=#ffb224,partial=#ffb224,off_track=#e5484d,missed=#e5484d,*=#0090ff}
+  page # {title}\n\n{created_by.name}, {created_at|ago}\n\n{html_text|replace:\n=<br/>|markdown}
+  label Read It
+  copy {text}
+  label Copy the Text
+end
+when next_page.offset
+  more {next_page.offset}
+end
+nothing Nobody has written about it yet
+
+[add]
+let to_ {none}
+let in_ {none}
+kept places
+each lines
+  take 1
+  set to_ {1}
+  set in_ {2}
+end
+when to_ = mine
+  set to_ {none}
+  set in_ {none}
+end
+when typed
+  section {in_|then:Into }{in_|or:Into Your Tasks}
+  row {typed}
+  beside yours
+  icon plus
+  do add {to_}\t{in_}\t{typed}\t\tme
+  label Add
+  row {typed}
+  beside yours, due today
+  icon calendar
+  do add {to_}\t{in_}\t{typed}\t0\tme
+  label Add
+  row {typed}
+  beside yours, due tomorrow
+  icon calendar
+  do add {to_}\t{in_}\t{typed}\t1\tme
+  label Add
+  when to_
+    row {typed}
+    beside nobody's yet
+    icon users
+    do add {to_}\t{in_}\t{typed}\t\t
+    label Add
+  end
+  row {typed}
+  beside with a text and days
+  icon file-text
+  do form {to_}\t{in_}\t{typed}
+  label Fill In
+  question text Description
+  kind long
+  start
+  question from Begins
+  about As 2027-01-31, or nothing. It needs a due date too
+  start
+  question day Due
+  about As 2027-01-31, or nothing for no day
+  start
+  question who For whom?
+  kind choice
+  choice me Me
+  choice null Nobody yet
+  kept places
+  each lines
+    take 9
+    when 1 != mine && 1 != {to_}
+      section Somewhere Else
+      row {2}
+      icon folder
+      do add {1}\t{2}\t{typed}\t\tme
+      label Add It There
+    end
+  end
+  when to_
+    section Somewhere Else
+    row Your Tasks
+    beside in no project
+    icon user
+    do add mine\t\t{typed}\t\tme
+    label Add It There
+  end
+  section Somewhere Else
+  row {to_|then:Another Project|or:A Project}
+  beside New tasks go there from then on
+  icon search
+  go pick {typed}
+  label Choose
+else
+  kept made
+  each lines
+    take 20
+    section Added Lately
+    row {2}
+    beside {3}
+    note {4|ago}
+    icon check #30a46c
+    go task {1}
+    label Show Details
+    open https://app.asana.com/0/0/{1}
+    label Open in Asana
+    copy https://app.asana.com/0/0/{1}
+    label Copy the Link
+  end
+end
+nothing Type what is to be done
+
+[* pick]
+use who
+fetch https://app.asana.com/api/1.0/workspaces/{ws_}/typeahead?resource_type=project&count=100&query=&opt_fields=name,color
+  header Authorization: Bearer {secret:token}
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+each data
+  row {name}
+  icon folder {color|or:none|replace:light-=|replace:dark-=|map:pink=#e93d82,hot-pink=#e93d82,magenta=#d6409f,red=#e5484d,orange=#f76b15,yellow-orange=#ffb224,yellow=#f5d90a,yellow-green=#99d52a,green=#30a46c,blue-green=#12a594,teal=#12a594,aqua=#05a2c2,blue=#0090ff,indigo=#3e63dd,purple=#8e4ec6,brown=#ad7f58,*=#8b8d98}
+  do add {gid}\t{name}\t{value}\t\tme
+  label Add It Here
+  go into {gid}\t{name}\t{value}
+  label Into One of Its Sections
+end
+nothing This workspace has no projects
+
+[* into]
+fetch https://app.asana.com/api/1.0/projects/{value.1}/sections?limit=100&opt_fields=name
+  header Authorization: Bearer {secret:token}
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+each data
+  section {value.2}
+  row {name}
+  icon list
+  do add {value.1}\t{value.2}\t{value.3}\t\tme\t{gid}
+  label Add It Here
+end
+nothing This project has no sections
+
+[part place]
+# Where a new task goes: `spot_` is a part of what is sent.
+let to_ {value.1}
+let spot_ "workspace":"{ws_}"
+when to_ && to_ != mine
+  set spot_ "projects":["{to_}"]
+  when sec_
+    set spot_ "memberships":[{"project":"{to_}","section":"{sec_}"}]
+  end
+end
+
+[do * add]
+use days
+use who
+let title_ {value.3}
+let sec_ {value.6}
+use place
+let off_ {value.4}
+let more_ {none}
+when off_
+  set more_ ,"due_on":"{=now + zone + off_ * 86400|iso|cut:0,10}"
+end
+when value.5
+  set more_ {more_},"assignee":"me"
+end
+fetch https://app.asana.com/api/1.0/tasks?opt_fields=name,permalink_url
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"data":{"name":"{title_}",{spot_|raw}{more_|raw}}}
+  as new_
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+keep places {to_|or:mine}\t{value.2}
+keep made {new_.data.gid}\t{new_.data.name}\t{value.2|or:Your Tasks}\t{now}
+say Added to {value.2|or:your tasks}
+
+[do * form]
+use who
+let title_ {value.3}
+let sec_ {none}
+use place
+let more_ {none}
+when answer.day
+  set more_ ,"due_on":"{answer.day}"
+  when answer.from
+    set more_ {more_},"start_on":"{answer.from}"
+  end
+end
+when answer.who = me
+  set more_ {more_},"assignee":"me"
+end
+fetch https://app.asana.com/api/1.0/tasks?opt_fields=name,permalink_url
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"data":{"name":"{title_}",{spot_|raw}{more_|raw},"notes":"{answer.text}"}}
+  as new_
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+keep places {to_|or:mine}\t{value.2}
+keep made {new_.data.gid}\t{new_.data.name}\t{value.2|or:Your Tasks}\t{now}
+say Added to {value.2|or:your tasks}
+
+[do * new]
+use who
+let title_ {answer.name}
+let sec_ {value.3}
+use place
+let more_ ,"assignee":"me"
+fetch https://app.asana.com/api/1.0/tasks?opt_fields=name,permalink_url
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"data":{"name":"{title_}",{spot_|raw}{more_|raw}}}
+  as new_
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+keep places {to_|or:mine}\t{value.2}
+keep made {new_.data.gid}\t{new_.data.name}\t{value.2|or:Your Tasks}\t{now}
+say Added to {value.2|or:your tasks}
+
+[do * home]
+keep places {value}
+say New tasks go to {value.2}
+
+[do * under]
+fetch https://app.asana.com/api/1.0/tasks/{value}/subtasks
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"data":{"name":"{answer.name}"}}
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+say Added
+
+[do * report]
+fetch https://app.asana.com/api/1.0/status_updates
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"data":{"parent":"{value.1}","status_type":"{answer.state}","title":"{answer.title}","text":"{answer.text}"}}
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+say Everybody in {value.2} can read it now
+
+[do * done]
+fetch https://app.asana.com/api/1.0/tasks/{value.1}
+  method PUT
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"data":{"completed":true}}
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+say Done
+
+[do * undone]
+fetch https://app.asana.com/api/1.0/tasks/{value.1}
+  method PUT
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"data":{"completed":false}}
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+say Not done yet
+
+[do * approve]
+fetch https://app.asana.com/api/1.0/tasks/{value.1}
+  method PUT
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"data":{"approval_status":"{value.2}"}}
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+say {value.2|map:approved=Approved,rejected=Rejected,*=Asked for changes}
+
+[do * day]
+use days
+fetch https://app.asana.com/api/1.0/tasks/{value.1}
+  method PUT
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"data":{"due_on":"{=now + zone + {value.2} * 86400|iso|cut:0,10}"}}
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+say The day is changed
+
+[do * due]
+let day_ null
+when answer.day
+  set day_ "{answer.day}"
+end
+fetch https://app.asana.com/api/1.0/tasks/{value.1}
+  method PUT
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"data":{"due_on":{day_|raw}}}
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+say The day is changed
+
+[do * take]
+fetch https://app.asana.com/api/1.0/tasks/{value.1}
+  method PUT
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"data":{"assignee":"{value.2}"}}
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+say It is for {value.3} now
+
+[do * leave]
+fetch https://app.asana.com/api/1.0/tasks/{value.1}
+  method PUT
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"data":{"assignee":null}}
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+say Nobody has it now
+
+[do * rename]
+fetch https://app.asana.com/api/1.0/tasks/{value.1}
+  method PUT
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"data":{"name":"{answer.name}"}}
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+say It is called {answer.name} now
+
+[do * field]
+fetch https://app.asana.com/api/1.0/tasks/{value.1}
+  method PUT
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"data":{"custom_fields":{"{value.2}":{value.3|raw}}}}
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+say {value.4} is changed
+
+[do * write]
+let text_ null
+when answer.text
+  set text_ {answer.text}
+end
+when answer.text && value.3 = text
+  fetch https://app.asana.com/api/1.0/tasks/{value.1}
+    method PUT
+    header Authorization: Bearer {secret:token}
+    header Content-Type: application/json
+    body {"data":{"custom_fields":{"{value.2}":"{text_}"}}}
+    failed 404 Asana finds nothing here, or you may not see it
+    failed * {refusal.errors.0.message}
+  say {value.4} is changed
+else
+  fetch https://app.asana.com/api/1.0/tasks/{value.1}
+    method PUT
+    header Authorization: Bearer {secret:token}
+    header Content-Type: application/json
+    body {"data":{"custom_fields":{"{value.2}":{text_}}}}
+    failed 404 Asana finds nothing here, or you may not see it
+    failed * {refusal.errors.0.message}
+  say {value.4} is changed
+end
+
+[do * comment]
+fetch https://app.asana.com/api/1.0/tasks/{value.1}/stories
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"data":{"text":"{answer.text}"}}
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+say Said
+
+[do * loose]
+fetch https://app.asana.com/api/1.0/tasks/{value.1}/setParent
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"data":{"parent":null}}
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+say It is a task of its own now
+
+[do * parent]
+fetch https://app.asana.com/api/1.0/tasks/{value.1}/setParent
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"data":{"parent":"{value.2}"}}
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+say It belongs to {value.3} now
+
+[do * into]
+fetch https://app.asana.com/api/1.0/tasks/{value.1}/addProject
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"data":{"project":"{value.2}"}}
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+say It is in {value.3} too
+
+[do * out]
+fetch https://app.asana.com/api/1.0/tasks/{value.1}/removeProject
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"data":{"project":"{value.2}"}}
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+say It is out of {value.3}
+
+[do * tag]
+fetch https://app.asana.com/api/1.0/tasks/{value.1}/addTag
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"data":{"tag":"{value.2}"}}
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+say It has the tag {value.3}
+
+[do * untag]
+fetch https://app.asana.com/api/1.0/tasks/{value.1}/removeTag
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"data":{"tag":"{value.2}"}}
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+say The tag {value.3} is off
+
+[do * copy]
+fetch https://app.asana.com/api/1.0/tasks/{value.1}/duplicate
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"data":{"name":"{answer.name}","include":["notes","assignee","subtasks","attachments","tags","followers","projects","dates","parent"]}}
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+say Asana makes the copy
+
+[do * section]
+fetch https://app.asana.com/api/1.0/sections/{value.2}/addTask
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"data":{"task":"{value.1}"}}
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+say It is in {value.3} now
+
+[do * delete]
+fetch https://app.asana.com/api/1.0/tasks/{value}
+  method DELETE
+  header Authorization: Bearer {secret:token}
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+say Deleted. Asana keeps it for 30 days
+
+[inbox]
+use who
+fetch https://app.asana.com/api/1.0/users/me/notifications?workspace={ws_}&limit=100{more|then:&offset=}{more}&opt_fields=is_read,created_at,created_by.name,story_resource_subtype,work_objects.name,work_objects.resource_type,story.text,story.created_by.name
+  header Authorization: Bearer {secret:token}
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+let how_ {filter|or:new}
+let unread_ {none}
+let some_ 0
+each data
+  when is_read != true
+    set unread_ {unread_}{unread_|then:,}"{gid}"
+    set some_ {=some_ + 1}
+  end
+end
+each data
+  when how_ = all || is_read != true
+    let nr_ {gid}
+    section {is_read|map:true=Read,*=New}
+    row {work_objects.0.name|or:Something in Asana}
+    beside {story.created_by.name, created_by.name}{story_resource_subtype|map:comment_added=:,*=} {story.text|line}
+    note {created_at|ago}
+    when is_read = true
+      icon dot #8b8d98
+    else
+      icon dot #e5484d
+    end
+    when work_objects.0.resource_type = task
+      go task {work_objects.0.gid}
+      label Read It
+      do comment {work_objects.0.gid}
+      label Answer
+      question text What do you want to say?
+      kind long
+    end
+    open https://app.asana.com/0/0/{work_objects.0.gid}
+    label Open in Asana
+    when is_read = true
+      do unread {ws_}\t{nr_}
+      label Mark as New
+    else
+      do read {ws_}\t"{nr_}"
+      label Mark as Read
+      when some_ > 1
+        ask read {ws_}\t{unread_}
+        label Mark All {some_} as Read
+      end
+    end
+    copy https://app.asana.com/0/0/{work_objects.0.gid}
+    label Copy the Link
+  end
+end
+when next_page.offset
+  more {next_page.offset}
+end
+nothing {how_|map:all=Your inbox is empty,*=Nothing new. You have read everything}
+
+[do * read]
+fetch https://app.asana.com/api/1.0/users/me/notifications/markRead
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"data":{"workspace":"{value.1}","notification_gids":[{value.2|raw}]}}
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+say Read
+
+[do * unread]
+fetch https://app.asana.com/api/1.0/users/me/notifications/markUnread
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"data":{"workspace":"{value.1}","notification_gids":["{value.2}"]}}
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+say New again
+
+[people]
+use who
+fetch https://app.asana.com/api/1.0/users?workspace={ws_}&limit=100{more|then:&offset=}{more}&opt_fields=name,email,photo.image_60x60
+  header Authorization: Bearer {secret:token}
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+each data
+  sort name
+  row {name}
+  beside {email}
+  picture {photo.image_60x60}
+  icon user
+  go person {gid}\t{name}
+  label Show What They Work On
+  copy {email}
+  label Copy the Address
+  open mailto:{email}
+  label Write a Mail
+  copy {name}
+  label Copy the Name
+end
+when next_page.offset
+  more {next_page.offset}
+end
+nothing There is nobody in this workspace
+
+[* person]
+use days
+use who
+fetch https://app.asana.com/api/1.0/tasks?assignee={value.1}&workspace={ws_}&completed_since=now&limit=100{more|then:&offset=}{more}&opt_fields=name,completed,completed_at,due_on,due_at,start_on,permalink_url,resource_subtype,approval_status,num_subtasks,projects.name,projects.color,memberships.project.name,memberships.section.name,assignee.name,assignee_section.name,tags.name,parent.name,custom_fields.name,custom_fields.enum_value.name
+  header Authorization: Bearer {secret:token}
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+set me_ {value.1}
+each data
+  sort due_on
+  section {value.2}
+  use task
+end
+when next_page.offset
+  more {next_page.offset}
+end
+nothing No open task of theirs that you may see
+
+[workspaces]
+use who
+fetch https://app.asana.com/api/1.0/users/me?opt_fields=name,workspaces.name
+  header Authorization: Bearer {secret:token}
+  as all_
+  failed 404 Asana finds nothing here, or you may not see it
+  failed * {refusal.errors.0.message}
+let who_ {all_.data.gid}
+each all_.data.workspaces
+  row {name}
+  when gid = {ws_}
+    icon check #30a46c
+    note Now
+  else
+    icon briefcase
+    do use {gid}\t{name}\t{who_}
+    label Use It
+  end
+  open https://app.asana.com/0/home/{gid}
+  label Open in Asana
+end
+nothing You are in no workspace
+
+[do * use]
+keep workspace {value}
+say Everything comes from {value.2} now

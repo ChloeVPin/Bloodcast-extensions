@@ -1,0 +1,305 @@
+[status]
+let base {set.printer|site}
+fetch {base|raw}/api/v1/status
+header X-Api-Key: {secret:key}
+header Accept: application/json
+failed 401 The printer refused the API key. Put a new one in the settings
+failed 403 The printer refused the API key. Put a new one in the settings
+failed 404 The printer does not have that
+failed 409 The printer is busy with something else
+failed 503 The printer is offline
+failed * The printer did not answer. Is it on, in this network, and is the address right?
+also {base|raw}/api/v1/info
+header X-Api-Key: {secret:key}
+header Accept: application/json
+failed * go on
+as about_
+let state {printer.state|upper}
+let jid {job.id}
+section Printer
+row {about_.name, about_.hostname|or:Printer}
+beside {printer.state|lower|capital}
+note {about_.model} · {about_.firmware}
+icon {state|map:PRINTING=play,PAUSED=clock,FINISHED=check,STOPPED=close,ERROR=close,*=server}
+when state = PRINTING && jid
+  ask pause {jid}
+  label Pause Print
+end
+when state = PAUSED && jid
+  ask resume {jid}
+  label Resume Print
+end
+when jid
+  ask cancel {jid}
+  label Cancel Print
+end
+open {base|raw}
+label Open Web Interface
+when set.connect
+  open https://connect.prusa3d.com/printer/{set.connect}/dashboard
+  label Open in Prusa Connect
+end
+when jid
+  section Print
+  row Progress
+  beside {job.progress|decimal:1} %
+  icon activity
+  ask cancel {jid}
+  label Cancel Print
+  when state = PRINTING
+    ask pause {jid}
+    label Pause Print
+  end
+  when state = PAUSED
+    ask resume {jid}
+    label Resume Print
+  end
+  let left {job.time_remaining}
+  when left > 0
+    let h {=floor(left / 3600)}
+    let m {=floor((left % 3600) / 60)}
+    let lt {m}m
+    when h > 0
+      set lt {h}h {m}m
+    end
+    row Time remaining
+    beside {lt}
+    icon clock
+  end
+  let done {job.time_printing}
+  when done > 0
+    let h {=floor(done / 3600)}
+    let m {=floor((done % 3600) / 60)}
+    let dt {m}m
+    when h > 0
+      set dt {h}h {m}m
+    end
+    row Time elapsed
+    beside {dt}
+    icon timer
+  end
+end
+section Temperatures
+row Nozzle
+beside {printer.temp_nozzle|decimal:1} °C
+note Target {printer.target_nozzle} °C
+icon activity
+row Bed
+beside {printer.temp_bed|decimal:1} °C
+note Target {printer.target_bed} °C
+icon activity
+section Motion and Fans
+row Z height
+beside {printer.axis_z} mm
+icon sliders
+row Speed
+beside {printer.speed} %
+icon sliders
+row Flow
+beside {printer.flow} %
+icon sliders
+row Hotend fan
+beside {printer.fan_hotend} rpm
+icon sliders
+row Print fan
+beside {printer.fan_print} rpm
+icon sliders
+when storage.name
+  row Storage
+  beside {storage.name}
+  icon database
+  go files
+  label View Files
+end
+
+[status files]
+use list
+
+[files]
+use list
+
+[files files]
+use list
+
+[part list]
+let dir {value}
+let base {set.printer|site}
+fetch {base|raw}/api/v1/files/usb/{dir|raw}
+header X-Api-Key: {secret:key}
+header Accept: application/json
+failed 401 The printer refused the API key. Put a new one in the settings
+failed 403 The printer refused the API key. Put a new one in the settings
+failed 404 The printer does not have that
+failed 409 The printer is busy with something else
+failed 503 The printer is offline
+failed * The printer did not answer. Is it on, in this network, and is the address right?
+let by {filter|or:name}
+when by = name
+  each children
+    match {display_name}
+    sort display_name
+    let file {name}
+    let full {dir|then:{dir}/}{name}
+    row {display_name, name}
+    note {m_timestamp|date}
+    when type = FOLDER
+      icon folder
+      go files {full}
+      label Open Folder
+    else
+      icon file-text
+      ask start {full}
+      label Start Print
+    end
+    when refs.download
+      open {base|raw}{refs.download|raw}
+      label Download File
+    end
+    ask delete {full}
+    label Delete File
+  end
+end
+when by = date
+  each children
+    match {display_name}
+    sort m_timestamp down
+    let file {name}
+    let full {dir|then:{dir}/}{name}
+    row {display_name, name}
+    note {m_timestamp|date}
+    when type = FOLDER
+      icon folder
+      go files {full}
+      label Open Folder
+    else
+      icon file-text
+      ask start {full}
+      label Start Print
+    end
+    when refs.download
+      open {base|raw}{refs.download|raw}
+      label Download File
+    end
+    ask delete {full}
+    label Delete File
+  end
+end
+when typed
+  nothing No file matches
+else
+  nothing No print files on the USB drive
+end
+
+[do status pause]
+let base {set.printer|site}
+fetch {base|raw}/api/v1/job/{value}/pause
+method PUT
+header X-Api-Key: {secret:key}
+header Accept: application/json
+failed 401 The printer refused the API key. Put a new one in the settings
+failed 403 The printer refused the API key. Put a new one in the settings
+failed 404 The printer does not have that
+failed 409 The printer is busy with something else
+failed 503 The printer is offline
+failed * The printer did not answer. Is it on, in this network, and is the address right?
+say Print paused
+
+[do status resume]
+let base {set.printer|site}
+fetch {base|raw}/api/v1/job/{value}/resume
+method PUT
+header X-Api-Key: {secret:key}
+header Accept: application/json
+failed 401 The printer refused the API key. Put a new one in the settings
+failed 403 The printer refused the API key. Put a new one in the settings
+failed 404 The printer does not have that
+failed 409 The printer is busy with something else
+failed 503 The printer is offline
+failed * The printer did not answer. Is it on, in this network, and is the address right?
+say Print resumed
+
+[do status cancel]
+let base {set.printer|site}
+fetch {base|raw}/api/v1/job/{value}
+method DELETE
+header X-Api-Key: {secret:key}
+header Accept: application/json
+failed 401 The printer refused the API key. Put a new one in the settings
+failed 403 The printer refused the API key. Put a new one in the settings
+failed 404 The printer does not have that
+failed 409 The printer is busy with something else
+failed 503 The printer is offline
+failed * The printer did not answer. Is it on, in this network, and is the address right?
+say Print cancelled
+
+[do status start]
+use start
+
+[do files start]
+use start
+
+[do status delete]
+use remove
+
+[do files delete]
+use remove
+
+[part start]
+let base {set.printer|site}
+fetch {base|raw}/api/v1/files/usb/{value|raw}
+method POST
+header X-Api-Key: {secret:key}
+header Accept: application/json
+failed 401 The printer refused the API key. Put a new one in the settings
+failed 403 The printer refused the API key. Put a new one in the settings
+failed 404 The printer does not have that
+failed 409 The printer is busy with something else
+failed 503 The printer is offline
+failed * The printer did not answer. Is it on, in this network, and is the address right?
+say Print started
+
+[part remove]
+let base {set.printer|site}
+fetch {base|raw}/api/v1/files/usb/{value|raw}
+method DELETE
+header X-Api-Key: {secret:key}
+header Accept: application/json
+failed 401 The printer refused the API key. Put a new one in the settings
+failed 403 The printer refused the API key. Put a new one in the settings
+failed 404 The printer does not have that
+failed 409 The printer is busy with something else
+failed 503 The printer is offline
+failed * The printer did not answer. Is it on, in this network, and is the address right?
+say File deleted
+
+[do watch]
+kept seen
+let before
+each lines
+  take 1
+  set before {1}
+end
+let base {set.printer|site}
+fetch {base|raw}/api/v1/status
+header X-Api-Key: {secret:key}
+header Accept: application/json
+failed 401 The printer refused the API key. Put a new one in the settings
+failed 403 The printer refused the API key. Put a new one in the settings
+failed 404 The printer does not have that
+failed 409 The printer is busy with something else
+failed 503 The printer is offline
+failed * The printer did not answer. Is it on, in this network, and is the address right?
+let state {printer.state|upper}
+when state && state != {before}
+  keep seen {state}
+  when before = PRINTING
+    say {state|map:FINISHED=The print is finished,PAUSED=The print is paused,ERROR=The printer reports an error,STOPPED=The print was stopped,*=The printer is no longer printing}
+  end
+end
+
+[do connect]
+when set.connect
+  open https://connect.prusa3d.com/printer/{set.connect}/dashboard
+else
+  say Put the printer UUID from Prusa Connect in the settings
+end

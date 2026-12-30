@@ -1,0 +1,306 @@
+/// Reads a formula of TeX and writes it for Typst.
+namespace tex2typst
+
+pub struct Wrong { pub why: str }
+
+pub struct Tex { text: str, at: u64 = 0, deep: u64 = 0 }
+
+priv fn Tex.peek(t: Tex) -> u8 { if t.at < t.text.len() { t.text.byte(t.at) } else { 0u8 } }
+
+/// Blanks and notes behind a %.
+priv fn Tex.skip(mut t: Tex) {
+    loop {
+        let c = t.peek()
+        if c is 32u8 | 10u8 | 9u8 | 13u8 { t.at += 1u64 } else if c == 37u8 { while t.at < t.text.len() && t.peek() != 10u8 { t.at += 1u64 } } else { return }
+    }
+}
+
+/// The name of a command at a backslash. It stays there when it is not taken.
+priv fn Tex.command(t: Tex) -> (str, u64) {
+    let from = t.at + 1u64
+    let to = std.text.skip_bytes(t.text, from, |b| std.text.is_ascii_alpha(b))
+    if to > from { return (t.text[from..to].clone(), to) }
+    if from >= t.text.len() { return ("", from) }
+    let next = std.text.next_grapheme(t.text, from)
+    (t.text[from..next].clone(), next)
+}
+
+pub fn typst(text: str) -> str fails { Wrong } {
+    let t = Tex { text: text.trim().clone() }
+    if t.text.len() > 200000u64 { fail Wrong { why: "This is too long" } }
+    let out = t.row("")?
+    if t.at < t.text.len() { fail Wrong { why: "There is one “${kit.clipped(t.text[t.at..], 10)}” too many" } }
+    joined(out)
+}
+
+/// The parts of a row, up to its end: a `}`, a `]`, `\right`, `\end`, or the end of all.
+priv fn Tex.row(mut t: Tex, stop: str) -> Vec<str> fails { Wrong } {
+    t.deep += 1u64
+    if t.deep > 80u64 { fail Wrong { why: "This is nested too deep" } }
+    let out: Vec<str> = []
+    loop {
+        t.skip()
+        let c = t.peek()
+        if t.at >= t.text.len() || c == 125u8 || (c == 93u8 && stop == "]") { break }
+        if c == 92u8 { let name = t.command().0; if name is "right" | "end" { break } }
+        if c is 94u8 | 95u8 | 39u8 { t.scripts(mut out)?; continue }
+        let piece = t.piece()?
+        if piece.len() > 0u64 { out.push(piece) }
+    }
+    t.deep -= 1u64
+    out
+}
+
+/// What belongs to a sign: x_1^2 and x''.
+priv fn Tex.scripts(mut t: Tex, mut out: Vec<str>) fails { Wrong } {
+    let base = out.pop() catch { _ => "\"\"" }
+    let (low, high, primes) = ("", "", "")
+    loop {
+        t.skip()
+        let c = t.peek()
+        if c == 39u8 { primes.push("'"); t.at += 1u64 } else if c == 95u8 { t.at += 1u64; low = t.script()? } else if c == 94u8 {
+            t.at += 1u64
+            high = t.script()?
+            if high == "'" || high == "''" { primes.push(high); high = "" }
+        } else { break }
+    }
+    if base == "\"\"" && high == "compose" && low.len() == 0u64 && primes.len() == 0u64 { out.push("degree"); return }
+    if high == "compose" && low.len() == 0u64 && base.len() > 0u64 && std.text.is_ascii_digit(base.byte(base.len() - 1u64)) { out.push(base); out.push("degree"); return }
+    // A brace over or below something takes what is written at it.
+    for (name, said) in [("overbrace(", high.clone()), ("underbrace(", low.clone()), ("overbracket(", high.clone()), ("underbracket(", low.clone())] {
+        if base.starts_with(name) && said.len() > 0u64 { out.push("${base[0u64..base.len() - 1u64]}, ${inner(said)})"); return }
+    }
+    out.push("$base$primes${if low.len() > 0u64 { "_$low" } else { "" }}${if high.len() > 0u64 { "^$high" } else { "" }}")
+}
+
+/// Without the brackets that only hold it together.
+priv fn inner(said: str) -> str { if said.starts_with("(") && said.ends_with(")") { said[1u64..said.len() - 1u64].clone() } else { said.clone() } }
+
+priv fn Tex.script(mut t: Tex) -> str fails { Wrong } {
+    let parts = t.argument()?
+    let all = joined(parts)
+    if parts.len() == 1u64 && is_plain(all) { all } else if parts.len() == 0u64 { "\"\"" } else { "($all)" }
+}
+
+/// One letter, number, name or call, that needs no brackets around it.
+priv fn is_plain(t: str) -> bool {
+    if t.len() == 0u64 { return false }
+    if t is "'" | "''" | "*" | "+" | "-" { return true }
+    if std.text.skip_bytes(t, 0u64, |b| std.text.is_ascii_alnum(b) || b == 46u8) == t.len() { return true }
+    std.text.next_grapheme(t, 0u64) == t.len() && t.byte(0u64) >= 128u8
+}
+
+/// What stands in braces, or the one sign that comes next.
+priv fn Tex.argument(mut t: Tex) -> Vec<str> fails { Wrong } {
+    t.skip()
+    let c = t.peek()
+    if t.at >= t.text.len() || c == 125u8 { fail Wrong { why: "Something is missing at the end" } }
+    if c == 123u8 {
+        t.at += 1u64
+        let out = t.row("}")?
+        if t.peek() != 125u8 { fail Wrong { why: "A } is missing" } }
+        t.at += 1u64
+        return out
+    }
+    // Only one figure of a number: x^12 is x² and then a 2.
+    if std.text.is_ascii_digit(c) { t.at += 1u64; return [t.text[t.at - 1u64..t.at].clone()] }
+    [t.piece()?]
+}
+
+/// The words in braces as they are written.
+priv fn Tex.raw(mut t: Tex) -> str fails { Wrong } {
+    t.skip()
+    if t.peek() != 123u8 { let from = t.at; t.at = std.text.next_grapheme(t.text, from); return t.text[from..t.at].clone() }
+    t.at += 1u64
+    let (from, open) = (t.at, 1u64)
+    while t.at < t.text.len() {
+        let c = t.peek()
+        if c == 92u8 { t.at += 2u64; continue }
+        if c == 123u8 { open += 1u64 }
+        if c == 125u8 { open -= 1u64; if open == 0u64 { break } }
+        t.at += 1u64
+    }
+    if t.at >= t.text.len() { t.at = t.text.len(); fail Wrong { why: "A } is missing" } }
+    t.at += 1u64
+    t.text[from..t.at - 1u64].clone()
+}
+
+/// What goes into a call: a comma or semicolon of its own gets a backslash there.
+priv fn as_part(parts: Vec<str>) -> str {
+    let (open, shut) = (0i64, 0i64)
+    for p in parts { if p == "(" { open += 1 } else if p == ")" { shut += 1 } }
+    let even = open == shut
+    let (deep, out) = (0i64, [p.clone() for p in parts])
+    for i in 0u64..out.len() {
+        if out[i] == "(" { if even { deep += 1 } else { out[i] = "\\(" } } else if out[i] == ")" { if even { deep -= 1 } else { out[i] = "\\)" } } else if deep == 0 && out[i] is "," | ";" { out[i] = "\\${out[i]}" }
+    }
+    let all = joined(out)
+    if all.len() == 0u64 { "\"\"" } else { all }
+}
+
+priv fn Tex.part(mut t: Tex) -> str fails { Wrong } { let p = t.argument()?; as_part(p) }
+
+priv fn in_quotes(t: str) -> str { "\"${t.replace("\\ ", " ").replace("\\&", "&").replace("\\%", "%").replace("\\_", "_").replace("\\#", "#").replace("\\{", "{").replace("\\}", "}").replace("\\", "\\\\").replace("\"", "\\\"").replace("~", " ").replace("``", "“").replace("''", "”")}\"" }
+
+priv const LETTERS: str = " mathrm mathbf textrm text mbox hbox textbf textit texttt textsf textnormal operatorname "
+
+/// One sign, number or command with all that belongs to it.
+priv fn Tex.piece(mut t: Tex) -> str fails { Wrong } {
+    let c = t.peek()
+    if c == 123u8 {
+        let parts = t.argument()?
+        // Braces that hold an operator apart mean nothing in Typst.
+        return joined(parts)
+    }
+    if std.text.is_ascii_digit(c) {
+        let from = t.at
+        while std.text.is_ascii_digit(t.peek()) || (t.peek() == 46u8 && t.at + 1u64 < t.text.len() && std.text.is_ascii_digit(t.text.byte(t.at + 1u64))) { t.at += 1u64 }
+        return t.text[from..t.at].clone()
+    }
+    if c != 92u8 {
+        let from = t.at
+        if t.text[from..].starts_with(":=") { t.at += 2u64; return ":=" }
+        t.at = std.text.next_grapheme(t.text, from)
+        let s = t.text[from..t.at].clone()
+        return match s { "/" => "\\/", "$$" => "", "#" => "\\#", "\"" => "\\\"", "@" => "\\@", "`" => "\\`", "~" => "space.nobreak", "&" => "&", _ => s }
+    }
+    let (name, next) = t.command()
+    t.at = next
+    match name.clone() {
+        "" => fail Wrong { why: "There is nothing behind the last \\" }
+        "\\" | "newline" | "cr" => { if t.text[t.at..].starts_with("[") { let _ = t.optional()? }; return "\\" }
+        "," | "thinspace" => return "thin", ":" | ">" | "medspace" => return "med", ";" | "thickspace" => return "thick", "!" | "negthinspace" => return "#h(-1em/6)", " " | "space" | "\n" => return "space"
+        "{" | "lbrace" => return "{", "}" | "rbrace" => return "}", "|" | "Vert" | "lVert" | "rVert" => return "||", "%" => return "%", "$$" => return "\\$$", "#" => return "\\#", "&" => return "\\&", "_" => return "\\_", "/" => return ""
+        "displaystyle" | "textstyle" | "scriptstyle" | "nolimits" | "big" | "Big" | "bigg" | "Bigg" | "bigl" | "bigr" | "Bigl" | "Bigr" | "biggl" | "biggr" | "Biggl" | "Biggr" | "bigm" | "middle" | "nonumber" | "notag" | "hline" | "left." | "strut" | "mathstrut" | "rm" | "relax" | "limits" | "allowbreak" | "displaylimits" => return ""
+        "frac" | "dfrac" | "cfrac" => { let (a, b) = (t.part()?, t.part()?); return "frac($a, $b)" }
+        "tfrac" => { let (a, b) = (t.part()?, t.part()?); return "inline(frac($a, $b))" }
+        "binom" | "dbinom" | "tbinom" => { let (a, b) = (t.part()?, t.part()?); return "binom($a, $b)" }
+        "sqrt" => { t.skip(); let n = if t.peek() == 91u8 { t.optional()? } else { "" }; let x = t.part()?; return if n.len() > 0u64 { "root($n, $x)" } else { "sqrt($x)" } }
+        "overset" | "stackrel" => { let (a, b) = (t.argument()?, t.part()?); return "limits($b)^(${joined(a)})" }
+        "underset" => { let (a, b) = (t.argument()?, t.part()?); return "limits($b)_(${joined(a)})" }
+        "overbrace" | "underbrace" => { let x = t.part()?; return "$name($x)" }
+        "xrightarrow" | "xleftarrow" => {
+            t.skip()
+            let below = if t.peek() == 91u8 { t.optional()? } else { "" }
+            let above = joined(t.argument()?)
+            return "stretch(arrow.${if name == "xrightarrow" { "r" } else { "l" }})${if below.len() > 0u64 { "_($below)" } else { "" }}^($above)"
+        }
+        "pmod" => { let x = joined(t.argument()?); return "(mod $x)" }
+        "boxed" | "fbox" => { let x = joined(t.argument()?); return "#box(stroke: 0.5pt, inset: 3pt, $$$x$$)" }
+        "phantom" | "hphantom" | "vphantom" => { let x = joined(t.argument()?); return "#hide($$$x$$)" }
+        "hspace" | "hskip" | "mspace" => { let x = t.raw()?; return "#h($x)" }
+        "color" | "textcolor" => { let col = t.raw()?; if name == "color" { return "" }; let x = joined(t.argument()?); return "#text(fill: ${col.trim()}, $$$x$$)" }
+        "label" | "tag" | "ref" => { let _ = t.raw()?; return "" }
+        "substack" => { let x = joined(t.argument()?); return x }
+        "not" => {
+            t.skip()
+            let x = t.piece()?
+            return match x { "=" => "!=", "in" => "in.not", "equiv" => "equiv.not", "subset" => "subset.not", "supset" => "supset.not", "subset.eq" => "subset.eq.not", "supset.eq" => "supset.eq.not", "tilde.op" => "tilde.not", "tilde.equiv" => "tilde.equiv.not", "approx" => "approx.not", "<" => "lt.not", ">" => "gt.not", "<=" => "lt.eq.not", ">=" => "gt.eq.not", "exists" => "exists.not", "divides" => "divides.not", "parallel" => "parallel.not", "in.rev" => "in.rev.not", _ => "cancel($x)" }
+        }
+        "left" => return t.fenced()?
+        "begin" => return t.environment()?
+        "mathbb" => {
+            let x = joined(t.argument()?)
+            // RR and the like are there for every large letter.
+            return if x.len() == 1u64 && std.text.is_ascii_alpha(x.byte(0u64)) && x == x.upper() { "$x$x" } else { "bb($x)" }
+        }
+        _ => {}
+    }
+    if LETTERS.contains(" $name ") { return t.letters(name)? }
+    let sign = sign_for(name)
+    if sign.len() > 0u64 { return sign }
+    for (tex, typ) in OVER { if tex == name { let x = t.part()?; return "$typ($x)" } }
+    let known = typst_for(name)
+    if known.len() > 0u64 { return known }
+    fail Wrong { why: "\\$name is not known here" }
+}
+
+/// Text, and upright or bold letters.
+priv fn Tex.letters(mut t: Tex, name: str) -> str fails { Wrong } {
+    let star = name == "operatorname" && t.peek() == 42u8
+    if star { t.at += 1u64 }
+    let (from, said) = (t.at, t.raw()?)
+    let letters = std.text.skip_bytes(said, 0u64, |b| std.text.is_ascii_alnum(b)) == said.len()
+    match name {
+        "operatorname" => return "op(${in_quotes(said.replace("\\,", " "))}${if star { ", limits: #true" } else { "" }})"
+        "text" | "textrm" | "mbox" | "hbox" | "textnormal" => return in_quotes(said)
+        "textbf" => return "bold(${in_quotes(said)})", "textit" => return "italic(${in_quotes(said)})", "texttt" => return "mono(${in_quotes(said)})", "textsf" => return "sans(${in_quotes(said)})"
+        _ => {}
+    }
+    if name == "mathrm" && said.trim() == "d" { return "dif" }
+    let inside = if letters && said.len() > 1u64 && name == "mathrm" { in_quotes(said) } else { t.at = from; t.part()? }
+    if name == "mathrm" { "upright($inside)" } else { "upright(bold($inside))" }
+}
+
+/// `[n]` behind a command.
+priv fn Tex.optional(mut t: Tex) -> str fails { Wrong } {
+    t.at += 1u64
+    let out = t.row("]")?
+    if t.peek() != 93u8 { fail Wrong { why: "A ] is missing" } }
+    t.at += 1u64
+    as_part(out)
+}
+
+/// One of the signs that grow, behind `\left` or `\right`.
+priv fn Tex.fence(mut t: Tex) -> str fails { Wrong } {
+    t.skip()
+    if t.peek() == 46u8 { t.at += 1u64; return "" }
+    if t.at >= t.text.len() { fail Wrong { why: "Something is missing at the end" } }
+    match t.piece()? { "<" => "chevron.l", ">" => "chevron.r", "\\/" => "\\/", s => s }
+}
+
+priv fn Tex.fenced(mut t: Tex) -> str fails { Wrong } {
+    let open = t.fence()?
+    let parts = t.row("")?
+    if !t.text[t.at..].starts_with("\\right") { fail Wrong { why: "A \\right is missing" } }
+    t.at += 6u64
+    let shut = t.fence()?
+    let body = joined(parts)
+    // Those that Typst has a word for, and those that it lets grow by itself.
+    match (open.clone(), shut.clone()) {
+        ("|", "|") | ("bar.v", "bar.v") => return "abs(${as_part(parts)})", ("||", "||") => return "norm(${as_part(parts)})", ("floor.l", "floor.r") => return "floor(${as_part(parts)})", ("ceil.l", "ceil.r") => return "ceil(${as_part(parts)})"
+        ("(", ")") | ("[", "]") | ("{", "}") => return "$open$body$shut"
+        _ => {}
+    }
+    "lr(${if open is "(" | "[" | "{" { "\\" } else { "" }}$open $body ${if shut is ")" | "]" | "}" { "\\" } else { "" }}$shut)"
+}
+
+priv fn Tex.environment(mut t: Tex) -> str fails { Wrong } {
+    let name = t.raw()?.replace("*", "")
+    if name is "array" | "alignat" | "alignedat" { let _ = t.raw()? }
+    t.skip()
+    if t.peek() == 91u8 && !(name is "matrix" | "pmatrix" | "bmatrix") { let _ = t.optional()? }
+    let grid = name is "matrix" | "pmatrix" | "bmatrix" | "Bmatrix" | "vmatrix" | "Vmatrix" | "smallmatrix" | "array"
+    let brace = name is "cases" | "rcases" | "dcases"
+    if !grid && !brace && !(name is "equation" | "align" | "aligned" | "alignat" | "alignedat" | "gather" | "gathered" | "split" | "eqnarray" | "multline" | "displaymath" | "math") { fail Wrong { why: "\\begin{$name} is not known here" } }
+    let rows: Vec<Vec<Vec<str>>> = [[[]]]
+    for p in t.row("")? {
+        let last = rows.len() - 1u64
+        if p == "\\" { rows.push([[]]) } else if p == "&" { rows[last].push([]) } else { let cell = rows[last].len() - 1u64; rows[last][cell].push(p.clone()) }
+    }
+    if !t.text[t.at..].starts_with("\\end") { fail Wrong { why: "\\end{$name} is missing" } }
+    t.at += 4u64
+    let _ = t.raw()?
+    // The last row often ends with \\ and nothing behind it.
+    if rows.len() > 1u64 { let l = rows[rows.len() - 1u64].clone(); if l.len() == 1u64 && l[0u64].len() == 0u64 { rows.truncate(rows.len() - 1u64) } }
+    if grid {
+        let delim = match name { "pmatrix" => "", "bmatrix" => "delim: \"[\", ", "Bmatrix" => "delim: \"{\", ", "vmatrix" => "delim: \"|\", ", "Vmatrix" => "delim: \"||\", ", _ => "delim: #none, " }
+        return "mat($delim${std.text.join([std.text.join([if c.len() > 0u64 { as_part(c) } else { "" } for c in r], ", ") for r in rows], "; ")})"
+    }
+    if brace { return "cases(${if name == "rcases" { "reverse: #true, " } else { "" }}${std.text.join([std.text.join([if c.len() > 0u64 { as_part(c) } else { "" } for c in r], " & ") for r in rows], ", ")})" }
+    std.text.join([std.text.join([joined(c) for c in r], " & ").trim().clone() for r in rows], " \\\n")
+}
+
+/// The parts with blanks where Typst needs them, or where they are easier to read with.
+pub fn joined(parts: Vec<str>) -> str {
+    let out = ""
+    let last = ""
+    for p in parts {
+        if p.len() == 0u64 { continue }
+        let tight = out.len() == 0u64 || last is "(" | "[" | "{" || p is ")" | "]" | "}" | "," | ";" | "!" || p.starts_with("\\,") || (p.starts_with("(") && last.len() == 1u64 && std.text.is_ascii_alpha(last.byte(0u64)))
+        if !tight { out.push(" ") }
+        out.push(p)
+        last = p.clone()
+    }
+    out
+}

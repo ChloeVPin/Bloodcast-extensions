@@ -1,0 +1,71 @@
+[search]
+let list queue_feed
+when filter = favorites
+  set list favorites_feed
+end
+fetch https://web.getmatter.com/api/library_items/{list}?page={more|or:1}
+  header Authorization: Bearer {secret:token}
+each feed
+  match {content.title} {content.publisher.any_name}
+  row {content.title, content.url}
+  beside {content.publisher.any_name, content.publisher.domain}
+  note {content.author.any_name} · {content.article.word_count|thousands} words · {content.article.reading_time_minutes} min
+  when content.library.is_favorited = true
+    icon star
+  else
+    icon bookmark
+  end
+  open https://web.getmatter.com/entry/{content.id}
+  label Open in Matter
+  open {content.url}
+  label View Original
+  copy {content.url}
+  label Copy Link
+  when content.library.is_favorited = true
+    do unfavorite {content.id}
+    label Remove from Favorites
+  else
+    do favorite {content.id}
+    label Add to Favorites
+  end
+  settings token
+  label Open Extension Preferences
+end
+when next
+  let current {more|or:1}
+  more {=current + 1}
+end
+nothing No article
+
+[save]
+let web {typed|or:{clipboard}}
+when web has ://
+  row Bookmark {web}
+  icon plus
+  do save {web}
+  label Bookmark URL
+else
+  nothing Copy or type an address first
+end
+
+[do save save]
+fetch https://web.getmatter.com/api/save
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: text/plain
+  body {"url":"{value}"}
+say Saved to Matter
+
+[do search favorite]
+fetch https://web.getmatter.com/api/library_entries
+  method PUT
+  header Authorization: Bearer {secret:token}
+  body {"content_id":{value},"is_favorited":true}
+say Added to favorites
+
+[do search unfavorite]
+fetch https://web.getmatter.com/api/library_entries
+  method PUT
+  header Authorization: Bearer {secret:token}
+  body {"content_id":{value},"is_favorited":false}
+say Removed from favorites

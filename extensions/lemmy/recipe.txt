@@ -1,0 +1,289 @@
+[search]
+when set.user
+  when set.password
+    fetch {set.instance|or:lemmy.ml|site}/api/v3/user/login
+      method POST
+      header Content-Type: application/json
+      body {"username_or_email":"{set.user}","password":"{secret:password}"}
+      as login
+      failed * go on
+  end
+end
+let auth {login.jwt|then:Bearer {login.jwt}}
+when filter = posts
+  when typed
+    when auth
+      fetch {set.instance|or:lemmy.ml|site}/api/v3/search?q={typed}&type_=Posts&listing_type=All&sort=TopAll&limit=30
+        header Authorization: {auth}
+    else
+      fetch {set.instance|or:lemmy.ml|site}/api/v3/search?q={typed}&type_=Posts&listing_type=All&sort=TopAll&limit=30
+    end
+    each posts
+      let host {community.actor_id|after://|before:/}
+      let body {post.body|or:}
+      row {post.name}
+      beside {counts.score} points, {counts.comments} comments
+      note !{community.name}@{host} by {creator.name}, {post.published|ago}
+      icon globe
+      open {post.ap_id}
+      label Open Post
+      open {post.url}
+      label Open Linked URL
+      open {community.actor_id}
+      label Open Community
+      open {creator.actor_id}
+      label Open User
+      copy {post.ap_id}
+      label Copy Link
+      page # {post.name}\n\n{body}
+    end
+    nothing No post found
+  else
+    nothing Type to search posts
+  end
+else
+  when filter = users
+    when typed
+      when auth
+        fetch {set.instance|or:lemmy.ml|site}/api/v3/search?q={typed}&type_=Users&listing_type=All&sort=TopAll&limit=30
+          header Authorization: {auth}
+      else
+        fetch {set.instance|or:lemmy.ml|site}/api/v3/search?q={typed}&type_=Users&listing_type=All&sort=TopAll&limit=30
+      end
+      each users
+        let host {person.actor_id|after://|before:/}
+        row {person.display_name, person.name}
+        beside @{person.name}@{host}
+        note {counts.post_count} posts, {counts.comment_count} comments
+        icon user
+        open {person.actor_id}
+        label Open User
+        copy @{person.name}@{host}
+        label Copy Name
+      end
+      nothing No user found
+    else
+      nothing Type a user name
+    end
+  else
+    when typed
+      when auth
+        fetch {set.instance|or:lemmy.ml|site}/api/v3/search?q={typed}&type_=Communities&listing_type=All&sort=TopAll&limit=30
+          header Authorization: {auth}
+      else
+        fetch {set.instance|or:lemmy.ml|site}/api/v3/search?q={typed}&type_=Communities&listing_type=All&sort=TopAll&limit=30
+      end
+    else
+      when auth
+        fetch {set.instance|or:lemmy.ml|site}/api/v3/community/list?sort=Hot&type_=All&limit=30
+          header Authorization: {auth}
+      else
+        fetch {set.instance|or:lemmy.ml|site}/api/v3/community/list?sort=Hot&type_=All&limit=30
+      end
+    end
+    each communities
+      let host {community.actor_id|after://|before:/}
+      row {community.title}
+      beside {counts.subscribers|thousands} subscribers
+      note !{community.name}@{host}
+      icon globe
+      open {community.actor_id}
+      label Open Community
+      open {set.instance|or:lemmy.ml|site}/c/{community.name}@{host}
+      label View on Your Instance
+      copy !{community.name}@{host}
+      label Copy Name
+    end
+    nothing No community found
+  end
+end
+
+[timelines]
+when set.user
+  when set.password
+    fetch {set.instance|or:lemmy.ml|site}/api/v3/user/login
+      method POST
+      header Content-Type: application/json
+      body {"username_or_email":"{set.user}","password":"{secret:password}"}
+      as login
+      failed * go on
+  end
+end
+let auth {login.jwt|then:Bearer {login.jwt}}
+let type {filter|or:All}
+let out
+when type = Subscribed
+  when !auth
+    set out 1
+  end
+end
+when out
+  row Sign In to See Your Subscriptions
+  beside User name and password
+  icon key
+  settings user
+else
+  when auth
+    fetch {set.instance|or:lemmy.ml|site}/api/v3/post/list?type_={type}&sort=Active&limit=30
+      header Authorization: {auth}
+  else
+    fetch {set.instance|or:lemmy.ml|site}/api/v3/post/list?type_={type}&sort=Active&limit=30
+  end
+  each posts
+    match {post.name} {community.name}
+    let host {community.actor_id|after://|before:/}
+    let body {post.body|or:}
+    row {post.name}
+    beside {counts.score} points, {counts.comments} comments
+    note !{community.name}@{host} by {creator.name}, {post.published|ago}
+    icon globe
+    open {post.ap_id}
+    label Open Post
+    open {post.url}
+    label Open Linked URL
+    open {community.actor_id}
+    label Open Community
+    open {creator.actor_id}
+    label Open User
+    copy {post.ap_id}
+    label Copy Link
+    page # {post.name}\n\n{body}
+  end
+  nothing No post here
+end
+
+[notifications]
+let out
+when !set.user
+  set out 1
+end
+when !set.password
+  set out 1
+end
+when out
+  row Sign In to See Your Notifications
+  beside User name and password
+  icon key
+  settings user
+else
+  when set.user
+    when set.password
+      fetch {set.instance|or:lemmy.ml|site}/api/v3/user/login
+        method POST
+        header Content-Type: application/json
+        body {"username_or_email":"{set.user}","password":"{secret:password}"}
+        as login
+        failed * go on
+    end
+  end
+  let auth {login.jwt|then:Bearer {login.jwt}}
+  fetch {set.instance|or:lemmy.ml|site}/api/v3/user/replies?unread_only=true&sort=New&limit=30
+    header Authorization: Bearer {login.jwt}
+    as r
+  also {set.instance|or:lemmy.ml|site}/api/v3/user/mention?unread_only=true&sort=New&limit=30
+    header Authorization: Bearer {login.jwt}
+    as m
+  also {set.instance|or:lemmy.ml|site}/api/v3/private_message/list?unread_only=true&limit=30
+    header Authorization: Bearer {login.jwt}
+    as p
+  each r.replies
+    section Replies
+    row {comment.content|line}
+    beside {creator.name}, {comment.published|ago}
+    note on {post.name}
+    icon message-circle
+    open {comment.ap_id}
+    label Open Comment
+    do reply {comment_reply.id}
+    label Mark as Read
+    copy {comment.content}
+    label Copy Reply Text
+    open {post.ap_id}
+    label Open Post
+  end
+  each m.mentions
+    section Mentions
+    row {comment.content|line}
+    beside {creator.name}, {comment.published|ago}
+    note on {post.name}
+    icon message-circle
+    open {comment.ap_id}
+    label Open Comment
+    do mention {person_mention.id}
+    label Mark as Read
+    copy {comment.content}
+    label Copy Reply Text
+    open {post.ap_id}
+    label Open Post
+  end
+  each p.private_messages
+    section Messages
+    row {private_message.content|line}
+    beside {creator.name}, {private_message.published|ago}
+    icon mail
+    do message {private_message.id}
+    label Mark as Read
+    copy {private_message.content}
+    label Copy Reply Text
+    open {creator.actor_id}
+    label Open User
+  end
+  nothing Nothing new
+end
+
+[do notifications reply]
+when set.user
+  when set.password
+    fetch {set.instance|or:lemmy.ml|site}/api/v3/user/login
+      method POST
+      header Content-Type: application/json
+      body {"username_or_email":"{set.user}","password":"{secret:password}"}
+      as login
+      failed * go on
+  end
+end
+let auth {login.jwt|then:Bearer {login.jwt}}
+fetch {set.instance|or:lemmy.ml|site}/api/v3/comment/mark_as_read
+  method POST
+  header Authorization: Bearer {login.jwt}
+  header Content-Type: application/json
+  body {"comment_reply_id":{value},"read":true}
+say Marked as read
+
+[do notifications mention]
+when set.user
+  when set.password
+    fetch {set.instance|or:lemmy.ml|site}/api/v3/user/login
+      method POST
+      header Content-Type: application/json
+      body {"username_or_email":"{set.user}","password":"{secret:password}"}
+      as login
+      failed * go on
+  end
+end
+let auth {login.jwt|then:Bearer {login.jwt}}
+fetch {set.instance|or:lemmy.ml|site}/api/v3/user/mention/mark_as_read
+  method POST
+  header Authorization: Bearer {login.jwt}
+  header Content-Type: application/json
+  body {"person_mention_id":{value},"read":true}
+say Marked as read
+
+[do notifications message]
+when set.user
+  when set.password
+    fetch {set.instance|or:lemmy.ml|site}/api/v3/user/login
+      method POST
+      header Content-Type: application/json
+      body {"username_or_email":"{set.user}","password":"{secret:password}"}
+      as login
+      failed * go on
+  end
+end
+let auth {login.jwt|then:Bearer {login.jwt}}
+fetch {set.instance|or:lemmy.ml|site}/api/v3/private_message/mark_as_read
+  method POST
+  header Authorization: Bearer {login.jwt}
+  header Content-Type: application/json
+  body {"private_message_id":{value},"read":true}
+say Marked as read

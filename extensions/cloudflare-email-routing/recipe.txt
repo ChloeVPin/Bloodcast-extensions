@@ -1,0 +1,83 @@
+[search]
+when typed
+  row New Alias {typed}
+  beside Random address that forwards to {set.to}
+  icon plus
+  do create {typed}
+  label Create and Copy
+else
+  row New Alias
+  beside Random address that forwards to {set.to}
+  icon plus
+  do create {set.label|or:alias}
+  label Create and Copy
+end
+fetch https://api.cloudflare.com/client/v4/zones/{set.zone}/email/routing/rules?per_page=50
+header Authorization: Bearer {secret:token}
+failed 403 The token may not read the rules of this zone
+each result
+  match {name} {matchers.0.value} {actions.0.value.0}
+  when matchers.0.value
+    let alias {matchers.0.value}
+    row {alias}
+    beside {name} → {actions.0.value.0}
+    note {enabled|map:false=Off,*=}
+    icon mail
+    copy {alias}
+    label Copy Address
+    go edit {tag} {alias}
+    label Edit Label
+    do delete {tag}
+    label Delete Alias
+    copy {actions.0.value.0}
+    label Copy Forwarding Address
+  end
+end
+
+[search edit]
+when typed
+  row {typed}
+  beside The new label of {value|word:2}
+  icon mail
+  do rename {value} {typed}
+  label Save
+else
+  nothing Type the new label
+end
+
+[do search create]
+let code {new.uuid|cut:0,8}
+fetch https://api.cloudflare.com/client/v4/zones/{set.zone}
+header Authorization: Bearer {secret:token}
+failed * Cloudflare does not show this zone
+let domain {result.name}
+let alias {code}@{domain}
+when set.preface
+  let alias {set.preface}.{code}@{domain}
+end
+fetch https://api.cloudflare.com/client/v4/zones/{set.zone}/email/routing/rules
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body { "name":"{value}", "enabled":true, "matchers":[{ "type":"literal", "field":"to", "value":"{alias}" }], "actions":[{ "type":"forward", "value":["{set.to}"] }] }
+failed * Cloudflare did not take the alias
+say Copied {alias}
+copy {alias}
+
+[do search rename]
+let alias {value|word:2}
+let label {value|after: |after: }
+fetch https://api.cloudflare.com/client/v4/zones/{set.zone}/email/routing/rules/{value|word:1}
+method PUT
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body { "name":"{label}", "enabled":true, "matchers":[{ "type":"literal", "field":"to", "value":"{alias}" }], "actions":[{ "type":"forward", "value":["{set.to}"] }] }
+failed * Cloudflare did not take the change
+say Saved
+
+[do search delete]
+fetch https://api.cloudflare.com/client/v4/zones/{set.zone}/email/routing/rules/{value}
+method DELETE
+header Authorization: Bearer {secret:token}
+failed * Cloudflare did not delete it
+say Deleted

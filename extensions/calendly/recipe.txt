@@ -1,0 +1,95 @@
+[search]
+fetch https://api.calendly.com/users/me
+  header Authorization: Bearer {secret:token}
+let me {resource.uri}
+let mine {resource.scheduling_url}
+row Copy My Link
+beside {mine}
+copy {mine}
+label Copy
+open {mine}
+label Open Scheduling Page
+fetch https://api.calendly.com/event_types?user={me}&active=true&count=100
+  header Authorization: Bearer {secret:token}
+each collection
+  section Event Types
+  row {name}
+  beside {duration} minutes
+  when set.action = single
+    do single {uri}
+    label Copy Single Use Link
+  end
+  copy {scheduling_url}
+  label Copy Meeting Link
+  do single {uri}
+  label Create Single Use Link
+  open {scheduling_url}
+  label Book Meeting
+  go times {uri}
+  label Show Free Times
+end
+fetch https://api.calendly.com/scheduled_events?user={me}&status=active&min_start_time={now|iso}&sort=start_time:asc&count=30
+  header Authorization: Bearer {secret:token}
+each collection
+  section Upcoming Meetings
+  row {name}
+  note {start_time|date} {start_time|clock}
+  open {location.join_url}
+  label Join Meeting
+  go meeting {uri|last:/}
+  label Show Invitees
+  copy {location.join_url}
+  label Copy Meeting URL
+  ask cancel {uri|last:/}
+  label Cancel Meeting
+  open https://calendly.com/app/scheduled_events/user/me
+  label Open in Calendly
+end
+
+[search times]
+fetch https://api.calendly.com/event_type_available_times?event_type={value}&start_time={=now + 120|iso}&end_time={=now + 6 * 86400|iso}
+  header Authorization: Bearer {secret:token}
+each collection
+  row {start_time|date} {start_time|clock}
+  open {scheduling_url}
+  label Book This Time
+  copy {start_time|date} {start_time|clock}
+  label Copy Time
+  copy {scheduling_url}
+  label Copy Link
+end
+nothing No time is free in the next six days
+
+[search meeting]
+fetch https://api.calendly.com/scheduled_events/{value}/invitees
+  header Authorization: Bearer {secret:token}
+each collection
+  row {name}
+  beside {email}
+  copy {email}
+  label Copy Invitee Email
+  open {reschedule_url}
+  label Reschedule Meeting
+  open {cancel_url}
+  label Cancel Meeting
+end
+nothing Nobody is invited
+
+[do search single]
+fetch https://api.calendly.com/scheduling_links
+  method POST
+  header Content-Type: application/json
+  header Authorization: Bearer {secret:token}
+  body { "max_event_count":1,"owner":"{value}","owner_type":"EventType" }
+  failed * Calendly did not make a link
+copy {resource.booking_url}
+say Single use link copied
+
+[do search cancel]
+fetch https://api.calendly.com/scheduled_events/{value}/cancellation
+  method POST
+  header Content-Type: application/json
+  header Authorization: Bearer {secret:token}
+  body { "reason":"" }
+  failed * Calendly did not cancel it
+say Meeting cancelled

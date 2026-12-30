@@ -1,0 +1,125 @@
+[search]
+fetch https://{set.api|or:api.opsgenie.com}/v2/alerts?query={typed|or:{set.alerts}}&limit=100&sort=createdAt&order=desc
+  header Authorization: GenieKey {secret:key}
+  failed * {refusal.message}
+each data
+  row {message}
+  let state Open
+  when acknowledged = true
+    let state Acknowledged
+  end
+  when snoozed = true
+    let state Snoozed
+  end
+  when status = closed
+    let state Closed
+  end
+  beside {state}
+  note {priority}
+  note {tags|list}
+  note {createdAt|ago}
+  icon message-circle
+  when set.web
+    open https://{set.web|replace:https://=}/alert/detail/{id}/details
+    label Open in Browser
+  end
+  when acknowledged = true
+    do unack {id}
+    label Unacknowledge
+  else
+    do ack {id}
+    label Acknowledge
+  end
+  when status != closed
+    ask close {id}
+    label Close
+  end
+  do hour {id}
+  label Snooze for 1 Hour
+  do day {id}
+  label Snooze for 1 Day
+  do week {id}
+  label Snooze for 1 Week
+  copy {message}
+  label Copy
+end
+when typed
+  nothing No alert matches this search
+else
+  nothing No alerts
+end
+
+[incidents]
+fetch https://{set.api|or:api.opsgenie.com}/v1/incidents?query={typed|or:{set.incidents}}&limit=100&sort=createdAt&order=desc
+  header Authorization: GenieKey {secret:key}
+  failed * {refusal.message}
+each data
+  row {message}
+  beside {status|capital}
+  note {priority} · {tags|list} · {createdAt|ago}
+  icon message-circle
+  when set.web
+    open https://{set.web|replace:https://=}/incident/detail/{id}/details
+    label Open in Browser
+  end
+  copy {message}
+  label Copy
+end
+nothing No incidents
+
+[do search ack]
+fetch https://{set.api|or:api.opsgenie.com}/v2/alerts/{value}/acknowledge
+  method POST
+  header Authorization: GenieKey {secret:key}
+  header Content-Type: application/json
+  body {"user":"{set.user}"}
+  failed * {refusal.message}
+say Acknowledged
+
+[do search unack]
+fetch https://{set.api|or:api.opsgenie.com}/v2/alerts/{value}/unacknowledge
+  method POST
+  header Authorization: GenieKey {secret:key}
+  header Content-Type: application/json
+  body {"user":"{set.user}"}
+  failed * {refusal.message}
+say Unacknowledged
+
+[do search close]
+fetch https://{set.api|or:api.opsgenie.com}/v2/alerts/{value}/close
+  method POST
+  header Authorization: GenieKey {secret:key}
+  header Content-Type: application/json
+  body {"user":"{set.user}"}
+  failed * {refusal.message}
+say Closed
+
+[do search hour]
+let end {=now + 3600|iso}
+fetch https://{set.api|or:api.opsgenie.com}/v2/alerts/{value}/snooze
+  method POST
+  header Authorization: GenieKey {secret:key}
+  header Content-Type: application/json
+  body {"endTime":"{end}","user":"{set.user}"}
+  failed * {refusal.message}
+say Snoozed
+
+[do search day]
+let end {=now + 86400|iso}
+fetch https://{set.api|or:api.opsgenie.com}/v2/alerts/{value}/snooze
+  method POST
+  header Authorization: GenieKey {secret:key}
+  header Content-Type: application/json
+  body {"endTime":"{end}","user":"{set.user}"}
+  failed * {refusal.message}
+say Snoozed
+
+[do search week]
+let end {=now + 604800|iso}
+fetch https://{set.api|or:api.opsgenie.com}/v2/alerts/{value}/snooze
+  method POST
+  header Authorization: GenieKey {secret:key}
+  header Content-Type: application/json
+  body {"endTime":"{end}","user":"{set.user}"}
+  failed * {refusal.message}
+say Snoozed

@@ -1,0 +1,271 @@
+[part app]
+# `app_` is the browser that was chosen, or nothing for the one that is open
+let app_ {set.browser|or:auto|map:safari=Safari,chrome=Google Chrome,brave=Brave Browser,edge=Microsoft Edge,vivaldi=Vivaldi,arc=Arc,*=}
+
+[part go]
+# Opens `to_` in it
+open {to_}
+when app_
+  with {app_}
+end
+
+[part pick]
+# The script that finds the browser `b`. It says nothing when none is open
+let pick_ set b to "{app_}"\nset known to { "Safari", "Google Chrome", "Brave Browser", "Microsoft Edge", "Vivaldi", "Arc"}\nset p to ""\ntry\nset p to (path to frontmost application) as text\nend try\nif b is "" then\nrepeat with n in known\nif p ends with ((contents of n) & ".app:") then set b to contents of n\nend repeat\nend if\nif b is "" then\nrepeat with n in known\ntry\nif b is "" and (application (contents of n) is running) then set b to contents of n\nend try\nend repeat\nend if\nif b is "" then return "closed"\ntry\nif application b is not running then return "closed"\non error\nreturn "closed"\nend try
+
+[part create]
+# `how_` is front or back, `who_` an address or nothing
+use app
+use pick
+let to_ https://meet.google.com/new
+when who_
+  set to_ https://meet.google.com/new?authuser={who_|encode}
+end
+let ahead_ {how_|map:front=activate,*=}
+# The new tab is held on to, so that a meeting in another tab is never taken for this one
+script {pick_|raw}\nset a to "{to_}"\nif b is "Safari" then\nset s to "if (count of windows) is 0 then\nmake new document with properties { URL:\"" & a & "\"}\nset t to current tab of front window\nelse\ntell front window to set t to make new tab with properties { URL:\"" & a & "\"}\nset current tab of front window to t\nend if"\nset g to "URL of t"\nelse if b is "Arc" then\nset s to "if (count of windows) is 0 then make new window\ntell front window to make new tab with properties { URL:\"" & a & "\"}"\nset g to "URL of active tab of front window"\nelse\nset s to "if (count of (windows whose mode is \"normal\")) is 0 then make new window\nset w to first window whose mode is \"normal\"\nset k to id of w\nset t to make new tab at end of tabs of w with properties { URL:\"" & a & "\"}\nset i to id of t"\nset g to "URL of tab id i of window id k"\nend if\nreturn run script "tell application \"" & b & "\"\n" & s & "\n{ahead_}\nset u to \"\"\nrepeat 80 times\ndelay 0.3\ntry\nset u to " & g & "\nset c to text ((offset of \"meet.google.com/\" in u) + 16) thru -1 of u\nif u contains \"meet.google.com/\" and character 4 of c is \"-\" and character 9 of c is \"-\" then return u\nend try\nif u contains \"accounts.google.com\" or u contains \"workspace.google.com\" then return \"signed out\"\nend repeat\nreturn \"late\"\nend tell"
+let was_ {.|line}
+let code_ {none}
+when was_ has meet.google.com/
+  set code_ {was_|after:meet.google.com/|before:?|before:/|before:#}
+end
+when code_
+  keep past {code_}\t{now}\t{who_|or:-}
+  copy https://meet.google.com/{code_}
+  say {how_|map:front=The link is copied,*=The meeting is open in the background and its link copied}
+else
+  when was_ = closed
+    use go
+    say Your browser was closed. Copy the link there once the meeting is open
+  else
+    when was_ = signed out
+      say Sign in to Google in the browser first, then start it again
+    else
+      say The meeting is open, but its link did not come in time
+    end
+  end
+end
+
+[part room]
+# A meeting with the code `code_` as a row
+icon video
+let to_ https://meet.google.com/{code_}
+use go
+label Join
+copy {to_}
+label Copy the Link
+paste {to_}
+label Paste the Link
+copy {code_}
+label Copy the Code
+when who
+  each words {who}
+    set to_ https://meet.google.com/{code_}?authuser={.|encode}
+    use go
+    label Join as {.}
+  end
+end
+
+[search]
+use app
+let who {set.account|trim}
+row Start a Meeting
+beside And copy its link
+icon plus #00ac47
+do create front -
+label Start and Copy the Link
+do create back -
+label Start in the Background and Copy the Link
+let to_ https://meet.google.com/new
+use go
+label Only Open It
+when who
+  each words {who}
+    row Start as {.}
+    icon user
+    do create front {.}
+    label Start and Copy the Link
+    do create back {.}
+    label Start in the Background and Copy the Link
+    set to_ https://meet.google.com/new?authuser={.|encode}
+    use go
+    label Only Open It
+  end
+end
+row Copy the Link of the Open Meeting
+beside From the tabs of your browser
+icon copy
+do find now
+label Copy the Link
+row Add a Room
+beside A link that you use again and again, by a name
+icon bookmark
+do room
+label Add It
+question link What is its link or code?
+question name What is it called?
+kept rooms
+each lines
+  let code_ {1}
+  section Your Rooms
+  row {2}
+  note {code_}
+  use room
+  do room {code_}
+  label Rename It
+  question name What is it called?
+  start {2}
+  ask drop {code_}
+  label Remove This Room
+end
+kept past
+each lines
+  let code_ {1}
+  section Started Before
+  row {code_}
+  when {3} != -
+    beside as {3}
+  end
+  note {2|ago}
+  use room
+  do room {code_}
+  label Keep It as a Room
+  question name What is it called?
+  do lose {code_}
+  label Remove From This List
+  ask clear all
+  label Clear This List
+end
+
+[do start]
+let how_ front
+let who_ {none}
+use create
+
+[do back]
+let how_ back
+let who_ {none}
+use create
+
+[do search create]
+let how_ {value|word:1}
+let who_ {value|word:2|map:-=}
+use create
+
+[part code]
+# `code_` out of a link or a code: three, four and three letters
+let code_ {said_|trim|lower}
+when code_ has meet.google.com/
+  set code_ {code_|after:meet.google.com/}
+end
+let parts_ {code_|before:?|before:/|before:#|replace:-= }
+let one_ {parts_|word:1}
+let two_ {parts_|word:2}
+let three_ {parts_|word:3}
+set code_ {none}
+let four_ {parts_|word:4}
+when three_ && !four_
+  let size_ {one_|length}-{two_|length}-{three_|length}
+  when size_ = 3-4-3
+    set code_ {one_}-{two_}-{three_}
+  end
+end
+
+[do search room]
+let said_ {value|or:{answer.link}}
+use code
+when code_
+  let name_ {answer.name|trim|or:{code_}}
+  keep rooms {code_}\t{name_}
+  say {name_} is kept
+else
+  say That is not the link of a meeting. It ends like abc-defg-hij
+end
+
+[do search drop]
+forget rooms {value}
+say The room is removed
+
+[do search lose]
+forget past {value}
+say Removed
+
+[do search clear]
+forget past
+say The list is empty
+
+[join]
+use app
+let code_ {none}
+let who {set.account|trim}
+when typed
+  let said_ {typed}
+  use code
+  when code_
+    section Join
+    row Join {code_}
+    use room
+  end
+end
+let low_ {typed|lower}
+let any_ {code_}
+kept rooms
+each lines
+  let hay_ {1} {2|lower}
+  when !low_ || hay_ has {low_}
+    set any_ yes
+    let code_ {1}
+    section Your Rooms
+    row {2}
+    note {code_}
+    use room
+  end
+end
+kept past
+each lines
+  let hay_ {1}
+  when !low_ || hay_ has {low_} && !any_
+    let code_ {1}
+    section Started Before
+    row {code_}
+    note {2|ago}
+    use room
+  end
+end
+when typed && !any_
+  section Join
+  row Join {typed}
+  beside A nickname, which only works within your company or school
+  icon users
+  let to_ https://g.co/meet/{typed|trim|encode}
+  use go
+  label Join
+end
+nothing Type a code such as abc-defg-hij, or paste a link
+
+[part find]
+use app
+use pick
+script {pick_|raw}\nset q to "set o to \"\"\ntell application \"" & b & "\"\nrepeat with w in windows\ntry\nrepeat with t in tabs of w\ntry\nset u to URL of t\nif u contains \"meet.google.com/\" then set o to o & u & linefeed\nend try\nend repeat\nend try\nend repeat\nend tell\nreturn o"\nreturn run script q
+let found_ {none}
+each lines
+  when !found_
+    let said_ {.}
+    use code
+    when code_
+      set found_ {code_}
+    end
+  end
+end
+when found_
+  copy https://meet.google.com/{found_}
+  say The link of {found_} is copied
+else
+  say No meeting is open in the browser
+end
+
+[do link]
+use find
+
+[do search find]
+use find

@@ -1,0 +1,111 @@
+/// Formulas from TeX to Typst and back. In a longer text only the formulas are turned.
+namespace tex2typst
+
+/// How a formula is marked in a text: what is before and behind it, and whether it stands on a line of its own.
+priv const MARKS: [(str, str, bool); 4] = [("$$$$", "$$$$", true), ("\\[", "\\]", true), ("\\(", "\\)", false), ("$$", "$$", false)]
+
+/// Turns one formula, or every one that is marked in a text. `back` is from Typst to TeX.
+pub fn turned(text: str, back: bool) -> str fails { Wrong } {
+    let t = text.trim()
+    if t.len() == 0u64 { fail Wrong { why: if back { "Copy or select a formula of Typst first" } else { "Copy or select a formula of TeX first" } } }
+    if t.len() > 200000u64 { fail Wrong { why: "This is too long" } }
+    if !(t.contains("$$") || t.contains("\\[") || t.contains("\\(")) || (!marked(t, back) && !t.contains("$$")) { return one(t, back)? }
+    let out = ""
+    let i = 0u64
+    let from = 0u64
+    let any = false
+    while i < t.len() {
+        if t.byte(i) == 92u8 && i + 1u64 < t.len() && !(t.byte(i + 1u64) is 91u8 | 40u8) { i += 2u64; continue }
+        let hit = false
+        for (open, shut, tall) in MARKS {
+            if back && open.starts_with("\\") { continue }
+            if !t[i..].starts_with(open) { continue }
+            let begin = i + open.len()
+            let end = begin
+            while end < t.len() && !t[end..].starts_with(shut) { if t.byte(end) == 92u8 && !shut.starts_with("\\") { end += 1u64 }; end = std.text.next_grapheme(t, std.num.min(end, t.len() - 1u64)) }
+            if end >= t.len() { continue }
+            let body = t[begin..end].clone()
+            if body.trim().len() == 0u64 { continue }
+            // Typst writes a tall formula with blanks at both ends, TeX with two signs.
+            let tall = tall || (back && body.starts_with(" ") && body.ends_with(" ")) || (back && body.starts_with("\n"))
+            let done = one(body, back)?
+            out.push(t[from..i])
+            out.push(if back { if tall { "$$$$$done$$$$" } else { "$$$done$$" } } else if tall { "$$ $done $$" } else { "$$$done$$" })
+            i = end + shut.len()
+            from = i
+            any = true
+            hit = true
+            break
+        }
+        if !hit { i += 1u64; while i < t.len() && !t.is_char_boundary(i) { i += 1u64 } }
+    }
+    if !any { return one(t, back)? }
+    out.push(t[from..])
+    out
+}
+
+priv fn marked(t: str, back: bool) -> bool { !back && (t.starts_with("\\[") || t.starts_with("\\(") || t.contains(" \\(") || t.contains("\n\\[") || t.contains(" \\[")) }
+
+priv fn one(t: str, back: bool) -> str fails { Wrong } { if back { tex(t)? } else { typst(t)? } }
+
+/// Whether a formula looks like one of TeX.
+pub fn is_tex(t: str) -> bool {
+    for i in 0u64..t.len() { if t.byte(i) == 92u8 && i + 1u64 < t.len() && (std.text.is_ascii_alpha(t.byte(i + 1u64)) || t.byte(i + 1u64) is 40u8 | 91u8 | 92u8) { return true } }
+    t.contains("^{") || t.contains("_{")
+}
+
+priv const EXAMPLES: [str; 6] = ["\\frac{a}{b} + \\sqrt[3]{x}", "\\sum_{i=1}^{n} i^2", "\\int_0^\\infty e^{-x^2} \\, \\mathrm{d}x", "\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}", "sum_(i = 1)^n i^2", "cases(x & \"if\" x >= 0, -x & \"else\")"]
+
+priv fn shown(mut r: kit.Rows, a: kit.Ask, text: str, from: str) {
+    let first = !is_tex(text)
+    let bad = ""
+    let any = false
+    for back in [first, !first] {
+        // The other way round is only worth a row when nothing says which of both it is.
+        if back != first && (first == false || text.contains("(") || text.contains("\"")) { continue }
+        match try turned(text, back) {
+            .Err(e) => { if bad.len() == 0u64 { bad = e.why.clone() } }
+            .Ok(out) => {
+                any = true
+                kit.section(mut r, if back { "TeX" } else { "Typst" })
+                kit.row(mut r, kit.clipped(out.replace("\n", " "), 300)); kit.icon(mut r, "code"); kit.note(mut r, from)
+                let name = if back { "TeX" } else { "Typst" }
+                if kit.setting(a, "after") == "paste" { kit.paste(mut r, out, "Paste $name"); kit.copy(mut r, out, "Copy $name") } else { kit.copy(mut r, out, "Copy $name"); kit.paste(mut r, out, "Paste $name") }
+                if !out.contains("$$") { kit.copy(mut r, "$$$out$$", "Copy with $$ Around It"); if back { kit.copy(mut r, "\\[\n$out\n\\]", "Copy with \\[ \\] Around It") } else { kit.copy(mut r, "$$ $out $$", "Copy with $$ and Blanks, as a Block") } }
+                kit.go(mut r, "=$text", "Read as a Page")
+            }
+        }
+    }
+    if !any { kit.section(mut r, "Not Converted"); kit.row(mut r, "This can’t be converted"); kit.icon(mut r, "info"); kit.beside(mut r, bad); kit.note(mut r, from); kit.copy(mut r, text, "Copy What Was Given") }
+}
+
+pub fn rows_for(a: kit.Ask) -> kit.Rows {
+    let r = kit.Rows {}
+    if a.does {
+        let g = kit.given_outside(a)
+        let back = a.command == "tex"
+        match try turned(g.text, back) {
+            .Err(e) => kit.say(mut r, e.why)
+            .Ok(out) => if kit.setting(a, "after") == "paste" { kit.paste(mut r, out, "") } else { kit.copy(mut r, out, ""); kit.say(mut r, "${if back { "TeX" } else { "Typst" }} copied: ${kit.clipped(out.replace("\n", " "), 50)}") }
+        }
+        return r
+    }
+    if a.value.starts_with("=") && a.typed.trim().len() == 0u64 {
+        let text = a.value[1u64..].clone()
+        let back = !is_tex(text)
+        if (try turned(text, back)) is .Ok(out) {
+            kit.page(mut r, "## ${if back { "TeX" } else { "Typst" }}\n```\n$out\n```\n## ${if back { "Typst" } else { "TeX" }}\n```\n$text\n```")
+            kit.copy(mut r, out, if back { "Copy TeX" } else { "Copy Typst" }); kit.paste(mut r, out, if back { "Paste TeX" } else { "Paste Typst" })
+        }
+        return r
+    }
+    if a.typed.trim().len() > 0u64 { shown(mut r, a, a.typed.trim(), "Typed"); return r }
+    if a.value.len() > 0u64 { shown(mut r, a, a.value, ""); return r }
+    let g = kit.given_outside(a)
+    if g.text.len() > 0u64 && (is_tex(g.text) || g.text.contains("$$") || (g.text.len() < 400u64 && (g.text.contains("^") || g.text.contains("_(") || g.text.contains("frac(")))) { shown(mut r, a, g.text.trim(), g.from) }
+    kit.section(mut r, "Examples")
+    for e in EXAMPLES { kit.row(mut r, e); kit.icon(mut r, "dot"); if (try turned(e, !is_tex(e))) is .Ok(out) { kit.beside(mut r, out.replace("\n", " ")) }; kit.go(mut r, e, "Try This") }
+    r
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } { kit.answer(rows_for(kit.asked())) }

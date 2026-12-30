@@ -1,0 +1,208 @@
+[search]
+fetch https://ohdear.app/api/monitors?page%5Bsize%5D=200
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+failed 403 Oh Dear does not let this token read your monitors
+each numbers 0 to 5
+  let want {.}
+  each data
+    sort label, sort_url
+    let rank 5
+    let first
+    let kind
+    let problems 0
+    let down
+    each checks
+      when enabled
+        let p 3
+        when latest_run_result = succeeded
+          let p 4
+        end
+        when latest_run_result = warning
+          let p 2
+        end
+        when latest_run_result = errored-or-timed-out
+          let p 1
+        end
+        when latest_run_result = failed
+          let p 1
+          when type = uptime
+            let p 0
+          end
+        end
+        when =p < 3
+          set problems {=problems + 1}
+        end
+        when =p < rank
+          set rank {p}
+          set first {label}
+          set kind {type}
+        end
+      end
+    end
+    when =rank == want
+      let keep yes
+      when filter = issues
+        when =rank > 2
+          let keep
+        end
+      end
+      when keep
+        let status Passed
+        let dot dot #30a46c
+        when =rank == 5
+          let status No checks
+          let dot dot
+        end
+        when =rank == 3
+          let status Pending
+          let dot dot
+        end
+        when =rank == 2
+          let status {first}
+          let dot dot #e5930a
+        end
+        when =rank == 1
+          let status {first}
+          let dot dot #e5484d
+        end
+        when =rank == 0
+          let status Down
+          let dot dot #e5484d
+        end
+        when =problems > 1
+          set status {status} +{=problems - 1}
+        end
+        row {label, sort_url}
+        beside {sort_url}
+        words {tags|list}
+        note {status}
+        icon {dot}
+        when =rank < 3
+          let path {kind|replace:_=-}/report
+          when kind = performance
+            let path uptime/report
+          end
+          when kind = cron
+            let path scheduled-tasks/list
+          end
+          when kind = application_health
+            let path application-health/run
+          end
+          when kind = dns
+            let path dns/latest
+          end
+          when kind = lighthouse
+            let path lighthouse/latest
+          end
+          open https://ohdear.app/monitors/{id}/check/{path}
+          label Open {first} Report
+        end
+        open https://ohdear.app/monitors/{id}/active-checks
+        label Open Monitor
+        go checks {id}
+        label Check Reports
+        go times {id} 1
+        label Response Times
+        copy https://ohdear.app/monitors/{id}/active-checks
+        label Copy Monitor Link
+      end
+    end
+  end
+end
+when filter = issues
+  nothing No open issues
+else
+  nothing No monitors yet. Add one in Oh Dear
+end
+
+[search checks]
+fetch https://ohdear.app/api/monitors/{value}
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+each checks
+  when enabled
+    let dot dot
+    when latest_run_result = succeeded
+      let dot dot #30a46c
+    end
+    when latest_run_result = warning
+      let dot dot #e5930a
+    end
+    when latest_run_result = failed
+      let dot dot #e5484d
+    end
+    when latest_run_result = errored-or-timed-out
+      let dot dot #e5484d
+    end
+    let path {type|replace:_=-}/report
+    when type = performance
+      let path uptime/report
+    end
+    when type = cron
+      let path scheduled-tasks/list
+    end
+    when type = application_health
+      let path application-health/run
+    end
+    when type = dns
+      let path dns/latest
+    end
+    when type = lighthouse
+      let path lighthouse/latest
+    end
+    row {label}
+    beside {summary}
+    note {latest_run_result|replace:-= }
+    icon {dot}
+    open https://ohdear.app/monitors/{value}/check/{path}
+    label Open Report
+  end
+end
+nothing No checks are on for this monitor
+
+[search times]
+let id {value|word:1}
+let hours {value|word:2|or:1}
+let from {=now - hours * 3600|iso|replace:-=|replace::=|replace:T=|replace:Z=|cut:0,14}
+let to {now|iso|replace:-=|replace::=|replace:T=|replace:Z=|cut:0,14}
+let step minute
+when =hours > 6
+  let step hour
+end
+fetch https://ohdear.app/api/monitors/{id}/performance-records?filter%5Bstart%5D={from}&filter%5Bend%5D={to}&group_by={step}
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+let all {data|count}
+when =all > 0
+  let average {data|sum:total_time_in_seconds}
+  set average {=round(average / all * 1000)}
+  section Last {hours|plural:hour/hours}
+  row {average} ms
+  beside average response time
+  icon dot
+  copy {average} ms
+  label Copy Average
+  when =hours != 1
+    row Show the Last Hour
+    go times {id} 1
+  end
+  when =hours != 6
+    row Show the Last 6 Hours
+    go times {id} 6
+  end
+  when =hours != 24
+    row Show the Last 24 Hours
+    go times {id} 24
+  end
+  section Response Times
+  each data
+    reverse
+    let ms {=round(total_time_in_seconds * 1000)}
+    row {ms} ms
+    note {created_at|clock}
+    icon dot
+    copy {ms} ms
+  end
+end
+nothing No response times in the last {hours|plural:hour/hours}

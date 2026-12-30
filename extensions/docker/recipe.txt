@@ -1,0 +1,1497 @@
+[part host]
+let host_ {none}
+when set.socket has ://
+  set host_ --host={set.socket}
+else
+  when set.socket
+    set host_ --host=unix://{set.socket}
+  end
+end
+
+[part asleep]
+run docker
+  with {host_}
+  with version
+  with --format
+  with json
+  as there
+  failed * go on
+
+when !there.Server.Version
+  row Start Docker
+  beside It is not running
+  icon power
+  do wake
+  label Start
+  copy colima start
+  label Copy the Command for Colima
+  settings socket
+  label Choose Another Address
+end
+
+[part container]
+let id {1}
+let name {2}
+let image {3}
+let state {4}
+let project {8}
+let door {none}
+let inner {none}
+each words {6|replace:,= }
+  when . has -> && !door
+    when . has 0.0.0.0: || . has 127.0.0.1:
+      set door {.|before:->|last::|before:-}
+      set inner {.|after:->|before:/|before:-}
+    end
+  end
+end
+let plain {inner|or:0|map:1433=yes,1521=yes,2181=yes,3306=yes,5432=yes,5433=yes,5672=yes,6379=yes,9092=yes,11211=yes,26257=yes,27017=yes,*=}
+
+when within_
+  set project {none}
+end
+let said_ {5|replace:Exited (0) =stopped }
+when said_ has Exited (
+  set said_ {said_|replace:Exited (=failed with code |replace:) =, }
+end
+let sign_ {state|map:running=dot #30a46c,paused=dot #f5a524,restarting=refresh #f5a524,dead=dot #e5484d,*=dot #8b8d98}
+when 5 has (unhealthy)
+  set sign_ dot #e5484d
+end
+row {name}
+beside {image}
+note {door|then:localhost:}{door} · {project} · {said_|replace: (healthy)=|replace: (unhealthy)=, unhealthy|replace: (health: starting)=, still starting|replace: (Paused)=|replace:About an =1 |replace:About a =1 }
+words {9} {1}
+icon {sign_}
+use container-acts
+
+[part container-acts]
+go container {name}
+label Show Details
+
+when state = running
+  when door
+    when plain
+      copy localhost:{door}
+      label Copy Its Address
+    else
+      open http://localhost:{door}
+      label Open localhost:{door}
+      copy http://localhost:{door}
+      label Copy Its Address
+    end
+  end
+end
+go log {name}
+label Read Its Log
+when state = running
+  do restart {name}
+  label Restart
+  do stop {name}
+  label Stop
+  do pause {name}
+  label Pause
+else
+  when state = paused
+    do unpause {name}
+    label Go On
+    do stop {name}
+    label Stop
+  else
+    do start {name}
+    label Start
+  end
+end
+when name in pinned
+  do unpin {name}
+  label Take from the Top
+else
+  do pin {name}
+  label Keep at the Top
+end
+when project
+  go project {project}
+  label Show Its Project
+end
+do rename {name}
+label Rename
+question name New Name
+start {name}
+copy docker exec -it {name} sh
+label Copy the Command for a Shell
+copy docker logs --follow {name}
+label Copy the Command for Its Log
+copy {name}
+label Copy the Name
+copy {id}
+label Copy the ID
+ask remove {name}
+label Remove
+
+[search]
+use host
+run docker
+  with {host_}
+  with ps
+  with --all
+  with {{ .ID }}\t{{ .Names }}\t{{ .Image }}\t{{ .State }}\t{{ .Status }}\t{{ .Ports }}\t{{ .RunningFor }}\t{{ .Label "com.docker.compose.project" }}\t{{ .Label "com.docker.compose.service" }}
+  as list
+  failed * go on
+
+let want_ {filter|or:all}
+when list && set.group = project
+  each lines list
+    sort 8
+    let show_ yes
+    when want_ = running && 4 != running
+      set show_ {none}
+    end
+    when want_ = stopped && 4 = running
+      set show_ {none}
+    end
+    when show_
+      section {8|or:On Their Own}
+      let within_ {8}
+      use container
+    end
+  end
+end
+when list && set.group != project
+  when want_ != stopped
+    each lines list
+      let state {4}
+      when 2 in pinned
+        when state = running
+          section Kept at the Top
+          use container
+        end
+      end
+    end
+  end
+  when want_ != running
+    each lines list
+      let state {4}
+      when 2 in pinned
+        when state != running
+          section Kept at the Top
+          use container
+        end
+      end
+    end
+  end
+  when want_ != stopped
+    each lines list
+      let state {4}
+      when !2 in pinned
+        when state = running
+          when set.group != no
+            section {4|map:running=Running,paused=Paused,restarting=Restarting,created=Never Started,*=Stopped}
+          end
+          use container
+        end
+      end
+    end
+    each lines list
+      let state {4}
+      when !2 in pinned
+        when state = paused || state = restarting
+          when set.group != no
+            section {4|map:running=Running,paused=Paused,restarting=Restarting,created=Never Started,*=Stopped}
+          end
+          use container
+        end
+      end
+    end
+  end
+  when want_ != running
+    each lines list
+      let state {4}
+      when !2 in pinned
+        when state != running && state != paused && state != restarting
+          when set.group != no
+            section {4|map:running=Running,paused=Paused,restarting=Restarting,created=Never Started,*=Stopped}
+          end
+          use container
+        end
+      end
+    end
+  end
+end
+when !list
+  use asleep
+end
+nothing No containers. Start one from an image with Docker Images
+
+[do * start]
+use host
+run docker
+  with {host_}
+  with start
+  with {value}
+  failed * Docker could not start it
+say Started
+
+[do * stop]
+use host
+run docker
+  with {host_}
+  with stop
+  with {value}
+  failed * Docker could not stop it
+say Stopped
+
+[do * restart]
+use host
+run docker
+  with {host_}
+  with restart
+  with {value}
+  failed * Docker could not restart it
+say Restarted
+
+[do * pause]
+use host
+run docker
+  with {host_}
+  with pause
+  with {value}
+  failed * Docker could not pause it
+say Paused
+
+[do * unpause]
+use host
+run docker
+  with {host_}
+  with unpause
+  with {value}
+  failed * Docker could not go on with it
+say Goes on
+
+[do * remove]
+use host
+run docker
+  with {host_}
+  with rm
+  with --force
+  with {value}
+  failed * Docker could not remove it
+forget pinned {value}
+say Removed
+
+[do * rename]
+use host
+run docker
+  with {host_}
+  with rename
+  with {value}
+  with {answer.name}
+  failed * Docker does not take this name. Another may have it
+say Renamed
+
+[do * pin]
+keep pinned {value}
+say Stays at the top
+
+[do * unpin]
+forget pinned {value}
+say Taken from the top
+
+[do * wake]
+open {set.app|or:/Applications/Docker.app}
+say Docker needs a moment to start
+
+[* container]
+use host
+run docker
+  with {host_}
+  with inspect
+  with {value}
+  failed * This container is gone
+
+each .
+  let id {Id|cut:12}
+  let name {Name|replace:/=}
+  let image {Config.Image}
+  let state {State.Status}
+  let project {none}
+  let service {none}
+  each pairs Config.Labels
+    when key = com.docker.compose.project
+      set project {is}
+    end
+    when key = com.docker.compose.service
+      set service {is}
+    end
+  end
+  let door {none}
+  let plain {none}
+  let text # {name}
+  set text {text}\n\n**{state|map:running=Running,paused=Paused,exited=Stopped,created=Never started,restarting=Starting again and again,dead=Dead,*=}**
+  when state = running || state = paused
+    set text {text} since {State.StartedAt|date}, {State.StartedAt|ago}
+  else
+    when state = exited
+      set text {text} {State.FinishedAt|ago} with exit code {State.ExitCode}
+    end
+  end
+  when State.OOMKilled = true
+    set text {text}. It needed more memory than it may have
+  end
+  when State.Error
+    set text {text}\n\n{State.Error}
+  end
+  when State.Health.Status
+    set text {text}\n\nHealth check: {State.Health.Status}{State.Health.FailingStreak|map:0=,*=, failed several times in a row}
+    let said_ {none}
+    each State.Health.Log
+      reverse
+      take 1
+      set said_ {Output|line}
+    end
+    when said_
+      set text {text}. Last answer: `{said_|clip:160}`
+    end
+  end
+  set text {text}\n\nImage: `{image}`
+  when service
+    set text {text}\n\nService **{service}** of the project **{project}**
+  end
+  let part_ {none}
+  each pairs NetworkSettings.Ports
+    let to_ {none}
+    each is
+      when !to_
+        set to_ {HostPort}
+      end
+    end
+    when to_
+      set part_ {part_}\n- localhost:{to_} leads to {key}
+      when !door
+        set door {to_}
+        set plain {key|before:/|map:1433=yes,1521=yes,2181=yes,3306=yes,5432=yes,5433=yes,5672=yes,6379=yes,9092=yes,11211=yes,26257=yes,27017=yes,*=}
+      end
+    else
+      set part_ {part_}\n- {key}, only inside Docker
+    end
+  end
+  when part_
+    set text {text}\n\n## Ports\n{part_}
+  end
+  set part_ {none}
+  each Mounts
+    set part_ {part_}\n- `{Destination}` is {Type|map:volume=the volume,bind=the folder,*=} `{.Name, .Source}`{RW|map:false=. It can only read it,*=}
+  end
+  when part_
+    set text {text}\n\n## Folders and Volumes\n{part_}
+  end
+  set part_ {none}
+  each pairs NetworkSettings.Networks
+    set part_ {part_}\n- {key}{is.IPAddress|then:: }{is.IPAddress}
+  end
+  when part_
+    set text {text}\n\n## Networks\n{part_}
+  end
+  set part_ {none}
+  let env_ {none}
+  each Config.Env
+    set part_ {part_}\n- `{.|before:=}`
+    set env_ {env_}{env_|then:\n}{.}
+  end
+  when part_
+    set text {text}\n\n## Environment\n\nOnly the names: values are often secret. The menu copies all of it.\n{part_}
+  end
+  let start_ {Path}
+  each Args
+    set start_ {start_} {.}
+  end
+  set text {text}\n\n## How It Runs\n\n```\n{start_}\n```
+  set text {text}\n- Made {Created|date}\n- {HostConfig.RestartPolicy.Name|or:no|map:no=Does not start again by itself,always=Always starts again by itself,unless-stopped=Starts again by itself unless you stopped it,on-failure=Starts again by itself when it failed}
+  when RestartCount > 0
+    set text {text}\n- Started again {RestartCount|plural:time}
+  end
+  when HostConfig.Memory > 0
+    set text {text}\n- May use {HostConfig.Memory|size} of memory
+  end
+  when Config.WorkingDir
+    set text {text}\n- Works in `{Config.WorkingDir}`
+  end
+  when Config.User
+    set text {text}\n- Runs as {Config.User}
+  end
+  page {text}
+  when state = running
+    when door
+      when plain
+        copy localhost:{door}
+        label Copy Its Address
+      else
+        open http://localhost:{door}
+        label Open localhost:{door}
+        copy http://localhost:{door}
+        label Copy Its Address
+      end
+    end
+  end
+  go log {name}
+  label Read Its Log
+  when state = running
+    do restart {name}
+    label Restart
+    do stop {name}
+    label Stop
+    do pause {name}
+    label Pause
+  else
+    when state = paused
+      do unpause {name}
+      label Go On
+      do stop {name}
+      label Stop
+    else
+      do start {name}
+      label Start
+    end
+  end
+  when name in pinned
+    do unpin {name}
+    label Take from the Top
+  else
+    do pin {name}
+    label Keep at the Top
+  end
+  when project
+    go project {project}
+    label Show Its Project
+  end
+  do rename {name}
+  label Rename
+  question name New Name
+  start {name}
+  copy docker exec -it {name} sh
+  label Copy the Command for a Shell
+  copy docker logs --follow {name}
+  label Copy the Command for Its Log
+  copy {name}
+  label Copy the Name
+  copy {id}
+  label Copy the ID
+  ask remove {name}
+  label Remove
+  when env_
+    copy-secret {env_}
+    label Copy the Environment
+  end
+end
+
+[part log]
+let text_ {none}
+each lines
+  let line_ {.|replace:[0m=|replace:[1m=|replace:[2m=|replace:[22m=|replace:[31m=|replace:[32m=|replace:[33m=|replace:[34m=|replace:[35m=|replace:[36m=|replace:[37m=|replace:[39m=|replace:[90m=|replace:[1;31m=|replace:[1;32m=|replace:[1;33m=|replace:[1;34m=|replace:[1;36m=|replace:[0;31m=|replace:[0;32m=|replace:[0;33m=|replace:[0;36m=|replace:[m=}
+  set text_ {line_}\n{text_}
+end
+when text_
+  page # {value}
+  page The newest line is on top
+  page
+  page ```
+  page {text_}
+  page ```
+  copy {text_}
+  label Copy
+end
+
+[* log]
+use host
+run docker
+  with {host_}
+  with logs
+  with --tail
+  with 400
+  with {value}
+  failed * This container is gone
+use log
+when text_
+  copy docker logs --follow {value}
+  label Copy the Command That Follows It
+else
+  row Nothing Here
+  beside It may have written to its error output
+  icon terminal
+  copy docker logs --tail 400 {value}
+  label Copy the Command That Shows Both
+end
+
+[part image]
+let name {2}:{3}
+let id {1}
+when 2 = <none>
+  set name {1}
+end
+let by_ {none}
+let many_ 0
+each lines users
+  let of_ {1}
+  when of_ = {name} || of_ = {short_} || of_ = {id}
+    set many_ {=many_ + 1}
+    when many_ = 1
+      set by_ {2}
+    else
+      set by_ {by_}, {2}
+    end
+  end
+end
+
+[part run-it]
+do run {name}
+label Run It
+question name Name of the Container
+about Empty: Docker makes one up
+start
+question ports Ports
+about 8080:80 leads localhost:8080 to its port 80. Empty: its own ones, none: no ports
+start
+question folders Folders or Volumes
+about ~/data:/data or data:/data. Several with commas between them
+start
+question env Environment
+about NAME=value. Several with commas between them
+start
+
+[images]
+use host
+run docker
+  with {host_}
+  with images
+  with {{ .ID }}\t{{ .Repository }}\t{{ .Tag }}\t{{ .Size }}\t{{ .CreatedSince }}
+  as list
+  failed * go on
+also run docker
+  with {host_}
+  with ps
+  with --all
+  with {{ .Image }}\t{{ .Names }}
+  as users
+  failed * go on
+
+let want_ {filter|or:all}
+when list && set.group = project
+  each lines list
+    sort 8
+    let show_ yes
+    when want_ = running && 4 != running
+      set show_ {none}
+    end
+    when want_ = stopped && 4 = running
+      set show_ {none}
+    end
+    when show_
+      section {8|or:On Their Own}
+      let within_ {8}
+      use container
+    end
+  end
+end
+when list && set.group != project
+  each lines list
+    let short_ {2}
+    when 3 != latest
+      set short_ {none}
+    end
+    use image
+    let show_ {none}
+    when want_ = all
+      set show_ yes
+    end
+    when want_ = used && by_
+      set show_ yes
+    end
+    when want_ = unused && !by_
+      set show_ yes
+    end
+    when show_
+      row {name}
+      beside {2|map:<none>=Left over from a build,*=}{by_|then:used by }{by_}
+      note {4} · {5}
+      icon {by_|then:dot #30a46c|or:dot #8b8d98}
+      use run-it
+      go image {name}
+      label Show Details
+      when 2 != <none>
+        do pull {name}
+        label Get the Newest Version
+        copy {name}
+        label Copy the Name
+      end
+      copy {id}
+      label Copy the ID
+      ask remove-image {name}
+      label Remove
+    end
+  end
+else
+  use asleep
+end
+nothing No images. Find one with Search Docker Hub
+
+[do * run]
+use host
+run docker
+  with {host_}
+  with image
+  with inspect
+  with {value}
+  as image
+  failed * go on
+
+let own_ {none}
+each image
+  each pairs Config.ExposedPorts
+    set own_ {own_} {key|before:/}
+  end
+end
+let ports_ {answer.ports|or:own|replace:,= }
+when ports_ = own
+  set ports_ {own_}
+end
+when ports_ = none
+  set ports_ {none}
+end
+let left_ {own_|trim}
+let p1 {none}
+let p2 {none}
+let p3 {none}
+let p4 {none}
+let p5 {none}
+let p6 {none}
+let at_ 0
+each words {ports_}
+  let one_ {.|replace:¦= }
+  when one_ has :
+  else
+    # A bare port leads to the next one that the image has.
+    let to_ {left_|word:1|or:{one_}}
+    set left_ {left_|after: }
+    set one_ {one_}:{to_}
+  end
+  set at_ {=at_ + 1}
+  when at_ = 1
+    set p1 {one_}
+  end
+  when at_ = 2
+    set p2 {one_}
+  end
+  when at_ = 3
+    set p3 {one_}
+  end
+  when at_ = 4
+    set p4 {one_}
+  end
+  when at_ = 5
+    set p5 {one_}
+  end
+  when at_ = 6
+    set p6 {one_}
+  end
+end
+let v1 {none}
+let v2 {none}
+let v3 {none}
+let v4 {none}
+let at_ 0
+each words {answer.folders|replace: =¦|replace:,¦= |replace:,= }
+  let one_ {.|replace:¦= }
+  when one_ has ~/
+    set one_ {one_|replace:~/={home}/}
+  end
+  set at_ {=at_ + 1}
+  when at_ = 1
+    set v1 {one_}
+  end
+  when at_ = 2
+    set v2 {one_}
+  end
+  when at_ = 3
+    set v3 {one_}
+  end
+  when at_ = 4
+    set v4 {one_}
+  end
+end
+let e1 {none}
+let e2 {none}
+let e3 {none}
+let e4 {none}
+let e5 {none}
+let e6 {none}
+let e7 {none}
+let e8 {none}
+let at_ 0
+each words {answer.env|replace: =¦|replace:,¦= |replace:,= }
+  let one_ {.|replace:¦= }
+  set at_ {=at_ + 1}
+  when at_ = 1
+    set e1 {one_}
+  end
+  when at_ = 2
+    set e2 {one_}
+  end
+  when at_ = 3
+    set e3 {one_}
+  end
+  when at_ = 4
+    set e4 {one_}
+  end
+  when at_ = 5
+    set e5 {one_}
+  end
+  when at_ = 6
+    set e6 {one_}
+  end
+  when at_ = 7
+    set e7 {one_}
+  end
+  when at_ = 8
+    set e8 {one_}
+  end
+end
+run docker
+  with {host_}
+  with run
+  with --detach
+  with {answer.name|then:--name}
+  with {answer.name}
+  with {p1|then:--publish}
+  with {p1}
+  with {p2|then:--publish}
+  with {p2}
+  with {p3|then:--publish}
+  with {p3}
+  with {p4|then:--publish}
+  with {p4}
+  with {p5|then:--publish}
+  with {p5}
+  with {p6|then:--publish}
+  with {p6}
+  with {v1|then:--volume}
+  with {v1}
+  with {v2|then:--volume}
+  with {v2}
+  with {v3|then:--volume}
+  with {v3}
+  with {v4|then:--volume}
+  with {v4}
+  with {e1|then:--env}
+  with {e1}
+  with {e2|then:--env}
+  with {e2}
+  with {e3|then:--env}
+  with {e3}
+  with {e4|then:--env}
+  with {e4}
+  with {e5|then:--env}
+  with {e5}
+  with {e6|then:--env}
+  with {e6}
+  with {e7|then:--env}
+  with {e7}
+  with {e8|then:--env}
+  with {e8}
+  with {value}
+  failed * Docker could not run it. The name or a port may be taken
+when p1
+  say Runs on localhost:{p1|before::}
+else
+  say Runs
+end
+
+[do * pull]
+use host
+run docker
+  with {host_}
+  with pull
+  with --quiet
+  with {value|or:{answer.image}}
+  failed * Docker could not get it. Is the name right?
+say {value|or:{answer.image}} is here
+
+[do * remove-image]
+use host
+run docker
+  with {host_}
+  with rmi
+  with {value}
+  failed * A container still uses it. Remove that one first
+say Removed
+
+[* image]
+use host
+run docker
+  with {host_}
+  with image
+  with inspect
+  with {value}
+  failed * This image is gone
+
+each .
+  let text # {value}\n\n{Size|size}, made {Created|date}, for {Os} {Architecture}
+  let part_ {none}
+  each RepoTags
+    set part_ {part_}\n- `{.}`
+  end
+  when part_
+    set text {text}\n\n## Names\n{part_}
+  end
+  set part_ {none}
+  each pairs Config.ExposedPorts
+    set part_ {part_}\n- {key}
+  end
+  when part_
+    set text {text}\n\n## Ports\n{part_}
+  end
+  set part_ {none}
+  each pairs Config.Volumes
+    set part_ {part_}\n- `{key}`
+  end
+  when part_
+    set text {text}\n\n## Folders That Should Last\n{part_}
+  end
+  set part_ {none}
+  each Config.Env
+    set part_ {part_}\n- `{.}`
+  end
+  when part_
+    set text {text}\n\n## Environment\n{part_}
+  end
+  set part_ {none}
+  each Config.Entrypoint
+    set part_ {part_}{.} 
+  end
+  each Config.Cmd
+    set part_ {part_}{part_|then: }{.}
+  end
+  when part_
+    set text {text}\n\n## What It Starts\n\n```\n{part_|trim}\n```
+  end
+  when Config.WorkingDir
+    set text {text}\n\nWorks in `{Config.WorkingDir}`
+  end
+  page {text}
+  let name {value}
+  use run-it
+  copy docker run --rm -it {value} sh
+  label Copy the Command for a Shell
+  copy {RepoDigests.0}
+  label Copy the Exact Version
+  copy {Id}
+  label Copy the ID
+  ask remove-image {value}
+  label Remove
+end
+
+[hub]
+when typed
+  use host
+  run docker
+    with {host_}
+    with search
+    with --limit
+    with 25
+    with {{ .Name }}\t{{ .Description }}\t{{ .StarCount }}\t{{ .IsOfficial }}
+    with {typed}
+    as list
+    failed * go on
+
+  when list
+    each lines list
+      row {1}
+      beside {2|line}
+      note {4|map:true=Official,[OK]=Official,*=} · {3|short} stars
+      icon {4|or:no|map:true=check #30a46c,[OK]=check #30a46c,*=box}
+      do pull {1}
+      label Get It
+      let page_ r/{1}
+      when 1 has /
+      else
+        set page_ _/{1}
+      end
+      open https://hub.docker.com/{page_}
+      label Open on Docker Hub
+      copy docker pull {1}
+      label Copy the Command
+      copy {1}
+      label Copy the Name
+    end
+  else
+    use asleep
+  end
+  nothing No image is called like that
+else
+  nothing Type what you need, such as postgres
+end
+
+[part compose-file]
+let file {none}
+each words {files|replace: =¦|replace:,= }
+  when !file
+    set file {.|replace:¦= }
+  end
+end
+
+[compose]
+use host
+run docker
+  with {host_}
+  with compose
+  with ls
+  with --all
+  with --format
+  with json
+  as list
+  failed * go on
+
+when !list.0.Name
+  use asleep
+end
+each list
+  sort Status down
+  let files {ConfigFiles}
+  use compose-file
+  let runs_ dot #8b8d98
+  when Status has running
+    set runs_ dot #30a46c
+  end
+  when Status has paused || Status has restarting
+    set runs_ dot #f5a524
+  end
+  row {Name}
+  beside {file|replace:{home}/=~/}
+  note {Status|replace:(= |replace:)=|replace:exited=stopped}
+  icon {runs_}
+  go project {Name}
+  label Show Its Containers
+  when Status has running
+    do compose-restart {Name}
+    label Restart
+    do compose-stop {Name}
+    label Stop
+  else
+    do compose-start {Name}
+    label Start
+  end
+  do compose-up {Name}\t{ConfigFiles}
+  label Start What Changed
+  go compose-log {Name}
+  label Read the Log of All
+  open {file}
+  with {set.editor}
+  label Open Its File
+  show {file}
+  label Show Its File in the Folder
+  copy {file}
+  label Copy the Path of Its File
+  ask compose-down {Name}
+  label Take Down
+end
+nothing No Compose projects. One shows here once it was started
+
+[* project]
+use host
+run docker
+  with {host_}
+  with ps
+  with --all
+  with --filter
+  with label=com.docker.compose.project={value}
+  with {{ .ID }}\t{{ .Names }}\t{{ .Image }}\t{{ .State }}\t{{ .Status }}\t{{ .Ports }}\t{{ .RunningFor }}\t{{ .Label "com.docker.compose.project" }}\t{{ .Label "com.docker.compose.service" }}
+  failed * Docker did not do it. Is it still running?
+let within_ yes
+each lines
+  sort 9
+  use container
+end
+nothing This project has no containers
+
+[do * compose-start]
+use host
+run docker
+  with {host_}
+  with compose
+  with --project-name
+  with {value}
+  with start
+  failed * Docker could not start it
+say Started
+
+[do * compose-stop]
+use host
+run docker
+  with {host_}
+  with compose
+  with --project-name
+  with {value}
+  with stop
+  failed * Docker could not stop it
+say Stopped
+
+[do * compose-restart]
+use host
+run docker
+  with {host_}
+  with compose
+  with --project-name
+  with {value}
+  with restart
+  failed * Docker could not restart it
+say Restarted
+
+[do * compose-down]
+use host
+run docker
+  with {host_}
+  with compose
+  with --project-name
+  with {value}
+  with down
+  failed * Docker could not take down it
+say Taken down. Its volumes are still there
+
+[do * compose-up]
+use host
+let f1 {none}
+let f2 {none}
+let f3 {none}
+let f4 {none}
+let at_ 0
+each words {value.2|replace: =¦|replace:,= }
+  let one_ {.|replace:¦= }
+  set at_ {=at_ + 1}
+  when at_ = 1
+    set f1 {one_}
+  end
+  when at_ = 2
+    set f2 {one_}
+  end
+  when at_ = 3
+    set f3 {one_}
+  end
+  when at_ = 4
+    set f4 {one_}
+  end
+end
+run docker
+  with {host_}
+  with compose
+  with --project-name
+  with {value.1}
+  with {f1|then:--file}
+  with {f1}
+  with {f2|then:--file}
+  with {f2}
+  with {f3|then:--file}
+  with {f3}
+  with {f4|then:--file}
+  with {f4}
+  with up
+  with --detach
+  failed * Docker could not start it. Look at its file
+say Started with what is new in its file
+
+[* compose-log]
+use host
+run docker
+  with {host_}
+  with compose
+  with --project-name
+  with {value}
+  with logs
+  with --no-color
+  with --tail
+  with 60
+  failed * This project is gone
+use log
+when text_
+  copy docker compose --project-name {value} logs --follow
+  label Copy the Command That Follows It
+end
+nothing Nobody has written anything yet
+
+[volumes]
+use host
+run docker
+  with {host_}
+  with volume
+  with ls
+  with {{ .Name }}\t{{ .Driver }}
+  as list
+  failed * go on
+also run docker
+  with {host_}
+  with ps
+  with --all
+  with --no-trunc
+  with {{ .Names }}\t{{ .Mounts }}
+  as users
+  failed * go on
+
+let want_ {filter|or:all}
+when list
+  when want_ != unused
+    each lines list
+      let by_ {none}
+      let vol_ {1}
+      each lines users
+        let in_ ,{2},
+        when in_ has ,{vol_},
+          set by_ {by_}{by_|then:, }{1}
+        end
+      end
+      when by_
+        section In Use
+        row {vol_}
+        beside used by {by_}
+        note {2|map:local=,*=}
+        icon dot #30a46c
+        go of-volume {vol_}
+        label Show Who Uses It
+        go volume {vol_}
+        label Show Details
+        copy {vol_}
+        label Copy the Name
+        do new-volume
+        label New Volume
+        question name Name
+        ask remove-volume {vol_}
+        label Remove With All That Is in It
+      end
+    end
+  end
+  when want_ != used
+    each lines list
+      let by_ {none}
+      let vol_ {1}
+      each lines users
+        let in_ ,{2},
+        when in_ has ,{vol_},
+          set by_ {by_}{by_|then:, }{1}
+        end
+      end
+      when !by_
+        section Not in Use
+        row {vol_}
+        note {2|map:local=,*=}
+        icon dot #8b8d98
+        go volume {vol_}
+        label Show Details
+        copy {vol_}
+        label Copy the Name
+        do new-volume
+        label New Volume
+        question name Name
+        ask remove-volume {vol_}
+        label Remove With All That Is in It
+      end
+    end
+  end
+else
+  use asleep
+  when there.Server.Version
+    row New Volume
+    icon plus
+    do new-volume
+    label Make It
+    question name Name
+  end
+end
+nothing No volumes here
+
+[* of-volume]
+use host
+run docker
+  with {host_}
+  with ps
+  with --all
+  with --filter
+  with volume={value}
+  with {{ .ID }}\t{{ .Names }}\t{{ .Image }}\t{{ .State }}\t{{ .Status }}\t{{ .Ports }}\t{{ .RunningFor }}\t{{ .Label "com.docker.compose.project" }}\t{{ .Label "com.docker.compose.service" }}
+  failed * Docker did not do it. Is it still running?
+each lines
+  use container
+end
+nothing No container uses this volume
+
+[* volume]
+use host
+run docker
+  with {host_}
+  with volume
+  with inspect
+  with {value}
+  failed * This volume is gone
+
+each .
+  page # {Name}
+  page
+  page Made {CreatedAt|date}
+  page
+  page Inside Docker it lies in `{Mountpoint}`
+  copy {Name}
+  label Copy the Name
+  copy docker run --rm -it --volume {Name}:/data alpine sh
+  label Copy the Command to Look Inside
+  ask remove-volume {Name}
+  label Remove With All That Is in It
+end
+
+[do * new-volume]
+use host
+run docker
+  with {host_}
+  with volume
+  with create
+  with {answer.name}
+  failed * Docker does not take this name
+say Made
+
+[do * remove-volume]
+use host
+run docker
+  with {host_}
+  with volume
+  with rm
+  with {value}
+  failed * A container still uses it
+say Removed
+
+[networks]
+use host
+run docker
+  with {host_}
+  with network
+  with ls
+  with {{ .ID }}\t{{ .Name }}\t{{ .Driver }}\t{{ .Scope }}
+  as list
+  failed * go on
+
+when !list
+  use asleep
+end
+each lines list
+  let own_ yes
+  when 2 = bridge || 2 = host || 2 = none
+    set own_ {none}
+  end
+  when own_
+    section Yours
+    row {2}
+    note {3}
+    icon globe #3e63dd
+    go network {2}
+    label Show Who Is in It
+    copy {2}
+    label Copy the Name
+    copy {1}
+    label Copy the ID
+    do new-network
+    label New Network
+    question name Name
+    ask remove-network {2}
+    label Remove
+  end
+end
+each lines list
+  let own_ yes
+  when 2 = bridge || 2 = host || 2 = none
+    set own_ {none}
+  end
+  when !own_
+    section Docker's Own
+    row {2}
+    note {3}
+    icon globe #8b8d98
+    go network {2}
+    label Show Who Is in It
+    copy {2}
+    label Copy the Name
+    copy {1}
+    label Copy the ID
+    do new-network
+    label New Network
+    question name Name
+  end
+end
+nothing No networks
+
+[* network]
+use host
+run docker
+  with {host_}
+  with network
+  with inspect
+  with {value}
+  failed * This network is gone
+
+each .
+  each pairs Containers
+    row {is.Name}
+    beside {is.IPv4Address|before:/}
+    icon box
+    go container {is.Name}
+    label Show Details
+    copy {is.IPv4Address|before:/}
+    label Copy Its Address
+    ask disconnect {value}\t{is.Name}
+    label Take Out of the Network
+  end
+end
+nothing No running container is in this network
+
+[do * disconnect]
+use host
+run docker
+  with {host_}
+  with network
+  with disconnect
+  with {value.1}
+  with {value.2}
+  failed * Docker could not take it out
+say Taken out
+
+[do * new-network]
+use host
+run docker
+  with {host_}
+  with network
+  with create
+  with {answer.name}
+  failed * Docker does not take this name
+say Made
+
+[do * remove-network]
+use host
+run docker
+  with {host_}
+  with network
+  with rm
+  with {value}
+  failed * A container is still in it
+say Removed
+
+[usage]
+use host
+run docker
+  with {host_}
+  with stats
+  with --no-stream
+  with {{ .Name }}\t{{ .CPUPerc }}\t{{ .MemUsage }}\t{{ .MemPerc }}\t{{ .NetIO }}\t{{ .BlockIO }}\t{{ .PIDs }}\t{{ .ID }}\t{{ index (split .CPUPerc "%") 0 }}\t{{ index (split .MemPerc "%") 0 }}
+  as list
+  failed * go on
+
+when !list
+  use asleep
+end
+again 10
+each lines list
+  sort {filter|or:cpu|map:memory=10,*=9} down
+  row {1}
+  beside {5|before: /} in, {5|after:/ } out · {7|plural:process/processes}
+  when filter = memory
+    note {3|before: /} of {3|after:/ } · CPU {2}
+  else
+    note CPU {2} · {3|before: /}
+  end
+  icon activity
+  let state running
+  let project {none}
+  let door {none}
+  let plain {none}
+  let name {1}
+  let id {8|cut:12}
+  use container-acts
+end
+nothing Nothing is running
+
+[disk]
+use host
+run docker
+  with {host_}
+  with system
+  with df
+  with {{ .Type }}\t{{ .TotalCount }}\t{{ .Active }}\t{{ .Size }}\t{{ .Reclaimable }}
+  as list
+  failed * go on
+
+when !list
+  use asleep
+end
+each lines list
+  let what_ {1|map:Images=images,Containers=containers,Local Volumes=volumes,Build Cache=cache}
+  row {1|map:Local Volumes=Volumes,Build Cache=Left Over from Builds,Images=Images,Containers=Containers}
+  let free_ {5|before: (|map:0B=}
+  beside {free_|then:{free_} can go|or:Nothing to remove} · {3} of {2} in use
+  note {4}
+  icon {what_|map:images=image,containers=box,volumes=database,cache=wrench}
+  ask clean {what_}
+  label {what_|map:images=Remove All Unused Images,containers=Remove All Stopped Containers,volumes=Remove All Unused Volumes and What Is in Them,cache=Empty the Build Cache}
+  when what_ = images
+    ask clean dangling
+    label Remove Only What Builds Left Over
+  end
+end
+when list
+  row Clean Up
+  beside Stopped containers, unused networks, what builds left over. Volumes stay
+  icon sparkles
+  ask clean all
+  label Clean Up
+end
+
+[do * clean]
+use host
+let what_ {value|map:containers=container,volumes=volume,cache=builder,all=system,*=image}
+let every_ {value|map:images=--all,volumes=--all,cache=--all,*=}
+run docker
+  with {host_}
+  with {what_}
+  with prune
+  with --force
+  with {every_}
+  failed * Docker could not clean up
+let free_ {none}
+each lines
+  when . has reclaimed || . has Total:
+    set free_ {.|after::|trim}
+  end
+end
+when free_
+  say {free_} free again
+else
+  say Clean
+end
+
+[contexts]
+run docker
+  with context
+  with ls
+  with {{ .Name }}\t{{ .Current }}\t{{ .Description }}\t{{ .DockerEndpoint }}
+  failed * Docker did not do it. Is it still running?
+
+each lines
+  sort 2 down
+  row {1}
+  beside {3, 4}
+  note {2|map:true=In use,*=}
+  icon {2|map:true=check #30a46c,*=server}
+  do use-context {1}
+  label Use It
+  copy {4}
+  label Copy Its Address
+end
+nothing Docker has only one place to run
+
+[do * use-context]
+run docker
+  with context
+  with use
+  with {value}
+  failed * Docker did not do it. Is it still running?
+say Docker now runs in {value}

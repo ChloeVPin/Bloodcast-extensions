@@ -1,0 +1,312 @@
+[masked]
+fetch https://api.improvmx.com/v3/domains
+  header Authorization: Basic {base64:api:{secret:token}}
+  failed 401 ImprovMX does not take this API token
+let def {set.default}
+section Default
+each domains
+  when display = {def}
+    row {display}
+    beside new random address
+    icon plus
+    do mask {display}
+    label Create Masked Address
+  end
+end
+section Active Domains
+each domains
+  when active = true
+    use domain
+  end
+end
+section Inactive Domains
+each domains
+  when !active = true
+    use domain
+  end
+end
+nothing No domains yet, add one with Add Domain
+
+[domains]
+fetch https://api.improvmx.com/v3/domains
+  header Authorization: Basic {base64:api:{secret:token}}
+  failed 401 ImprovMX does not take this API token
+section Active Domains
+each domains
+  match {display}
+  when active = true
+    use managed
+  end
+end
+section Inactive Domains
+each domains
+  match {display}
+  when !active = true
+    use managed
+  end
+end
+section Actions
+row Add New Domain
+icon plus
+go adddomain
+label Add New Domain
+
+[* aliases]
+let domain {value}
+fetch https://api.improvmx.com/v3/domains/{domain}/aliases
+  header Authorization: Basic {base64:api:{secret:token}}
+  failed 401 ImprovMX does not take this API token
+each aliases
+  match {alias} {forward}
+  row {alias}@{domain}
+  beside → {forward}
+  note {created|date}
+  icon mail
+  copy {alias}@{domain}
+  label Copy Alias
+  do alias {domain}
+  label Create New Alias
+  question alias Alias, without the domain
+  question forward Forward to
+  about Empty for your account’s address
+  do mask {domain}
+  label Create Masked Address
+end
+row Create New Alias
+icon plus
+do alias {domain}
+label Create New Alias
+question alias Alias, without the domain
+question forward Forward to
+about Empty for your account’s address
+row Create Masked Email Address
+icon plus
+do mask {domain}
+label Create Masked Address
+
+[* logs]
+let domain {value}
+fetch https://api.improvmx.com/v3/domains/{domain}/logs
+  header Authorization: Basic {base64:api:{secret:token}}
+  failed 401 ImprovMX does not take this API token
+each logs
+  let subject {subject}
+  let url {url}
+  each events
+    match {subject} {status} {message} {recipient.email}
+    row {subject}
+    beside {status|lower|capital} · {recipient.email}
+    note {created|ago}
+    when status = DELIVERED
+      icon check #30a46c
+    else
+      when status = QUEUED
+        icon clock #f5a524
+      else
+        icon close #e5484d
+      end
+    end
+    page # {subject}
+    page - Status: {status}
+    page - Message: {message}
+    page - Code: {code}
+    page - Recipient: {recipient.name} {recipient.email}
+    page - Server: {server}
+    page - Local: {local}
+    page - Created: {created|date}
+    page - ID: {id}
+    open {url}
+    label Download Log
+    copy {message}
+    label Copy Message
+  end
+end
+nothing No log entries for this domain
+
+[domains adddomain]
+use adddomain
+
+[alias]
+fetch https://api.improvmx.com/v3/domains
+  header Authorization: Basic {base64:api:{secret:token}}
+  failed 401 ImprovMX does not take this API token
+each domains
+  match {display}
+  when active = true
+    row {display}
+    beside new alias
+    icon plus
+    do alias {display}
+    label Create Alias
+    question alias Alias, without the domain
+    question forward Forward to
+    about Empty for your account’s address
+  end
+end
+nothing No active domains
+
+[smtp]
+let letters abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789
+fetch https://api.improvmx.com/v3/account
+  header Authorization: Basic {base64:api:{secret:token}}
+  failed 401 ImprovMX does not take this API token
+  as me
+fetch https://api.improvmx.com/v3/domains
+  header Authorization: Basic {base64:api:{secret:token}}
+  failed 401 ImprovMX does not take this API token
+when !me.account.premium = true
+  row SMTP credentials need a paid plan
+  beside Upgrade to create them
+  icon lock
+  open https://app.improvmx.com/account/payment
+  label Upgrade Account
+else
+  each domains
+    match {display}
+    when active = true
+      row {display}
+      beside new SMTP login
+      icon key
+      do smtp {display}
+      label Create SMTP Credentials
+      question username Username, without the domain
+      question password Password, at least 8 characters
+      kind secret
+      start {letters|draw:14}
+      question limited Send from any alias
+      kind choice
+      choice true Only from this alias
+      choice false From any alias on the domain
+    end
+  end
+  nothing No active domains
+end
+
+[add]
+use adddomain
+
+[dashboard]
+row Open ImprovMX Dashboard
+icon external-link
+do login
+label Open Dashboard
+
+[do * login]
+fetch https://api.improvmx.com/v3/account/generate-login-link
+  header Authorization: Basic {base64:api:{secret:token}}
+  failed 401 ImprovMX does not take this API token
+open https://app.improvmx.com/auth/{account}
+
+[do * mask]
+fetch https://api.improvmx.com/v3/account
+  header Authorization: Basic {base64:api:{secret:token}}
+  failed 401 ImprovMX does not take this API token
+  as me
+let letters abcdefghijklmnopqrstuvwxyz0123456789
+let name {letters|draw:16}
+fetch https://api.improvmx.com/v3/domains/{value}/aliases
+  method POST
+  header Authorization: Basic {base64:api:{secret:token}}
+  header Content-Type: application/json
+  body {"alias":"{name}","forward":"{me.account.email}"}
+  failed 400 ImprovMX did not accept it: check the fields, or the limits of the plan
+  failed 401 ImprovMX does not take this API token
+copy {name}@{value}
+say Copied {name}@{value}
+
+[do * alias]
+fetch https://api.improvmx.com/v3/account
+  header Authorization: Basic {base64:api:{secret:token}}
+  failed 401 ImprovMX does not take this API token
+  as me
+let to {answer.forward|or:{me.account.email}}
+when answer.alias
+  fetch https://api.improvmx.com/v3/domains/{value}/aliases
+    method POST
+    header Authorization: Basic {base64:api:{secret:token}}
+    header Content-Type: application/json
+    body {"alias":"{answer.alias}","forward":"{to}"}
+    failed 400 ImprovMX did not accept it: check the fields, or the limits of the plan
+    failed 401 ImprovMX does not take this API token
+  copy {answer.alias}@{value}
+  say Copied {answer.alias}@{value}
+end
+
+[do * smtp]
+let pool abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789
+when answer.username
+  fetch https://api.improvmx.com/v3/domains/{value}/credentials
+    method POST
+    header Authorization: Basic {base64:api:{secret:token}}
+    header Content-Type: application/json
+    body {"username":"{answer.username}","password":"{answer.password}","is_limited":{answer.limited|or:true}}
+    failed 400 ImprovMX did not accept it: check the fields, or the limits of the plan
+    failed 401 ImprovMX does not take this API token
+  copy-secret {answer.password}
+  say Password copied for {answer.username}@{value}
+end
+
+[do * adddomain]
+fetch https://api.improvmx.com/v3/domains
+  method POST
+  header Authorization: Basic {base64:api:{secret:token}}
+  header Content-Type: application/json
+  body {"domain":"{value}"}
+  failed 400 ImprovMX did not accept it: check the fields, or the limits of the plan
+  failed 401 ImprovMX does not take this API token
+say Added {value}
+
+[part adddomain]
+when typed
+  row Add {typed}
+  icon globe
+  do adddomain {typed}
+  label Add Domain
+end
+nothing Type the domain to add, such as example.com
+
+[part domain]
+row {display}
+beside {aliases|count|plural:alias/aliases}
+when active = true
+  icon dot #30a46c
+else
+  icon dot #e5484d
+end
+do mask {display}
+label Create Masked Address
+go aliases {display}
+label Show Aliases
+do alias {display}
+label Create Alias
+question alias Alias, without the domain
+question forward Forward to
+about Empty for your account’s address
+go logs {display}
+label View Domain Logs
+settings default
+label Set Default Domain
+open https://app.improvmx.com/domains/{display}
+label Open in ImprovMX
+
+[part managed]
+row {display}
+beside {aliases|count|plural:alias/aliases}
+when active = true
+  icon dot #30a46c
+else
+  icon dot #e5484d
+end
+go aliases {display}
+label Show Aliases
+go logs {display}
+label View Domain Logs
+do alias {display}
+label Create Alias
+question alias Alias, without the domain
+question forward Forward to
+about Empty for your account’s address
+do mask {display}
+label Create Masked Address
+open https://app.improvmx.com/domains/{display}
+label Open in ImprovMX

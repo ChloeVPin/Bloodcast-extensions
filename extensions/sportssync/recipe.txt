@@ -1,0 +1,767 @@
+# A league is named as in the addresses of the service: hockey/nhl. The small list of games takes several days at once, the big one doesn't.
+[part league]
+let path {filter|or:mine}
+when path = mine
+  set path {set.league|or:football/nfl}
+end
+let sport {path|before:/}
+let short {path|after:/}
+
+[part days]
+let first 1970-01-02
+let zone {=86400 - {first|unix}}
+let today {=floor((now + zone) / 86400)}
+
+[part day]
+# How many days from today, in words.
+let far {=floor(({date|unix} + zone) / 86400) - today}
+let weekday {=(today + far + 4) % 7|map:0=Sunday,1=Monday,2=Tuesday,3=Wednesday,4=Thursday,5=Friday,6=Saturday}
+let when_ {far|map:0=Today,1=Tomorrow,-1=Yesterday,*=|or:{weekday}}
+
+[part game]
+let hn 0
+let an 1
+when competitors.0.homeAway = away
+  set hn 1
+  set an 0
+end
+when sport = soccer
+  row {competitors.{hn}.displayName} – {competitors.{an}.displayName}
+  let points {competitors.{hn}.score} – {competitors.{an}.score}
+else
+  row {competitors.{an}.displayName} at {competitors.{hn}.displayName}
+  let points {competitors.{an}.score} – {competitors.{hn}.score}
+end
+words {competitors.0.abbreviation} {competitors.1.abbreviation} {league}
+when status = pre
+  beside {broadcast} · {location}
+  note {date|clock}
+else
+  beside {summary} · {seriesSummary}
+  note {points}
+end
+picture {competitors.{hn}.logo}
+go game {path}\t{id}
+label Show the Game
+open {link}
+label Open in the Browser
+go team {path}\t{competitors.{an}.id}
+label Show {competitors.{an}.displayName}
+go team {path}\t{competitors.{hn}.id}
+label Show {competitors.{hn}.displayName}
+copy {competitors.{an}.displayName} {competitors.{an}.score}, {competitors.{hn}.displayName} {competitors.{hn}.score}, {summary}
+label Copy the Score
+copy {link}
+label Copy the Link
+
+[part session]
+# A race, a qualifying or a practice of Formula 1.
+row {note, competitionType.text}
+beside {summary} · {location}
+note {when_} {date|clock}
+icon flag
+go race {date|cut:0,10|replace:-=}\t{id}
+label Show the Result
+open {link}
+label Open in the Browser
+
+[scores]
+use days
+when filter = all
+  fetch https://site.web.api.espn.com/apis/v2/scoreboard/header
+    failed * The scores are not there right now. Try again in a moment
+  each sports
+    let sport {slug}
+    each leagues
+      let path {sport}/{slug}
+      let league {name}
+      when sport != soccer
+        set league {shortName, name}
+      end
+      each events
+        when status = in
+          again 30
+          section Playing Now
+          use one
+        end
+      end
+    end
+  end
+  each sports
+    let sport {slug}
+    each leagues
+      let path {sport}/{slug}
+      let league {name}
+      when sport != soccer
+        set league {shortName, name}
+      end
+      each events
+        when status != in
+          section {league}
+          use one
+        end
+      end
+    end
+  end
+  nothing Nothing is played today
+else
+  use league
+  let from {=now + zone - 259200|iso|cut:0,10|replace:-=}
+  let to {=now + zone + 432000|iso|cut:0,10|replace:-=}
+  when sport = racing
+    fetch https://site.web.api.espn.com/apis/v2/scoreboard/header?sport=racing&league={short}
+      as head
+      failed * The scores are not there right now. Try again in a moment
+    also https://site.api.espn.com/apis/site/v2/sports/{path|raw}/scoreboard
+      as year
+  else
+    fetch https://site.web.api.espn.com/apis/v2/scoreboard/header?sport={sport}&league={short}&dates={from}-{to}
+      as head
+      failed * The scores are not there right now. Try again in a moment
+  end
+  let league {head.sports.0.leagues.0.shortName}
+  each head.sports.0.leagues.0.events
+    when status = in
+      again 30
+      section Playing Now
+      use one
+    end
+  end
+  each head.sports.0.leagues.0.events
+    sort date
+    when status = pre
+      use day
+      section {when_}
+      use one
+    end
+  end
+  each head.sports.0.leagues.0.events
+    sort date down
+    when status = post
+      use day
+      section {far|map:0=Results of Today,*=|or:Results of {when_}}
+      use one
+    end
+  end
+  each year.leagues.0.calendar
+    let start {startDate|unix}
+    when start > {now}
+      section Next Races
+      row {label}
+      note {startDate|date}
+      icon flag
+    end
+  end
+  each year.leagues.0.calendar
+    reverse
+    let start {startDate|unix}
+    when start < {now}
+      section Past Races
+      row {label}
+      note {startDate|date}
+      icon check
+      go weekend {startDate|cut:0,10|replace:-=}-{endDate|cut:0,10|replace:-=}
+      label Show the Results
+    end
+  end
+  nothing No game in these days
+end
+
+[part one]
+when sport = racing
+  use day
+  use session
+else
+  use game
+end
+
+[* weekend]
+use days
+fetch https://site.web.api.espn.com/apis/v2/scoreboard/header?sport=racing&league=f1&dates={value}
+  as head
+each head.sports.0.leagues.0.events
+  reverse
+  use day
+  section {name}
+  row {note, competitionType.text}
+  beside {summary}
+  note {date|date}
+  icon flag
+  go race {value}\t{id}
+  label Show the Result
+  open {link}
+  label Open in the Browser
+end
+nothing Nothing is known about this race
+
+[* race]
+let which {value|after:\t}
+fetch https://site.web.api.espn.com/apis/v2/scoreboard/header?sport=racing&league=f1&dates={value|before:\t}
+  as head
+each head.sports.0.leagues.0.events
+  when id = {which}
+    section {name}, {note, competitionType.text}
+    each competitors
+      row {place, order}. {displayName}
+      beside {vehicle.manufacturer} · {pitsTaken|then:{pitsTaken|plural:stop/stops}}
+      note {time} · {score|map:0=}{score|map:0=|then: {score|map:1=point,*=points}}
+      picture {logo}
+      open https://www.espn.com/f1/driver/_/id/{id}
+      label Open in the Browser
+    end
+  end
+end
+nothing Nothing is known about this race
+
+[* game]
+let path {value|before:\t}
+let sport {path|before:/}
+let id {value|after:\t}
+fetch https://site.web.api.espn.com/apis/site/v2/sports/{path|raw}/summary?event={id}
+  as it
+  failed * This game is not there right now
+let state {it.header.competitions.0.status.type.state}
+when state = in
+  again 30
+end
+section {it.header.competitions.0.status.type.detail}
+each it.header.competitions.0.competitors
+  row {team.displayName}
+  beside {linescores|list:displayValue|replace:, = · }
+  note {score}
+  picture {team.logos.0.href}
+  go team {path}\t{team.id}
+  label Show the Team
+end
+row {it.gameInfo.venue.fullName}
+beside {it.gameInfo.venue.address.city} · {it.gameInfo.attendance|thousands|map:0=}{it.gameInfo.attendance|map:0=|then: there}
+note {it.header.competitions.0.date|date} {it.header.competitions.0.date|clock}
+icon home
+when it.article.story
+  row {it.article.headline}
+  icon newspaper
+  page # {it.article.headline}
+  page {it.article.story|markdown}
+  label Read
+  open {it.article.links.web.href}
+  label Open in the Browser
+end
+when it.boxscore.players
+  row All Players
+  beside What each of them did
+  icon users
+  go box {value}
+  label Show the Players
+end
+when it.plays
+  row Play by Play
+  icon list
+  go plays {value}
+  label Show All Plays
+end
+each it.keyEvents
+  when scoringPlay = true
+    section Goals
+    row {shortText, text}
+    note {clock.displayValue}
+    icon dot #30a46c
+  end
+end
+each it.keyEvents
+  when type.type has card
+    section Cards
+    row {shortText, text}
+    note {clock.displayValue}
+    icon dot {type.type|map:red-card=#e5484d,*=#f5a524}
+  end
+end
+each it.scoringPlays
+  section How It Went
+  row {text}
+  beside {type.text}
+  note {period.number|then:Q}{period.number} {clock.displayValue} · {awayScore} – {homeScore}
+  icon dot #30a46c
+end
+when sport = hockey
+  use scored
+end
+when sport = baseball
+  use scored
+end
+each it.leaders
+  let of {team.displayName}
+  each leaders
+    section Best of {of}
+    row {leaders.0.athlete.displayName}
+    beside {displayName}
+    note {leaders.0.displayValue}
+    picture {leaders.0.athlete.headshot.href}
+    open {leaders.0.athlete.links.0.href}
+    label Open in the Browser
+  end
+end
+each it.boxscore.teams.0.statistics
+  let n {=nr - 1}
+  when label
+    section {it.boxscore.teams.0.team.abbreviation} – {it.boxscore.teams.1.team.abbreviation}
+    row {label}
+    note {displayValue} – {it.boxscore.teams.1.statistics.{n}.displayValue}
+    icon bar-chart
+  end
+end
+
+[part scored]
+each it.plays
+  when scoringPlay = true
+    section How It Went
+    row {text}
+    note {period.displayValue} {clock.displayValue} · {awayScore} – {homeScore}
+    icon dot #30a46c
+  end
+end
+
+[* plays]
+fetch https://site.web.api.espn.com/apis/site/v2/sports/{value|before:\t|raw}/summary?event={value|after:\t}
+  as it
+each it.plays
+  reverse
+  take 400
+  when text
+    section {period.displayValue}
+    row {text}
+    note {clock.displayValue} · {awayScore} – {homeScore}
+    icon {scoringPlay|map:true=dot #30a46c,*=dot #8b8d98}
+  end
+end
+
+[* box]
+fetch https://site.web.api.espn.com/apis/site/v2/sports/{value|before:\t|raw}/summary?event={value|after:\t}
+  as it
+each it.boxscore.players
+  let of {team.displayName}
+  each statistics
+    let labels_ {labels}
+    let kind_ {name|capital}
+    let g {nr}
+    each athletes
+      let line_ {none}
+      each stats
+        let n {=nr - 1}
+        when n < 8
+          when . != 0
+            set line_ {line_}{line_|then: · }{labels.{n}} {.}
+          end
+        end
+      end
+      when line_
+        section {of}{kind_|then:, }{kind_}
+        row {athlete.displayName}
+        beside {line_}
+        picture {athlete.headshot.href}
+        open {athlete.links.0.href}
+        label Open in the Browser
+      end
+    end
+  end
+end
+
+[teams]
+kept teams
+each lines
+  section My Teams
+  row {2}
+  beside {3}
+  picture {4}
+  go team {1}
+  label Show the Team
+  do follow {1}\t{2}\t{3}\t{4}
+  label Put on Top
+  do unfollow {1}
+  label Don't Follow Any More
+end
+section Follow a Team
+each words hockey/nhl:NHL basketball/nba:NBA football/nfl:NFL baseball/mlb:MLB soccer/eng.1:Premier_League soccer/esp.1:LaLiga soccer/ger.1:Bundesliga soccer/ita.1:Serie_A soccer/fra.1:Ligue_1 soccer/usa.1:MLS basketball/wnba:WNBA
+  row {.|after::|replace:_= }
+  icon trophy
+  go league {.}
+  label Show Its Teams
+end
+
+[* league]
+let path {value|before::}
+fetch https://site.api.espn.com/apis/site/v2/sports/{path|raw}/teams?limit=100
+each sports.0.leagues.0.teams
+  section {sports.0.leagues.0.name}
+  row {team.displayName}
+  words {team.abbreviation}
+  picture {team.logos.0.href}
+  when {path}/{team.id} in teams
+    icon check #30a46c
+  end
+  do follow {path}/{team.id}\t{team.displayName}\t{sports.0.leagues.0.name}\t{team.logos.0.href}
+  label Follow
+  go team {path}/{team.id}
+  label Show the Team
+end
+
+[* team]
+# PATH\tID out of a game, or PATH/ID out of what is followed.
+use days
+let whole {value|replace:\t=/}
+let id {whole|last:/}
+let sport {whole|before:/}
+let rest {whole|after:/}
+let short {rest|before:/}
+let path {sport}/{short}
+fetch https://site.api.espn.com/apis/site/v2/sports/{path|raw}/teams/{id}
+  as it
+  failed * This team is not there right now
+also https://site.api.espn.com/apis/site/v2/sports/{path|raw}/teams/{id}/schedule
+  as past
+  failed * go on
+when sport = soccer
+  also https://site.api.espn.com/apis/site/v2/sports/{path|raw}/teams/{id}/schedule?fixture=true
+    as next
+    failed * go on
+end
+let key {path}/{id}
+section The Team
+row {it.team.displayName}
+beside {it.team.record.items.0.summary} · {it.team.standingSummary}
+picture {it.team.logos.0.href}
+when key in teams
+  do unfollow {key}
+  label Don't Follow Any More
+else
+  do follow {key}\t{it.team.displayName}\t{short|upper|replace:ENG.1=Premier League|replace:ESP.1=LaLiga|replace:GER.1=Bundesliga|replace:ITA.1=Serie A|replace:FRA.1=Ligue 1|replace:USA.1=MLS}\t{it.team.logos.0.href}
+  label Follow
+end
+open {it.team.links.0.href}
+label Open in the Browser
+row Players
+icon users
+go roster {key}
+label Show the Players
+row News
+icon newspaper
+go read {key}
+label Show the News
+when sport != soccer
+  row Injuries
+  icon activity
+  go hurt {key}
+  label Show the Injuries
+  row Trades and Signings
+  icon users
+  go moved {key}
+  label Show Them
+end
+each past.events
+  sort date
+  let state {competitions.0.status.type.state}
+  let start {date|unix}
+  when state != post
+    when start > {now}
+      section Next Games
+      use match
+    end
+  end
+end
+each next.events
+  sort date
+  section Next Games
+  use match
+end
+each past.events
+  sort date down
+  let state {competitions.0.status.type.state}
+  when state = post
+    section Results
+    use match
+  end
+end
+
+[part match]
+let hn 0
+let an 1
+when competitions.0.competitors.0.homeAway = away
+  set hn 1
+  set an 0
+end
+let other {hn}
+let where_ at
+when competitions.0.competitors.{hn}.team.id = {id}
+  set other {an}
+  set where_ against
+end
+let mine_ {=1 - other}
+row {where_|capital} {competitions.0.competitors.{other}.team.displayName}
+picture {competitions.0.competitors.{other}.team.logos.0.href}
+when state = post
+  beside {competitions.0.competitors.{mine_}.winner|map:true=Won,*=Lost}
+  when competitions.0.competitors.{mine_}.winner = false
+    when competitions.0.competitors.{other}.winner = false
+      beside Drawn
+    end
+  end
+  note {competitions.0.competitors.{mine_}.score.displayValue} – {competitions.0.competitors.{other}.score.displayValue} · {date|date}
+else
+  beside {competitions.0.venue.fullName}
+  note {date|date} {date|clock}
+end
+go game {path}\t{competitions.0.id}
+label Show the Game
+open {links.0.href}
+label Open in the Browser
+
+[* roster]
+let id {value|last:/}
+let sport {value|before:/}
+let rest {value|after:/}
+fetch https://site.api.espn.com/apis/site/v2/sports/{sport}/{rest|before:/}/teams/{id}/roster
+  as it
+each it.athletes
+  when items.0.id
+    let group {position}
+    each items
+      section {group|capital}
+      use player
+    end
+  else
+    section Players
+    use player
+  end
+end
+nothing Nobody is known yet
+
+[part player]
+row {displayName}
+beside {position.displayName} · {age|then:{age} years} · {displayHeight}
+note {jersey|then:No. }{jersey}{injuries.0.status|then: · }{injuries.0.status}
+picture {headshot.href}
+icon user
+open {links.0.href}
+label Open in the Browser
+
+[news]
+use league
+fetch https://site.api.espn.com/apis/site/v2/sports/{path|raw}/news?limit=40
+  as it
+  failed * There is no news right now
+use articles
+
+[* read]
+let id {value|last:/}
+let sport {value|before:/}
+let rest {value|after:/}
+fetch https://site.api.espn.com/apis/site/v2/sports/{sport}/{rest|before:/}/news?limit=30&team={id}
+  as it
+use articles
+
+[part articles]
+each it.articles
+  section News
+  row {headline}
+  beside {description|line|replace:— =}
+  note {published|ago}
+  picture {images.0.url}
+  icon newspaper
+  when links.api.self.href has /news/
+    when type != Media
+      go story {links.api.self.href|last:/}
+      label Read
+    end
+  end
+  open {links.web.href}
+  label Open in the Browser
+  copy {links.web.href}
+  label Copy the Link
+end
+nothing There is no news right now
+
+[* story]
+fetch https://content.core.api.espn.com/v1/sports/news/{value}
+  as it
+page # {it.headlines.0.headline}
+page {it.headlines.0.byline|then:{it.headlines.0.byline} · }{it.headlines.0.published|date}\n
+page {it.headlines.0.story|markdown}
+open {it.headlines.0.links.web.href}
+label Open in the Browser
+copy {it.headlines.0.links.web.href}
+label Copy the Link
+
+[standings]
+use league
+let level {path|map:football/nfl=3,hockey/nhl=3,baseball/mlb=3,*=2}
+fetch https://site.web.api.espn.com/apis/v2/sports/{path|raw}/standings?level={level}
+  as it
+  failed * There is no table right now
+each it.children
+  let half {abbreviation, name}
+  when standings.entries.0.stats.0.name
+    let group {name}
+    use table
+  end
+  each children
+    let group {name}
+    use table
+  end
+end
+nothing There is no table right now
+
+[part table]
+each standings.entries
+  let place_ {nr}
+  let points_ {none}
+  let total {none}
+  let streak_ {none}
+  let diff {none}
+  let order_ {none}
+  each stats
+    when name = points
+      set points_ {displayValue}
+    end
+    when name = championshipPts
+      set points_ {displayValue}
+    end
+    when name = rank
+      set order_ {displayValue}
+    end
+    when name = overall
+      set total {summary, displayValue}
+    end
+    when name = streak
+      set streak_ {displayValue}
+    end
+    when name = pointDifferential
+      set diff {displayValue}
+    end
+    when name = differential
+      when !diff
+        set diff {displayValue}
+      end
+    end
+  end
+  section {group}
+  row {order_|or:{place_}}. {team.displayName, athlete.displayName}
+  words {team.abbreviation} {half}
+  beside {total} · {note.description}
+  note {diff} · {streak_} · {points_|then:{points_} {points_|map:1=point,*=points}}
+  picture {team.logos.0.href, athlete.flag.href}
+  when team.id
+    when sport != racing
+      go team {path}/{team.id}
+      label Show the Team
+      do follow {path}/{team.id}\t{team.displayName}\t{it.abbreviation, it.name}\t{team.logos.0.href}
+      label Follow
+    end
+  end
+  open {team.links.0.href, athlete.links.0.href}
+  label Open in the Browser
+end
+
+[injuries]
+use league
+when path = football/nfl
+  # All of the NFL at once is too much for one answer, so a team is chosen first.
+  fetch https://site.api.espn.com/apis/site/v2/sports/football/nfl/teams?limit=100
+  each sports.0.leagues.0.teams
+    section Whose?
+    row {team.displayName}
+    words {team.abbreviation}
+    picture {team.logos.0.href}
+    go hurt football/nfl/{team.id}
+    label Show the Injuries
+  end
+else
+  fetch https://site.api.espn.com/apis/site/v2/sports/{path|raw}/injuries
+    as it
+    failed * There is no list right now
+  use hurt
+end
+
+[* hurt]
+let id {value|last:/}
+let sport {value|before:/}
+let rest {value|after:/}
+fetch https://site.api.espn.com/apis/site/v2/sports/{sport}/{rest|before:/}/injuries?team={id}
+  as it
+use hurt
+
+[part hurt]
+# A list of teams with their players, or, for one team, only the players.
+each it.injuries
+  when athlete.displayName
+    section {it.team.displayName}
+    use player-hurt
+  else
+    let of {displayName}
+    each injuries
+      section {of}
+      use player-hurt
+    end
+  end
+end
+nothing Nobody is hurt
+
+[part player-hurt]
+# Some lists also have a note on players who are well.
+when status != Active
+  # Some notes only say the status once more.
+  let why {shortComment|line|map:ir=,out=,questionable=,doubtful=,day-to-day=}
+  row {athlete.displayName}
+  beside {details.type} · {why}
+  note {status}{details.returnDate|then:, back }{details.returnDate|date}
+  icon {status|map:Questionable=dot #f5a524,Day-To-Day=dot #f5a524,Doubtful=dot #f5a524,*=dot #e5484d}
+  when longComment
+    page # {athlete.displayName}
+    page {longComment}
+    label Read
+  end
+  open {athlete.links.0.href}
+  label Open in the Browser
+end
+
+[moves]
+use league
+use days
+fetch https://site.api.espn.com/apis/site/v2/sports/{path|raw}/transactions?limit=100
+  as it
+  failed * There is no list right now
+use moved
+
+[* moved]
+let id {value|last:/}
+let sport {value|before:/}
+let rest {value|after:/}
+use days
+fetch https://site.api.espn.com/apis/site/v2/sports/{sport}/{rest|before:/}/transactions?limit=100&team={id}
+  as it
+use moved
+
+[part moved]
+each it.transactions
+  section {date|date}
+  row {description}
+  beside {team.displayName}
+  when team.displayName
+    page # {team.displayName}
+    page {description}
+    label Read
+  end
+  picture {team.logos.0.href}
+  icon users
+end
+nothing Nobody has moved
+
+[do * follow]
+let rest_ {value|after:\t}
+let name_ {rest_|before:\t}
+let more_ {rest_|after:\t}
+let of_ {more_|before:\t}
+keep teams {value|before:\t}\t{name_}\t{of_}\t{value|last:\t}
+say You follow {value|after:\t|before:\t} now
+
+[do * unfollow]
+forget teams {value}
+say You don't follow them any more

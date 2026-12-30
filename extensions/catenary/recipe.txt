@@ -1,0 +1,195 @@
+[departures]
+let q {typed|trim}
+when q
+  fetch https://birch.catenarymaps.org/text_search_v1?text={q}
+    failed * Catenary does not answer
+    as found
+  section Search Results
+  let seen ,
+  each found.stops_section.ranking
+    take 30
+    let c {chateau}
+    let g {gtfs_id}
+    each pairs found.stops_section.stops
+      when key = {c}
+        each pairs is
+          when key = {g}
+            let nm {is.name}
+            when !seen has ,{nm},
+              set seen {seen}{nm},
+              let lat {is.point.y}
+              let lon {is.point.x}
+              row {nm}
+              beside {lat|fixed:3}, {lon|fixed:3}
+              icon pin
+              go near {lat} {lon} {nm}
+              label View Nearby Stops
+              open https://maps.apple.com/?ll={lat},{lon}&q={nm}&dirflg=r
+              label Open Stop in Maps
+              do save {lat} {lon} {nm}
+              label Save Stop
+            end
+          end
+        end
+      end
+    end
+  end
+  nothing No locations found. Try another search term
+else
+  kept stops
+  section Saved Stops
+  each lines
+    let lat {1}
+    let lon {2}
+    let nm {3}
+    row {nm}
+    beside {lat|fixed:3}, {lon|fixed:3}
+    icon clock
+    go near {lat} {lon} {nm}
+    label View Nearby Stops
+    open https://maps.apple.com/?ll={lat},{lon}&q={nm}&dirflg=r
+    label Open Stop in Maps
+    do drop {lat} {lon}
+    label Remove Saved Stop
+  end
+  fetch https://ipwho.is/
+    failed * go on
+    as here
+  section Detected Location
+  when here.success = true
+    let lat {here.latitude}
+    let lon {here.longitude}
+    let nm {here.city}, {here.region}
+    row {nm}
+    beside {lat|fixed:3}, {lon|fixed:3}
+    note Auto, by your IP address
+    icon globe
+    go near {lat} {lon} {nm}
+    label View Nearby Stops
+    open https://maps.apple.com/?ll={lat},{lon}&q={nm}&dirflg=r
+    label Open Stop in Maps
+  end
+  row Type a stop, station or place
+  icon search
+end
+
+[part mode]
+let kind other
+when =rt == 3 || rt == 11 || (rt >= 700 && rt < 800)
+  set kind bus
+end
+when =rt == 2 || (rt >= 100 && rt < 200)
+  set kind rail
+end
+when =rt == 1 || (rt >= 400 && rt < 500)
+  set kind metro
+end
+let f {filter|or:all}
+let show
+when f = all
+  set show yes
+end
+when f = {kind}
+  set show yes
+end
+let sign {kind|map:bus=car,rail=train,metro=train,*=pin}
+when rt = 4
+  set sign globe
+end
+
+[departures near]
+let lat {value|word:1}
+let lon {value|word:2}
+let here {value|after: |after: }
+fetch https://birch.catenarymaps.org/nearbydeparturesfromcoordsv3?lat={lat}&lon={lon}&radius=3500
+  failed * Catenary does not answer
+  as board
+each board.local
+  let rt {route_type}
+  use mode
+  when show
+    let cid {chateau_id}
+    let rid {route_id}
+    let col {color}
+    let rname {short_name, long_name|or:Route}
+    each pairs headsigns
+      let times
+      let count 0
+      let stopname
+      let slat
+      let slon
+      when key != {here}
+        each is
+          let t {departure_realtime, departure_schedule}
+          when =count < 3 && t > now && t - now <= 9000
+            let mins {=floor((t - now) / 60)}
+            let shown {mins} min
+            when cancelled = true
+              set shown Cancelled
+            end
+            set times {times}{times|then:, }{shown}
+            set count {=count + 1}
+            when !stopname
+              set stopname {stop_name}
+              set slat {board.stops.{cid}.{stop_id}.lat}
+            end
+          end
+        end
+      end
+      when times
+        row {key}
+        beside {rname} · {stopname}
+        note {times}
+        icon {sign}
+        open https://maps.catenarymaps.org/?screen=route&chateau={cid}&route_id={rid}&pos=13/{lat}/{lon}
+        label Open in Catenary
+        open https://maps.apple.com/?ll={lat},{lon}&q={stopname}&dirflg=r
+        label Open Stop in Maps
+        go near {value}
+        label Refresh
+        do save {value}
+        label Save Stop
+      end
+    end
+  end
+end
+each board.long_distance
+  let station {station_name}
+  let meters {distance_m}
+  section {station} · {=round(meters)} m
+  each departures
+    let rt 2
+    use mode
+    when show
+      let t {realtime_departure, scheduled_departure}
+      when =t > now && t - now <= 9000
+        let mins {=floor((t - now) / 60)}
+        let shown {mins} min
+        when cancelled = true
+          set shown Cancelled
+        end
+        row {headsign}
+        beside {route_id}{trip_short_name|then: #}{trip_short_name}
+        note {shown}
+        icon train
+        open https://maps.catenarymaps.org/?screen=route&chateau={chateau_id}&route_id={route_id}&pos=13/{lat}/{lon}
+        label Open in Catenary
+        open https://maps.apple.com/?ll={lat},{lon}&q={station}&dirflg=r
+        label Open Stop in Maps
+        go near {value}
+        label Refresh
+        do save {value}
+        label Save Stop
+      end
+    end
+  end
+end
+nothing No nearby departures. Try another location
+
+[do departures save]
+keep stops {value|word:1}\t{value|word:2}\t{value|after: |after: }
+say Stop saved
+
+[do departures drop]
+forget stops {value|word:1}
+say Stop removed

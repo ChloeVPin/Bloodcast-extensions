@@ -1,0 +1,233 @@
+[part stops]
+fetch https://transport.tallinn.ee/data/stops.txt
+failed * transport.tallinn.ee did not answer: try again
+let stoplines {.|replace:;=\t}
+
+[part routes]
+fetch https://transport.tallinn.ee/data/routes.txt
+failed * transport.tallinn.ee did not answer: try again
+let routelines {.|replace:;=\t}
+
+[times]
+use routes
+let num
+let kind
+each lines routelines
+  let c11 {11}
+  when c11
+    let c1 {1}
+    when c1
+      set num {1}
+    end
+    let c4 {4}
+    when c4
+      set kind {4}
+    end
+    let good no
+    when kind = bus
+      set good yes
+    end
+    when kind = tram
+      set good yes
+    end
+    when good = yes
+      let c14 {14}
+      when c14
+        let wanted {typed|trim}
+        let shown yes
+        when wanted
+          set shown no
+          when num = {wanted}
+            set shown yes
+          end
+          let said {11|lower}
+          let low {wanted|lower}
+          when said has {low}
+            set shown yes
+          end
+        end
+        when shown = yes
+          section Lines
+          row {num}
+          beside {11}
+          note {kind|capital}
+          icon {9|map:a-b=play,*=link}
+          go times line {kind} {num} {9}
+          label Show Stops
+        end
+      end
+    end
+  end
+end
+nothing No line is called that
+
+[times line]
+let wantkind {value|word:1}
+let wantnum {value|word:2}
+let wantdir {value|word:3}
+use routes
+let num
+let kind
+let ids
+let title
+each lines routelines
+  let c11 {11}
+  when c11
+    let c1 {1}
+    when c1
+      set num {1}
+    end
+    let c4 {4}
+    when c4
+      set kind {4}
+    end
+    when num = {wantnum}
+      when kind = {wantkind}
+        let d9 {9}
+        when d9 = {wantdir}
+          set ids {14}
+          set title {11}
+        end
+      end
+    end
+  end
+end
+use stops
+let names
+let last
+each lines stoplines
+  let c6 {6}
+  when c6
+    set last {6}
+  end
+  let c2 {2}
+  when c2
+    set names {names}¶{1}§{2}§{last}
+  end
+end
+let wanted {ids|replace:,=\n}
+let table {names|replace:¶=\n|replace:§=\t}
+each lines wanted
+  let id {.}
+  each lines table
+    let d1 {1}
+    when d1 = {id}
+      section {wantnum} {title}
+      row {3}
+      icon clock
+      go times at {2} {wantnum} {3}
+      label Show Times
+      open https://transport.tallinn.ee/#{wantkind}/{wantnum}/{wantdir}/{id}
+      label Open in Browser
+    end
+  end
+end
+nothing No stop of this line is called that
+
+[part departures]
+fetch https://transport.tallinn.ee/siri-stop-departures.php?stopid={stop}
+failed * transport.tallinn.ee did not answer: try again
+let lines {.|replace:,=\t}
+each lines lines
+  match {2} {5}
+  let shown no
+  let d1 {1}
+  when d1 = bus
+    set shown yes
+  end
+  let d1 {1}
+  when d1 = tram
+    set shown yes
+  end
+  let d1 {1}
+  when d1 = trol
+    set shown yes
+  end
+  when only
+    let d2 {2}
+    when d2 != {only}
+      set shown no
+    end
+  end
+  when shown = yes
+    section Departures from {name}
+    row {2} → {5}
+    beside in {=floor({6} / 60)} min
+    note {=floor({3} / 3600)|pad:2}:{=floor(({3} % 3600) / 60)|pad:2}
+    icon {1|map:tram=link,*=clock}
+    copy {2} {5} {=floor({3} / 3600)|pad:2}:{=floor(({3} % 3600) / 60)|pad:2}
+    label Copy Departure
+  end
+end
+nothing No departures are expected soon
+
+[times at]
+let stop {value|word:1}
+let only {value|word:2}
+let name {value|after: |after: }
+use departures
+
+[stops at]
+let stop {value|word:1}
+let only
+let name {value|after: }
+use departures
+
+[stops]
+use stops
+let wanted {typed|trim}
+let last
+let found
+each lines stoplines
+  let c6 {6}
+  when c6
+    set last {6}
+  end
+  let c2 {2}
+  when c2
+    when c2 != SiriID
+      set found {found}¶{2}§{last}§{9}§{10}§{3|over:100000}§{4|over:100000}
+    end
+  end
+end
+let table {found|replace:¶=\n|replace:§=\t}
+each lines table
+  match {2}
+  once {1}
+  sort {2}
+  take 100
+  row {2}
+  beside {3, 4}
+  note {1}
+  icon clock
+  go stops at {1} {2}
+  label Show Departures
+  open https://maps.google.com/?q={5},{6}
+  label Open in Google Maps
+  open https://maps.apple.com/?q={5},{6}
+  label Open in Apple Maps
+end
+nothing No stop is called that
+
+[announcements]
+fetch https://transport.tallinn.ee/announcements.json
+failed * transport.tallinn.ee did not answer: try again
+each .
+  match {title} {routes} {info|plain}
+  row {title}
+  beside {routes|line}
+  note {transport}
+  icon bell
+  page # {title}
+  page {info|plain|unescape}
+  page
+  page Transport: {transport}
+  page
+  page Routes: {routes}
+  label Read
+  copy {info|plain|unescape}
+  label Copy Text
+  open https://transport.tallinn.ee
+  label Open in Browser
+end
+nothing No announcement says that

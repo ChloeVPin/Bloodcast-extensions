@@ -1,0 +1,313 @@
+# The RevenueCat API, version 2, with a secret key.
+
+[part project]
+fetch https://api.revenuecat.com/v2/projects?limit=100
+  header Authorization: Bearer {secret:key}
+  header Accept: application/json
+  failed 401 RevenueCat does not take this key
+  failed 403 This key may not read that: give it the permission in RevenueCat
+  failed 404 Not found
+  failed 429 RevenueCat asks to wait a moment
+  as pr
+let project {pr.items.0.id}
+let projectname {pr.items.0.name}
+kept project
+each lines
+  set project {1}
+  set projectname {2}
+end
+
+[dashboard]
+when !set.key
+  nothing Add your RevenueCat secret API key
+  settings
+else
+  use project
+  fetch https://api.revenuecat.com/v2/projects/{project}/metrics/overview?currency={set.currency|or:USD}
+    header Authorization: Bearer {secret:key}
+    header Accept: application/json
+    failed 401 RevenueCat does not take this key
+    failed 403 This key may not read that: give it the permission in RevenueCat
+    failed 404 Not found
+    failed 429 RevenueCat asks to wait a moment
+    as m
+  nothing No metrics
+  section {projectname}
+  each m.metrics
+    match {name}
+    let shown {value|decimal:2|thousands}
+    when unit = $
+      set shown {shown} {set.currency|or:USD}
+    end
+    when unit = %
+      set shown {shown}%
+    end
+    row {name}
+    beside {shown}
+    note {description}
+    icon M2 13V3M2 13H14M5 11V8M8 11V5M11 11V7
+    copy {value}
+    label Copy Value
+    open https://app.revenuecat.com/overview
+    label Open in RevenueCat
+  end
+  when pr.items.1.id
+    section Projects
+    each pr.items
+      match {name}
+      when id != {project}
+        row {name}
+        icon M2 3H7L8 5H14V13H2Z
+        note switch to this project
+        do use {id}~{name}
+        label Show This Project
+      end
+    end
+  end
+end
+
+[do dashboard use]
+forget project
+keep project {value|before:~}\t{value|after:~}
+say Project chosen
+then again
+
+[customers]
+when !set.key
+  nothing Add your RevenueCat secret API key
+  settings
+else
+  use project
+  let q {typed|trim|encode}
+  fetch https://api.revenuecat.com/v2/projects/{project}/customers?limit=50&search={q|raw}
+    header Authorization: Bearer {secret:key}
+    header Accept: application/json
+    failed 401 RevenueCat does not take this key
+    failed 403 This key may not read that: give it the permission in RevenueCat
+    failed 404 Not found
+    failed 429 RevenueCat asks to wait a moment
+    as c
+  nothing No customers found
+  section Customers
+  each c.items
+    let seen {=last_seen_at / 1000}
+    row {id}
+    note seen {seen|ago} · {last_seen_country}
+    beside {last_seen_platform}
+    icon M8 3A3 3 0 1 0 8 9A3 3 0 1 0 8 3ZM3 14A5 5 0 0 1 13 14
+    go customer {id}
+    label Show Customer
+    copy {id}
+    label Copy RevenueCat ID
+    open https://app.revenuecat.com/projects/{project|after:proj}/customers/{id|encode}
+    label Open in RevenueCat
+  end
+end
+
+[customers customer]
+use project
+let id {value|encode}
+fetch https://api.revenuecat.com/v2/projects/{project}/customers/{id|raw}?expand=attributes
+  header Authorization: Bearer {secret:key}
+  header Accept: application/json
+  failed 401 RevenueCat does not take this key
+  failed 403 This key may not read that: give it the permission in RevenueCat
+  failed 404 Not found
+  failed 429 RevenueCat asks to wait a moment
+  as c
+also https://api.revenuecat.com/v2/projects/{project}/customers/{id|raw}/subscriptions?limit=50
+  header Authorization: Bearer {secret:key}
+  header Accept: application/json
+  failed 401 RevenueCat does not take this key
+  failed 403 This key may not read that: give it the permission in RevenueCat
+  failed 404 Not found
+  failed 429 RevenueCat asks to wait a moment
+  as s
+also https://api.revenuecat.com/v2/projects/{project}/customers/{id|raw}/events?limit=50
+  header Authorization: Bearer {secret:key}
+  header Accept: application/json
+  failed 401 RevenueCat does not take this key
+  failed 403 This key may not read that: give it the permission in RevenueCat
+  failed 404 Not found
+  failed 429 RevenueCat asks to wait a moment
+  as e
+nothing Nothing is known about this customer
+section Subscriptions
+each s.items
+  let until {=current_period_ends_at / 1000}
+  let since {=starts_at / 1000}
+  row {product_id|or:Subscription}
+  beside {store|replace:_= }
+  when gives_access = true
+    icon check #30a46c
+    note {status|replace:_= } · until {until|date}
+  else
+    icon dot #8b8d98
+    note {status|replace:_= } · since {since|date}
+  end
+  large {auto_renewal_status|replace:_= } · {environment} · {total_revenue_in_usd.gross} USD
+  label Show Renewal
+  copy {store_subscription_identifier}
+  label Copy Store Identifier
+end
+section Customer
+let first {=c.first_seen_at / 1000}
+let last {=c.last_seen_at / 1000}
+row First seen
+beside {first|date}
+icon M3 4H13V14H3ZM3 7H13
+copy {value}
+label Copy RevenueCat ID
+row Last seen
+beside {last|date}
+note {c.last_seen_app_version}
+icon M8 2A6 6 0 1 0 8 14A6 6 0 1 0 8 2ZM8 5V8L10 10
+copy {value}
+label Copy RevenueCat ID
+each c.attributes.items
+  row {name}
+  beside {.value}
+  icon M3 3H8L14 9L9 14L3 8Z
+  copy {.value}
+  label Copy Value
+end
+section Events
+each e.items
+  let at {=created_at / 1000}
+  row {type|replace:_= }
+  note {at|date}
+  icon dot #3b82f6
+  copy {type}
+  label Copy Event Type
+end
+
+[revenue]
+when !set.key
+  nothing Add your RevenueCat secret API key
+  settings
+else
+  use project
+  let days 30
+  when filter = week
+    set days 7
+  end
+  when filter = quarter
+    set days 90
+  end
+  let endat {=now - 86400}
+  let end {endat|iso|before:T}
+  let startat {=now - days * 86400}
+  let start {startat|iso|before:T}
+  when filter = month
+    set start {now|iso|before:T|cut:8}-01
+    set end {now|iso|before:T}
+  end
+  when filter = year
+    set start {now|iso|before:T|cut:4}-01-01
+    set end {now|iso|before:T}
+  end
+  let cur {set.currency|or:USD}
+  fetch https://api.revenuecat.com/v2/projects/{project}/charts/revenue?start_date={start}&end_date={end}&currency={cur}&resolution=0&realtime=true&expand_periods=false&selectors=%7B%22revenue_type%22%3A%22revenue%22%7D
+    header Authorization: Bearer {secret:key}
+    header Accept: application/json
+    failed 401 RevenueCat does not take this key
+    failed 403 This key may not read that: give it the permission in RevenueCat
+    failed 404 Not found
+    failed 429 RevenueCat asks to wait a moment
+    as d
+  also https://api.revenuecat.com/v2/projects/{project}/metrics/revenue?start_date={start}&end_date={end}&currency={cur}
+    header Authorization: Bearer {secret:key}
+    header Accept: application/json
+    failed 401 RevenueCat does not take this key
+    failed 403 This key may not read that: give it the permission in RevenueCat
+    failed 404 Not found
+    failed 429 RevenueCat asks to wait a moment
+    as t
+  nothing No revenue in this time
+  section {t.value|fixed:2|thousands} {cur} from {start|date} to {end|date}
+  each d.values
+    sort cohort down
+    when measure = 0
+      row {cohort|date}
+      beside {value|fixed:2} {cur}
+      icon M2 13V3M2 13H14M5 11V8M8 11V5M11 11V7
+      copy {value}
+      label Copy Revenue
+      copy {t.value}
+      label Copy Total
+    end
+  end
+end
+
+[catalog]
+when !set.key
+  nothing Add your RevenueCat secret API key
+  settings
+else
+  use project
+  fetch https://api.revenuecat.com/v2/projects/{project}/offerings?limit=50
+    header Authorization: Bearer {secret:key}
+    header Accept: application/json
+    failed 401 RevenueCat does not take this key
+    failed 403 This key may not read that: give it the permission in RevenueCat
+    failed 404 Not found
+    failed 429 RevenueCat asks to wait a moment
+    as o
+  also https://api.revenuecat.com/v2/projects/{project}/products?limit=50&expand=items.indicative_price
+    header Authorization: Bearer {secret:key}
+    header Accept: application/json
+    failed 401 RevenueCat does not take this key
+    failed 403 This key may not read that: give it the permission in RevenueCat
+    failed 404 Not found
+    failed 429 RevenueCat asks to wait a moment
+    as p
+  nothing No products
+  section Offerings
+  each o.items
+    match {display_name} {lookup_key}
+    row {display_name}
+    beside {lookup_key}
+    icon M2 5L8 2L14 5V11L8 14L2 11ZM2 5L8 8L14 5M8 8V14
+    when is_current = true
+      note current
+      icon check #30a46c
+    end
+    copy {lookup_key}
+    label Copy Identifier
+    copy {id}
+    label Copy RevenueCat ID
+  end
+  section Products
+  each p.items
+    match {display_name} {store_identifier}
+    row {display_name|or:{store_identifier}}
+    beside {store_identifier}
+    icon M3 8L8 3H13V8L8 13ZM10 6H11
+    let every {subscription.duration|or:{type}}
+    when every = P1W
+      set every weekly
+    end
+    when every = P1M
+      set every monthly
+    end
+    when every = P3M
+      set every every 3 months
+    end
+    when every = P6M
+      set every every 6 months
+    end
+    when every = P1Y
+      set every yearly
+    end
+    let price {=indicative_price.amount_micros / 1000000}
+    when indicative_price.currency
+      note {price|fixed:2} {indicative_price.currency} · {every}
+    else
+      note {every}
+    end
+    copy {store_identifier}
+    label Copy Identifier
+    copy {id}
+    label Copy RevenueCat ID
+  end
+end

@@ -1,0 +1,142 @@
+[breached]
+let email {typed|trim}
+when email has @
+when email has .
+row Check {email}
+note Return asks Have I Been Pwned
+go checked {email}
+label Check Breaches
+else
+nothing That is not an email address
+end
+else
+when email
+nothing That is not an email address
+else
+nothing Type an email address
+end
+end
+
+[breached checked]
+use breached
+
+[history checked]
+use breached
+
+[part breached]
+fetch https://haveibeenpwned.com/api/v3/breachedaccount/{value}?truncateResponse=false&includeUnverified=true
+header hibp-api-key: {secret:key}
+header User-Agent: Bloodcast
+failed 404 go on
+let first {0.Name}
+each .
+match {Title} {Domain}
+row {Title}
+picture {LogoPath}
+beside {Domain}
+note {BreachDate|date} · {PwnCount|thousands} accounts
+page # {Title}
+page {Description|markdown}
+page
+page Domain: {Domain|or:N/A}
+page
+page Breach date: {BreachDate|date}
+page
+page Added: {AddedDate|date}
+page
+page Accounts affected: {PwnCount|thousands}
+page
+page Flags: {IsVerified|map:true=Verified,*=Unverified}{IsFabricated|map:true= · Fabricated,*=}{IsSensitive|map:true= · Sensitive,*=}{IsSpamList|map:true= · Spam List,*=}{IsMalware|map:true= · Malware,*=}
+page
+page Compromised data: {DataClasses|list}
+copy { "Name": "{Name}", "Title": "{Title}", "Domain": "{Domain}", "BreachDate": "{BreachDate}", "AddedDate": "{AddedDate}", "PwnCount": {PwnCount}, "DataClasses": "{DataClasses|list}", "IsVerified": {IsVerified} }
+label Copy JSON
+do keep {value}
+label Keep In History
+open https://haveibeenpwned.com
+label Open Haveibeenpwned.com
+end
+when !first
+row Good news: no breaches found
+beside {value}
+icon dot #30a46c
+do keep {value}
+label Keep In History
+open https://haveibeenpwned.com
+label Open Haveibeenpwned.com
+end
+
+[password]
+row Check a Password
+note Only five characters of its fingerprint are sent
+do check now
+label Check
+question word Password
+kind secret
+open https://haveibeenpwned.com
+label Open Haveibeenpwned.com
+
+[do password check]
+run shasum
+input {answer.word}
+let head {1|upper|cut:0,5}
+let tail {1|upper|cut:5,35}
+fetch https://api.pwnedpasswords.com/range/{head}
+header Add-Padding: {set.padding|map:yes=true,*=false}
+header User-Agent: Bloodcast
+let seen 0
+each lines
+let at {.|before::}
+when at = {tail}
+set seen {.|after::|trim}
+end
+end
+keep hibp {head}\tpassword\tPassword (SHA1: {head}…)\t{seen|map:0=Not pwned,*=Pwned}\t{seen}\t{now|date}
+when seen > 0
+say Oh no, pwned: seen {seen|thousands} times in data breaches. Do not use it anywhere
+else
+say Good news: this password is not in any known breach
+end
+
+[do * keep]
+fetch https://haveibeenpwned.com/api/v3/breachedaccount/{value}?truncateResponse=false&includeUnverified=true
+header hibp-api-key: {secret:key}
+header User-Agent: Bloodcast
+failed 404 go on
+let count 0
+each .
+set count {=count + 1}
+end
+keep hibp {value}\temail\t{value}\t{count|plural:breach/breaches}\t{count}\t{now|date}
+say Kept in HIBP History
+
+[history]
+kept hibp
+each lines
+match {3} {4}
+row {3}
+beside {4}
+note {6}
+when 5 > 0
+icon dot #e5484d
+else
+icon dot #30a46c
+end
+page # {3}
+page {4}
+page
+page {6}
+when 2 = email
+go checked {1}
+label Check It Again
+end
+open https://haveibeenpwned.com
+label Open Haveibeenpwned.com
+ask clear all
+label Clear History
+end
+nothing Your lookup history will appear here
+
+[do history clear]
+forget hibp
+say History cleared

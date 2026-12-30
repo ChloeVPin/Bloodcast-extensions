@@ -1,0 +1,420 @@
+[rewards]
+let q {typed|trim|lower}
+when q
+  let acct {q|word:1}
+  let pool {q|word:2|or:-}
+  row Check {acct}
+  beside {pool|replace:-= }
+  icon search
+  go account {acct} {pool}
+  label Check Rewards and Balance
+end
+section Saved Accounts
+kept accounts
+each lines
+match {1} {2}
+  row {1}
+  beside {2|replace:-= }
+  icon user
+  go account {1} {2}
+  label Check Rewards and Balance
+  copy {1}
+  label Copy Account ID
+  do forget {1}
+  label Remove from Saved
+end
+nothing Type an account such as example.near, and its staking pool if you know it
+
+[do rewards save]
+keep accounts {value|word:1}\t{value|word:2}
+say {value|word:1} is saved
+
+[do rewards forget]
+forget accounts {value}
+say Removed
+
+[rewards account]
+let acct {value|word:1}
+let pool {value|word:2|or:-}
+let code
+let text
+let got
+let price 0
+let native 0
+let staked 0
+let unstaked 0
+let locked 0
+let liquid 0
+let usdt 0
+let usdc 0
+let oldnative 0
+let oldstaked 0
+let oldunstaked 0
+let can -
+let before 0
+fetch https://free.rpc.fastnear.com
+  method POST
+  header Content-Type: application/json
+  body {"jsonrpc":"2.0","id":1,"method":"query","params":{"request_type":"view_account","finality":"final","account_id":"{acct}"}}
+  failed * go on
+  as acc
+also https://free.rpc.fastnear.com
+  method POST
+  header Content-Type: application/json
+  body {"jsonrpc":"2.0","id":1,"method":"block","params":{"finality":"final"}}
+  as head
+also https://free.rpc.fastnear.com
+  method POST
+  header Content-Type: application/json
+  body {"jsonrpc":"2.0","id":1,"method":"validators","params":[null]}
+  as vals
+also https://free.rpc.fastnear.com
+  method POST
+  header Content-Type: application/json
+  body {"jsonrpc":"2.0","id":1,"method":"EXPERIMENTAL_protocol_config","params":{"finality":"final"}}
+  as conf
+also https://api.coingecko.com/api/v3/simple/price?ids=near&vs_currencies=usd
+  failed * go on
+  as ticker
+when !acc.result.amount
+  nothing NEAR knows no account called {acct}
+else
+  let native {=acc.result.amount / 10^24}
+  let before {=vals.result.epoch_start_height - 6}
+  let contract {acc.result.code_hash|map:11111111111111111111111111111111=no,*=yes}
+  when contract = yes && pool = -
+    fetch https://free.rpc.fastnear.com
+      method POST
+      header Content-Type: application/json
+      body {"jsonrpc":"2.0","id":1,"method":"query","params":{"request_type":"call_function","finality":"final","account_id":"{acct}","method_name":"get_staking_pool_account_id","args_base64":"e30="}}
+      failed * go on
+      as who
+    set text
+    each who.result.result
+      set text {text}{.|look:ascii}
+    end
+    when text has "
+      set pool {text|replace:"=}
+    end
+  end
+  let ask {"account_id":"{acct}"}
+  fetch https://free.rpc.fastnear.com
+    method POST
+    header Content-Type: application/json
+    body {"jsonrpc":"2.0","id":1,"method":"query","params":{"request_type":"call_function","finality":"final","account_id":"usdt.tether-token.near","method_name":"ft_balance_of","args_base64":"{ask|base64}"}}
+    failed * go on
+    as t
+  also https://free.rpc.fastnear.com
+    method POST
+    header Content-Type: application/json
+    body {"jsonrpc":"2.0","id":1,"method":"query","params":{"request_type":"call_function","finality":"final","account_id":"17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1","method_name":"ft_balance_of","args_base64":"{ask|base64}"}}
+    failed * go on
+    as c
+  also https://free.rpc.fastnear.com
+    method POST
+    header Content-Type: application/json
+    body {"jsonrpc":"2.0","id":1,"method":"query","params":{"request_type":"call_function","finality":"final","account_id":"{acct}","method_name":"get_locked_amount","args_base64":"e30="}}
+    failed * go on
+    as lock
+  also https://free.rpc.fastnear.com
+    method POST
+    header Content-Type: application/json
+    body {"jsonrpc":"2.0","id":1,"method":"query","params":{"request_type":"call_function","finality":"final","account_id":"{acct}","method_name":"get_liquid_owners_balance","args_base64":"e30="}}
+    failed * go on
+    as free
+  set text
+  each t.result.result
+    set text {text}{.|look:ascii}
+  end
+  when t.result.result
+    set got {text|replace:"=}
+    set usdt {=got / 10^6}
+  end
+  set text
+  each c.result.result
+    set text {text}{.|look:ascii}
+  end
+  when c.result.result
+    set got {text|replace:"=}
+    set usdc {=got / 10^6}
+  end
+  set text
+  each lock.result.result
+    set text {text}{.|look:ascii}
+  end
+  when lock.result.result
+    set got {text|replace:"=}
+    set locked {=got / 10^24}
+  end
+  set text
+  each free.result.result
+    set text {text}{.|look:ascii}
+  end
+  when free.result.result
+    set got {text|replace:"=}
+    set liquid {=got / 10^24}
+  end
+  when pool != -
+    fetch https://free.rpc.fastnear.com
+      method POST
+      header Content-Type: application/json
+      body {"jsonrpc":"2.0","id":1,"method":"query","params":{"request_type":"call_function","finality":"final","account_id":"{pool}","method_name":"get_account","args_base64":"{ask|base64}"}}
+      failed * go on
+      as now
+    also https://free.rpc.fastnear.com
+      method POST
+      header Content-Type: application/json
+      body {"jsonrpc":"2.0","id":1,"method":"query","params":{"request_type":"call_function","block_id":{before},"account_id":"{pool}","method_name":"get_account","args_base64":"{ask|base64}"}}
+      failed * go on
+      as old
+    also https://free.rpc.fastnear.com
+      method POST
+      header Content-Type: application/json
+      body {"jsonrpc":"2.0","id":1,"method":"query","params":{"request_type":"view_account","block_id":{before},"account_id":"{acct}"}}
+      failed * go on
+      as oldacc
+    set text
+    each now.result.result
+      set text {text}{.|look:ascii}
+    end
+    read one {text}
+    when one.staked_balance
+      set staked {=one.staked_balance / 10^24}
+      set unstaked {=one.unstaked_balance / 10^24}
+      set can {one.can_withdraw}
+    end
+    set text
+    each old.result.result
+      set text {text}{.|look:ascii}
+    end
+    read two {text}
+    when two.staked_balance
+      set oldstaked {=two.staked_balance / 10^24}
+      set oldunstaked {=two.unstaked_balance / 10^24}
+    end
+    when oldacc.result.amount
+      set oldnative {=oldacc.result.amount / 10^24}
+    end
+  end
+  let price {ticker.near.usd|or:0}
+  section Balance
+  row {=round(native, 2)} NEAR
+  beside Native Balance
+  when price > 0
+    note ≈ ${=round(native * price, 2)|thousands}
+  end
+  icon dollar
+  copy {=round(native, 2)} NEAR
+  label Copy Native Balance
+  copy {acct}
+  label Copy Account ID
+  do save {acct} {pool}
+  label Save Account
+  go account {acct} {pool}
+  label Refresh
+  when liquid > 0
+    row {=round(liquid, 2)} NEAR
+    beside Liquid Balance
+    when price > 0
+      note ≈ ${=round(liquid * price, 2)|thousands}
+    end
+    icon dollar
+    copy {=round(liquid, 2)} NEAR
+  end
+  when usdt > 0 || usdc > 0
+    section Token Balances
+    when usdt > 0
+      row {=round(usdt, 2)|thousands} USDt
+      beside Tether USD
+      icon dollar
+      copy {usdt} USDt
+    end
+    when usdc > 0
+      row {=round(usdc, 2)|thousands} USDC
+      beside USD Coin
+      icon dollar
+      copy {usdc} USDC
+    end
+  end
+  when pool != -
+    section Staking
+    row {=round(staked, 2)} NEAR
+    beside Staked Balance
+    when price > 0
+      note ≈ ${=round(staked * price, 2)|thousands}
+    end
+    icon lock
+    copy {=round(staked, 2)} NEAR
+    label Copy Staked Balance
+    row {=round(unstaked, 2)} NEAR
+    beside Unstaked Balance
+    when price > 0
+      note ≈ ${=round(unstaked * price, 2)|thousands}
+    end
+    icon upload
+    copy {=round(unstaked, 2)} NEAR
+    label Copy Unstaked Balance
+    row {pool}
+    beside Staking Pool
+    icon building
+    copy {pool}
+    label Copy Pool Account
+    when unstaked > 0.005
+      row {can|map:true=Ready to withdraw,*=Unstaking in progress}
+      beside Can Withdraw
+      icon {can|map:true=check,*=clock}
+      copy {can|map:true=Ready to withdraw,*=Unstaking in progress}
+    end
+    section Rewards
+    let reward {=max(staked + unstaked + (locked > 0 ? native : 0) - locked, 0)}
+    let oldreward {=max(oldstaked + oldunstaked + (locked > 0 ? oldnative : 0) - locked, 0)}
+    # Without a lockup nothing says what was put in, so what is there is not all reward.
+    when locked > 0
+      row {=round(reward, 2)} NEAR
+      beside Total Rewards
+      when price > 0
+        note ≈ ${=round(reward * price, 2)|thousands}
+      end
+      icon gift
+      copy {=round(reward, 2)} NEAR
+      label Copy Total Rewards
+    end
+    when oldstaked > 0
+      row {=round(reward - oldreward, 4)} NEAR
+      beside This Epoch Reward
+      when price > 0
+        note ≈ ${=round((reward - oldreward) * price, 2)}
+      end
+      icon sparkles
+      copy {=round(reward - oldreward, 4)} NEAR
+      label Copy Epoch Reward
+    end
+  end
+  when locked > 0
+    section Lockup
+    row {=round(locked, 2)} NEAR
+    beside Locked Amount
+    icon lock
+    copy {=round(locked, 2)} NEAR
+  end
+  section Epoch
+  let done {=head.result.header.height - vals.result.epoch_start_height}
+  let part {=floor(done * 100 / conf.result.epoch_length)}
+  row {part}%
+  beside Epoch Progress
+  note {done|thousands} of {conf.result.epoch_length|thousands} blocks
+  icon bar-chart
+  copy {part}%
+  row {head.result.header.height|thousands}
+  beside Current Block
+  icon code
+  copy {head.result.header.height}
+  row {vals.result.epoch_start_height|thousands}
+  beside Epoch Start
+  icon calendar
+  copy {vals.result.epoch_start_height}
+  when price > 0
+    section Market
+    row ${price|decimal:4}
+    beside NEAR Price
+    note CoinGecko
+    icon dollar
+    copy ${price|decimal:4} USD
+  end
+end
+
+[data ascii]
+33	!
+34	"
+35	#
+36	$
+37	%
+38	&
+39	'
+40	(
+41	)
+42	*
+43	+
+44	,
+45	-
+46	.
+47	/
+48	0
+49	1
+50	2
+51	3
+52	4
+53	5
+54	6
+55	7
+56	8
+57	9
+58	:
+59	;
+60	<
+61	=
+62	>
+63	?
+64	@
+65	A
+66	B
+67	C
+68	D
+69	E
+70	F
+71	G
+72	H
+73	I
+74	J
+75	K
+76	L
+77	M
+78	N
+79	O
+80	P
+81	Q
+82	R
+83	S
+84	T
+85	U
+86	V
+87	W
+88	X
+89	Y
+90	Z
+91	[
+92	\
+93	]
+94	^
+95	_
+96	`
+97	a
+98	b
+99	c
+100	d
+101	e
+102	f
+103	g
+104	h
+105	i
+106	j
+107	k
+108	l
+109	m
+110	n
+111	o
+112	p
+113	q
+114	r
+115	s
+116	t
+117	u
+118	v
+119	w
+120	x
+121	y
+122	z
+123	{
+124	|
+125	}
+126	~

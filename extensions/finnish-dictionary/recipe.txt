@@ -1,0 +1,86 @@
+[search]
+let word {typed|trim}
+let asked {word|lower}
+when word
+  fetch https://api.mymemory.translated.net/get?q={word}&langpair=fi|en
+  as from_fi
+  also https://api.mymemory.translated.net/get?q={word}&langpair=en|fi
+  as to_fi
+  let said {from_fi.responseData.translatedText|lower}
+  when said != {asked}
+    row {from_fi.responseData.translatedText}
+    beside Finnish to English
+    copy {from_fi.responseData.translatedText}
+    label Copy
+  end
+  let said {to_fi.responseData.translatedText|lower}
+  when said != {asked}
+    row {to_fi.responseData.translatedText}
+    beside English to Finnish
+    copy {to_fi.responseData.translatedText}
+    label Copy
+  end
+  fetch https://en.wiktionary.org/api/rest_v1/page/definition/{asked}
+  as def
+  failed * go on
+  row {word}
+  beside in Wiktionary
+  icon book
+  page # {word}
+  each def.fi
+    page **Finnish, {partOfSpeech}**
+    each definitions
+      take 6
+      page - {definition|plain|unescape}
+    end
+  end
+  each def.en
+    page **English, {partOfSpeech}**
+    each definitions
+      take 6
+      page - {definition|plain|unescape}
+    end
+  end
+  label Read the Meanings
+  open https://en.wiktionary.org/wiki/{word}#Finnish
+  label Look Up in Wiktionary
+  do save {word}
+  label Remember the Word
+else
+  let any no
+  kept words
+  each lines
+    set any yes
+    section Remembered Words
+    row {.}
+    open https://en.wiktionary.org/wiki/{.}#Finnish
+    label Look Up in Wiktionary
+    copy {.}
+    label Copy
+    do forget {.}
+    label Forget
+  end
+  when any = no
+    nothing Type a word in Finnish or English
+  end
+end
+
+[any]
+let word {typed|trim}
+when word
+  fetch https://api.mymemory.translated.net/get?q={word}&langpair=autodetect|{filter|or:fi}
+  row {responseData.translatedText}
+  beside from {responseData.detectedLanguage|map:en=English,fi=Finnish,sv=Swedish,de=German,fr=French,es=Spanish,it=Italian,nl=Dutch,da=Danish,nb=Norwegian,no=Norwegian,et=Estonian,ru=Russian,pl=Polish,pt=Portuguese,zh-CN=Chinese,ja=Japanese,ko=Korean,ar=Arabic,tr=Turkish}
+  copy {responseData.translatedText}
+  label Copy
+else
+  nothing Type a word in any language
+end
+
+[do search save]
+keep words {value}
+say Remembered
+
+[do search forget]
+forget words {value}
+say Forgotten

@@ -1,0 +1,213 @@
+[search]
+when typed
+  fetch https://api.liveblocks.io/v2/rooms?limit=40&query=roomId%5E%22{typed}%22
+    header Authorization: Bearer {secret:secret}
+    failed 401 Liveblocks did not take that secret key
+    failed 403 Liveblocks did not take that secret key
+else
+  fetch https://api.liveblocks.io/v2/rooms?limit=40
+    header Authorization: Bearer {secret:secret}
+    failed 401 Liveblocks did not take that secret key
+    failed 403 Liveblocks did not take that secret key
+end
+use rooms
+nothing No room starts with that
+
+[search more]
+fetch https://api.liveblocks.io/v2/rooms?limit=40&startingAfter={value}
+  header Authorization: Bearer {secret:secret}
+  failed 401 Liveblocks did not take that secret key
+  failed 403 Liveblocks did not take that secret key
+use rooms
+nothing No more rooms
+
+[part rooms]
+each data
+  row {id}
+  beside {lastConnectionAt|ago}
+  note {defaultAccesses|list|map:room:write=public,*=}
+  go room {id}
+  label Open Room
+  copy {id}
+  label Copy Room ID
+  go storage {id}
+  label Get Storage
+  go ydoc {id}
+  label Get Yjs Document
+  open https://liveblocks.io/dashboard/rooms/{id}
+  label Open in Dashboard
+  ask wipe {id}
+  label Delete Room Storage
+end
+when nextCursor
+  row Next 40 Rooms
+  go more {nextCursor}
+end
+
+[search room]
+fetch https://api.liveblocks.io/v2/rooms/{value}/active_users
+  header Authorization: Bearer {secret:secret}
+  failed 401 Liveblocks did not take that secret key
+  failed 403 Liveblocks did not take that secret key
+  failed 404 There is no such room
+section Active Users
+each data
+  row {id}
+  beside {info.name, type}
+  page ```
+  page {info}
+  page ```
+  copy {id}
+  label Copy User ID
+end
+when !data.0.id
+  row Nobody is in this room right now
+  go room {value}
+  label Look Again
+end
+section Look
+row Storage
+go storage {value}
+row Yjs Document
+go ydoc {value}
+row Save Yjs Binary Update as a File
+do binary {value}
+label Save the File
+row Open in Dashboard
+open https://liveblocks.io/dashboard/rooms/{value}
+section Change
+row Broadcast Event
+words send
+do broadcast {value}
+label Write the Event
+question data Event, as JSON
+kind long
+start {"type":"EMOJI","emoji":"🔥"}
+row Initialize Storage
+do init {value}
+label Initialize
+question type Type
+kind choice
+choice LiveObject
+choice LiveList
+choice LiveMap
+start LiveObject
+question data Data, as JSON
+kind long
+start {}
+row Send Yjs Binary Update
+beside from a file
+do update {value}
+label Choose a File
+question file File with the binary update
+kind file
+row Rename Room
+words update id
+do rename {value}
+label Rename
+question id New room ID
+start {value}
+row Delete Storage
+ask wipe {value}
+label Delete Storage
+
+[search storage]
+fetch https://api.liveblocks.io/v2/rooms/{value}/storage?format=json
+  header Authorization: Bearer {secret:secret}
+  failed 401 Liveblocks did not take that secret key
+  failed 403 Liveblocks did not take that secret key
+  failed 404 This room has no storage yet
+  as doc
+page ```
+page {doc|json}
+page ```
+copy {doc|json}
+label Copy Storage
+open https://liveblocks.io/dashboard/rooms/{value}
+label Open in Dashboard
+
+[search ydoc]
+fetch https://api.liveblocks.io/v2/rooms/{value}/ydoc
+  header Authorization: Bearer {secret:secret}
+  failed 401 Liveblocks did not take that secret key
+  failed 403 Liveblocks did not take that secret key
+  failed 404 This room has no Yjs document
+  as doc
+page ```
+page {doc|json}
+page ```
+copy {doc|json}
+label Copy Document
+open https://liveblocks.io/dashboard/rooms/{value}
+label Open in Dashboard
+
+[do * binary]
+fetch https://api.liveblocks.io/v2/rooms/{value}/ydoc-binary
+  header Authorization: Bearer {secret:secret}
+  failed 401 Liveblocks did not take that secret key
+  failed 403 Liveblocks did not take that secret key
+  save yjs-{value|slug}.bin
+  failed 404 This room has no Yjs document
+show kept/yjs-{value|slug}.bin
+say Saved the update
+
+[do * broadcast]
+when answer.data
+  fetch https://api.liveblocks.io/v2/rooms/{value}/broadcast_event
+    method POST
+    header Content-Type: application/json
+    body {answer.data|raw}
+    header Authorization: Bearer {secret:secret}
+    failed 401 Liveblocks did not take that secret key
+    failed 403 Liveblocks did not take that secret key
+    failed * Liveblocks did not take that event, check the JSON
+  say Sent the event
+end
+
+[do * init]
+when answer.type
+  fetch https://api.liveblocks.io/v2/rooms/{value}/storage
+    method POST
+    header Content-Type: application/json
+    body {"liveblocksType":"{answer.type}","data":{answer.data|or:{}|raw}}
+    header Authorization: Bearer {secret:secret}
+    failed 401 Liveblocks did not take that secret key
+    failed 403 Liveblocks did not take that secret key
+    failed * Liveblocks did not take that, check the JSON or whether the room has storage already
+  say Initialized the storage
+end
+
+[do * update]
+when answer.file
+  fetch https://api.liveblocks.io/v2/rooms/{value}/ydoc
+    method PUT
+    header Content-Type: application/octet-stream
+    header Authorization: Bearer {secret:secret}
+    failed 401 Liveblocks did not take that secret key
+    failed 403 Liveblocks did not take that secret key
+    send {answer.file}
+    failed * Liveblocks did not take that file as an update
+  say Sent the update
+end
+
+[do * rename]
+when answer.id
+  fetch https://api.liveblocks.io/v2/rooms/{value}/update-room-id
+    method POST
+    header Content-Type: application/json
+    body {"newRoomId":"{answer.id}"}
+    header Authorization: Bearer {secret:secret}
+    failed 401 Liveblocks did not take that secret key
+    failed 403 Liveblocks did not take that secret key
+    failed * Liveblocks did not take that ID
+  say Renamed the room to {answer.id}
+end
+
+[do * wipe]
+fetch https://api.liveblocks.io/v2/rooms/{value}/storage
+  header Authorization: Bearer {secret:secret}
+  failed 401 Liveblocks did not take that secret key
+  failed 403 Liveblocks did not take that secret key
+  method DELETE
+  failed 404 This room has no storage
+say Deleted the storage of {value}

@@ -1,0 +1,421 @@
+[tasks]
+fetch https://api.dida365.com/open/v1/task/filter
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"status":[0]}
+each .
+  match {title} {content}
+  sort dueDate
+  take 100
+  let day
+  let key
+  when dueDate
+    let at {dueDate|unix}
+    let noon {=at + 43200}
+    let day {noon|iso|cut:0,10}
+    let key {day|replace:-=}
+  end
+  row {title}
+  beside {priority|map:5=High,3=Medium,1=Low,*=}
+  note {day|date}
+  icon check
+  do done {projectId} {id}
+  label Complete Task
+  go task {projectId} {id}
+  label Show Task
+  copy {title}
+  label Copy Task Title
+  copy {id}
+  label Copy Task ID
+end
+nothing No open task is called that
+
+[today]
+fetch https://api.dida365.com/open/v1/task/filter
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"status":[0]}
+let today {now|iso|cut:0,10|replace:-=}
+each .
+  match {title} {content}
+  sort dueDate
+  let day
+  let key
+  when dueDate
+    let at {dueDate|unix}
+    let noon {=at + 43200}
+    let day {noon|iso|cut:0,10}
+    let key {day|replace:-=}
+  end
+  when key
+    when =key <= today
+      row {title}
+      beside {priority|map:5=High,3=Medium,1=Low,*=}
+      note {day|date}
+      icon check
+      do done {projectId} {id}
+      label Complete Task
+      go task {projectId} {id}
+      label Show Task
+      copy {title}
+      label Copy Task Title
+      copy {id}
+      label Copy Task ID
+    end
+  end
+end
+nothing Nothing is due today
+
+[* task]
+let project {value|word:1}
+let id {value|word:2}
+fetch https://api.dida365.com/open/v1/project/{project}/task/{id}
+header Authorization: Bearer {secret:token}
+section {title}
+row Complete Task
+icon check
+do done {projectId} {id}
+label Complete
+row Change the Date
+icon calendar
+go date {projectId} {id}
+label Choose a Date
+when content, desc
+  section Notes
+  page {content, desc}
+end
+when items
+  section Checklist
+  each items
+    row {title}
+    icon {status|map:0=choice,*=check}
+    copy {title}
+  end
+end
+
+[* date]
+let item {value}
+let today {now|iso|cut:0,10}
+let base {today}T00:00:00+0000
+let td {=(floor(now / 86400) + 4) % 7}
+let d1t {=now}
+let d1d {d1t|iso|cut:0,10}
+row Today
+beside {d1d|date}
+icon calendar
+do postpone {d1d} {item}
+label Choose
+let d2t {=now + 86400}
+let d2d {d2t|iso|cut:0,10}
+row Tomorrow
+beside {d2d|date}
+icon calendar
+do postpone {d2d} {item}
+label Choose
+let d3t {=now + 172800}
+let d3d {d3t|iso|cut:0,10}
+row Day After Tomorrow
+beside {d3d|date}
+icon calendar
+do postpone {d3d} {item}
+label Choose
+let d4t {=now + ((6 - td + 7) % 7) * 86400}
+let d4d {d4t|iso|cut:0,10}
+row This Weekend
+beside {d4d|date}
+icon calendar
+do postpone {d4d} {item}
+label Choose
+let d5t {=now + ((7 - td) % 7 + 1) * 86400}
+let d5d {d5t|iso|cut:0,10}
+row Next Monday
+beside {d5d|date}
+icon calendar
+do postpone {d5d} {item}
+label Choose
+let d6t {=now + 604800}
+let d6d {d6t|iso|cut:0,10}
+row Next Week
+beside {d6d|date}
+icon calendar
+do postpone {d6d} {item}
+label Choose
+when typed
+  let at {typed|unix}
+  when at
+    let cd {at|iso|cut:0,10}
+    row {cd}
+    beside The date you typed
+    icon calendar
+    do postpone {cd} {item}
+    label Choose
+  end
+end
+row Clear the Date
+icon close
+do postpone none {item}
+label Choose
+
+[do * done]
+let project {value|word:1}
+let id {value|word:2}
+fetch https://api.dida365.com/open/v1/project/{project}/task/{id}/complete
+method POST
+header Authorization: Bearer {secret:token}
+say Done
+
+[do * postpone]
+let date {value|word:1}
+let project {value|word:2}
+let id {value|word:3}
+let due null
+when date != none
+  let due "{date}T00:00:00+0000"
+end
+fetch https://api.dida365.com/open/v1/task/{id}
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"id":"{id}","projectId":"{project}","dueDate":{due|raw},"isAllDay":true}
+say Date changed
+
+[add]
+when typed
+  # A time at the end, such as Call Ada 18:30, is when it is due on the day that is chosen.
+  let item {typed}
+  let clock
+  let last {typed|last: }
+  when last has :
+    let stamp {last|unix}
+    when stamp
+      let clock @{last}
+      let item {typed|replace: {last}=|trim}
+    end
+  end
+  section Add "{item}"
+  let today {now|iso|cut:0,10}
+  let base {today}T00:00:00+0000
+  let td {=(floor(now / 86400) + 4) % 7}
+  let d1t {=now}
+  let d1d {d1t|iso|cut:0,10}
+  row Today
+  beside {d1d|date} {clock|after:@}
+  icon calendar
+  do create {d1d}{clock} {item}
+  label Choose
+  let d2t {=now + 86400}
+  let d2d {d2t|iso|cut:0,10}
+  row Tomorrow
+  beside {d2d|date} {clock|after:@}
+  icon calendar
+  do create {d2d}{clock} {item}
+  label Choose
+  let d3t {=now + 172800}
+  let d3d {d3t|iso|cut:0,10}
+  row Day After Tomorrow
+  beside {d3d|date} {clock|after:@}
+  icon calendar
+  do create {d3d}{clock} {item}
+  label Choose
+  let d4t {=now + ((6 - td + 7) % 7) * 86400}
+  let d4d {d4t|iso|cut:0,10}
+  row This Weekend
+  beside {d4d|date} {clock|after:@}
+  icon calendar
+  do create {d4d}{clock} {item}
+  label Choose
+  let d5t {=now + ((7 - td) % 7 + 1) * 86400}
+  let d5d {d5t|iso|cut:0,10}
+  row Next Monday
+  beside {d5d|date} {clock|after:@}
+  icon calendar
+  do create {d5d}{clock} {item}
+  label Choose
+  let d6t {=now + 604800}
+  let d6d {d6t|iso|cut:0,10}
+  row Next Week
+  beside {d6d|date} {clock|after:@}
+  icon calendar
+  do create {d6d}{clock} {item}
+  label Choose
+  when typed
+    let at {typed|unix}
+    when at
+      let cd {at|iso|cut:0,10}
+      row {cd}
+      beside The date you typed
+      icon calendar
+      do create {cd}{clock} {item}
+      label Choose
+    end
+  end
+  row No Date
+  icon close
+  do create none {typed}
+  label Choose
+  row Put It in a List
+  icon folder
+  go lists {typed}
+  label Choose a List
+else
+  nothing Type the task, then choose when it is due
+end
+
+[add lists]
+fetch https://api.dida365.com/open/v1/project
+header Authorization: Bearer {secret:token}
+each .
+  row {name}
+  icon folder
+  do list {id} {value}
+  label Add Here
+end
+
+[do add create]
+let date {value|word:1}
+let what {value|after: }
+let extra
+when date != none
+  when date has @
+    let day {date|before:@}
+    let stamp {day} {date|after:@}
+    let at {stamp|unix}
+    let due {at|iso|cut:0,19}
+    let extra ,"dueDate":"{due}+0000","isAllDay":false
+    when set.zone
+      let extra ,"dueDate":"{due}+0000","isAllDay":false,"timeZone":"{set.zone}"
+    end
+  else
+    let extra ,"dueDate":"{date}T00:00:00+0000","isAllDay":true
+    when set.zone
+      let extra ,"dueDate":"{date}T00:00:00+0000","isAllDay":true,"timeZone":"{set.zone}"
+    end
+  end
+end
+let prio {set.priority|or:0}
+fetch https://api.dida365.com/open/v1/task
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"title":"{what}","priority":{prio|raw}{extra|raw}}
+say Task added
+
+[do add list]
+let project {value|word:1}
+let what {value|after: }
+let prio {set.priority|or:0}
+fetch https://api.dida365.com/open/v1/task
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"title":"{what}","projectId":"{project}","priority":{prio|raw}}
+say Task added
+
+[clipboard]
+when clipboard
+  row {clipboard|line}
+  beside Add as a task, the whole text as its notes
+  icon paste
+  do create
+  label Add Task
+  section The Text
+  row {clipboard|line}
+  beside Add with a date
+  icon calendar
+  go when
+  label Choose a Date
+  page {clipboard}
+else
+  nothing Copy some text first
+end
+
+[do clipboard create]
+let title {clipboard|line}
+fetch https://api.dida365.com/open/v1/task
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"title":"{title}","content":"{clipboard}"}
+say Task added
+
+[clipboard when]
+let item {clipboard|line}
+let today {now|iso|cut:0,10}
+let base {today}T00:00:00+0000
+let td {=(floor(now / 86400) + 4) % 7}
+let d1t {=now}
+let d1d {d1t|iso|cut:0,10}
+row Today
+beside {d1d|date}
+icon calendar
+do dated {d1d} {item}
+label Choose
+let d2t {=now + 86400}
+let d2d {d2t|iso|cut:0,10}
+row Tomorrow
+beside {d2d|date}
+icon calendar
+do dated {d2d} {item}
+label Choose
+let d3t {=now + 172800}
+let d3d {d3t|iso|cut:0,10}
+row Day After Tomorrow
+beside {d3d|date}
+icon calendar
+do dated {d3d} {item}
+label Choose
+let d4t {=now + ((6 - td + 7) % 7) * 86400}
+let d4d {d4t|iso|cut:0,10}
+row This Weekend
+beside {d4d|date}
+icon calendar
+do dated {d4d} {item}
+label Choose
+let d5t {=now + ((7 - td) % 7 + 1) * 86400}
+let d5d {d5t|iso|cut:0,10}
+row Next Monday
+beside {d5d|date}
+icon calendar
+do dated {d5d} {item}
+label Choose
+let d6t {=now + 604800}
+let d6d {d6t|iso|cut:0,10}
+row Next Week
+beside {d6d|date}
+icon calendar
+do dated {d6d} {item}
+label Choose
+when typed
+  let at {typed|unix}
+  when at
+    let cd {at|iso|cut:0,10}
+    row {cd}
+    beside The date you typed
+    icon calendar
+    do dated {cd} {item}
+    label Choose
+  end
+end
+row No Date
+icon close
+do dated none {item}
+label Choose
+
+[do clipboard dated]
+let date {value|word:1}
+let what {value|after: }
+let extra
+when date != none
+  let extra ,"dueDate":"{date}T00:00:00+0000","isAllDay":true
+  when set.zone
+    let extra ,"dueDate":"{date}T00:00:00+0000","isAllDay":true,"timeZone":"{set.zone}"
+  end
+end
+fetch https://api.dida365.com/open/v1/task
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"title":"{what}","content":"{clipboard}"{extra|raw}}
+say Task added

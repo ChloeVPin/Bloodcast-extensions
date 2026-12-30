@@ -1,0 +1,83 @@
+[sites]
+when !set.user || !set.password
+  row Connect WP Engine
+  settings user
+  label Settings
+  open https://my.wpengine.com/api_access
+  label Open API Access
+else
+  fetch https://api.wpengineapi.com/v1/accounts?limit=100
+  header Authorization: Basic {base64:{set.user}:{secret:password}}
+  as accounts
+  fetch https://api.wpengineapi.com/v1/installs?limit=100&offset={more|or:0}
+  header Authorization: Basic {base64:{set.user}:{secret:password}}
+  each results
+    let accountId {account.id}
+    let owner {account.id}
+    each accounts.results
+      let key {id}
+      when key = {accountId}
+        set owner {nickname, name}
+      end
+    end
+    let fields {name} {primary_domain} {environment} {owner} {cname}
+    let show yes
+    each words {typed|lower}
+      let lower {fields|lower}
+      when !lower has {.}
+        set show no
+      end
+    end
+    when show = yes
+      row {name}
+      beside {primary_domain} · {owner}
+      note {environment|capital} · {status|capital}
+      open https://my.wpengine.com/installs/{name}
+      label Open Install
+      when primary_domain
+        open https://{primary_domain|raw}/
+        label Open Site
+        open https://{primary_domain|raw}/wp-admin/
+        label Open WP Admin
+      end
+      copy {name}@{name}.ssh.wpengine.net
+      label Copy SSH Login
+      go details {id} {name} {primary_domain|or:-} {cname|or:-}
+      label Show Details
+    end
+  end
+  when next
+    more {more|or:0|plus:100}
+  end
+  nothing No matching install on this page
+end
+
+[sites details]
+section {value.2}
+row {value.2}
+note Install
+copy {value.2}
+label Copy Name
+when value.3 != -
+  row {value.3}
+  note Primary domain
+  copy {value.3}
+  label Copy Domain
+end
+when value.4 != -
+  row {value.4}
+  note CNAME
+  copy {value.4}
+  label Copy CNAME
+end
+row Purge Cache for {value.2}
+ask purge {value.1}
+label Purge Cache
+
+[do sites purge]
+fetch https://api.wpengineapi.com/v1/installs/{value}/purge_cache
+method POST
+header Content-Type: application/json
+header Authorization: Basic {base64:{set.user}:{secret:password}}
+body {"type":"all"}
+say Cache purge requested

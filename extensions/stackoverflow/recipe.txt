@@ -1,0 +1,150 @@
+[part acts]
+# Needs site, id, title and link.
+when !reading
+  when set.first != open
+    go read {site} {id}
+    label Read Here
+  end
+end
+open {link}
+label Open in Browser
+when !reading
+  when set.first = open
+    go read {site} {id}
+    label Read Here
+  end
+end
+when link in favorites
+  do drop {link}
+  label Remove from Favorites
+else
+  do save {link}\t{title}\t{site}\t{id}
+  label Add to Favorites
+end
+copy {link}
+label Copy Link
+copy [{title}]({link})
+label Copy as Markdown Link
+
+[part questions]
+each items
+  let id {question_id}
+  let title {title|unescape}
+  section {what}
+  row {title}
+  beside {tags|list}
+  note {answer_count|plural:answer/answers} · {view_count|short} views
+  when accepted_answer_id
+    icon check #30a46c
+  else
+    when answer_count > 0
+      icon message-circle #30a46c
+    else
+      icon message-circle #f5a524
+    end
+  end
+  use acts
+end
+
+[search]
+let site {filter|or:stackoverflow}
+let more {none}
+when set.key
+  set more &key={secret:key}
+end
+when typed
+  # A word that begins with a dot is a tag.
+  let words {none}
+  let marks {none}
+  each words {typed}
+    let word {.}
+    when word has .
+      let head {word|before:.}
+      when head
+        set words {words} {word}
+      else
+        set marks {marks|then:{marks};}{word|after:.}
+      end
+    else
+      set words {words} {word}
+    end
+  end
+  let what Questions
+  fetch https://api.stackexchange.com/2.3/search/advanced?site={site}&pagesize=30&order=desc&sort=relevance&q={words|trim}&tagged={marks}{more|raw}
+  use questions
+  nothing No question matches that. Try other words, or .tag to narrow
+else
+  kept favorites
+  each lines
+    let link {1}
+    let title {2}
+    let site {3}
+    let id {4}
+    section Favorites
+    row {2}
+    note {3}
+    icon star #f5a524
+    use acts
+  end
+  let what Hot Questions
+  fetch https://api.stackexchange.com/2.3/questions?site={site}&pagesize=30&order=desc&sort=hot{more|raw}
+  use questions
+  nothing Nothing is hot there right now
+end
+
+[do search save]
+keep favorites {value}
+say Kept
+
+[do search drop]
+forget favorites {value}
+say No longer kept
+
+[search read]
+let site {value.1}
+let id {value.2}
+let more {none}
+when set.key
+  set more &key={secret:key}
+end
+fetch https://api.stackexchange.com/2.3/questions/{id}?site={site}&filter=withbody{more|raw}
+  as asked
+also https://api.stackexchange.com/2.3/questions/{id}/answers?site={site}&filter=withbody&sort=votes&order=desc&pagesize=20{more|raw}
+  as said
+let reading yes
+let link {asked.items.0.link}
+let title {asked.items.0.title|unescape}
+let best {none}
+nothing That question is gone
+when link
+  page # {title}
+  page 
+  page {asked.items.0.score|plural:vote/votes} · {asked.items.0.view_count|short} views · {asked.items.0.creation_date|ago} · {asked.items.0.tags|list}
+  page 
+  page {asked.items.0.body|markdown}
+  each said.items
+    page 
+    when is_accepted
+      page ## Accepted Answer, {score|plural:vote/votes}
+      set best {body|inside:code|unescape}
+    else
+      page ## Answer, {score|plural:vote/votes}
+    end
+    page 
+    page By {owner.display_name|unescape} · {last_activity_date|ago}
+    page 
+    page {body|markdown}
+    when !best
+      set best {body|inside:code|unescape}
+    end
+  end
+  when !said.items.0
+    page 
+    page **Nobody has answered yet**
+  end
+  use acts
+  copy {best}
+  label Copy the Code of the Best Answer
+  copy {said.items.0.body|plain}
+  label Copy the First Answer
+end

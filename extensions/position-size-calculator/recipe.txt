@@ -1,0 +1,89 @@
+[search]
+let mode {filter|or:price}
+let capital {set.capital|replace:,=|or:100000}
+let pct {set.risk|or:2}
+let money {set.currency|or:USD|map:USD=$,INR=₹,EUR=€,JPY=¥,GBP=£,AUD=A$,CAD=C$,CHF=Fr,CNY=CN¥,SGD=S$}
+let entry {typed|word:1}
+let a {typed|word:2}
+let b {typed|word:3}
+let risk {=capital * pct / 100}
+let sl
+let target
+when mode = price
+  set sl {a}
+  set target {b}
+end
+when mode = rrr
+  let ratio {b|or:2}
+  set sl {a}
+  set target {=entry + (entry - a) * ratio}
+end
+when mode = percent
+  let sp {a|or:2}
+  let tp {b|or:4}
+  set sl {=entry * (1 - sp / 100)}
+  set target {=entry * (1 + tp / 100)}
+end
+when mode = fixed
+  set sl {a}
+  set risk {b|or:{risk}}
+  set target {=entry + (entry - a) * 2}
+end
+when !entry
+  use help
+else
+  when !sl
+    use help
+  else
+    when =entry <= sl
+      nothing The stop loss must be below the entry price
+    else
+      when =target <= entry
+        nothing The target must be above the entry price
+      else
+        let qty {=floor(risk / (entry - sl))}
+        let invest {=qty * entry}
+        let gain {=qty * (target - entry)}
+        let loss {=qty * (entry - sl)}
+        row {qty} shares
+        beside Position Size
+        icon globe
+        copy {qty}
+        label Copy Position Size
+        copy Entry {entry}, stop {sl|fixed:2}, target {target|fixed:2}, size {qty}, invested {money}{invest|fixed:2}, possible loss {money}{loss|fixed:2}, possible profit {money}{gain|fixed:2}, reward to risk {=(target - entry) / (entry - sl)|fixed:2}
+        label Copy All Results
+        row {money}{invest|fixed:2}
+        beside Money Invested
+        note {=invest / capital * 100|fixed:1}% of capital
+        icon globe
+        copy {invest|fixed:2}
+        row {money}{loss|fixed:2}
+        beside Loss at Stop {sl|fixed:2}
+        icon globe
+        copy {loss|fixed:2}
+        row {money}{gain|fixed:2}
+        beside Profit at Target {target|fixed:2}
+        icon globe
+        copy {gain|fixed:2}
+        row {=(target - entry) / (entry - sl)|fixed:2}
+        beside Reward to Risk
+        icon globe
+        copy {=(target - entry) / (entry - sl)|fixed:2}
+      end
+    end
+  end
+end
+
+[part help]
+when mode = price
+  nothing Type entry, stop loss and target, such as 100 95 110
+end
+when mode = rrr
+  nothing Type entry, stop loss and reward to risk, such as 100 95 2
+end
+when mode = percent
+  nothing Type entry, stop percent and target percent, such as 100 2 4
+end
+when mode = fixed
+  nothing Type entry, stop loss and the money to risk, such as 100 95 2000
+end

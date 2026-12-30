@@ -1,0 +1,215 @@
+[posts]
+when typed
+  row Draft “{typed}”
+  beside a new post
+  icon plus
+  do draft {typed}
+  label Create Draft
+end
+fetch {set.site|site}/wp-json/wp/v2/posts?context=edit&status={filter|or:publish,draft,pending,future,private|raw}&per_page=40&search={typed}
+header Authorization: Basic {base64:{set.user}:{secret:password}}
+each .
+  row {title.raw, title.rendered|unescape|or:No title}
+  note {status|map:publish=,draft=Draft,pending=Pending,future=Scheduled,private=Private,trash=In the trash,*=} · {date|date}
+  icon {status|map:publish=dot #30a46c,draft=dot #8b8d98,*=dot #f5a524}
+  open {link}
+  label Open Post
+  open {set.site|site}/wp-admin/post.php?post={id}&action=edit
+  label Edit in WordPress
+  copy {link}
+  label Copy Link
+  when status != publish
+    when status != trash
+      ask publish posts/{id}
+      label Publish Now
+    end
+  end
+  when status != trash
+    ask trash posts/{id}
+    label Move to Trash
+  end
+end
+nothing Type a title to draft a post
+
+[pages]
+fetch {set.site|site}/wp-json/wp/v2/pages?context=edit&status={filter|or:publish,draft,pending,future,private|raw}&per_page=50&search={typed}
+header Authorization: Basic {base64:{set.user}:{secret:password}}
+each .
+  row {title.raw, title.rendered|unescape|or:No title}
+  note {status|map:publish=,draft=Draft,pending=Pending,future=Scheduled,private=Private,trash=In the trash,*=} · {date|date}
+  icon {status|map:publish=dot #30a46c,draft=dot #8b8d98,*=dot #f5a524}
+  open {link}
+  label Open Page
+  open {set.site|site}/wp-admin/post.php?post={id}&action=edit
+  label Edit in WordPress
+  copy {link}
+  label Copy Link
+  when status != publish
+    when status != trash
+      ask publish pages/{id}
+      label Publish Now
+    end
+  end
+  when status != trash
+    ask trash pages/{id}
+    label Move to Trash
+  end
+end
+nothing No page is called that
+
+[comments]
+let status {filter|or:hold}
+fetch {set.site|site}/wp-json/wp/v2/comments?context=edit&per_page=40&status={status}
+header Authorization: Basic {base64:{set.user}:{secret:password}}
+each .
+  row {content.rendered|plain}
+  beside {author_name}
+  note {date|date}
+  open {link}
+  label Open Comment
+  when status != approve
+    do moderate approved {id}
+    label Approve
+  end
+  when status != spam
+    do moderate spam {id}
+    label Mark as Spam
+  end
+  when status = approve
+    do moderate hold {id}
+    label Unapprove
+  end
+  when status != trash
+    ask moderate trash {id}
+    label Move to Trash
+  end
+  copy {content.rendered|plain}
+  label Copy Text
+  copy {author_email}
+  label Copy Email
+end
+nothing {status|map:hold=No comment is waiting,approve=No approved comments,trash=The trash is empty,*=No spam}
+
+[plugins]
+let only
+when filter = active
+  let only ?status=active
+end
+when filter = inactive
+  let only ?status=inactive
+end
+fetch {set.site|site}/wp-json/wp/v2/plugins{only|raw}
+header Authorization: Basic {base64:{set.user}:{secret:password}}
+each .
+  row {name|unescape}
+  beside {description.raw|plain}
+  note {version} · {status|map:inactive=Off,*=On}
+  icon {status|map:inactive=dot #8b8d98,*=dot #30a46c}
+  when status = inactive
+    do plugin active {plugin}
+    label Activate
+  else
+    ask plugin inactive {plugin}
+    label Deactivate
+  end
+  open {set.site|site}/wp-admin/plugins.php
+  label Open Plugins in WordPress
+  copy {name}
+  label Copy Name
+end
+nothing No plugin is installed
+
+[media]
+let kind
+when filter != any
+  when filter
+    let kind &media_type={filter}
+  end
+end
+fetch {set.site|site}/wp-json/wp/v2/media?per_page=40&search={typed}{kind|raw}
+header Authorization: Basic {base64:{set.user}:{secret:password}}
+each .
+  row {title.rendered|unescape|or:No title}
+  beside {mime_type}
+  note {media_details.filesize|size} · {date|date}
+  copy {source_url}
+  label Copy Address
+  open {source_url}
+  label Open File
+  copy <img src="{source_url}" alt="{alt_text}">
+  label Copy as HTML
+end
+nothing No file is called that
+
+[users]
+let role
+when filter != any
+  when filter
+    let role &roles={filter}
+  end
+end
+fetch {set.site|site}/wp-json/wp/v2/users?context=edit&per_page=100{role|raw}
+header Authorization: Basic {base64:{set.user}:{secret:password}}
+each .
+  row {name}
+  beside {email}
+  note {roles|list|capital}
+  icon user
+  copy {email}
+  label Copy Email
+  open {set.site|site}/wp-admin/user-edit.php?user_id={id}
+  label Edit in WordPress
+end
+nothing No users
+
+[do posts draft]
+fetch {set.site|site}/wp-json/wp/v2/posts
+method POST
+header Authorization: Basic {base64:{set.user}:{secret:password}}
+header Content-Type: application/json
+body {"title":"{value}","status":"draft"}
+say Draft created
+
+[do posts publish]
+fetch {set.site|site}/wp-json/wp/v2/{value}
+method POST
+header Authorization: Basic {base64:{set.user}:{secret:password}}
+header Content-Type: application/json
+body {"status":"publish"}
+say Published
+
+[do posts trash]
+fetch {set.site|site}/wp-json/wp/v2/{value}
+method DELETE
+header Authorization: Basic {base64:{set.user}:{secret:password}}
+say Moved to the trash
+
+[do pages publish]
+fetch {set.site|site}/wp-json/wp/v2/{value}
+method POST
+header Authorization: Basic {base64:{set.user}:{secret:password}}
+header Content-Type: application/json
+body {"status":"publish"}
+say Published
+
+[do pages trash]
+fetch {set.site|site}/wp-json/wp/v2/{value}
+method DELETE
+header Authorization: Basic {base64:{set.user}:{secret:password}}
+say Moved to the trash
+
+[do comments moderate]
+fetch {set.site|site}/wp-json/wp/v2/comments/{value|after: }
+method POST
+header Authorization: Basic {base64:{set.user}:{secret:password}}
+header Content-Type: application/json
+body {"status":"{value|word:1}"}
+say {value|word:1|map:approved=Approved,spam=Marked as spam,hold=Unapproved,*=Moved to the trash}
+
+[do plugins plugin]
+fetch {set.site|site}/wp-json/wp/v2/plugins/{value|after: }
+method POST
+header Authorization: Basic {base64:{set.user}:{secret:password}}
+header Content-Type: application/json
+body {"status":"{value|word:1}"}
+say {value|word:1|map:active=Activated,*=Deactivated}

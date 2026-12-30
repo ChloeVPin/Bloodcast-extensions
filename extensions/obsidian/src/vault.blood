@@ -1,0 +1,459 @@
+/// What is in a vault: its notes and files, and what Obsidian says about them in `.obsidian`.
+namespace obsidian
+
+pub struct Note {
+    /// From the folder of the vault on, such as `Work/Plan.md`.
+    pub path: str = ""
+    pub name: str = ""
+    pub folder: str = ""
+    /// When it was changed, in seconds.
+    pub at: i64 = 0
+    pub size: u64 = 0
+    /// What it says, once that is needed.
+    pub text: str = ""
+}
+
+pub struct Vault {
+    pub root: str = ""
+    /// The newest first.
+    pub notes: Vec<Note> = []
+    pub files: Vec<Note> = []
+    /// The paths of what is marked, in the order of Obsidian.
+    pub marked: Vec<str> = []
+    /// Where new notes go, `""` for the vault itself.
+    pub home: str = ""
+    pub daily_folder: str = ""
+    pub daily_format: str = ""
+    pub templates: str = ""
+}
+
+priv const MOST: u64 = 10000
+/// So much text is read at most, for an answer that comes at once.
+priv const MOST_TEXT: u64 = 33554432
+
+priv const OTHERS: [str; 18] = ["png", "jpg", "jpeg", "gif", "webp", "svg", "heic", "bmp", "avif", "pdf", "canvas", "base", "mp3", "m4a", "wav", "mp4", "mov", "webm"]
+
+pub fn ending(name: str) -> str { std.text.ascii_lower_str(std.path.extension(name) ?? "") }
+
+priv fn bare(name: str) -> str {
+    let end = std.path.extension(name) ?? ""
+    if end.len() == 0u64 || end.len() + 1u64 >= name.len() { name.clone() } else { name[0u64..name.len() - end.len() - 1u64].clone() }
+}
+
+pub fn note_at(path: str) -> Note {
+    let file = std.path.file_name(path) ?? path.clone()
+    Note { path: path.clone(), name: if ending(file) == "md" { bare(file) } else { file.clone() }, folder: if path.contains("/") { std.path.parent(path) ?? "" } else { "" } }
+}
+
+priv fn walk(mut v: Vault, folder: str, depth: u64, hidden: Vec<str>) needs { std.sys.Fs } {
+    if depth > 16u64 { return }
+    let entries = std.sys.Fs.list(if folder.len() == 0u64 { v.root.clone() } else { "${v.root}/$folder" }) ?? []
+    for e in entries {
+        if v.notes.len() + v.files.len() >= MOST { return }
+        if e.name.starts_with(".") || e.name == "node_modules" { continue }
+        let path = if folder.len() == 0u64 { e.name.clone() } else { "$folder/${e.name}" }
+        if hidden.any(|h| path == h || path.starts_with("$h/")) { continue }
+        if e.kind is .Dir { walk(mut v, path, depth + 1u64, hidden); continue }
+        let end = ending(e.name)
+        let is_note = end == "md"
+        if !is_note && OTHERS.find_index(|x| x == end) is .None { continue }
+        let note = note_at(path)
+        if (try std.sys.Fs.stat("${v.root}/$path")) is .Ok(s) {
+            note.at = s.modified.ns / 1000000000
+            note.size = s.len
+        }
+        if is_note { v.notes.push(note) } else { v.files.push(note) }
+    }
+}
+
+priv fn config(root: str, name: str) -> kit.Json needs { std.sys.Fs } { kit.json(std.sys.Fs.read_text("$root/.obsidian/$name.json") ?? "") }
+
+/// What is marked, also inside of groups.
+pub fn marks_in(list: Vec<kit.Json>, mut out: Vec<str>) {
+    for m in list {
+        if m.say("type") == "group" { marks_in(m.list("items"), mut out) } else if m.say("type") == "file" && m.say("subpath").len() == 0u64 {
+            let path = m.say("path")
+            if !out.any(|p| p == path) { out.push(path) }
+        }
+    }
+}
+
+/// All in the vault at `root`, without what the notes say.
+pub fn read_vault(root: str) -> Vault needs { std.sys.Fs } {
+    let v = Vault { root: if root.starts_with("/") { "/${std.text.trim_matches(root, "/")}" } else { root.clone() } }
+    let app = config(v.root, "app")
+    let hidden = [h.text().replace("//", "/") for h in app.list("userIgnoreFilters")]
+    let plain = [std.text.trim_matches(h, "/") for h in hidden if h.len() > 0u64]
+    walk(mut v, "", 0u64, plain)
+    v.notes.sort_by { x, y => y.at.cmp(x.at) }
+    v.files.sort_by { x, y => y.at.cmp(x.at) }
+    marks_in(config(v.root, "bookmarks").list("items"), mut v.marked)
+    if app.say("newFileLocation") == "folder" { v.home = std.text.trim_matches(app.say("newFileFolderPath"), "/") }
+    let daily = config(v.root, "daily-notes")
+    v.daily_folder = std.text.trim_matches(daily.say("folder"), "/")
+    v.daily_format = daily.say("format")
+    if v.daily_format.len() == 0u64 { v.daily_format = "YYYY-MM-DD" }
+    v.templates = std.text.trim_matches(config(v.root, "templates").say("folder"), "/")
+    v
+}
+
+/// Read what the notes say, the newest first.
+pub fn read_texts(mut v: Vault) needs { std.sys.Fs } {
+    let read: u64 = 0
+    for i in 0u64..v.notes.len() {
+        read += v.notes[i].size
+        if read > MOST_TEXT { return }
+        v.notes[i].text = std.sys.Fs.read_text("${v.root}/${v.notes[i].path}") ?? ""
+    }
+}
+
+/// A path in the vault that can't lead out of it, `""` for any other.
+pub fn safe(path: str) -> str {
+    let p = std.text.trim_matches(path.trim(), "/")
+    if p.len() == 0u64 || p.contains("\\") || p.contains("\n") { return "" }
+    for part in p.split("/") { if part.len() == 0u64 || part.starts_with(".") { return "" } }
+    p
+}
+
+// --- What a note says
+
+/// What stands between the lines `---` at the start of a note, and the rest.
+pub fn split_front(text: str) -> (str, str) {
+    let t = text.replace("\r\n", "\n")
+    if !t.starts_with("---\n") { return ("", t) }
+    let end = std.text.find(t[3u64..], "\n---") ?? t.len()
+    if end == t.len() { return ("", t) }
+    let after = 3u64 + end + 4u64
+    let line = std.text.find(t[after..], "\n") ?? t.len() - after
+    let front = t[4u64..std.num.max(4u64, 3u64 + end)].clone()
+    let rest = if after + line < t.len() { t[after + line + 1u64..].clone() } else { "" }
+    (front, rest)
+}
+
+/// The values of `name` in the front of a note: `tags: [a, b]`, `tags: a, b` or a list below it.
+pub fn values_of(front: str, name: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let inside = false
+    for line in front.lines() {
+        if inside {
+            let l = line.trim().clone()
+            if l.starts_with("- ") { out.push(unquoted(l[2u64..].trim())); continue }
+            inside = false
+        }
+        if !line.starts_with("$name:") { continue }
+        let said = line[name.len() + 1u64..].trim().clone()
+        if said.len() == 0u64 { inside = true; continue }
+        if said.starts_with("[") { said = said.replace("[", "").replace("]", "") }
+        for part in said.split(",") { if part.trim().len() > 0u64 { out.push(unquoted(part.trim())) } }
+    }
+    out
+}
+
+priv fn unquoted(text: str) -> str { std.text.trim_matches(std.text.trim_matches(text, "\""), "'") }
+
+priv fn in_tag(b: u8) -> bool { b > 127u8 || b == 45u8 || b == 47u8 || b == 95u8 || (b >= 48u8 && b <= 57u8) || (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) }
+
+/// The tags of a note without their `#`, each once: from its front, and from its text without its code.
+pub fn tags_of(text: str) -> Vec<str> {
+    if !text.contains("#") && !text.contains("tag") { return [] }
+    let out: Vec<str> = []
+    let (front, body) = split_front(text)
+    for name in ["tags", "tag"] { for t in values_of(front, name) { add_tag(mut out, std.text.trim_matches(t, "#")) } }
+    let code = false
+    for line in body.lines() {
+        if line.trim_start_view().starts_with("```") { code = !code; continue }
+        if code || !line.contains("#") { continue }
+        let i: u64 = 0
+        while i < line.len() {
+            if line.byte(i) != 35u8 || (i > 0u64 && line.byte(i - 1u64) != 32u8 && line.byte(i - 1u64) != 9u8 && line.byte(i - 1u64) != 40u8) { i += 1u64; continue }
+            let end = i + 1u64
+            let letters = false
+            while end < line.len() && in_tag(line.byte(end)) {
+                if line.byte(end) < 48u8 || line.byte(end) > 57u8 { letters = true }
+                end += 1u64
+            }
+            if letters { add_tag(mut out, line[i + 1u64..end].clone()) }
+            i = end
+        }
+    }
+    out
+}
+
+priv fn add_tag(mut out: Vec<str>, tag: str) { if tag.len() > 0u64 && !out.any(|t| std.text.eq_ignore_ascii_case(t, tag)) { out.push(tag.clone()) } }
+
+/// A task that is not done: the number of its line, and the line.
+pub fn tasks_of(text: str) -> Vec<(u64, str)> {
+    if !text.contains("[ ]") { return [] }
+    let out: Vec<(u64, str)> = []
+    let code = false
+    let n: u64 = 0
+    for line in text.split("\n") {
+        let l = line.trim_start()
+        if l.starts_with("```") { code = !code }
+        if !code && box_of(l) { out.push((n, line.replace("\r", ""))) }
+        n += 1u64
+    }
+    out
+}
+
+/// Whether a line begins with an empty box: `- [ ] `, or with `*`, `+` or a number.
+priv fn box_of(l: str) -> bool {
+    for start in ["- [ ] ", "* [ ] ", "+ [ ] "] { if l.starts_with(start) { return true } }
+    let at = std.text.find(l, ". [ ] ") ?? 9u64
+    at < 4u64 && at > 0u64 && (std.num.parse_u64(l[0u64..at]) ?? 0u64) > 0u64
+}
+
+pub fn said_in(task: str) -> str {
+    let at = std.text.find(task, "[ ] ") ?? 0u64
+    task[at + 4u64..].trim().clone()
+}
+
+/// The day that a task is due, as `2027-01-05`: behind 📅, or as `[due:: 2027-01-05]`. `""` when it says none.
+pub fn due_of(task: str) -> str {
+    for mark in ["📅", "due:: ", "due::"] {
+        let at = std.text.find(task, mark) ?? task.len()
+        if at == task.len() { continue }
+        let rest = task[at + mark.len()..].trim().clone()
+        if rest.len() >= 10u64 && rest.is_char_boundary(10u64) && kit.time_of(rest[0u64..10u64]) is .Some(_) { return rest[0u64..10u64].clone() }
+    }
+    ""
+}
+
+/// `text` with the task in line `at` done, or `None` when it stands somewhere else by now. A plugin that writes days into tasks
+/// writes the day at the end too.
+pub fn ticked(text: str, at: u64, task: str, today: str) -> Option<str> {
+    let lines = text.split("\n")
+    let i = at
+    if i >= lines.len() || lines[i].replace("\r", "") != task { i = lines.find_index(|l| l.replace("\r", "") == task) ?? lines.len() }
+    if i >= lines.len() { return .None }
+    let line = lines[i].clone()
+    let end = if line.ends_with("\r") { "\r" } else { "" }
+    let done = line.replace("\r", "")
+    let cut = std.text.find(done, "[ ]") ?? done.len()
+    if cut == done.len() { return .None }
+    done = "${done[0u64..cut]}[x]${done[cut + 3u64..]}"
+    for sign in ["📅", "⏳", "🛫", "➕"] { if done.contains(sign) { done = "$done ✅ $today"; break } }
+    lines[i] = "$done$end"
+    .Some(std.text.join(lines, "\n"))
+}
+
+/// `text` with `line` at its end, or at the end of what stands under `heading`.
+pub fn with_line(text: str, heading: str, line: str) -> str {
+    let name = heading.replace("#", "").trim().clone()
+    if name.len() > 0u64 {
+        let lines = text.split("\n")
+        let level: u64 = 0
+        let last = lines.len()
+        for i in 0u64..lines.len() {
+            let n = level_of(lines[i])
+            if level == 0u64 {
+                if n > 0u64 && std.text.eq_ignore_ascii_case(lines[i][n..].trim(), name) { level = n; last = i }
+            } else if n > 0u64 && n <= level { break } else if lines[i].trim().len() > 0u64 { last = i }
+        }
+        if level > 0u64 {
+            let out: Vec<str> = []
+            for i in 0u64..lines.len() {
+                out.push(lines[i].clone())
+                if i == last { out.push(line.clone()) }
+            }
+            return std.text.join(out, "\n")
+        }
+    }
+    if text.len() == 0u64 || text.ends_with("\n") { "$text$line\n" } else { "$text\n$line\n" }
+}
+
+priv fn level_of(line: str) -> u64 {
+    let n: u64 = 0
+    while n < line.len() && line.byte(n) == 35u8 { n += 1u64 }
+    if n > 0u64 && n < 7u64 && n < line.len() && line.byte(n) == 32u8 { n } else { 0u64 }
+}
+
+/// Whether a note links to the note `name`: `[[name]]`, `[[folder/name|so]]`, `[[name#part]]`.
+pub fn links_to(low: str, name: str) -> bool {
+    let n = name.lower()
+    for start in ["[[$n", "/$n"] { for end in ["]]", "|", "#", "\\|"] { if low.contains("$start$end") { return true } } }
+    low.contains("(${kit.encoded(name).lower()}.md)")
+}
+
+/// A note as a page can show it: without its front, its links as their words, its boxes as signs.
+pub fn readable(text: str) -> str {
+    let (_, body) = split_front(text)
+    let out: Vec<str> = []
+    let code = false
+    for line in body.lines() {
+        if line.trim_start_view().starts_with("```") { code = !code; out.push(line.clone()); continue }
+        if code { out.push(line.clone()); continue }
+        let l = unlinked(line)
+        // A page knows no quotes, and a box needs no dot before it.
+        l = l.replace("==", "")
+        let bare = l.trim().clone()
+        if bare.starts_with("- [ ] ") { out.push("☐ ${bare[6u64..]}\n"); continue }
+        if bare.starts_with("- [x] ") || bare.starts_with("- [X] ") { out.push("☑ ${bare[6u64..]}\n"); continue }
+        if l.starts_with("> [!") {
+            let end = std.text.find(l, "]") ?? 3u64
+            let title = l[end + 1u64..].clone()
+            if title.starts_with("-") || title.starts_with("+") { title = title[1u64..].clone() }
+            title = title.trim().clone()
+            let kind = l[4u64..std.num.max(end, 4u64)].clone()
+            if title.len() == 0u64 && kind.len() > 0u64 && kind.byte(0u64) < 128u8 {
+                let first = std.text.ascii_upper_str(kind[0u64..1u64].clone())
+                let rest = kind[1u64..].clone()
+                title = "$first$rest"
+            }
+            l = "**$title**\n"
+        } else if l.starts_with("> ") { l = l[2u64..].clone() }
+        out.push(l)
+    }
+    std.text.join(out, "\n").trim().clone()
+}
+
+/// A line without the brackets of its links.
+pub fn unlinked(line: str) -> str {
+    if !line.contains("[[") { return line.clone() }
+    let out = ""
+    let at: u64 = 0
+    while at < line.len() {
+        let start = at + (std.text.find(line[at..], "[[") ?? line.len() - at)
+        if start >= line.len() { break }
+        let end = start + (std.text.find(line[start..], "]]") ?? line.len() - start)
+        if end >= line.len() { break }
+        let shows = start > at && line.byte(start - 1u64) == 33u8
+        out.push(line[at..if shows { start - 1u64 } else { start }])
+        let link = line[start + 2u64..end].clone()
+        let bar = std.text.find(link, "|") ?? link.len()
+        let words = if bar < link.len() && !shows { link[bar + 1u64..].clone() } else { link[0u64..bar].clone().replace("#", " › ") }
+        out.push(words)
+        at = end + 2u64
+    }
+    out.push(line[std.num.min(at, line.len())..])
+    out
+}
+
+// --- Days
+
+priv const MONTHS: [str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+priv const DAYS: [str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+priv const TOKENS: [str; 21] = ["YYYY", "YY", "MMMM", "MMM", "MM", "M", "DD", "D", "dddd", "ddd", "HH", "H", "hh", "mm", "ss", "Q", "A", "a", "WW", "ww", "gggg"]
+
+priv fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+/// The number of the week that `at` is in, after ISO 8601.
+priv fn week(at: i64) -> i64 {
+    let day = at / 86400
+    // 1 January 1970 was a Thursday, and the week with the Thursday of a year belongs to it.
+    let thursday = day - (day + 3) % 7 + 3
+    let (y, _, _) = kit.civil(thursday * 86400)
+    (thursday - kit.day_start(y, 1, 1) / 86400) / 7 + 1
+}
+
+/// The time `at` as Obsidian writes it with `format`, such as `YYYY-MM-DD` or `YYYY/MMMM/[Day] D`. `at` has the zone in it.
+pub fn formatted(at: i64, format: str) -> str {
+    let (y, m, d) = kit.civil(at)
+    let name = MONTHS[(m - 1).to_u64()].clone()
+    let day = DAYS[((at / 86400 + 4) % 7).to_u64()].clone()
+    let (h, min, s) = (at % 86400 / 3600, at % 3600 / 60, at % 60)
+    let out = ""
+    let i: u64 = 0
+    while i < format.len() {
+        if format.byte(i) == 91u8 {
+            let end = i + (std.text.find(format[i..], "]") ?? format.len() - i)
+            out.push(format[i + 1u64..end])
+            i = std.num.min(end + 1u64, format.len())
+            continue
+        }
+        let rest = format[i..].clone()
+        let .Some(k) = TOKENS.find_index(|t| rest.starts_with(t)) else {
+            let next = i + 1u64
+            while next < format.len() && !format.is_char_boundary(next) { next += 1u64 }
+            out.push(format[i..next])
+            i = next
+            continue
+        }
+        out.push(match TOKENS[k] {
+            "YYYY" | "gggg" => "$y"
+            "YY" => two(y % 100)
+            "MMMM" => name.clone()
+            "MMM" => name[0u64..3u64].clone()
+            "MM" => two(m)
+            "M" => "$m"
+            "DD" => two(d)
+            "D" => "$d"
+            "dddd" => day.clone()
+            "ddd" => day[0u64..3u64].clone()
+            "HH" => two(h)
+            "H" => "$h"
+            "hh" => two((h + 11) % 12 + 1)
+            "mm" => two(min)
+            "ss" => two(s)
+            "Q" => "${(m + 2) / 3}"
+            "A" => if h < 12 { "AM" } else { "PM" }
+            "a" => if h < 12 { "am" } else { "pm" }
+            _ => two(week(at))
+        })
+        i += TOKENS[k].len()
+    }
+    out
+}
+
+/// The path of the daily note for the time `at`.
+pub fn daily_path(v: Vault, at: i64) -> str {
+    let name = "${formatted(at, v.daily_format)}.md"
+    if v.daily_folder.len() == 0u64 { name } else { "${v.daily_folder}/$name" }
+}
+
+/// A template with its names filled in: `{{title}}`, `{{date}}`, `{{time}}`, `{{date:D MMMM}}`.
+pub fn filled(text: str, title: str, at: i64) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < text.len() {
+        let start = i + (std.text.find(text[i..], "{{") ?? text.len() - i)
+        let end = start + (std.text.find(text[start..], "}}") ?? text.len() - start)
+        if end >= text.len() { break }
+        out.push(text[i..start])
+        let name = text[start + 2u64..end].trim().clone()
+        let colon = std.text.find(name, ":") ?? name.len()
+        let format = if colon < name.len() { name[colon + 1u64..].clone() } else { "" }
+        out.push(match name[0u64..colon] {
+            "title" => title.clone()
+            "date" => formatted(at, if format.len() > 0u64 { format } else { "YYYY-MM-DD" })
+            "time" => formatted(at, if format.len() > 0u64 { format } else { "HH:mm" })
+            _ => text[start..end + 2u64].clone()
+        })
+        i = end + 2u64
+    }
+    out.push(text[i..])
+    out
+}
+
+/// The file of the bookmarks with `note` in it, or without it.
+pub fn with_mark(json: str, note: Note, on: bool, now: i64) -> Option<str> {
+    if on {
+        let one = "{\"type\":\"file\",\"ctime\":${now * 1000},\"path\":${kit.in_json(note.path)},\"title\":${kit.in_json(note.name)}}"
+        let t = json.trim()
+        if t.len() == 0u64 { return .Some("{\"items\":[$one]}") }
+        // What can't be read is left as it is.
+        if !kit.is_json(t) || !kit.json(t).at("items").there() { return .None }
+        let all = kit.json(t).list("items")
+        // Marked once is enough.
+        let have: Vec<str> = []
+        marks_in(kit.json(t).list("items"), mut have)
+        if have.any(|p| p == note.path) { return .Some(t.clone()) }
+        return .Some("{\"items\":[${std.text.join([a.written() for a in all], ",")}${if all.len() > 0u64 { "," } else { "" }}$one]}")
+    }
+    let gone = false
+    let left = without(kit.json(json).list("items"), note.path, mut gone)
+    if gone { .Some("{\"items\":[$left]}") } else { .None }
+}
+
+priv fn without(list: Vec<kit.Json>, path: str, mut gone: bool) -> str {
+    let out: Vec<str> = []
+    for m in list {
+        if m.say("type") == "file" && m.say("path") == path && m.say("subpath").len() == 0u64 { gone = true; continue }
+        if m.say("type") == "group" {
+            let fields: Vec<str> = []
+            for p in m.pairs("") { fields.push("${kit.in_json(p.0)}:${if p.0 == "items" { "[${without(m.list("items"), path, mut gone)}]" } else { p.1.written() }}") }
+            out.push("{${std.text.join(fields, ",")}}")
+        } else { out.push(m.written()) }
+    }
+    std.text.join(out, ",")
+}

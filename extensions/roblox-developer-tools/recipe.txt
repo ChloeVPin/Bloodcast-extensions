@@ -1,0 +1,128 @@
+# Public game numbers, and revenue and restarts through Open Cloud with an API key.
+
+[game]
+when !set.universe
+  nothing Add your universe ID
+  settings
+else
+  let uni {set.universe|trim}
+  fetch https://games.roblox.com/v1/games?universeIds={uni}
+    failed 429 Roblox asks to wait a moment
+    as g
+  let place {set.place|trim|or:{g.data.0.rootPlaceId}}
+  let days 30
+  when filter = day
+    set days 1
+  end
+  when filter = week
+    set days 7
+  end
+  when filter = quarter
+    set days 90
+  end
+  when filter = half
+    set days 180
+  end
+  when filter = all
+    set days 3650
+  end
+  nothing No game has this universe ID
+  section {g.data.0.name}
+  row {g.data.0.playing|thousands} playing
+  icon play
+  note {g.data.0.visits|short} visits
+  open roblox://experiences/start?placeId={place}
+  label Launch Game
+  copy {g.data.0.playing}
+  label Copy Player Count
+  when set.key
+    let startat {=now - days * 86400}
+    let from {startat|iso}
+    let to {now|iso}
+    also https://apis.roblox.com/analytics-query-api/v1/universes/{uni}/metrics
+      method POST
+      header x-api-key: {secret:key}
+      header Content-Type: application/json
+      body {"metric":"DailyRevenue","granularity":"None","startTime":"{from}","endTime":"{to}"}
+      failed * go on
+      as op
+    when op.done = false
+      fetch https://apis.roblox.com/analytics-query-api/{op.path}
+        header x-api-key: {secret:key}
+        failed * go on
+        as op
+    end
+    let total 0
+    let points 0
+    each op.response.values
+      each dataPoints
+        let v {.value}
+        set total {=total + v}
+        set points {=points + 1}
+      end
+    end
+    let shown {total|thousands} Robux
+    when set.amount = usd
+      let usd {=total * 0.0038}
+      set shown about {usd|fixed:2} USD
+    end
+    when points > 0
+      row {shown}
+      icon M8 1L14 4.5V11.5L8 15L2 11.5V4.5ZM6 6H10V10H6Z
+      note earned in this time
+      copy {total}
+      label Copy Robux
+      open https://create.roblox.com/dashboard/creations/experiences/{uni}/analytics/monetization
+      label Open Monetization
+    else
+      row No revenue to show
+      icon M8 2A6 6 0 1 0 8 14A6 6 0 1 0 8 2ZM8 5V9M8 11V12
+      note check that the key may read analytics
+      open https://create.roblox.com/dashboard/credentials
+      label Open API Keys
+    end
+  end
+  section Manage
+  row Open in Studio
+  icon M11 2L14 5L6 13L2 14L3 10Z
+  open roblox-studio:1+launchmode:edit+task:EditPlace+placeId:{place}+universeId:{uni}
+  label Open in Studio
+  row Open Game Page
+  icon M8 2A6 6 0 1 0 8 14A6 6 0 1 0 8 2ZM2 8H14
+  open https://www.roblox.com/games/{place}
+  label Open Game Page
+  row Open in Creator Dashboard
+  icon M2 13V3M2 13H14M5 11V8M8 11V5M11 11V7
+  open https://create.roblox.com/dashboard/creations/experiences/{uni}/overview
+  label Open Dashboard
+  when set.key
+    row Restart Servers
+    icon M13 8A5 5 0 1 1 11 4M11 2V5H8
+    do restart {uni}
+    label Restart Servers
+    question sure Restart the servers of this game?
+      kind choice
+      choice no No
+      choice yes Yes, Restart
+      start no
+  end
+end
+
+[do game restart]
+when answer.sure = yes
+  let all false
+  when set.all
+    set all true
+  end
+  fetch https://apis.roblox.com/cloud/v2/universes/{value}:restartServers
+    method POST
+    header x-api-key: {secret:key}
+    header Content-Type: application/json
+    body {"closeAllVersions":{all|raw}}
+    failed 401 Roblox does not take this API key
+    failed 403 This key may not restart servers: give it universe write access
+    as r
+  say Restarting the servers
+else
+  say Left them running
+end

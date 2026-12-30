@@ -1,0 +1,150 @@
+# The token goes in Zoho's own header
+[accounts]
+when !value
+  fetch https://mail.zoho.com/api/accounts
+    header Authorization: Zoho-oauthtoken {secret:account}
+    failed 400 Zoho refused: {refusal.data.errorCode}
+    failed 404 Zoho refused: {refusal.data.errorCode}
+  each data
+    let admin {role}
+    section {displayName}
+    each emailAddress
+      row {mailId}
+      icon mail
+      when admin = super_admin
+        when isPrimary = true
+          note Super Administrator
+        end
+      end
+      go {accountId}
+      label Emails
+      copy {mailId}
+      label Copy Address
+    end
+  end
+  nothing Please go online and add an account to get started
+  when data.length = 0
+    row Open the Zoho Mail Admin Console
+    open https://mailadmin.zoho.com/cpanel/home.do#dashboard
+  end
+else
+  use emails
+end
+
+# `{value}` is the account, and behind a space the folder that was chosen
+[part emails]
+let account {value|word:1}
+let folder {value|word:2}
+let base https://mail.zoho.com/api/accounts/{account}
+fetch {base|raw}/folders
+  header Authorization: Zoho-oauthtoken {secret:account}
+  failed 400 Zoho refused: {refusal.data.errorCode}
+  as boxes
+when !folder
+  set folder {boxes.data.0.folderId}
+end
+let start {more|or:1}
+fetch {base|raw}/messages/view?folderId={folder}&limit=20&start={start}
+  header Authorization: Zoho-oauthtoken {secret:account}
+  failed 400 Zoho refused: {refusal.data.errorCode}
+  as mail
+each mail.data
+  match {subject} {fromAddress}
+  row {fromAddress}
+  beside {subject}
+  note {receivedTime|over:1000|ago} · {size|size}
+  when status = 0
+    icon mail #0090ff
+  else
+    icon mail
+  end
+  go content {account} {folder} {messageId} {subject}
+  label View Email Content
+  when status = 0
+    do read {account} {messageId}
+    label Mark as Read
+  else
+    do unread {account} {messageId}
+    label Mark as Unread
+  end
+end
+let count {mail.data|count}
+when count = 20
+  more {=start + 20}
+end
+when !more
+  section Folders
+  each boxes.data
+    match {folderName}
+    when folderId != {folder}
+      row {folderName}
+      icon folder
+      go {account} {folderId}
+      label Open Folder
+    end
+  end
+end
+nothing No mail here
+
+[accounts content]
+let account {value|word:1}
+let folder {value|word:2}
+let id {value|word:3}
+let subject {value|after: |after: |after: }
+fetch https://mail.zoho.com/api/accounts/{account}/folders/{folder}/messages/{id}/content
+  header Authorization: Zoho-oauthtoken {secret:account}
+  failed 400 Zoho refused: {refusal.data.errorCode}
+  failed 404 Zoho refused: {refusal.data.errorCode}
+page # {subject|markdown}
+page {data.content|markdown}
+do read {account} {id}
+label Mark as Read
+do unread {account} {id}
+label Mark as Unread
+
+[part mark]
+fetch https://mail.zoho.com/api/accounts/{value|word:1}/updatemessage
+  method PUT
+  header Authorization: Zoho-oauthtoken {secret:account}
+  header Content-Type: application/json
+  body {"mode": "{mode}", "messageId": [{value|word:2}]}
+  failed 400 Zoho refused: {refusal.data.errorCode}
+
+[do * read]
+let mode markAsRead
+use mark
+say Marked as read
+
+[do * unread]
+let mode markAsUnread
+use mark
+say Marked as unread
+
+[domains]
+fetch https://mail.zoho.com/api/organization
+  header Authorization: Zoho-oauthtoken {secret:account}
+  failed 400 Zoho refused: {refusal.data.errorCode}
+  failed 404 Zoho refused: {refusal.data.errorCode}
+let org {data.zoid}
+fetch https://mail.zoho.com/api/organization/{org}/domains
+  header Authorization: Zoho-oauthtoken {secret:account}
+  failed 400 Zoho refused: {refusal.data.errorCode}
+each data.domainVO
+  row {domainName}
+  note {createdTime|over:1000|date}
+  when verificationStatus = true
+    beside Verified
+    icon check #30a46c
+  else
+    beside Not Verified
+    icon close #e5484d
+  end
+  open https://{domainName}
+  label Open
+  copy {domainName}
+end
+nothing Please go online and add a domain to get started
+when data.domainVO.length = 0
+  row Open the Zoho Mail Admin Console
+  open https://mailadmin.zoho.com/cpanel/home.do#dashboard
+end

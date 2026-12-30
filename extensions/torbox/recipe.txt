@@ -1,0 +1,202 @@
+[downloads]
+fetch https://api.torbox.app/v1/api/torrents/mylist?bypass_cache=true
+header Authorization: Bearer {secret:key}
+failed 401 TorBox did not take this key
+failed 403 TorBox did not take this key
+failed * {refusal.detail}
+each data
+  match {name}
+  row {name}
+  beside {progress|times:100|decimal:0}%
+  note Torrent · {size|size} · {download_state|capital} · {created_at|ago}
+  do link torrents {id}
+  label Copy Download Link
+  go files torrents {id}
+  label View Files
+  ask delete torrents {id}
+  label Delete Download
+end
+fetch https://api.torbox.app/v1/api/webdl/mylist?bypass_cache=true
+header Authorization: Bearer {secret:key}
+failed 401 TorBox did not take this key
+failed 403 TorBox did not take this key
+failed * {refusal.detail}
+each data
+  match {name}
+  row {name}
+  beside {progress|times:100|decimal:0}%
+  note Web · {size|size} · {download_state|capital} · {created_at|ago}
+  do link webdl {id}
+  label Copy Download Link
+  go files webdl {id}
+  label View Files
+  ask delete webdl {id}
+  label Delete Download
+end
+fetch https://api.torbox.app/v1/api/usenet/mylist?bypass_cache=true
+header Authorization: Bearer {secret:key}
+failed 401 TorBox did not take this key
+failed 403 TorBox did not take this key
+failed * {refusal.detail}
+each data
+  match {name}
+  row {name}
+  beside {progress|times:100|decimal:0}%
+  note Usenet · {size|size} · {download_state|capital} · {created_at|ago}
+  do link usenet {id}
+  label Copy Download Link
+  go files usenet {id}
+  label View Files
+  ask delete usenet {id}
+  label Delete Download
+end
+fetch https://api.torbox.app/v1/api/queued/getqueued?bypass_cache=true
+failed * go on
+header Authorization: Bearer {secret:key}
+each data
+  match {name}
+  row {name}
+  beside Queued
+  note {type} · {created_at|ago}
+  ask drop {id}
+  label Delete Download
+end
+nothing No download is called that
+
+[downloads files]
+let kind {value|word:1}
+let down {value|word:2}
+fetch https://api.torbox.app/v1/api/{kind}/mylist?bypass_cache=true&id={down}
+header Authorization: Bearer {secret:key}
+failed 401 TorBox did not take this key
+failed 403 TorBox did not take this key
+failed * {refusal.detail}
+each data.files
+  match {short_name} {name}
+  row {short_name, name}
+  beside {size|size}
+  note {mimetype}
+  do link {kind} {down} {id}
+  label Copy Download Link
+end
+
+[do downloads link]
+let kind {value|word:1}
+let id {value|word:2}
+let file {value|word:3}
+let param {kind|map:torrents=torrent_id,webdl=web_id,*=usenet_id}
+let extra
+when file
+  set extra &file_id={file}
+end
+fetch https://api.torbox.app/v1/api/{kind}/requestdl?token={secret:key}&{param}={id}{extra|raw}
+failed * {refusal.detail}
+copy {data}
+
+[do downloads delete]
+let kind {value|word:1}
+when kind = torrents
+  fetch https://api.torbox.app/v1/api/torrents/controltorrent
+  method POST
+  header Authorization: Bearer {secret:key}
+  failed 401 TorBox did not take this key
+  failed 403 TorBox did not take this key
+  failed * {refusal.detail}
+  header Content-Type: application/json
+  body {"torrent_id":{value|word:2},"operation":"delete"}
+end
+when kind = webdl
+  fetch https://api.torbox.app/v1/api/webdl/controlwebdownload
+  method POST
+  header Authorization: Bearer {secret:key}
+  failed 401 TorBox did not take this key
+  failed 403 TorBox did not take this key
+  failed * {refusal.detail}
+  header Content-Type: application/json
+  body {"webdl_id":{value|word:2},"operation":"delete"}
+end
+when kind = usenet
+  fetch https://api.torbox.app/v1/api/usenet/controlusenetdownload
+  method POST
+  header Authorization: Bearer {secret:key}
+  failed 401 TorBox did not take this key
+  failed 403 TorBox did not take this key
+  failed * {refusal.detail}
+  header Content-Type: application/json
+  body {"usenet_id":{value|word:2},"operation":"delete"}
+end
+say Download deleted
+
+[do downloads drop]
+fetch https://api.torbox.app/v1/api/queued/controlqueued
+method POST
+header Authorization: Bearer {secret:key}
+failed 401 TorBox did not take this key
+failed 403 TorBox did not take this key
+failed * {refusal.detail}
+header Content-Type: application/json
+body {"queued_id":{value},"operation":"delete"}
+say Download deleted
+
+[torrent]
+let link {typed|trim}
+when !link
+  set link {clipboard|trim}
+end
+when link has magnet:
+  row Add the Magnet Link
+    note {link}
+    do magnet {link}
+    label Add Torrent
+else
+  nothing Type or copy a magnet link, or pick a torrent file
+end
+row Add a Torrent File
+  ask file
+  label Add Torrent
+  question file Torrent File
+  kind file
+
+[do torrent magnet]
+fetch https://api.torbox.app/v1/api/torrents/createtorrent
+method POST
+header Authorization: Bearer {secret:key}
+failed 401 TorBox did not take this key
+failed 403 TorBox did not take this key
+failed * {refusal.detail}
+part magnet {value}
+say {detail|or:Torrent added}
+
+[do torrent file]
+fetch https://api.torbox.app/v1/api/torrents/createtorrent
+method POST
+header Authorization: Bearer {secret:key}
+failed 401 TorBox did not take this key
+failed 403 TorBox did not take this key
+failed * {refusal.detail}
+attach file {answer.file}
+say {detail|or:Torrent added}
+
+[web]
+let link {typed|trim}
+when !link
+  set link {clipboard|trim}
+end
+when link has http
+  row Add the Web Download
+    note {link}
+    do add {link}
+    label Add Web Download
+else
+  nothing Type or copy the address of a file
+end
+
+[do web add]
+fetch https://api.torbox.app/v1/api/webdl/createwebdownload
+method POST
+header Authorization: Bearer {secret:key}
+failed 401 TorBox did not take this key
+failed 403 TorBox did not take this key
+failed * {refusal.detail}
+part link {value}
+say {detail|or:Download added}

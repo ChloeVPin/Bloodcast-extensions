@@ -1,0 +1,136 @@
+[card]
+fetch https://app.mochi.cards/api/decks
+  header Authorization: Basic {base64:{secret:key}:}
+  as got
+kept deck
+let recent
+each lines
+  set recent {1}
+end
+each got.docs
+  sort sort
+  match {name}
+  let off {archived?}{trashed?.date}
+  let id {id|replace:[=|replace:]=}
+  when off = false
+    let off
+  end
+  when !off
+    when id = {recent}
+      section Last Used
+      row {name}
+      icon star
+      go deck {id}
+      label Choose
+      open https://app.mochi.cards
+      label Open Mochi in Browser
+    end
+  end
+end
+each got.docs
+  sort sort
+  match {name}
+  let off {archived?}{trashed?.date}
+  let id {id|replace:[=|replace:]=}
+  when off = false
+    let off
+  end
+  when !off && id != {recent}
+    section All Decks
+    row {name}
+    icon note
+    go deck {id}
+    label Choose
+    open https://app.mochi.cards
+    label Open Mochi in Browser
+  end
+end
+nothing No deck of this name
+
+[part deck]
+fetch https://app.mochi.cards/api/decks/{deck}
+  header Authorization: Basic {base64:{secret:key}:}
+  as deckinfo
+let template {deckinfo.template-id|replace:[=|replace:]=}
+when template
+  fetch https://app.mochi.cards/api/templates/{template}
+    header Authorization: Basic {base64:{secret:key}:}
+    as tpl
+end
+
+[card deck]
+let deck {value}
+use deck
+row Create Card
+beside {deckinfo.name}
+icon plus
+do create {deck}
+label Create Card
+when template
+  each pairs tpl.fields
+    sort is.pos
+    when is.type = text
+      question {key} {is.name}
+      when is.options.multi-line? = true
+        kind long
+      end
+    end
+    when is.type = boolean
+      question {key} {is.name}
+      kind choice
+      choice false No
+      choice true Yes
+      when is.options.boolean-default = true
+        start true
+      end
+    end
+  end
+else
+  question content Content
+  about Markdown, with --- between the sides
+  kind long
+end
+row Open Mochi in Browser
+icon globe
+open https://app.mochi.cards
+label Open
+
+[do card create]
+let deck {value}
+use deck
+when template
+  let all
+  each pairs tpl.fields
+    when is.type = text
+      use field
+    end
+    when is.type = boolean
+      use field
+    end
+  end
+  let fields {all|replace:,~=}
+  fetch https://app.mochi.cards/api/cards
+    method POST
+    header Authorization: Basic {base64:{secret:key}:}
+    header Content-Type: application/json
+    body {"content":"{tpl.content}","deck-id":"{deck}","template-id":"{template}","fields":{{fields|raw}}}
+    failed * Mochi did not take the card
+  as made
+else
+  fetch https://app.mochi.cards/api/cards
+    method POST
+    header Authorization: Basic {base64:{secret:key}:}
+    header Content-Type: application/json
+    body {"content":"{answer.content}","deck-id":"{deck}"}
+    failed * Mochi did not take the card
+end
+forget deck
+keep deck {deck}
+say Card created
+
+[part field]
+when all
+  set all {all},"{key}":{"id":"{key}","value":{answer.{key}|json}}
+else
+  set all "{key}":{"id":"{key}","value":{answer.{key}|json}}
+end

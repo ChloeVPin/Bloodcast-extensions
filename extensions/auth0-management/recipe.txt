@@ -1,0 +1,1230 @@
+# The tenant that is used, its token and the address of its dashboard
+[part tenant]
+let picked
+kept active
+each lines
+  set picked {1}
+end
+let n 1
+when picked = 2 && set.domain2
+  set n 2
+end
+when picked = 3 && set.domain3
+  set n 3
+end
+when n = 1
+  let tname {set.name1|or:Tenant 1}
+  let env {set.env1|or:Dev}
+  let domain {set.domain1}
+  let base {set.domain1|site}
+  fetch {base|raw}/oauth/token
+  method POST
+  header Content-Type: application/json
+  body {"grant_type":"client_credentials","client_id":"{set.id1}","client_secret":"{secret:secret1}","audience":"{base|raw}/api/v2/"}
+  failed 401 {tname} did not take the client ID and secret
+  failed 403 {tname} did not take the client ID and secret
+  let token {access_token}
+end
+when n = 2
+  let tname {set.name2|or:Tenant 2}
+  let env {set.env2|or:Dev}
+  let domain {set.domain2}
+  let base {set.domain2|site}
+  fetch {base|raw}/oauth/token
+  method POST
+  header Content-Type: application/json
+  body {"grant_type":"client_credentials","client_id":"{set.id2}","client_secret":"{secret:secret2}","audience":"{base|raw}/api/v2/"}
+  failed 401 {tname} did not take the client ID and secret
+  failed 403 {tname} did not take the client ID and secret
+  let token {access_token}
+end
+when n = 3
+  let tname {set.name3|or:Tenant 3}
+  let env {set.env3|or:Dev}
+  let domain {set.domain3}
+  let base {set.domain3|site}
+  fetch {base|raw}/oauth/token
+  method POST
+  header Content-Type: application/json
+  body {"grant_type":"client_credentials","client_id":"{set.id3}","client_secret":"{secret:secret3}","audience":"{base|raw}/api/v2/"}
+  failed 401 {tname} did not take the client ID and secret
+  failed 403 {tname} did not take the client ID and secret
+  let token {access_token}
+end
+let slug {domain|before:.}
+let parts {domain|replace:.= }
+let region us
+when parts|word:4
+  set region {parts|word:2}
+end
+let dash https://manage.auth0.com/dashboard/{region}/{slug}
+
+[users]
+use tenant
+let q {typed|trim}
+when q && q|length < 3
+  row Type at least 3 letters
+  note Auth0 searches no shorter words
+  icon info
+else
+  when q
+    fetch {base|raw}/api/v2/users?per_page=20&search_engine=v3&q=email%3A%2A{q}%2A%20OR%20name%3A%2A{q}%2A
+    header Authorization: Bearer {token}
+    failed 403 Grant the read:users scope to your application in the Auth0 Management API
+    failed * {refusal.message}
+  else
+    fetch {base|raw}/api/v2/users?per_page=20&sort=created_at%3A-1
+    header Authorization: Bearer {token}
+    failed 403 Grant the read:users scope to your application in the Auth0 Management API
+    failed * {refusal.message}
+  end
+  each .
+    section {tname} · {env}
+    row {email, name, user_id}
+    beside {name}
+    let verified {email_verified|map:true=Verified,*=}
+    when blocked = true
+      note Blocked · {verified} · Logins: {logins_count|or:0} · {last_login|date|or:Never}
+      icon lock #e5484d
+    else
+      note {verified} · Logins: {logins_count|or:0} · {last_login|date|or:Never}
+      icon user
+    end
+    go user {user_id}
+    label View Details
+    copy {user_id}
+    label Copy User ID
+    copy {email}
+    label Copy Email
+    open {dash|raw}/users/{user_id|encode|base64}
+    label Open in Auth0 Dashboard
+    go sessions {user_id}
+    label View Sessions & Grants
+    go blocked
+    label View Blocked Users
+    go newuser
+    label Create User
+  end
+end
+row View Blocked Users
+icon lock
+go blocked
+row Create User
+beside In {tname}
+icon plus
+go newuser
+
+[users blocked]
+use tenant
+fetch {base|raw}/api/v2/users?per_page=50&search_engine=v3&q=blocked%3Atrue&sort=created_at%3A-1
+header Authorization: Bearer {token}
+failed 403 Grant the read:users scope to your application in the Auth0 Management API
+failed * {refusal.message}
+each .
+  section Blocked Users of {tname}
+  row {email, name, user_id}
+  beside {name}
+  note {last_login|date|or:Never}
+  icon lock #e5484d
+  ask unblock {user_id}
+  label Unblock User
+  go user {user_id}
+  label View Details
+  copy {user_id}
+  label Copy User ID
+  copy {email}
+  label Copy Email
+  open {dash|raw}/users/{user_id|encode|base64}
+  label Open in Auth0 Dashboard
+end
+nothing No user is blocked
+
+[do users unblock]
+use tenant
+fetch {base|raw}/api/v2/users/{value}
+header Authorization: Bearer {token}
+method PATCH
+header Content-Type: application/json
+body {"blocked":false}
+failed 403 Grant the update:users scope to your application in the Auth0 Management API
+failed * {refusal.message}
+say User unblocked
+
+[users newuser]
+use tenant
+fetch {base|raw}/api/v2/connections?strategy=auth0&take=100
+header Authorization: Bearer {token}
+failed 403 Grant the read:connections scope to your application in the Auth0 Management API
+failed * {refusal.message}
+each connections
+  row Create User in {name}
+  beside {tname}
+  icon plus
+  do adduser {name}
+  label Create User
+  question email Email
+  about user@example.com
+  question name Name
+  about Optional
+  question password Password
+  kind secret
+end
+nothing This tenant has no database connection: create one in View Databases
+
+[do users adduser]
+let email {answer.email|trim}
+when !email
+  say Type an email address
+else
+  when !answer.password
+    say Type a password
+  else
+    use tenant
+    let name {answer.name|trim}
+    let namepart
+    when name
+      set namepart ,"name":{name|json}
+    end
+    fetch {base|raw}/api/v2/users
+    header Authorization: Bearer {token}
+    method POST
+    header Content-Type: application/json
+    body {"email":{email|json},"password":"{answer.password}","connection":{value|json}{namepart|raw}}
+    failed 403 Grant the create:users scope to your application in the Auth0 Management API
+    failed * {refusal.message}
+    say User created: {email}
+  end
+end
+
+[users user]
+use tenant
+fetch {base|raw}/api/v2/users/{value}
+header Authorization: Bearer {token}
+failed 403 Grant the read:users scope to your application in the Auth0 Management API
+failed * {refusal.message}
+let uid {user_id}
+let mail {email}
+let full {.|json}
+let shownname {name, email}
+let verified {email_verified|map:true=✓,*=(unverified)}
+let isblocked {blocked|map:true=Yes,*=No}
+let ids
+each identities
+  set ids {ids}{connection} ({provider}), 
+end
+page # {shownname}
+page - **User ID** {uid}
+page - **Email** {email} {verified}
+page - **Name** {name|or:—}
+page - **Nickname** {nickname|or:—}
+page - **Created** {created_at|date|or:Never}
+page - **Last Login** {last_login|date|or:Never}
+page - **Last IP** {last_ip|or:—}
+page - **Login Count** {logins_count|or:0}
+page - **Blocked** {isblocked}
+page - **Identities** {ids|or:—}
+page ## Roles
+fetch {base|raw}/api/v2/users/{value}/roles?per_page=50
+header Authorization: Bearer {token}
+failed 403 Grant the read:roles scope to your application in the Auth0 Management API
+failed * {refusal.message}
+each .
+  page - **{name}** {description}
+end
+when !.|count
+  page No roles assigned
+end
+page ## Organizations
+fetch {base|raw}/api/v2/users/{value}/organizations
+header Authorization: Bearer {token}
+failed 403 Grant the read:organizations scope to your application in the Auth0 Management API
+failed * {refusal.message}
+each .
+  page - **{display_name, name}** {name}
+end
+when !.|count
+  page Member of no organization
+end
+go userlogs {uid}
+label View Logs
+go sessions {uid}
+label View Sessions & Grants
+copy {uid}
+label Copy User ID
+copy {mail}
+label Copy Email
+open {dash|raw}/users/{uid|encode|base64}
+label Open in Auth0 Dashboard
+copy {full}
+label Copy User JSON
+
+[users sessions]
+use tenant
+fetch {base|raw}/api/v2/users/{value}/sessions?take=50
+header Authorization: Bearer {token}
+failed 403 Grant the read:sessions scope to your application in the Auth0 Management API
+failed * {refusal.message}
+page ## Active Sessions ({sessions|count|or:0})
+each sessions
+  page - **{device.last_user_agent, device.initial_user_agent, id}** · IP {device.last_ip, device.initial_ip} · signed in {created_at|date} · last seen {last_interacted_at|date}
+end
+when !sessions|count
+  page No active sessions
+end
+when sessions|count
+  ask revokeall {value}
+  label Revoke All Sessions
+end
+fetch {base|raw}/api/v2/grants?user_id={value}
+header Authorization: Bearer {token}
+failed 403 Grant the read:grants scope to your application in the Auth0 Management API
+failed * {refusal.message}
+page ## Grants ({.|count|or:0})
+each .
+  page - **{audience, id}** · {scope|list|or:no scopes}
+  ask revoke {id}
+  label Revoke Grant: {audience, id}
+end
+when !.|count
+  page No grants
+end
+copy {value}
+label Copy User ID
+
+[do users revokeall]
+use tenant
+fetch {base|raw}/api/v2/users/{value}/sessions
+header Authorization: Bearer {token}
+method DELETE
+header Content-Type: application/json
+failed 403 Grant the delete:sessions scope to your application in the Auth0 Management API
+failed * {refusal.message}
+say Sessions revoked
+
+[do users revoke]
+use tenant
+fetch {base|raw}/api/v2/grants/{value}
+header Authorization: Bearer {token}
+method DELETE
+header Content-Type: application/json
+failed 403 Grant the delete:grants scope to your application in the Auth0 Management API
+failed * {refusal.message}
+say Grant revoked
+
+[logs]
+use tenant
+let lo *
+let hi *
+let secs
+when filter = 1h
+  set secs 3600
+end
+when filter = 24h
+  set secs 86400
+end
+when filter = 7d
+  set secs 604800
+end
+when filter = 30d
+  set secs 2592000
+end
+when secs
+  let since {=now - secs}
+  set lo {since|iso}
+end
+let q {typed|trim}
+when q
+  fetch {base|raw}/api/v2/logs?per_page=50&page={more|or:0}&sort=date%3A-1&search={q}
+  header Authorization: Bearer {token}
+  failed 403 Grant the read:logs scope to your application in the Auth0 Management API
+  failed * {refusal.message}
+else
+  when lo != *
+    fetch {base|raw}/api/v2/logs?per_page=50&page={more|or:0}&sort=date%3A-1&q=date%3A%5B{lo}%20TO%20{hi}%5D
+    header Authorization: Bearer {token}
+    failed 403 Grant the read:logs scope to your application in the Auth0 Management API
+    failed * {refusal.message}
+  else
+    fetch {base|raw}/api/v2/logs?per_page=50&page={more|or:0}&sort=date%3A-1
+    header Authorization: Bearer {token}
+    failed 403 Grant the read:logs scope to your application in the Auth0 Management API
+    failed * {refusal.message}
+  end
+end
+each .
+  section {tname} · {env}
+  let kind {type|map:s=Success Login,ss=Success Signup,f=Failed Login,fp=Failed Login (Wrong Password),fs=Failed Signup,fu=Failed Login (Invalid Email),fc=Failed by Connector,fco=Failed by CORS,seacft=Success Exchange (Auth Code),feacft=Failed Exchange (Auth Code),seccft=Success Exchange (Client Credentials),feccft=Failed Exchange (Client Credentials),du=Deleted User,sv=Success Verification Email,fv=Failed Verification Email,scp=Success Change Password,fcp=Failed Change Password,sce=Success Change Email,fce=Failed Change Email,sapi=Success API Operation,fapi=Failed API Operation,limit_wc=Blocked Account,limit_ui=Too Many Logins,gd_otp_rate_limit_exceed=OTP Rate Limit}
+  row {user_name, description, kind}
+  beside {client_name}
+  note {kind} · {ip} · {date|ago}
+  when type = f || type = fp || type = fs || type = fu || type = fc || type = fco || type = feacft || type = feccft || type = fv || type = fcp || type = fce || type = fapi || type = limit_wc
+    icon close #e5484d
+  else
+    when type = limit_ui || type = gd_otp_rate_limit_exceed || type = du
+      icon lock #f5a524
+    else
+      when type = s || type = ss || type = seacft || type = seccft || type = sv || type = scp || type = sce || type = sapi
+        icon check #30a46c
+      else
+        icon dot
+      end
+    end
+  end
+  go log {log_id}
+  label View Details
+  copy {log_id}
+  label Copy Log ID
+  copy {user_id}
+  label Copy User ID
+  open {dash|raw}/logs/{log_id}
+  label Open in Auth0 Dashboard
+  copy {.|json}
+  label Copy Log JSON
+end
+when .|count = 50
+  let at {more|or:0}
+  more {=at + 1}
+end
+row Filter Exact Date…
+icon calendar
+do ondate
+label Choose a Day
+question day Day
+about Such as 2026-12-24
+row Filter by Dates…
+icon calendar
+do between
+label Choose the Times
+question from From
+about Such as 2026-12-24 08:00, empty for no beginning
+question to To
+about Empty for no end
+row Custom Range…
+beside The last hours, days, weeks or months
+icon clock
+do lastn
+label Choose a Range
+question amount Value
+start 3
+question unit Unit
+kind choice
+choice 3600 Hours
+choice 86400 Days
+choice 604800 Weeks
+choice 2592000 Months
+start 86400
+
+[logs range]
+use tenant
+let lo {value|word:1}
+let hi {value|word:2}
+let what {value|word:3}
+let q date%3A%5B{lo}%20TO%20{hi}%5D
+fetch {base|raw}/api/v2/logs?per_page=50&page={more|or:0}&sort=date%3A-1&q=date%3A%5B{lo}%20TO%20{hi}%5D
+header Authorization: Bearer {token}
+failed 403 Grant the read:logs scope to your application in the Auth0 Management API
+failed * {refusal.message}
+each .
+  section {tname} · {lo} to {hi}
+  let kind {type|map:s=Success Login,ss=Success Signup,f=Failed Login,fp=Failed Login (Wrong Password),fs=Failed Signup,fu=Failed Login (Invalid Email),fc=Failed by Connector,fco=Failed by CORS,seacft=Success Exchange (Auth Code),feacft=Failed Exchange (Auth Code),seccft=Success Exchange (Client Credentials),feccft=Failed Exchange (Client Credentials),du=Deleted User,sv=Success Verification Email,fv=Failed Verification Email,scp=Success Change Password,fcp=Failed Change Password,sce=Success Change Email,fce=Failed Change Email,sapi=Success API Operation,fapi=Failed API Operation,limit_wc=Blocked Account,limit_ui=Too Many Logins,gd_otp_rate_limit_exceed=OTP Rate Limit}
+  row {user_name, description, kind}
+  beside {client_name}
+  note {kind} · {ip} · {date|ago}
+  when type = f || type = fp || type = fs || type = fu || type = fc || type = fco || type = feacft || type = feccft || type = fv || type = fcp || type = fce || type = fapi || type = limit_wc
+    icon close #e5484d
+  else
+    when type = limit_ui || type = gd_otp_rate_limit_exceed || type = du
+      icon lock #f5a524
+    else
+      when type = s || type = ss || type = seacft || type = seccft || type = sv || type = scp || type = sce || type = sapi
+        icon check #30a46c
+      else
+        icon dot
+      end
+    end
+  end
+  go log {log_id}
+  label View Details
+  copy {log_id}
+  label Copy Log ID
+  copy {user_id}
+  label Copy User ID
+  open {dash|raw}/logs/{log_id}
+  label Open in Auth0 Dashboard
+  copy {.|json}
+  label Copy Log JSON
+end
+when .|count = 50
+  let at {more|or:0}
+  more {=at + 1}
+end
+nothing No logs in this time
+
+[do logs ondate]
+let day {answer.day|trim}
+let start {day|unix}
+when !start
+  say Type a day such as 2026-12-24
+else
+  let end {=start + 86399}
+  let a {start|iso}
+  let b {end|iso}
+  go range {a} {b}
+end
+
+[do logs between]
+let a *
+let b *
+when answer.from
+  let s {answer.from|unix}
+  set a {s|iso}
+end
+when answer.to
+  let e {answer.to|unix}
+  set b {e|iso}
+end
+when !a || !b
+  say Type a time such as 2026-12-24 08:00
+else
+  go range {a} {b}
+end
+
+[do logs lastn]
+when !answer.amount|trim
+  say Type how many
+else
+  let s {=now - answer.amount * answer.unit}
+  let a {s|iso}
+  go range {a} *
+end
+
+[logs log]
+use tenant
+fetch {base|raw}/api/v2/logs/{value}
+header Authorization: Bearer {token}
+failed 403 Grant the read:logs scope to your application in the Auth0 Management API
+failed * {refusal.message}
+page # Log Entry
+page - **Log ID** {log_id|or:—}
+page - **Type** {type|or:—}
+page - **Description** {description|or:—}
+page - **Date** {date|date} {date|after:T|before:.} UTC
+page - **User** {user_name, user_id|or:—}
+page - **Client** {client_name, client_id|or:—}
+page - **Connection** {connection|or:—}
+page - **IP** {ip|or:—}
+page - **User Agent** {user_agent|or:—}
+page - **Location** {location_info.city_name} {location_info.country_name}
+page ## Details
+page ```
+page {details|json|or:—}
+page ```
+copy {log_id}
+label Copy Log ID
+copy {user_id}
+label Copy User ID
+open {dash|raw}/logs/{log_id}
+label Open in Auth0 Dashboard
+copy {.|json}
+label Copy Log JSON
+
+[users userlogs]
+use tenant
+let uid {value|word:1}
+let lo {value|word:2|or:*}
+let hi {value|word:3|or:*}
+when lo != * || hi != *
+  fetch {base|raw}/api/v2/logs?per_page=50&sort=date%3A-1&search=user_id%3A%22{uid}%22&q=date%3A%5B{lo}%20TO%20{hi}%5D
+  header Authorization: Bearer {token}
+  failed 403 Grant the read:logs scope to your application in the Auth0 Management API
+  failed * {refusal.message}
+else
+  fetch {base|raw}/api/v2/logs?per_page=50&sort=date%3A-1&search=user_id%3A%22{uid}%22
+  header Authorization: Bearer {token}
+  failed 403 Grant the read:logs scope to your application in the Auth0 Management API
+  failed * {refusal.message}
+end
+each .
+  let kind {type|map:s=Success Login,ss=Success Signup,f=Failed Login,fp=Failed Login (Wrong Password),fs=Failed Signup,fu=Failed Login (Invalid Email),fc=Failed by Connector,fco=Failed by CORS,seacft=Success Exchange (Auth Code),feacft=Failed Exchange (Auth Code),seccft=Success Exchange (Client Credentials),feccft=Failed Exchange (Client Credentials),du=Deleted User,sv=Success Verification Email,fv=Failed Verification Email,scp=Success Change Password,fcp=Failed Change Password,sce=Success Change Email,fce=Failed Change Email,sapi=Success API Operation,fapi=Failed API Operation,limit_wc=Blocked Account,limit_ui=Too Many Logins,gd_otp_rate_limit_exceed=OTP Rate Limit}
+  row {description, kind}
+  beside {client_name}
+  note {kind} · {ip} · {date|ago}
+  when type = f || type = fp || type = fs || type = fu || type = fc || type = fco || type = feacft || type = feccft || type = fv || type = fcp || type = fce || type = fapi || type = limit_wc
+    icon close #e5484d
+  else
+    when type = limit_ui || type = gd_otp_rate_limit_exceed || type = du
+      icon lock #f5a524
+    else
+      when type = s || type = ss || type = seacft || type = seccft || type = sv || type = scp || type = sce || type = sapi
+        icon check #30a46c
+      else
+        icon dot
+      end
+    end
+  end
+  page # Log Entry
+  page - **Log ID** {log_id}
+  page - **Type** {type}
+  page - **Description** {description}
+  page - **Date** {date}
+  page - **Client** {client_name, client_id}
+  page - **Connection** {connection}
+  page - **IP** {ip}
+  page - **User Agent** {user_agent}
+  copy {log_id}
+  label Copy Log ID
+  copy {user_id}
+  label Copy User ID
+  open {dash|raw}/logs/{log_id}
+  label Open in Auth0 Dashboard
+  copy {.|json}
+  label Copy Log JSON
+end
+when !.|count
+  row No logs for this user
+  icon list
+end
+row Time Presets…
+icon clock
+do ulast {uid}
+label Choose a Range
+question amount Value
+start 1
+question unit Unit
+kind choice
+choice 3600 Hours
+choice 86400 Days
+choice 604800 Weeks
+choice 2592000 Months
+start 86400
+row Filter Exact Date…
+icon calendar
+do uondate {uid}
+label Choose a Day
+question day Day
+about Such as 2026-12-24
+row Filter by Dates…
+icon calendar
+do ubetween {uid}
+label Choose the Times
+question from From
+about Such as 2026-12-24 08:00, empty for no beginning
+question to To
+about Empty for no end
+when lo != * || hi != *
+  row Clear Date Filter
+  beside {lo} to {hi}
+  icon close
+  go userlogs {uid}
+end
+
+[do users ulast]
+when !answer.amount|trim
+  say Type how many
+else
+  let s {=now - answer.amount * answer.unit}
+  let a {s|iso}
+  go userlogs {value} {a} *
+end
+
+[do users uondate]
+let day {answer.day|trim}
+let start {day|unix}
+when !start
+  say Type a day such as 2026-12-24
+else
+  let end {=start + 86399}
+  let a {start|iso}
+  let b {end|iso}
+  go userlogs {value} {a} {b}
+end
+
+[do users ubetween]
+let a *
+let b *
+when answer.from
+  let s {answer.from|unix}
+  set a {s|iso}
+end
+when answer.to
+  let e {answer.to|unix}
+  set b {e|iso}
+end
+when !a || !b
+  say Type a time such as 2026-12-24 08:00
+else
+  go userlogs {value} {a} {b}
+end
+
+[tenants]
+let picked
+kept active
+each lines
+  set picked {1}
+end
+let n 1
+when picked = 2 && set.domain2
+  set n 2
+end
+when picked = 3 && set.domain3
+  set n 3
+end
+when set.domain1
+  row {set.name1|or:Tenant 1}
+  beside {set.domain1}
+  when n = 1
+    note Active · {set.env1|or:Dev}
+    icon check #30a46c
+  else
+    note {set.env1|or:Dev}
+    icon building
+  end
+  do switch 1
+  label Switch to This Tenant
+  copy {set.domain1}
+  label Copy Domain
+  settings name1
+  label Edit Tenant
+end
+when set.domain2
+  row {set.name2|or:Tenant 2}
+  beside {set.domain2}
+  when n = 2
+    note Active · {set.env2|or:Dev}
+    icon check #30a46c
+  else
+    note {set.env2|or:Dev}
+    icon building
+  end
+  do switch 2
+  label Switch to This Tenant
+  copy {set.domain2}
+  label Copy Domain
+  settings name2
+  label Edit Tenant
+end
+when set.domain3
+  row {set.name3|or:Tenant 3}
+  beside {set.domain3}
+  when n = 3
+    note Active · {set.env3|or:Dev}
+    icon check #30a46c
+  else
+    note {set.env3|or:Dev}
+    icon building
+  end
+  do switch 3
+  label Switch to This Tenant
+  copy {set.domain3}
+  label Copy Domain
+  settings name3
+  label Edit Tenant
+end
+row Add, Edit or Delete Tenants
+beside In the settings of this extension
+icon sliders
+settings domain2
+
+[do tenants switch]
+forget active
+keep active {value}
+say Switched
+
+# organizations
+[orgs]
+use tenant
+fetch {base|raw}/api/v2/organizations?take=50
+header Authorization: Bearer {token}
+failed 403 Grant the read:organizations scope to your application in the Auth0 Management API
+failed * {refusal.message}
+each organizations
+  section {tname} · {env}
+  row {display_name, name}
+  beside {name}
+  icon building
+  go org {id}
+  label View Details
+  copy {id}
+  label Copy Org ID
+  copy {name}
+  label Copy Org Name
+  open {dash|raw}/organizations/{id}/overview
+  label Open in Auth0 Dashboard
+end
+row Create Organization
+beside In {tname}
+icon plus
+do neworg
+label Create Organization
+question name Name
+about Small letters, digits and hyphens
+question display Display Name
+about Optional
+
+[do orgs neworg]
+let name {answer.name|trim|lower}
+when !name
+  say Type a name
+else
+  use tenant
+  let display {answer.display|trim}
+  let displaypart
+  when display
+    set displaypart ,"display_name":{display|json}
+  end
+  fetch {base|raw}/api/v2/organizations
+  header Authorization: Bearer {token}
+  method POST
+  header Content-Type: application/json
+  body {"name":{name|json}{displaypart|raw}}
+  failed 403 Grant the create:organizations scope to your application in the Auth0 Management API
+  failed * {refusal.message}
+  say Organization created: {name}
+end
+
+[orgs org]
+use tenant
+fetch {base|raw}/api/v2/organizations/{value}
+header Authorization: Bearer {token}
+failed 403 Grant the read:organizations scope to your application in the Auth0 Management API
+failed * {refusal.message}
+let oid {id}
+let keyname {name}
+let full {.|json}
+let meta
+each pairs metadata
+  when meta
+    set meta {meta}, {key}={is}
+  else
+    set meta {key}={is}
+  end
+end
+page # {display_name, name}
+page - **ID** {oid}
+page - **Name** {name}
+page - **Display Name** {display_name|or:—}
+page - **Branding Logo** {branding.logo_url|or:—}
+page - **Branding Colors** {branding.colors|json|or:—}
+page - **Metadata** {meta|or:—}
+page ## Members
+fetch {base|raw}/api/v2/organizations/{value}/members?take=100
+header Authorization: Bearer {token}
+failed 403 Grant the read:organization_members scope to your application in the Auth0 Management API
+failed * {refusal.message}
+each members
+  page - {name, email} · {email}
+end
+when !members|count
+  page No members yet
+end
+go assign {oid}
+label Assign User
+copy {oid}
+label Copy Org ID
+copy {keyname}
+label Copy Org Name
+open {dash|raw}/organizations/{oid}/overview
+label Open in Auth0 Dashboard
+copy {full}
+label Copy Org JSON
+
+[orgs assign]
+use tenant
+fetch {base|raw}/api/v2/users?per_page=50&sort=created_at%3A-1
+header Authorization: Bearer {token}
+failed 403 Grant the read:users scope to your application in the Auth0 Management API
+failed * {refusal.message}
+each .
+  row {email, name, user_id}
+  beside {name}
+  icon user
+  do member {value} {user_id}
+  label Assign to Organization
+  copy {user_id}
+  label Copy User ID
+end
+row Assign by Email or User ID…
+beside For a user who is not listed
+icon plus
+do membertyped {value}
+label Assign User
+question who Email or User ID
+
+[do orgs member]
+use tenant
+let org {value|word:1}
+let user {value|word:2}
+fetch {base|raw}/api/v2/organizations/{org}/members
+header Authorization: Bearer {token}
+method POST
+header Content-Type: application/json
+body {"members":[{user|json}]}
+failed 403 Grant the create:organization_members scope to your application in the Auth0 Management API
+failed * {refusal.message}
+say User assigned
+
+[do orgs membertyped]
+let who {answer.who|trim}
+when !who
+  say Type an email or a user ID
+else
+  use tenant
+  let user {who}
+  when who has @
+    set user
+    let mail {who|lower}
+    fetch {base|raw}/api/v2/users-by-email?email={mail}
+    header Authorization: Bearer {token}
+    failed 403 Grant the read:users scope to your application in the Auth0 Management API
+    failed * {refusal.message}
+    each .
+      set user {user_id}
+    end
+  end
+  when user
+    fetch {base|raw}/api/v2/organizations/{value}/members
+    header Authorization: Bearer {token}
+    method POST
+    header Content-Type: application/json
+    body {"members":[{user|json}]}
+    failed 403 Grant the create:organization_members scope to your application in the Auth0 Management API
+    failed * {refusal.message}
+    say User assigned
+  else
+    say No user has this email
+  end
+end
+
+[apps]
+use tenant
+fetch {base|raw}/api/v2/clients?per_page=50&page={more|or:0}
+header Authorization: Bearer {token}
+failed 403 Grant the read:clients scope to your application in the Auth0 Management API
+failed * {refusal.message}
+each .
+  section {tname} · {env}
+  row {name|or:Unnamed App}
+  beside {app_type|map:non_interactive=Machine to Machine,spa=Single Page App,regular_web=Regular Web App,native=Native}
+  let grants {grant_types|count}
+  when grants
+    note {grants|plural:grant}
+  end
+  icon windows
+  go app {client_id}
+  label View Details
+  copy {client_id}
+  label Copy Client ID
+  open {dash|raw}/applications/{client_id}/settings
+  label Open in Auth0 Dashboard
+end
+when .|count = 50
+  let at {more|or:0}
+  more {=at + 1}
+end
+nothing No applications
+
+[apps app]
+use tenant
+fetch {base|raw}/api/v2/clients/{value}
+header Authorization: Bearer {token}
+failed 403 Grant the read:clients scope to your application in the Auth0 Management API
+failed * {refusal.message}
+page # {name|or:Unnamed App}
+page - **Client ID** {client_id}
+page - **Name** {name|or:—}
+page - **Description** {description|or:—}
+page - **App Type** {app_type|map:non_interactive=Machine to Machine,spa=Single Page App,regular_web=Regular Web App,native=Native}
+page - **First Party** {is_first_party|map:true=Yes,*=No}
+page - **Token Endpoint Auth** {token_endpoint_auth_method|or:—}
+page - **Grant Types** {grant_types|list|or:—}
+when callbacks|count
+  page ## Callbacks
+  each callbacks
+    page - {.}
+  end
+end
+when allowed_origins|count
+  page ## Allowed Origins
+  each allowed_origins
+    page - {.}
+  end
+end
+when web_origins|count
+  page ## Web Origins
+  each web_origins
+    page - {.}
+  end
+end
+when allowed_logout_urls|count
+  page ## Allowed Logout URLs
+  each allowed_logout_urls
+    page - {.}
+  end
+end
+let has {client_metadata|json}
+when has && has != {{}}
+  page ## Metadata
+  each pairs client_metadata
+    page - **{key}**: {is}
+  end
+end
+copy {client_id}
+label Copy Client ID
+open {dash|raw}/applications/{client_id}/settings
+label Open in Auth0 Dashboard
+copy {.|json}
+label Copy App JSON
+
+[apis]
+use tenant
+fetch {base|raw}/api/v2/resource-servers?per_page=50&page={more|or:0}
+header Authorization: Bearer {token}
+failed 403 Grant the read:resource_servers scope to your application in the Auth0 Management API
+failed * {refusal.message}
+each .
+  section {tname} · {env}
+  row {name|or:Unnamed API}
+  beside {identifier}
+  let scopecount {scopes|count}
+  when scopecount
+    note {scopecount|plural:scope}
+  end
+  icon key
+  go api {id}
+  label View Details
+  copy {identifier}
+  label Copy Identifier
+  open {dash|raw}/apis/{id}/settings
+  label Open in Auth0 Dashboard
+end
+when .|count = 50
+  let at {more|or:0}
+  more {=at + 1}
+end
+nothing No APIs
+
+[apis api]
+use tenant
+fetch {base|raw}/api/v2/resource-servers/{value}
+header Authorization: Bearer {token}
+failed 403 Grant the read:resource_servers scope to your application in the Auth0 Management API
+failed * {refusal.message}
+let aid {id}
+page # {name|or:Unnamed API}
+page - **ID** {aid}
+page - **Name** {name|or:—}
+page - **Identifier** {identifier}
+page - **Signing Algorithm** {signing_alg|or:—}
+page - **Token Lifetime** {token_lifetime|or:—} seconds
+page - **Token Lifetime (Web)** {token_lifetime_for_web|or:—} seconds
+page - **Token Dialect** {token_dialect|or:—}
+page - **Allow Offline Access** {allow_offline_access|map:true=Yes,false=No,*=—}
+page - **Skip Consent (1st Party)** {skip_consent_for_verifiable_first_party_clients|map:true=Yes,false=No,*=—}
+page - **Enforce Policies** {enforce_policies|map:true=Yes,false=No,*=—}
+when scopes|count
+  page ## Permissions ({scopes|count})
+  each scopes
+    page - **{value}** {description}
+  end
+end
+go perms {aid}
+label Manage Permissions
+copy {identifier}
+label Copy Identifier
+open {dash|raw}/apis/{aid}/settings
+label Open in Auth0 Dashboard
+copy {.|json}
+label Copy API JSON
+
+[apis perms]
+use tenant
+fetch {base|raw}/api/v2/resource-servers/{value}
+header Authorization: Bearer {token}
+failed 403 Grant the read:resource_servers scope to your application in the Auth0 Management API
+failed * {refusal.message}
+let api {value}
+each scopes
+  row {.value}
+  beside {description|or:No description}
+  icon key
+  do edit {api} {.value}
+  copy {.value}
+  label Copy Scope Value
+end
+row Add Permission
+icon plus
+do add {value}
+label Add Permission
+question scope Scope Value
+about Such as read:users
+question description Description
+about Optional
+
+[do apis add]
+let scope {answer.scope|trim}
+let what {answer.description|trim}
+when !scope
+  say Type a scope value
+else
+  use tenant
+  let api {value}
+  fetch {base|raw}/api/v2/resource-servers/{api}
+  header Authorization: Bearer {token}
+  failed 403 Grant the read:resource_servers scope to your application in the Auth0 Management API
+  failed * {refusal.message}
+  let list
+  let sep
+  let twice
+  each scopes
+    when .value = {scope}
+      set twice yes
+    end
+    set list {list}{sep}{.|json}
+    set sep ,
+  end
+  when twice
+    say "{scope}" already exists
+  else
+    let extra
+    when what
+      set extra ,"description":{what|json}
+    end
+    fetch {base|raw}/api/v2/resource-servers/{api}
+    header Authorization: Bearer {token}
+    method PATCH
+    header Content-Type: application/json
+    body {"scopes":[{list|raw}{sep|raw}{"value":{scope|json}{extra|raw}}]}
+    failed 403 Grant the update:resource_servers scope to your application in the Auth0 Management API
+    failed * {refusal.message}
+    say Permission added: {scope}
+  end
+end
+
+[do apis edit]
+use tenant
+let api {value|word:1}
+let scope {value|word:2}
+let what {answer.description|trim}
+fetch {base|raw}/api/v2/resource-servers/{api}
+header Authorization: Bearer {token}
+failed 403 Grant the read:resource_servers scope to your application in the Auth0 Management API
+failed * {refusal.message}
+let list
+let sep
+each scopes
+  when .value = {scope}
+    set list {list}{sep}{"value":{.value|json},"description":{what|json}}
+  else
+    set list {list}{sep}{.|json}
+  end
+  set sep ,
+end
+fetch {base|raw}/api/v2/resource-servers/{api}
+header Authorization: Bearer {token}
+method PATCH
+header Content-Type: application/json
+body {"scopes":[{list|raw}]}
+failed 403 Grant the update:resource_servers scope to your application in the Auth0 Management API
+failed * {refusal.message}
+say Permission updated
+
+[dbs]
+use tenant
+fetch {base|raw}/api/v2/connections?take=100
+header Authorization: Bearer {token}
+failed 403 Grant the read:connections scope to your application in the Auth0 Management API
+failed * {refusal.message}
+each connections
+  section {tname} · {env}
+  row {display_name, name}
+  beside {name}
+  let apps {enabled_clients|count}
+  when apps
+    note {strategy|map:auth0=Database,google-oauth2=Google,facebook=Facebook,apple=Apple,github=GitHub,twitter=Twitter,linkedin=LinkedIn} · {apps|plural:app/apps}
+  else
+    note {strategy|map:auth0=Database,google-oauth2=Google,facebook=Facebook,apple=Apple,github=GitHub,twitter=Twitter,linkedin=LinkedIn}
+  end
+  icon database
+  copy {name}
+  label Copy Connection Name
+  copy {id}
+  label Copy Connection ID
+  open {dash|raw}/connections/database/{id}/settings
+  label Open in Auth0 Dashboard
+end
+row Create Database
+beside In {tname}
+icon plus
+do newdb
+label Create Database
+question name Name
+about Letters, digits and hyphens, at least 2
+question display Display Name
+about Optional
+question identifier Identifier
+about A logical identifier, such as urn:mydb (optional)
+question auth Authentication Method
+kind choice
+choice password Username & Password
+choice passkey Passkey
+choice both Username & Password + Passkey
+start password
+question own Use Own Database
+kind choice
+choice no No
+choice yes Yes, with database scripts
+start no
+question signup Enable Sign-ups
+kind choice
+choice yes Yes
+choice no No
+start yes
+question domainlevel Promote to Domain Level
+kind choice
+choice no No
+choice yes Yes
+start no
+
+[do dbs newdb]
+let name {answer.name|trim}
+when !name || name|length < 2
+  say Type a name of at least 2 letters
+else
+  use tenant
+  let display {answer.display|trim}
+  let ident {answer.identifier|trim}
+  let extra
+  when display
+    set extra ,"display_name":{display|json}
+  end
+  when answer.domainlevel = yes
+    set extra {extra|raw},"is_domain_connection":true
+  end
+  when ident
+    set extra {extra|raw},"metadata":{ "identifier":{ident|json} }
+  end
+  let password true
+  let passkey true
+  when answer.auth = passkey
+    set password false
+  end
+  when answer.auth = password
+    set passkey false
+  end
+  let custom false
+  when answer.own = yes
+    set custom true
+  end
+  let nosignup false
+  when answer.signup = no
+    set nosignup true
+  end
+  fetch {base|raw}/api/v2/connections
+  header Authorization: Bearer {token}
+  method POST
+  header Content-Type: application/json
+  body {"name":{name|json},"strategy":"auth0"{extra|raw},"options":{"authentication_methods":{"password":{"enabled":{password}},"passkey":{"enabled":{passkey}}},"enabledDatabaseCustomization":{custom},"disable_signup":{nosignup}}}
+  failed 403 Grant the create:connections scope to your application in the Auth0 Management API
+  failed * {refusal.message}
+  say Database created: {name}
+end

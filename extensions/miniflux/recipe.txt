@@ -1,0 +1,152 @@
+[search]
+let base {set.server|or:reader.miniflux.app|site}
+let which {filter|or:unread|map:unread=status=unread,starred=starred=true,all=status=unread&status=read}
+fetch {base}/v1/entries?{which|raw}&order=published_at&direction=desc&limit={set.limit|or:50}&search={typed}
+header X-Auth-Token: {secret:token}
+each entries
+  row {title}
+  beside {feed.title}
+  note {published_at|ago}
+  open {url}
+  open {base}/unread/entry/{id}
+  label Read in Miniflux
+  do read {id}
+  label Mark as Read
+  do star {id}
+  label Star or Unstar
+  copy {url}
+  label Copy Link
+  when set.readwise
+    do later {url}
+    label Save to Readwise
+  end
+  page # {title}\n\n{content|markdown}
+  label Show Here
+end
+nothing Nothing new
+
+[feeds]
+let base {set.server|or:reader.miniflux.app|site}
+when typed has ://
+  fetch {base}/v1/categories
+  header X-Auth-Token: {secret:token}
+  each .
+    row Subscribe in {title}
+    beside {typed}
+    icon plus
+    do subscribe {id} {typed}
+    label Subscribe
+  end
+else
+  row Refresh All Feeds
+  icon refresh
+  do refresh all
+  label Refresh
+  row Open Miniflux
+  icon globe
+  open {base}
+  fetch {base}/v1/categories
+  header X-Auth-Token: {secret:token}
+  each .
+    match {title}
+    section Categories
+    row {title}
+    icon folder
+    go category {id}
+    label Show Entries
+  end
+  fetch {base}/v1/feeds
+  header X-Auth-Token: {secret:token}
+  each .
+    match {title}
+    section Feeds
+    row {title}
+    beside {category.title}
+    go feed {id}
+    label Show Entries
+    open {site_url}
+    label Open Site
+    copy {feed_url}
+    label Copy Feed Address
+  end
+end
+
+[feeds category]
+let base {set.server|or:reader.miniflux.app|site}
+fetch {base}/v1/categories/{value}/entries?order=published_at&direction=desc&limit={set.limit|or:50}
+header X-Auth-Token: {secret:token}
+each entries
+  row {title}
+  beside {feed.title}
+  note {published_at|ago}
+  open {url}
+  do read {id}
+  label Mark as Read
+  copy {url}
+  label Copy Link
+  page # {title}\n\n{content|markdown}
+  label Show Here
+end
+nothing Nothing in this category
+
+[feeds feed]
+let base {set.server|or:reader.miniflux.app|site}
+fetch {base}/v1/feeds/{value}/entries?order=published_at&direction=desc&limit={set.limit|or:50}
+header X-Auth-Token: {secret:token}
+each entries
+  row {title}
+  note {published_at|ago}
+  open {url}
+  do read {id}
+  label Mark as Read
+  copy {url}
+  label Copy Link
+  page # {title}\n\n{content|markdown}
+  label Show Here
+end
+nothing Nothing in this feed
+
+[do feeds subscribe]
+fetch {set.server|or:reader.miniflux.app|site}/v1/feeds
+method POST
+header X-Auth-Token: {secret:token}
+header Content-Type: application/json
+body {"feed_url":"{value|after: }","category_id":{value|word:1}}
+failed * Miniflux found no feed there
+say Subscribed
+
+[do feeds refresh]
+fetch {set.server|or:reader.miniflux.app|site}/v1/feeds/refresh
+method PUT
+header X-Auth-Token: {secret:token}
+say Refreshing
+
+[do feeds read]
+fetch {set.server|or:reader.miniflux.app|site}/v1/entries
+method PUT
+header X-Auth-Token: {secret:token}
+header Content-Type: application/json
+body {"entry_ids":[{value}],"status":"read"}
+say Marked as read
+
+[do search later]
+fetch https://readwise.io/api/v3/save/
+method POST
+header Authorization: Token {secret:readwise}
+header Content-Type: application/json
+body {"url":"{value}"}
+say Saved to Readwise
+
+[do search read]
+fetch {set.server|or:reader.miniflux.app|site}/v1/entries
+method PUT
+header X-Auth-Token: {secret:token}
+header Content-Type: application/json
+body {"entry_ids":[{value}],"status":"read"}
+say Marked as read
+
+[do search star]
+fetch {set.server|or:reader.miniflux.app|site}/v1/entries/{value}/bookmark
+method PUT
+header X-Auth-Token: {secret:token}
+say Done

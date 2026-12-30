@@ -1,0 +1,466 @@
+# Gists through GitHub’s API, and the user’s own AI service for the answers.
+
+[search]
+let asks
+use list
+
+[ask]
+let asks 1
+use list
+
+[part list]
+let tag {filter|or:default}
+when tag = default
+  set tag prompt
+end
+let path
+when tag = starred
+  set path /starred
+end
+when tag = public
+  set path /public
+end
+fetch https://api.github.com/gists{path}?per_page={set.per|or:50}
+header Authorization: Bearer {secret:token}
+header Accept: application/vnd.github+json
+failed 401 GitHub does not accept this token
+failed 403 GitHub says no: check what the token may do, or wait a moment
+each .
+  match {description} {files}
+  let kind {description|lower}
+  when tag != prompt || kind has prompt
+    use gist-row
+  end
+
+[part gist-row]
+  let names
+  let lead
+  each pairs files
+    when !lead
+      set lead {key}
+    end
+    set names {names} {key}
+  end
+  row {description|or:{lead}}
+  beside {lead}
+  note {public|map:true=Public,false=Secret} · {updated_at|ago}
+  icon code
+  when asks
+    go answer {id}
+    label Ask AI
+    go gist {id}
+    label Show Content
+  else
+    go gist {id}
+    label Show Content
+    go answer {id}
+    label Ask AI
+  end
+  open {html_url}
+  label Open in Browser
+  copy {html_url}
+  label Copy Gist Link
+  copy {id}
+  label Copy Gist Id
+  copy git clone {git_pull_url}
+  label Clone Gist
+  when tag = starred
+    do unstar {id}
+    label Unstar Gist
+  else
+    do star {id}
+    label Star Gist
+  end
+  when tag = mine || tag = prompt
+    go edit {id}
+    label Edit Gist
+    go addfile {id}
+    label Add File
+    ask delete {id}
+    label Delete Gist
+  end
+  go new
+  label Create Gist
+
+[* gist]
+fetch https://api.github.com/gists/{value}
+header Authorization: Bearer {secret:token}
+header Accept: application/vnd.github+json
+failed 401 GitHub does not accept this token
+failed 403 GitHub says no: check what the token may do, or wait a moment
+let md
+each pairs files
+  let body {is.content}
+  page ## {key}
+  page
+  page ```
+  page {body}
+  page ```
+  when set.primary = copy
+    copy {body}
+    label Copy {key}
+    paste {body}
+    label Paste {key}
+  else
+    paste {body}
+    label Paste {key}
+    copy {body}
+    label Copy {key}
+  end
+  copy {is.raw_url}
+  label Copy Raw Link
+  open https://ray.so/#title={key|encode}&code={body|base64}
+  label Open as a Picture of the Code
+end
+open {html_url}
+label Open in Browser
+
+[* answer]
+let asked {selection, clipboard}
+let model {set.custom|or:{set.model}}
+when model = default
+  let model
+end
+let provider {set.provider|or:auto}
+when provider = auto
+  let provider openai
+  when model has claude-
+    let provider anthropic
+  end
+  when model has gemini-
+    let provider gemini
+  end
+  when model has deepseek-
+    let provider deepseek
+  end
+  when set.endpoint
+    let provider custom
+  end
+end
+when !asked
+  nothing Select or copy some text first
+else when !set.key
+  row Add Your AI Service’s API Key
+  beside OpenAI, Gemini, Claude, DeepSeek or your own
+  icon key
+  settings key
+  label Fill In
+else when provider = custom && !(set.endpoint)
+  row Add the Address of Your Service
+  icon link
+  settings endpoint
+  label Fill In
+else when provider = custom && !model
+  row Name the Model of Your Service
+  icon sliders
+  settings custom
+  label Fill In
+else
+  let model {model|or:{provider|map:openai=gpt-6-luna,gemini=gemini-3.8-flash,anthropic=claude-sonnet-5-6,deepseek=deepseek-flash}}
+  fetch https://api.github.com/gists/{value}
+    header Authorization: Bearer {secret:token}
+    header Accept: application/vnd.github+json
+    failed 401 GitHub does not accept this token
+  let title {description}
+  let prompt
+  each pairs files
+    when !prompt
+      set prompt {is.content}
+    end
+  end
+  when !prompt
+    nothing The gist of this prompt is empty
+  end
+  when prompt && provider = anthropic
+    fetch https://api.anthropic.com/v1/messages
+      method POST
+      header x-api-key: {secret:key}
+      header anthropic-version: 2023-06-01
+      header Content-Type: application/json
+      body {"model":"{model}","max_tokens":16384,"system":"{prompt}","messages":[{"role":"user","content":"{asked}"}]}
+      failed 401 The AI service did not accept the key
+      failed 404 The AI service does not know this model
+      failed 429 The AI service is out of quota, try again later
+      failed * {refusal.error.message}
+    let said
+    each content
+      when type = text
+        set said {said}{text}
+      end
+    end
+    let used {usage.input_tokens}
+    let made {usage.output_tokens}
+    let stopped {stop_reason}
+    use answered
+  end
+  when prompt && provider != anthropic
+    let url {provider|map:openai=https://api.openai.com/v1,gemini=https://generativelanguage.googleapis.com/v1beta/openai,deepseek=https://api.deepseek.com,*=}
+    when provider = custom
+      let url {set.endpoint|site}
+    end
+    fetch {url|raw}/chat/completions
+      method POST
+      header Authorization: Bearer {secret:key}
+      header Content-Type: application/json
+      body {"model":"{model}","messages":[{"role":"system","content":"{prompt}"},{"role":"user","content":"{asked}"}]}
+      failed 401 The AI service did not accept the key
+      failed 404 The AI service does not know this model
+      failed 429 The AI service is out of quota, try again later
+      failed * {refusal.error.message}
+    let said {choices.0.message.content, choices.0.message.refusal}
+    let used {usage.prompt_tokens}
+    let made {usage.completion_tokens}
+    let stopped {choices.0.finish_reason}
+    use answered
+  end
+end
+
+[part answered]
+when !said
+  nothing The AI service answered with no text
+else
+  when set.primary = copy
+    copy {said}
+    label Copy Result
+    paste {said}
+    label Paste Result
+  else
+    paste {said}
+    label Paste Result
+    copy {said}
+    label Copy Result
+  end
+  page {said}
+  page
+  let cost
+  when set.input && set.output
+    let cost {=(used * set.input + made * set.output) / 1000000|decimal:5}
+  end
+  page {title} · {model} · {used} tokens in, {made} out
+  when cost
+    page
+    page About ${cost}
+  end
+  when stopped = length || stopped = max_tokens
+    page
+    page The answer reached the length limit and is cut off.
+  end
+end
+
+[check]
+let provider {set.provider|or:auto}
+let model {set.custom|or:{set.model}}
+when provider = auto
+  let provider openai
+  when model has claude-
+    let provider anthropic
+  end
+  when model has gemini-
+    let provider gemini
+  end
+  when model has deepseek-
+    let provider deepseek
+  end
+  when set.endpoint
+    let provider custom
+  end
+end
+when !set.key
+  row Add Your AI Service’s API Key
+  icon key
+  settings key
+  label Fill In
+else
+  let url {provider|map:openai=https://api.openai.com/v1,gemini=https://generativelanguage.googleapis.com/v1beta/openai,anthropic=https://api.anthropic.com/v1,deepseek=https://api.deepseek.com,*=}
+  when provider = custom
+    let url {set.endpoint|site}
+  end
+  when provider = anthropic
+    fetch {url|raw}/models
+      header x-api-key: {secret:key}
+      header anthropic-version: 2023-06-01
+      failed 401 The AI service did not accept the key
+      failed * {refusal.error.message}
+  else
+    fetch {url|raw}/models
+      header Authorization: Bearer {secret:key}
+      failed 401 The AI service did not accept the key
+      failed * {refusal.error.message}
+  end
+  row The AI Service Accepts the Key
+  beside {provider|map:openai=OpenAI,gemini=Google Gemini,anthropic=Anthropic Claude,deepseek=DeepSeek,custom=Your service}
+  icon check #30d158
+  when data.0.id
+    row {data|count|plural:model/models}
+    beside No prompt and no text of yours was sent
+    icon list
+  end
+end
+
+[* edit]
+when typed
+  row New description: {typed}
+  icon note
+  do describe {value} {typed}
+  label Save
+else
+  fetch https://api.github.com/gists/{value}
+  header Authorization: Bearer {secret:token}
+  header Accept: application/vnd.github+json
+  failed 401 GitHub does not accept this token
+  failed 403 GitHub says no: check what the token may do, or wait a moment
+  row Type a new description
+  icon note
+  each pairs files
+    row Replace {key} with the copied text
+    icon clipboard
+    ask replace {value} {key}
+    label Replace
+    row Remove {key}
+    icon trash
+    ask remove {value} {key}
+    label Remove
+  end
+end
+
+[* addfile]
+when typed
+  row Add {typed} with the selected or copied text
+  icon plus
+  do add {value} {typed}
+  label Add File
+else
+  nothing Type the file’s name
+end
+
+[create]
+let text {selection, clipboard}
+let name {typed|before:;|trim}
+let about
+when typed has ;
+  set about {typed|after:;|trim}
+end
+when !text
+  nothing Select or copy the text first
+else
+  row Create Secret Gist
+  beside {name|or:gist.txt}
+  note {text|length|size}
+  icon lock
+  do make false {typed}
+  label Create Gist
+  row Create Public Gist
+  beside {name|or:gist.txt}
+  icon globe
+  do make true {typed}
+  label Create Gist
+end
+
+[* new]
+row Create a gist from the copied text
+icon plus
+do make false
+label Create Gist
+
+[do * make]
+let text {selection, clipboard}
+let public {value|word:1}
+let rest {value|after: }
+when rest = {value}
+  set rest
+end
+let name {rest|before:;|trim}
+let about
+when rest has ;
+  set about {rest|after:;|trim}
+end
+let name {name|or:gist.txt}
+when !about
+  set about {name} prompt
+end
+fetch https://api.github.com/gists
+method POST
+body {"description":"{about}","public":{public},"files":{"{name}":{"content":"{text}"}}}
+header Authorization: Bearer {secret:token}
+header Accept: application/vnd.github+json
+failed 401 GitHub does not accept this token
+failed 403 GitHub says no: check what the token may do, or wait a moment
+copy {html_url}
+
+[do * star]
+fetch https://api.github.com/gists/{value}/star
+method PUT
+header Authorization: Bearer {secret:token}
+header Accept: application/vnd.github+json
+failed 401 GitHub does not accept this token
+failed 403 GitHub says no: check what the token may do, or wait a moment
+say Starred
+
+[do * unstar]
+fetch https://api.github.com/gists/{value}/star
+method DELETE
+header Authorization: Bearer {secret:token}
+header Accept: application/vnd.github+json
+failed 401 GitHub does not accept this token
+failed 403 GitHub says no: check what the token may do, or wait a moment
+say Unstarred
+
+[do * delete]
+fetch https://api.github.com/gists/{value}
+method DELETE
+header Authorization: Bearer {secret:token}
+header Accept: application/vnd.github+json
+failed 401 GitHub does not accept this token
+failed 403 GitHub says no: check what the token may do, or wait a moment
+say Deleted
+
+[do * describe]
+let id {value|word:1}
+let about {value|after: }
+fetch https://api.github.com/gists/{id}
+method PATCH
+body {"description":"{about}"}
+header Authorization: Bearer {secret:token}
+header Accept: application/vnd.github+json
+failed 401 GitHub does not accept this token
+failed 403 GitHub says no: check what the token may do, or wait a moment
+say Saved
+
+[do * add]
+let text {selection, clipboard}
+let id {value|word:1}
+let name {value|after: }
+fetch https://api.github.com/gists/{id}
+method PATCH
+body {"files":{"{name}":{"content":"{text}"}}}
+header Authorization: Bearer {secret:token}
+header Accept: application/vnd.github+json
+failed 401 GitHub does not accept this token
+failed 403 GitHub says no: check what the token may do, or wait a moment
+say Added
+
+[do * replace]
+let text {selection, clipboard}
+let id {value|word:1}
+let name {value|after: }
+fetch https://api.github.com/gists/{id}
+method PATCH
+body {"files":{"{name}":{"content":"{text}"}}}
+header Authorization: Bearer {secret:token}
+header Accept: application/vnd.github+json
+failed 401 GitHub does not accept this token
+failed 403 GitHub says no: check what the token may do, or wait a moment
+say Replaced
+
+[do * remove]
+let text {selection, clipboard}
+let id {value|word:1}
+let name {value|after: }
+fetch https://api.github.com/gists/{id}
+method PATCH
+body {"files":{"{name}":null}}
+header Authorization: Bearer {secret:token}
+header Accept: application/vnd.github+json
+failed 401 GitHub does not accept this token
+failed 403 GitHub says no: check what the token may do, or wait a moment
+say Removed

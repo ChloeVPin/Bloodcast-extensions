@@ -1,0 +1,1685 @@
+# GitHub answers in one go what else needs a request for each section.
+[pulls]
+  fetch https://api.github.com/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"query":"query{ asked:search(query:\"is:pr is:open archived:false review-requested:@me sort:updated-desc\",type:ISSUE,first:20){ nodes{ ... on PullRequest{ title number url state isDraft reviewDecision updatedAt headRefName author{ login } repository{ nameWithOwner } statusCheckRollup{ state } } } } mine:search(query:\"is:pr is:open archived:false author:@me sort:updated-desc\",type:ISSUE,first:30){ nodes{ ... on PullRequest{ title number url state isDraft reviewDecision updatedAt headRefName author{ login } repository{ nameWithOwner } statusCheckRollup{ state } } } } assigned:search(query:\"is:pr is:open archived:false assignee:@me -author:@me -review-requested:@me sort:updated-desc\",type:ISSUE,first:20){ nodes{ ... on PullRequest{ title number url state isDraft reviewDecision updatedAt headRefName author{ login } repository{ nameWithOwner } statusCheckRollup{ state } } } } mentioned:search(query:\"is:pr is:open archived:false mentions:@me -author:@me -assignee:@me -review-requested:@me sort:updated-desc\",type:ISSUE,first:20){ nodes{ ... on PullRequest{ title number url state isDraft reviewDecision updatedAt headRefName author{ login } repository{ nameWithOwner } statusCheckRollup{ state } } } } closed:search(query:\"is:pr is:closed archived:false author:@me sort:updated-desc\",type:ISSUE,first:10){ nodes{ ... on PullRequest{ title number url state isDraft reviewDecision updatedAt headRefName author{ login } repository{ nameWithOwner } statusCheckRollup{ state } } } } }"}
+  each pairs data
+    each is.nodes
+    section {key|map:asked=Waits for Your Review,mine=Yours,assigned=Assigned to You,mentioned=You Are Mentioned,closed=Closed Lately}
+    let color {state|map:OPEN=#30a46c,MERGED=#8e4ec6,*=#e5484d}
+    when isDraft
+      let color #8b8d98
+    end
+    let says {reviewDecision|map:APPROVED=Approved,CHANGES_REQUESTED=Changes requested,*=}
+    when statusCheckRollup.state = PENDING
+      let says Checks running
+    end
+    when statusCheckRollup.state = FAILURE
+      let says Checks failed
+    end
+    when statusCheckRollup.state = ERROR
+      let says Checks failed
+    end
+    when isDraft
+      let says Draft
+    end
+    when state != OPEN
+      let says {state|lower|capital}
+    end
+    row {title}
+    beside {repository.nameWithOwner} #{number}
+    words {author.login} {headRefName}
+    icon git-pull-request {color}
+    note {says} · {updatedAt|ago}
+    open {url}
+    go pull {repository.nameWithOwner} {number}
+    label Show Details
+    open {url}/files
+    label Open the Changes
+    when state = OPEN
+      ask approve {repository.nameWithOwner} {number}
+      label Approve
+      do merge {repository.nameWithOwner} {number}
+      label Merge
+      question how How to Merge
+      kind choice
+      choice squash Squash into one commit
+      choice merge Keep all commits
+      choice rebase Rebase
+    end
+    copy {url}
+    label Copy Link
+    copy {headRefName}
+    label Copy Branch Name
+    copy gh pr checkout {number} --repo {repository.nameWithOwner}
+    label Copy Checkout Command
+    end
+  end
+  nothing {errors.0.message|or:No pull request waits for you}
+
+[issues]
+  fetch https://api.github.com/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"query":"query{ assigned:search(query:\"is:issue is:open archived:false assignee:@me sort:updated-desc\",type:ISSUE,first:30){ nodes{ ... on Issue{ title number url state stateReason updatedAt author{ login } repository{ nameWithOwner } comments{ totalCount } } } } mine:search(query:\"is:issue is:open archived:false author:@me -assignee:@me sort:updated-desc\",type:ISSUE,first:30){ nodes{ ... on Issue{ title number url state stateReason updatedAt author{ login } repository{ nameWithOwner } comments{ totalCount } } } } mentioned:search(query:\"is:issue is:open archived:false mentions:@me -author:@me -assignee:@me sort:updated-desc\",type:ISSUE,first:20){ nodes{ ... on Issue{ title number url state stateReason updatedAt author{ login } repository{ nameWithOwner } comments{ totalCount } } } } closed:search(query:\"is:issue is:closed archived:false involves:@me sort:updated-desc\",type:ISSUE,first:10){ nodes{ ... on Issue{ title number url state stateReason updatedAt author{ login } repository{ nameWithOwner } comments{ totalCount } } } } }"}
+  each pairs data
+    each is.nodes
+    section {key|map:assigned=Assigned to You,mine=Opened by You,mentioned=You Are Mentioned,closed=Closed Lately}
+    row {title}
+    beside {repository.nameWithOwner} #{number}
+    words {author.login}
+    icon dot {state|map:OPEN=#30a46c,*=#8e4ec6}
+    let said {comments.totalCount|plural:comment}
+    when comments.totalCount = 0
+      let said {empty}
+    end
+    note {said} · {updatedAt|ago}
+    open {url}
+    go issue {repository.nameWithOwner} {number}
+    label Show Details
+    do comment {repository.nameWithOwner} {number}
+    label Comment
+    question text What do you want to say?
+    when state = OPEN
+      ask close {repository.nameWithOwner} {number}
+      label Close
+    else
+      do reopen {repository.nameWithOwner} {number}
+      label Reopen
+    end
+    copy {url}
+    label Copy Link
+    copy [{title}]({url})
+    label Copy as Markdown
+    end
+  end
+  nothing {errors.0.message|or:Nothing is assigned to you, and you opened nothing}
+
+[notifications]
+  let all false
+  when filter = all
+    let all true
+  end
+  fetch https://api.github.com/notifications?per_page=50&all={all}
+  header Authorization: Bearer {secret:token}
+  each .
+    let page {repository.html_url}
+    when subject.url
+      let page {subject.url|replace:api.github.com/repos/=github.com/|replace:/pulls/=/pull/|replace:/commits/=/commit/}
+    end
+    when subject.type = Release
+      let page {repository.html_url}/releases
+    end
+    when subject.type = CheckSuite
+      let page {repository.html_url}/actions
+    end
+    when subject.type = Discussion
+      let page {repository.html_url}/discussions
+    end
+    when subject.type = RepositoryInvitation
+      let page {repository.html_url}/invitations
+    end
+    when subject.type = RepositoryDependabotAlertsThread
+      let page {repository.html_url}/security/dependabot
+    end
+    when subject.type = RepositoryVulnerabilityAlert
+      let page {repository.html_url}/security/dependabot
+    end
+    row {subject.title}
+    beside {repository.full_name}
+    when unread
+      icon {subject.type|map:PullRequest=git-pull-request,Release=tag,CheckSuite=rocket,Discussion=message-circle,Commit=git-branch,Issue=dot,*=bell} #30a46c
+    else
+      icon {subject.type|map:PullRequest=git-pull-request,Release=tag,CheckSuite=rocket,Discussion=message-circle,Commit=git-branch,Issue=dot,*=bell} #8b8d98
+    end
+    note {reason|map:review_requested=Your review is wanted,mention=You are mentioned,team_mention=Your team is mentioned,author=Yours,comment=You commented,assign=Assigned to you,state_change=You changed it,ci_activity=Workflow,security_alert=Security,subscribed=Watching,manual=Watching,invitation=Invitation,*=} · {updated_at|ago}
+    do read {id} {page}
+    label Open
+    when unread
+      do read {id}
+      label Mark as Read
+    end
+    do mute {id}
+    label Unsubscribe
+    copy {page}
+    label Copy Link
+    open {repository.html_url}
+    label Open Repository
+  end
+  when 0.id
+    section All of Them
+    row Mark Everything as Read
+    icon check
+    ask read-all
+    label Mark as Read
+  end
+  nothing Nothing new
+[do notifications read]
+  fetch https://api.github.com/notifications/threads/{value.1}
+  method PATCH
+  header Authorization: Bearer {secret:token}
+    failed * go on
+  when value.2
+    open {value.2}
+  else
+    say Marked as read
+  end
+[do notifications mute]
+  fetch https://api.github.com/notifications/threads/{value}/subscription
+  method PUT
+  header Authorization: Bearer {secret:token}
+  body {"ignored":true}
+  say You hear no more of it
+[do notifications read-all]
+  fetch https://api.github.com/notifications
+  method PUT
+  header Authorization: Bearer {secret:token}
+  body {"read":true}
+  say Everything is read
+
+[repos]
+  when typed
+  fetch https://api.github.com/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"query":"query($q:String!){ viewer{ repositories(first:100,ownerAffiliations:[OWNER,COLLABORATOR,ORGANIZATION_MEMBER],affiliations:[OWNER,COLLABORATOR,ORGANIZATION_MEMBER],orderBy:{ field:PUSHED_AT,direction:DESC}){ nodes{ nameWithOwner name description url isPrivate isArchived stargazerCount pushedAt viewerHasStarred primaryLanguage{ name } } } } found:search(query:$q,type:REPOSITORY,first:30){ nodes{ ... on Repository{ nameWithOwner name description url isPrivate isArchived stargazerCount pushedAt viewerHasStarred primaryLanguage{ name } } } } }","variables":{"q":"{typed}"}}
+    each data.viewer.repositories.nodes
+      match {nameWithOwner} {description}
+      take 8
+      section Yours
+    row {nameWithOwner}
+    beside {description|line}
+    words {primaryLanguage.name}
+    when isPrivate
+      icon lock
+    else
+      icon book
+    end
+    note {pushedAt|ago}
+    open {url}
+    go readme {nameWithOwner}
+    label Show Readme
+    go pulls {nameWithOwner}
+    label Show Pull Requests
+    go issues {nameWithOwner}
+    label Show Issues
+    go runs {nameWithOwner}
+    label Show Workflow Runs
+    go releases {nameWithOwner}
+    label Show Releases
+    do create-issue {nameWithOwner}
+    label New Issue
+    question title What is wrong?
+    question text Say more, if you like
+    open {url}/compare
+    label New Pull Request
+    copy git clone {url}.git
+    label Copy Clone Command
+    copy {url}
+    label Copy Link
+    when viewerHasStarred
+      do unstar {nameWithOwner}
+      label Remove Star
+    else
+      do star {nameWithOwner}
+      label Star
+    end
+    end
+    each data.found.nodes
+      section Everywhere
+    row {nameWithOwner}
+    beside {description|line}
+    words {primaryLanguage.name}
+    when isPrivate
+      icon lock
+    else
+      icon book
+    end
+    note {stargazerCount|short} stars
+    open {url}
+    go readme {nameWithOwner}
+    label Show Readme
+    go pulls {nameWithOwner}
+    label Show Pull Requests
+    go issues {nameWithOwner}
+    label Show Issues
+    go runs {nameWithOwner}
+    label Show Workflow Runs
+    go releases {nameWithOwner}
+    label Show Releases
+    do create-issue {nameWithOwner}
+    label New Issue
+    question title What is wrong?
+    question text Say more, if you like
+    open {url}/compare
+    label New Pull Request
+    copy git clone {url}.git
+    label Copy Clone Command
+    copy {url}
+    label Copy Link
+    when viewerHasStarred
+      do unstar {nameWithOwner}
+      label Remove Star
+    else
+      do star {nameWithOwner}
+      label Star
+    end
+    end
+    nothing {errors.0.message|or:No repository matches that}
+  else
+  fetch https://api.github.com/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"query":"query{ viewer{ repositories(first:100,ownerAffiliations:[OWNER,COLLABORATOR,ORGANIZATION_MEMBER],affiliations:[OWNER,COLLABORATOR,ORGANIZATION_MEMBER],orderBy:{ field:PUSHED_AT,direction:DESC}){ nodes{ nameWithOwner name description url isPrivate isArchived stargazerCount pushedAt viewerHasStarred primaryLanguage{ name } } } } }"}
+    each data.viewer.repositories.nodes
+      section Yours, the Newest First
+    row {nameWithOwner}
+    beside {description|line}
+    words {primaryLanguage.name}
+    when isPrivate
+      icon lock
+    else
+      icon book
+    end
+    note {pushedAt|ago}
+    open {url}
+    go readme {nameWithOwner}
+    label Show Readme
+    go pulls {nameWithOwner}
+    label Show Pull Requests
+    go issues {nameWithOwner}
+    label Show Issues
+    go runs {nameWithOwner}
+    label Show Workflow Runs
+    go releases {nameWithOwner}
+    label Show Releases
+    do create-issue {nameWithOwner}
+    label New Issue
+    question title What is wrong?
+    question text Say more, if you like
+    open {url}/compare
+    label New Pull Request
+    copy git clone {url}.git
+    label Copy Clone Command
+    copy {url}
+    label Copy Link
+    when viewerHasStarred
+      do unstar {nameWithOwner}
+      label Remove Star
+    else
+      do star {nameWithOwner}
+      label Star
+    end
+    end
+    nothing Type a name to find a repository
+  end
+
+[starred]
+  fetch https://api.github.com/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"query":"query{ viewer{ starredRepositories(first:100,orderBy:{ field:STARRED_AT,direction:DESC}){ nodes{ nameWithOwner name description url isPrivate isArchived stargazerCount pushedAt viewerHasStarred primaryLanguage{ name } } } } }"}
+  each data.viewer.starredRepositories.nodes
+    row {nameWithOwner}
+    beside {description|line}
+    words {primaryLanguage.name}
+    when isPrivate
+      icon lock
+    else
+      icon book
+    end
+    note {stargazerCount|short} stars
+    open {url}
+    go readme {nameWithOwner}
+    label Show Readme
+    go pulls {nameWithOwner}
+    label Show Pull Requests
+    go issues {nameWithOwner}
+    label Show Issues
+    go runs {nameWithOwner}
+    label Show Workflow Runs
+    go releases {nameWithOwner}
+    label Show Releases
+    do create-issue {nameWithOwner}
+    label New Issue
+    question title What is wrong?
+    question text Say more, if you like
+    open {url}/compare
+    label New Pull Request
+    copy git clone {url}.git
+    label Copy Clone Command
+    copy {url}
+    label Copy Link
+    when viewerHasStarred
+      do unstar {nameWithOwner}
+      label Remove Star
+    else
+      do star {nameWithOwner}
+      label Star
+    end
+  end
+  nothing {errors.0.message|or:You have starred nothing yet}
+
+[search-pulls]
+  let only {filter|map:open=is:open,merged=is:merged,*=}
+  let words {typed|or:involves:@me sort:updated-desc}
+  fetch https://api.github.com/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"query":"query($q:String!){ search(query:$q,type:ISSUE,first:40){ nodes{ ... on PullRequest{ title number url state isDraft reviewDecision updatedAt headRefName author{ login } repository{ nameWithOwner } statusCheckRollup{ state } } } } }","variables":{"q":"is:pr {only} {words}"}}
+  each data.search.nodes
+    when !typed
+      section You Took Part
+    end
+    let color {state|map:OPEN=#30a46c,MERGED=#8e4ec6,*=#e5484d}
+    when isDraft
+      let color #8b8d98
+    end
+    let says {reviewDecision|map:APPROVED=Approved,CHANGES_REQUESTED=Changes requested,*=}
+    when statusCheckRollup.state = PENDING
+      let says Checks running
+    end
+    when statusCheckRollup.state = FAILURE
+      let says Checks failed
+    end
+    when statusCheckRollup.state = ERROR
+      let says Checks failed
+    end
+    when isDraft
+      let says Draft
+    end
+    when state != OPEN
+      let says {state|lower|capital}
+    end
+    row {title}
+    beside {repository.nameWithOwner} #{number}
+    words {author.login} {headRefName}
+    icon git-pull-request {color}
+    note {says} · {updatedAt|ago}
+    open {url}
+    go pull {repository.nameWithOwner} {number}
+    label Show Details
+    open {url}/files
+    label Open the Changes
+    when state = OPEN
+      ask approve {repository.nameWithOwner} {number}
+      label Approve
+      do merge {repository.nameWithOwner} {number}
+      label Merge
+      question how How to Merge
+      kind choice
+      choice squash Squash into one commit
+      choice merge Keep all commits
+      choice rebase Rebase
+    end
+    copy {url}
+    label Copy Link
+    copy {headRefName}
+    label Copy Branch Name
+    copy gh pr checkout {number} --repo {repository.nameWithOwner}
+    label Copy Checkout Command
+  end
+  nothing {errors.0.message|or:No pull request matches that}
+
+[search-issues]
+  let only {filter|map:open=is:open,closed=is:closed,*=}
+  let words {typed|or:involves:@me sort:updated-desc}
+  fetch https://api.github.com/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"query":"query($q:String!){ search(query:$q,type:ISSUE,first:40){ nodes{ ... on Issue{ title number url state stateReason updatedAt author{ login } repository{ nameWithOwner } comments{ totalCount } } } } }","variables":{"q":"is:issue {only} {words}"}}
+  each data.search.nodes
+    when !typed
+      section You Took Part
+    end
+    row {title}
+    beside {repository.nameWithOwner} #{number}
+    words {author.login}
+    icon dot {state|map:OPEN=#30a46c,*=#8e4ec6}
+    let said {comments.totalCount|plural:comment}
+    when comments.totalCount = 0
+      let said {empty}
+    end
+    note {said} · {updatedAt|ago}
+    open {url}
+    go issue {repository.nameWithOwner} {number}
+    label Show Details
+    do comment {repository.nameWithOwner} {number}
+    label Comment
+    question text What do you want to say?
+    when state = OPEN
+      ask close {repository.nameWithOwner} {number}
+      label Close
+    else
+      do reopen {repository.nameWithOwner} {number}
+      label Reopen
+    end
+    copy {url}
+    label Copy Link
+    copy [{title}]({url})
+    label Copy as Markdown
+  end
+  nothing {errors.0.message|or:No issue matches that}
+
+[discussions]
+  let words {typed|or:involves:@me sort:updated-desc}
+  fetch https://api.github.com/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"query":"query($q:String!){ search(query:$q,type:DISCUSSION,first:40){ nodes{ ... on Discussion{ title number url updatedAt upvoteCount solved:answer{ id } category{ name isAnswerable } repository{ nameWithOwner } comments{ totalCount } } } } }","variables":{"q":"{words}"}}
+  each data.search.nodes
+    when !typed
+      section You Took Part
+    end
+    row {title}
+    beside {repository.nameWithOwner} #{number}
+    words {category.name}
+    when solved.id
+      icon check #30a46c
+    else
+      icon message-circle
+    end
+    let said {category.name}
+    when solved.id
+      let said Answered
+    end
+    note {said} · {updatedAt|ago}
+    open {url}
+    copy {url}
+    label Copy Link
+    copy [{title}]({url})
+    label Copy as Markdown
+  end
+  nothing {errors.0.message|or:No discussion matches that}
+
+[new-issue]
+  fetch https://api.github.com/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"query":"query{ viewer{ repositories(first:100,ownerAffiliations:[OWNER,COLLABORATOR,ORGANIZATION_MEMBER],affiliations:[OWNER,COLLABORATOR,ORGANIZATION_MEMBER],isArchived:false,orderBy:{ field:PUSHED_AT,direction:DESC}){ nodes{ nameWithOwner description isPrivate hasIssuesEnabled pushedAt url } } } }"}
+  each data.viewer.repositories.nodes
+    section In Which Repository?
+    when hasIssuesEnabled
+      row {nameWithOwner}
+      beside {description|line}
+      when isPrivate
+        icon lock
+      else
+        icon book
+      end
+      note {pushedAt|ago}
+      do create-issue {nameWithOwner}
+      label New Issue
+      question title What is wrong?
+      question text Say more, if you like
+      open {url}/issues/new
+      label Write It on GitHub
+    end
+  end
+  nothing {errors.0.message|or:You have no repository with issues}
+
+[new-repo]
+  let name {typed|replace: =-}
+  when name
+    row {name}
+    beside Only you see it
+    icon lock
+    do create-repo private {name}
+    label Create
+    question about What is it for?
+    row {name}
+    beside Everybody can see it
+    icon globe
+    do create-repo public {name}
+    label Create
+    question about What is it for?
+  else
+    nothing Type the name of the new repository
+  end
+[do new-repo create-repo]
+  let private true
+  when value.1 = public
+    let private false
+  end
+  fetch https://api.github.com/user/repos
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"name":"{value.2}","description":"{answer.about}","private":{private}}
+    failed 422 There is one with that name already
+  open {html_url}
+  say Created {full_name}
+
+[runs]
+  fetch https://api.github.com/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"query":"query{ viewer{ repositories(first:100,ownerAffiliations:[OWNER,COLLABORATOR,ORGANIZATION_MEMBER],affiliations:[OWNER,COLLABORATOR,ORGANIZATION_MEMBER],isArchived:false,orderBy:{ field:PUSHED_AT,direction:DESC}){ nodes{ nameWithOwner description isPrivate hasIssuesEnabled pushedAt url } } } }"}
+  each data.viewer.repositories.nodes
+    section Your Repositories
+    row {nameWithOwner}
+    beside {description|line}
+    icon rocket
+    note {pushedAt|ago}
+    go runs {nameWithOwner}
+    label Show Runs
+    open {url}/actions
+  end
+  nothing {errors.0.message|or:You have no repositories yet}
+
+[projects]
+  fetch https://api.github.com/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"query":"query{ viewer{ projectsV2(first:50,orderBy:{ field:UPDATED_AT,direction:DESC}){ nodes{ title url number closed public updatedAt shortDescription items{ totalCount } } } } }"}
+  each data.viewer.projectsV2.nodes
+    row {title}
+    beside {shortDescription|line}
+    icon {closed|map:true=dot #8b8d98,*=dot #30a46c}
+    note {items.totalCount|plural:item} · {updatedAt|ago}
+    open {url}
+    copy {url}
+    label Copy Link
+  end
+  nothing {errors.0.message|or:You have no projects yet}
+
+[repos pulls]
+  fetch https://api.github.com/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"query":"query($q:String!){ search(query:$q,type:ISSUE,first:50){ nodes{ ... on PullRequest{ title number url state isDraft reviewDecision updatedAt headRefName author{ login } repository{ nameWithOwner } statusCheckRollup{ state } } } } }","variables":{"q":"is:pr is:open repo:{value} sort:updated-desc"}}
+  each data.search.nodes
+    section {repository.nameWithOwner}
+    let color {state|map:OPEN=#30a46c,MERGED=#8e4ec6,*=#e5484d}
+    when isDraft
+      let color #8b8d98
+    end
+    let says {reviewDecision|map:APPROVED=Approved,CHANGES_REQUESTED=Changes requested,*=}
+    when statusCheckRollup.state = PENDING
+      let says Checks running
+    end
+    when statusCheckRollup.state = FAILURE
+      let says Checks failed
+    end
+    when statusCheckRollup.state = ERROR
+      let says Checks failed
+    end
+    when isDraft
+      let says Draft
+    end
+    when state != OPEN
+      let says {state|lower|capital}
+    end
+    row {title}
+    beside {repository.nameWithOwner} #{number}
+    words {author.login} {headRefName}
+    icon git-pull-request {color}
+    note {says} · {updatedAt|ago}
+    open {url}
+    go pull {repository.nameWithOwner} {number}
+    label Show Details
+    open {url}/files
+    label Open the Changes
+    when state = OPEN
+      ask approve {repository.nameWithOwner} {number}
+      label Approve
+      do merge {repository.nameWithOwner} {number}
+      label Merge
+      question how How to Merge
+      kind choice
+      choice squash Squash into one commit
+      choice merge Keep all commits
+      choice rebase Rebase
+    end
+    copy {url}
+    label Copy Link
+    copy {headRefName}
+    label Copy Branch Name
+    copy gh pr checkout {number} --repo {repository.nameWithOwner}
+    label Copy Checkout Command
+  end
+  nothing {errors.0.message|or:No pull request is open}
+
+[repos issues]
+  fetch https://api.github.com/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"query":"query($q:String!){ search(query:$q,type:ISSUE,first:50){ nodes{ ... on Issue{ title number url state stateReason updatedAt author{ login } repository{ nameWithOwner } comments{ totalCount } } } } }","variables":{"q":"is:issue is:open repo:{value} sort:updated-desc"}}
+  each data.search.nodes
+    section {repository.nameWithOwner}
+    row {title}
+    beside {repository.nameWithOwner} #{number}
+    words {author.login}
+    icon dot {state|map:OPEN=#30a46c,*=#8e4ec6}
+    let said {comments.totalCount|plural:comment}
+    when comments.totalCount = 0
+      let said {empty}
+    end
+    note {said} · {updatedAt|ago}
+    open {url}
+    go issue {repository.nameWithOwner} {number}
+    label Show Details
+    do comment {repository.nameWithOwner} {number}
+    label Comment
+    question text What do you want to say?
+    when state = OPEN
+      ask close {repository.nameWithOwner} {number}
+      label Close
+    else
+      do reopen {repository.nameWithOwner} {number}
+      label Reopen
+    end
+    copy {url}
+    label Copy Link
+    copy [{title}]({url})
+    label Copy as Markdown
+  end
+  nothing {errors.0.message|or:No issue is open}
+
+[repos releases]
+  fetch https://api.github.com/repos/{value}/releases?per_page=30
+  header Authorization: Bearer {secret:token}
+  each .
+    section {value}
+    row {name, tag_name}
+    beside {author.login}
+    icon tag
+    let said {tag_name}
+    when prerelease
+      let said Early version
+    end
+    note {said} · {published_at|ago}
+    page # {name, tag_name}
+    page {body}
+    open {html_url}
+    copy {html_url}
+    label Copy Link
+  end
+  nothing It has no releases yet
+
+[repos readme]
+  fetch https://api.github.com/repos/{value}/readme
+  header Authorization: Bearer {secret:token}
+  header Accept: application/vnd.github.html+json
+    failed 404 It has no readme
+  page {.|markdown}
+  open https://github.com/{value}
+  copy https://github.com/{value}
+  label Copy Link
+  copy git clone https://github.com/{value}.git
+  label Copy Clone Command
+
+[do repos star]
+  fetch https://api.github.com/user/starred/{value}
+  method PUT
+  header Authorization: Bearer {secret:token}
+  say Starred
+
+[do repos unstar]
+  fetch https://api.github.com/user/starred/{value}
+  method DELETE
+  header Authorization: Bearer {secret:token}
+  say The star is gone
+
+[do repos create-issue]
+  fetch https://api.github.com/repos/{value}/issues
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"title":"{answer.title}","body":"{answer.text}"}
+    failed 422 It needs a title
+  open {html_url}
+  say Created #{number}
+
+[starred pulls]
+  fetch https://api.github.com/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"query":"query($q:String!){ search(query:$q,type:ISSUE,first:50){ nodes{ ... on PullRequest{ title number url state isDraft reviewDecision updatedAt headRefName author{ login } repository{ nameWithOwner } statusCheckRollup{ state } } } } }","variables":{"q":"is:pr is:open repo:{value} sort:updated-desc"}}
+  each data.search.nodes
+    section {repository.nameWithOwner}
+    let color {state|map:OPEN=#30a46c,MERGED=#8e4ec6,*=#e5484d}
+    when isDraft
+      let color #8b8d98
+    end
+    let says {reviewDecision|map:APPROVED=Approved,CHANGES_REQUESTED=Changes requested,*=}
+    when statusCheckRollup.state = PENDING
+      let says Checks running
+    end
+    when statusCheckRollup.state = FAILURE
+      let says Checks failed
+    end
+    when statusCheckRollup.state = ERROR
+      let says Checks failed
+    end
+    when isDraft
+      let says Draft
+    end
+    when state != OPEN
+      let says {state|lower|capital}
+    end
+    row {title}
+    beside {repository.nameWithOwner} #{number}
+    words {author.login} {headRefName}
+    icon git-pull-request {color}
+    note {says} · {updatedAt|ago}
+    open {url}
+    go pull {repository.nameWithOwner} {number}
+    label Show Details
+    open {url}/files
+    label Open the Changes
+    when state = OPEN
+      ask approve {repository.nameWithOwner} {number}
+      label Approve
+      do merge {repository.nameWithOwner} {number}
+      label Merge
+      question how How to Merge
+      kind choice
+      choice squash Squash into one commit
+      choice merge Keep all commits
+      choice rebase Rebase
+    end
+    copy {url}
+    label Copy Link
+    copy {headRefName}
+    label Copy Branch Name
+    copy gh pr checkout {number} --repo {repository.nameWithOwner}
+    label Copy Checkout Command
+  end
+  nothing {errors.0.message|or:No pull request is open}
+
+[starred issues]
+  fetch https://api.github.com/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"query":"query($q:String!){ search(query:$q,type:ISSUE,first:50){ nodes{ ... on Issue{ title number url state stateReason updatedAt author{ login } repository{ nameWithOwner } comments{ totalCount } } } } }","variables":{"q":"is:issue is:open repo:{value} sort:updated-desc"}}
+  each data.search.nodes
+    section {repository.nameWithOwner}
+    row {title}
+    beside {repository.nameWithOwner} #{number}
+    words {author.login}
+    icon dot {state|map:OPEN=#30a46c,*=#8e4ec6}
+    let said {comments.totalCount|plural:comment}
+    when comments.totalCount = 0
+      let said {empty}
+    end
+    note {said} · {updatedAt|ago}
+    open {url}
+    go issue {repository.nameWithOwner} {number}
+    label Show Details
+    do comment {repository.nameWithOwner} {number}
+    label Comment
+    question text What do you want to say?
+    when state = OPEN
+      ask close {repository.nameWithOwner} {number}
+      label Close
+    else
+      do reopen {repository.nameWithOwner} {number}
+      label Reopen
+    end
+    copy {url}
+    label Copy Link
+    copy [{title}]({url})
+    label Copy as Markdown
+  end
+  nothing {errors.0.message|or:No issue is open}
+
+[starred releases]
+  fetch https://api.github.com/repos/{value}/releases?per_page=30
+  header Authorization: Bearer {secret:token}
+  each .
+    section {value}
+    row {name, tag_name}
+    beside {author.login}
+    icon tag
+    let said {tag_name}
+    when prerelease
+      let said Early version
+    end
+    note {said} · {published_at|ago}
+    page # {name, tag_name}
+    page {body}
+    open {html_url}
+    copy {html_url}
+    label Copy Link
+  end
+  nothing It has no releases yet
+
+[starred readme]
+  fetch https://api.github.com/repos/{value}/readme
+  header Authorization: Bearer {secret:token}
+  header Accept: application/vnd.github.html+json
+    failed 404 It has no readme
+  page {.|markdown}
+  open https://github.com/{value}
+  copy https://github.com/{value}
+  label Copy Link
+  copy git clone https://github.com/{value}.git
+  label Copy Clone Command
+
+[do starred star]
+  fetch https://api.github.com/user/starred/{value}
+  method PUT
+  header Authorization: Bearer {secret:token}
+  say Starred
+
+[do starred unstar]
+  fetch https://api.github.com/user/starred/{value}
+  method DELETE
+  header Authorization: Bearer {secret:token}
+  say The star is gone
+
+[do starred create-issue]
+  fetch https://api.github.com/repos/{value}/issues
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"title":"{answer.title}","body":"{answer.text}"}
+    failed 422 It needs a title
+  open {html_url}
+  say Created #{number}
+
+[do new-issue create-issue]
+  fetch https://api.github.com/repos/{value}/issues
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"title":"{answer.title}","body":"{answer.text}"}
+    failed 422 It needs a title
+  open {html_url}
+  say Created #{number}
+
+[repos runs]
+  fetch https://api.github.com/repos/{value}/actions/runs?per_page=40
+  header Authorization: Bearer {secret:token}
+  each workflow_runs
+    section {value}
+    row {display_title, name}
+    beside {name}
+    words {head_branch} {event} {actor.login}
+    when status = completed
+      icon {conclusion|map:success=check #30a46c,failure=close #e5484d,timed_out=close #e5484d,startup_failure=close #e5484d,*=dot #8b8d98}
+      note {conclusion|map:success=,failure=Failed,timed_out=Took too long,cancelled=Stopped,skipped=Skipped,startup_failure=Failed,action_required=Waits for you,*=} · {updated_at|ago}
+    else
+      icon dot #f5a524
+      note {status|map:in_progress=Running,*=Waiting} · {run_started_at, created_at|ago}
+    end
+    open {html_url}
+    when status = completed
+      do rerun {value} {id}
+      label Run Again
+      when conclusion = failure
+        do rerun-failed {value} {id}
+        label Run What Failed Again
+      end
+    else
+      ask cancel {value} {id}
+      label Stop
+    end
+    copy {html_url}
+    label Copy Link
+    copy {head_branch}
+    label Copy Branch Name
+  end
+  nothing {errors.0.message|or:No workflow ran here yet}
+
+[do repos rerun]
+  fetch https://api.github.com/repos/{value.1}/actions/runs/{value.2}/rerun
+  method POST
+  header Authorization: Bearer {secret:token}
+    failed 403 It is too old for that
+    failed 409 It is over already
+  say It runs again
+
+[do repos rerun-failed]
+  fetch https://api.github.com/repos/{value.1}/actions/runs/{value.2}/rerun-failed-jobs
+  method POST
+  header Authorization: Bearer {secret:token}
+    failed 403 It is too old for that
+    failed 409 It is over already
+  say What failed runs again
+
+[do repos cancel]
+  fetch https://api.github.com/repos/{value.1}/actions/runs/{value.2}/cancel
+  method POST
+  header Authorization: Bearer {secret:token}
+    failed 403 It is too old for that
+    failed 409 It is over already
+  say It stops
+
+[starred runs]
+  fetch https://api.github.com/repos/{value}/actions/runs?per_page=40
+  header Authorization: Bearer {secret:token}
+  each workflow_runs
+    section {value}
+    row {display_title, name}
+    beside {name}
+    words {head_branch} {event} {actor.login}
+    when status = completed
+      icon {conclusion|map:success=check #30a46c,failure=close #e5484d,timed_out=close #e5484d,startup_failure=close #e5484d,*=dot #8b8d98}
+      note {conclusion|map:success=,failure=Failed,timed_out=Took too long,cancelled=Stopped,skipped=Skipped,startup_failure=Failed,action_required=Waits for you,*=} · {updated_at|ago}
+    else
+      icon dot #f5a524
+      note {status|map:in_progress=Running,*=Waiting} · {run_started_at, created_at|ago}
+    end
+    open {html_url}
+    when status = completed
+      do rerun {value} {id}
+      label Run Again
+      when conclusion = failure
+        do rerun-failed {value} {id}
+        label Run What Failed Again
+      end
+    else
+      ask cancel {value} {id}
+      label Stop
+    end
+    copy {html_url}
+    label Copy Link
+    copy {head_branch}
+    label Copy Branch Name
+  end
+  nothing {errors.0.message|or:No workflow ran here yet}
+
+[do starred rerun]
+  fetch https://api.github.com/repos/{value.1}/actions/runs/{value.2}/rerun
+  method POST
+  header Authorization: Bearer {secret:token}
+    failed 403 It is too old for that
+    failed 409 It is over already
+  say It runs again
+
+[do starred rerun-failed]
+  fetch https://api.github.com/repos/{value.1}/actions/runs/{value.2}/rerun-failed-jobs
+  method POST
+  header Authorization: Bearer {secret:token}
+    failed 403 It is too old for that
+    failed 409 It is over already
+  say What failed runs again
+
+[do starred cancel]
+  fetch https://api.github.com/repos/{value.1}/actions/runs/{value.2}/cancel
+  method POST
+  header Authorization: Bearer {secret:token}
+    failed 403 It is too old for that
+    failed 409 It is over already
+  say It stops
+
+[runs runs]
+  fetch https://api.github.com/repos/{value}/actions/runs?per_page=40
+  header Authorization: Bearer {secret:token}
+  each workflow_runs
+    section {value}
+    row {display_title, name}
+    beside {name}
+    words {head_branch} {event} {actor.login}
+    when status = completed
+      icon {conclusion|map:success=check #30a46c,failure=close #e5484d,timed_out=close #e5484d,startup_failure=close #e5484d,*=dot #8b8d98}
+      note {conclusion|map:success=,failure=Failed,timed_out=Took too long,cancelled=Stopped,skipped=Skipped,startup_failure=Failed,action_required=Waits for you,*=} · {updated_at|ago}
+    else
+      icon dot #f5a524
+      note {status|map:in_progress=Running,*=Waiting} · {run_started_at, created_at|ago}
+    end
+    open {html_url}
+    when status = completed
+      do rerun {value} {id}
+      label Run Again
+      when conclusion = failure
+        do rerun-failed {value} {id}
+        label Run What Failed Again
+      end
+    else
+      ask cancel {value} {id}
+      label Stop
+    end
+    copy {html_url}
+    label Copy Link
+    copy {head_branch}
+    label Copy Branch Name
+  end
+  nothing {errors.0.message|or:No workflow ran here yet}
+
+[do runs rerun]
+  fetch https://api.github.com/repos/{value.1}/actions/runs/{value.2}/rerun
+  method POST
+  header Authorization: Bearer {secret:token}
+    failed 403 It is too old for that
+    failed 409 It is over already
+  say It runs again
+
+[do runs rerun-failed]
+  fetch https://api.github.com/repos/{value.1}/actions/runs/{value.2}/rerun-failed-jobs
+  method POST
+  header Authorization: Bearer {secret:token}
+    failed 403 It is too old for that
+    failed 409 It is over already
+  say What failed runs again
+
+[do runs cancel]
+  fetch https://api.github.com/repos/{value.1}/actions/runs/{value.2}/cancel
+  method POST
+  header Authorization: Bearer {secret:token}
+    failed 403 It is too old for that
+    failed 409 It is over already
+  say It stops
+
+[pulls pull]
+  let owner {value.1|before:/}
+  let repo {value.1|after:/}
+  fetch https://api.github.com/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"query":"query($o:String!,$r:String!,$n:Int!){ repository(owner:$o,name:$r){ pullRequest(number:$n){ title number url state isDraft reviewDecision updatedAt headRefName author{ login } repository{ nameWithOwner } statusCheckRollup{ state } body createdAt additions deletions changedFiles mergeable baseRefName statusCheckRollup{ contexts(first:50){ nodes{ ... on CheckRun{ name conclusion status detailsUrl } ... on StatusContext{ context state targetUrl } } } } latestReviews(first:20){ nodes{ state body author{ login } } } comments(last:20){ nodes{ body createdAt author{ login } } } } } }","variables":{"o":"{owner}","r":"{repo}","n":{value.2}}}
+  each pairs data.repository
+    when is.title
+      let ready {is.mergeable|map:MERGEABLE=ready to merge,CONFLICTING=has conflicts,*=}
+      page # {is.title}
+      page {is.repository.nameWithOwner} #{is.number} by {is.author.login}, {is.createdAt|ago}
+      page
+      page - **Branch** `{is.headRefName}` into `{is.baseRefName}`
+      page - **Changes** {is.changedFiles|plural:file}, {is.additions|thousands} added, {is.deletions|thousands} removed
+      when is.state = OPEN
+        page - **State** {ready|capital}
+      else
+        page - **State** {is.state|lower|capital}
+      end
+      page
+      page {is.body}
+      when is.latestReviews.nodes.0.state
+        page ## Reviews
+        each is.latestReviews.nodes
+          page - **{author.login}** {state|map:APPROVED=approved it,CHANGES_REQUESTED=wants changes,COMMENTED=commented,DISMISSED=was dismissed,*=is not done yet}
+        end
+      end
+      when is.statusCheckRollup.state
+        page ## Checks
+        each is.statusCheckRollup.contexts.nodes
+          let how {conclusion, state, status|lower|replace:_= }
+          page - **{name, context}** {how|map:success=passed,failure=failed,error=failed,neutral=has no opinion,in progress=is running,queued=waits,pending=is running,timed out=took too long}
+        end
+      end
+      each is.comments.nodes
+        page ## {author.login}, {createdAt|ago}
+        page {body}
+      end
+      open {is.url}
+      open {is.url}/files
+      label Open the Changes
+      when is.state = OPEN
+        ask approve {is.repository.nameWithOwner} {is.number}
+        label Approve
+        do merge {is.repository.nameWithOwner} {is.number}
+        label Merge
+        question how How to Merge
+        kind choice
+        choice squash Squash into one commit
+        choice merge Keep all commits
+        choice rebase Rebase
+      end
+      do comment {is.repository.nameWithOwner} {is.number}
+      label Comment
+      question text What do you want to say?
+      when is.state = OPEN
+        ask close {is.repository.nameWithOwner} {is.number}
+        label Close
+      end
+      copy {is.url}
+      label Copy Link
+      copy {is.headRefName}
+      label Copy Branch Name
+    end
+  end
+
+[do pulls approve]
+  fetch https://api.github.com/repos/{value.1}/pulls/{value.2}/reviews
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"event":"APPROVE"}
+    failed 422 You can’t approve your own
+  say Approved
+
+[do pulls merge]
+  fetch https://api.github.com/repos/{value.1}/pulls/{value.2}/merge
+  method PUT
+  header Authorization: Bearer {secret:token}
+  body {"merge_method":"{answer.how|or:squash}"}
+    failed 405 It can’t be merged that way, or not yet
+    failed 409 It has changed. Look at it again
+  say Merged
+
+[search-pulls pull]
+  let owner {value.1|before:/}
+  let repo {value.1|after:/}
+  fetch https://api.github.com/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"query":"query($o:String!,$r:String!,$n:Int!){ repository(owner:$o,name:$r){ pullRequest(number:$n){ title number url state isDraft reviewDecision updatedAt headRefName author{ login } repository{ nameWithOwner } statusCheckRollup{ state } body createdAt additions deletions changedFiles mergeable baseRefName statusCheckRollup{ contexts(first:50){ nodes{ ... on CheckRun{ name conclusion status detailsUrl } ... on StatusContext{ context state targetUrl } } } } latestReviews(first:20){ nodes{ state body author{ login } } } comments(last:20){ nodes{ body createdAt author{ login } } } } } }","variables":{"o":"{owner}","r":"{repo}","n":{value.2}}}
+  each pairs data.repository
+    when is.title
+      let ready {is.mergeable|map:MERGEABLE=ready to merge,CONFLICTING=has conflicts,*=}
+      page # {is.title}
+      page {is.repository.nameWithOwner} #{is.number} by {is.author.login}, {is.createdAt|ago}
+      page
+      page - **Branch** `{is.headRefName}` into `{is.baseRefName}`
+      page - **Changes** {is.changedFiles|plural:file}, {is.additions|thousands} added, {is.deletions|thousands} removed
+      when is.state = OPEN
+        page - **State** {ready|capital}
+      else
+        page - **State** {is.state|lower|capital}
+      end
+      page
+      page {is.body}
+      when is.latestReviews.nodes.0.state
+        page ## Reviews
+        each is.latestReviews.nodes
+          page - **{author.login}** {state|map:APPROVED=approved it,CHANGES_REQUESTED=wants changes,COMMENTED=commented,DISMISSED=was dismissed,*=is not done yet}
+        end
+      end
+      when is.statusCheckRollup.state
+        page ## Checks
+        each is.statusCheckRollup.contexts.nodes
+          let how {conclusion, state, status|lower|replace:_= }
+          page - **{name, context}** {how|map:success=passed,failure=failed,error=failed,neutral=has no opinion,in progress=is running,queued=waits,pending=is running,timed out=took too long}
+        end
+      end
+      each is.comments.nodes
+        page ## {author.login}, {createdAt|ago}
+        page {body}
+      end
+      open {is.url}
+      open {is.url}/files
+      label Open the Changes
+      when is.state = OPEN
+        ask approve {is.repository.nameWithOwner} {is.number}
+        label Approve
+        do merge {is.repository.nameWithOwner} {is.number}
+        label Merge
+        question how How to Merge
+        kind choice
+        choice squash Squash into one commit
+        choice merge Keep all commits
+        choice rebase Rebase
+      end
+      do comment {is.repository.nameWithOwner} {is.number}
+      label Comment
+      question text What do you want to say?
+      when is.state = OPEN
+        ask close {is.repository.nameWithOwner} {is.number}
+        label Close
+      end
+      copy {is.url}
+      label Copy Link
+      copy {is.headRefName}
+      label Copy Branch Name
+    end
+  end
+
+[do search-pulls approve]
+  fetch https://api.github.com/repos/{value.1}/pulls/{value.2}/reviews
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"event":"APPROVE"}
+    failed 422 You can’t approve your own
+  say Approved
+
+[do search-pulls merge]
+  fetch https://api.github.com/repos/{value.1}/pulls/{value.2}/merge
+  method PUT
+  header Authorization: Bearer {secret:token}
+  body {"merge_method":"{answer.how|or:squash}"}
+    failed 405 It can’t be merged that way, or not yet
+    failed 409 It has changed. Look at it again
+  say Merged
+
+[repos pull]
+  let owner {value.1|before:/}
+  let repo {value.1|after:/}
+  fetch https://api.github.com/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"query":"query($o:String!,$r:String!,$n:Int!){ repository(owner:$o,name:$r){ pullRequest(number:$n){ title number url state isDraft reviewDecision updatedAt headRefName author{ login } repository{ nameWithOwner } statusCheckRollup{ state } body createdAt additions deletions changedFiles mergeable baseRefName statusCheckRollup{ contexts(first:50){ nodes{ ... on CheckRun{ name conclusion status detailsUrl } ... on StatusContext{ context state targetUrl } } } } latestReviews(first:20){ nodes{ state body author{ login } } } comments(last:20){ nodes{ body createdAt author{ login } } } } } }","variables":{"o":"{owner}","r":"{repo}","n":{value.2}}}
+  each pairs data.repository
+    when is.title
+      let ready {is.mergeable|map:MERGEABLE=ready to merge,CONFLICTING=has conflicts,*=}
+      page # {is.title}
+      page {is.repository.nameWithOwner} #{is.number} by {is.author.login}, {is.createdAt|ago}
+      page
+      page - **Branch** `{is.headRefName}` into `{is.baseRefName}`
+      page - **Changes** {is.changedFiles|plural:file}, {is.additions|thousands} added, {is.deletions|thousands} removed
+      when is.state = OPEN
+        page - **State** {ready|capital}
+      else
+        page - **State** {is.state|lower|capital}
+      end
+      page
+      page {is.body}
+      when is.latestReviews.nodes.0.state
+        page ## Reviews
+        each is.latestReviews.nodes
+          page - **{author.login}** {state|map:APPROVED=approved it,CHANGES_REQUESTED=wants changes,COMMENTED=commented,DISMISSED=was dismissed,*=is not done yet}
+        end
+      end
+      when is.statusCheckRollup.state
+        page ## Checks
+        each is.statusCheckRollup.contexts.nodes
+          let how {conclusion, state, status|lower|replace:_= }
+          page - **{name, context}** {how|map:success=passed,failure=failed,error=failed,neutral=has no opinion,in progress=is running,queued=waits,pending=is running,timed out=took too long}
+        end
+      end
+      each is.comments.nodes
+        page ## {author.login}, {createdAt|ago}
+        page {body}
+      end
+      open {is.url}
+      open {is.url}/files
+      label Open the Changes
+      when is.state = OPEN
+        ask approve {is.repository.nameWithOwner} {is.number}
+        label Approve
+        do merge {is.repository.nameWithOwner} {is.number}
+        label Merge
+        question how How to Merge
+        kind choice
+        choice squash Squash into one commit
+        choice merge Keep all commits
+        choice rebase Rebase
+      end
+      do comment {is.repository.nameWithOwner} {is.number}
+      label Comment
+      question text What do you want to say?
+      when is.state = OPEN
+        ask close {is.repository.nameWithOwner} {is.number}
+        label Close
+      end
+      copy {is.url}
+      label Copy Link
+      copy {is.headRefName}
+      label Copy Branch Name
+    end
+  end
+
+[do repos approve]
+  fetch https://api.github.com/repos/{value.1}/pulls/{value.2}/reviews
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"event":"APPROVE"}
+    failed 422 You can’t approve your own
+  say Approved
+
+[do repos merge]
+  fetch https://api.github.com/repos/{value.1}/pulls/{value.2}/merge
+  method PUT
+  header Authorization: Bearer {secret:token}
+  body {"merge_method":"{answer.how|or:squash}"}
+    failed 405 It can’t be merged that way, or not yet
+    failed 409 It has changed. Look at it again
+  say Merged
+
+[starred pull]
+  let owner {value.1|before:/}
+  let repo {value.1|after:/}
+  fetch https://api.github.com/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"query":"query($o:String!,$r:String!,$n:Int!){ repository(owner:$o,name:$r){ pullRequest(number:$n){ title number url state isDraft reviewDecision updatedAt headRefName author{ login } repository{ nameWithOwner } statusCheckRollup{ state } body createdAt additions deletions changedFiles mergeable baseRefName statusCheckRollup{ contexts(first:50){ nodes{ ... on CheckRun{ name conclusion status detailsUrl } ... on StatusContext{ context state targetUrl } } } } latestReviews(first:20){ nodes{ state body author{ login } } } comments(last:20){ nodes{ body createdAt author{ login } } } } } }","variables":{"o":"{owner}","r":"{repo}","n":{value.2}}}
+  each pairs data.repository
+    when is.title
+      let ready {is.mergeable|map:MERGEABLE=ready to merge,CONFLICTING=has conflicts,*=}
+      page # {is.title}
+      page {is.repository.nameWithOwner} #{is.number} by {is.author.login}, {is.createdAt|ago}
+      page
+      page - **Branch** `{is.headRefName}` into `{is.baseRefName}`
+      page - **Changes** {is.changedFiles|plural:file}, {is.additions|thousands} added, {is.deletions|thousands} removed
+      when is.state = OPEN
+        page - **State** {ready|capital}
+      else
+        page - **State** {is.state|lower|capital}
+      end
+      page
+      page {is.body}
+      when is.latestReviews.nodes.0.state
+        page ## Reviews
+        each is.latestReviews.nodes
+          page - **{author.login}** {state|map:APPROVED=approved it,CHANGES_REQUESTED=wants changes,COMMENTED=commented,DISMISSED=was dismissed,*=is not done yet}
+        end
+      end
+      when is.statusCheckRollup.state
+        page ## Checks
+        each is.statusCheckRollup.contexts.nodes
+          let how {conclusion, state, status|lower|replace:_= }
+          page - **{name, context}** {how|map:success=passed,failure=failed,error=failed,neutral=has no opinion,in progress=is running,queued=waits,pending=is running,timed out=took too long}
+        end
+      end
+      each is.comments.nodes
+        page ## {author.login}, {createdAt|ago}
+        page {body}
+      end
+      open {is.url}
+      open {is.url}/files
+      label Open the Changes
+      when is.state = OPEN
+        ask approve {is.repository.nameWithOwner} {is.number}
+        label Approve
+        do merge {is.repository.nameWithOwner} {is.number}
+        label Merge
+        question how How to Merge
+        kind choice
+        choice squash Squash into one commit
+        choice merge Keep all commits
+        choice rebase Rebase
+      end
+      do comment {is.repository.nameWithOwner} {is.number}
+      label Comment
+      question text What do you want to say?
+      when is.state = OPEN
+        ask close {is.repository.nameWithOwner} {is.number}
+        label Close
+      end
+      copy {is.url}
+      label Copy Link
+      copy {is.headRefName}
+      label Copy Branch Name
+    end
+  end
+
+[do starred approve]
+  fetch https://api.github.com/repos/{value.1}/pulls/{value.2}/reviews
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"event":"APPROVE"}
+    failed 422 You can’t approve your own
+  say Approved
+
+[do starred merge]
+  fetch https://api.github.com/repos/{value.1}/pulls/{value.2}/merge
+  method PUT
+  header Authorization: Bearer {secret:token}
+  body {"merge_method":"{answer.how|or:squash}"}
+    failed 405 It can’t be merged that way, or not yet
+    failed 409 It has changed. Look at it again
+  say Merged
+
+[issues issue]
+  let owner {value.1|before:/}
+  let repo {value.1|after:/}
+  fetch https://api.github.com/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"query":"query($o:String!,$r:String!,$n:Int!){ repository(owner:$o,name:$r){ issue(number:$n){ title number url state body createdAt author{ login } repository{ nameWithOwner } labels(first:10){ nodes{ name } } assignees(first:10){ nodes{ login } } comments(last:30){ nodes{ body createdAt author{ login } } } } } }","variables":{"o":"{owner}","r":"{repo}","n":{value.2}}}
+  each pairs data.repository
+    when is.title
+      page # {is.title}
+      page {is.repository.nameWithOwner} #{is.number} by {is.author.login}, {is.createdAt|ago}
+      page
+      page - **State** {is.state|lower|capital}
+      page - **Assigned to** {is.assignees.nodes|list:login}
+      page - **Labels** {is.labels.nodes|list:name}
+      page
+      page {is.body}
+      each is.comments.nodes
+        page ## {author.login}, {createdAt|ago}
+        page {body}
+      end
+      open {is.url}
+      do comment {is.repository.nameWithOwner} {is.number}
+      label Comment
+      question text What do you want to say?
+      when is.state = OPEN
+        ask close {is.repository.nameWithOwner} {is.number}
+        label Close
+      else
+        do reopen {is.repository.nameWithOwner} {is.number}
+        label Reopen
+      end
+      copy {is.url}
+      label Copy Link
+      copy [{is.title}]({is.url})
+      label Copy as Markdown
+    end
+  end
+
+[search-issues issue]
+  let owner {value.1|before:/}
+  let repo {value.1|after:/}
+  fetch https://api.github.com/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"query":"query($o:String!,$r:String!,$n:Int!){ repository(owner:$o,name:$r){ issue(number:$n){ title number url state body createdAt author{ login } repository{ nameWithOwner } labels(first:10){ nodes{ name } } assignees(first:10){ nodes{ login } } comments(last:30){ nodes{ body createdAt author{ login } } } } } }","variables":{"o":"{owner}","r":"{repo}","n":{value.2}}}
+  each pairs data.repository
+    when is.title
+      page # {is.title}
+      page {is.repository.nameWithOwner} #{is.number} by {is.author.login}, {is.createdAt|ago}
+      page
+      page - **State** {is.state|lower|capital}
+      page - **Assigned to** {is.assignees.nodes|list:login}
+      page - **Labels** {is.labels.nodes|list:name}
+      page
+      page {is.body}
+      each is.comments.nodes
+        page ## {author.login}, {createdAt|ago}
+        page {body}
+      end
+      open {is.url}
+      do comment {is.repository.nameWithOwner} {is.number}
+      label Comment
+      question text What do you want to say?
+      when is.state = OPEN
+        ask close {is.repository.nameWithOwner} {is.number}
+        label Close
+      else
+        do reopen {is.repository.nameWithOwner} {is.number}
+        label Reopen
+      end
+      copy {is.url}
+      label Copy Link
+      copy [{is.title}]({is.url})
+      label Copy as Markdown
+    end
+  end
+
+[repos issue]
+  let owner {value.1|before:/}
+  let repo {value.1|after:/}
+  fetch https://api.github.com/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"query":"query($o:String!,$r:String!,$n:Int!){ repository(owner:$o,name:$r){ issue(number:$n){ title number url state body createdAt author{ login } repository{ nameWithOwner } labels(first:10){ nodes{ name } } assignees(first:10){ nodes{ login } } comments(last:30){ nodes{ body createdAt author{ login } } } } } }","variables":{"o":"{owner}","r":"{repo}","n":{value.2}}}
+  each pairs data.repository
+    when is.title
+      page # {is.title}
+      page {is.repository.nameWithOwner} #{is.number} by {is.author.login}, {is.createdAt|ago}
+      page
+      page - **State** {is.state|lower|capital}
+      page - **Assigned to** {is.assignees.nodes|list:login}
+      page - **Labels** {is.labels.nodes|list:name}
+      page
+      page {is.body}
+      each is.comments.nodes
+        page ## {author.login}, {createdAt|ago}
+        page {body}
+      end
+      open {is.url}
+      do comment {is.repository.nameWithOwner} {is.number}
+      label Comment
+      question text What do you want to say?
+      when is.state = OPEN
+        ask close {is.repository.nameWithOwner} {is.number}
+        label Close
+      else
+        do reopen {is.repository.nameWithOwner} {is.number}
+        label Reopen
+      end
+      copy {is.url}
+      label Copy Link
+      copy [{is.title}]({is.url})
+      label Copy as Markdown
+    end
+  end
+
+[starred issue]
+  let owner {value.1|before:/}
+  let repo {value.1|after:/}
+  fetch https://api.github.com/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"query":"query($o:String!,$r:String!,$n:Int!){ repository(owner:$o,name:$r){ issue(number:$n){ title number url state body createdAt author{ login } repository{ nameWithOwner } labels(first:10){ nodes{ name } } assignees(first:10){ nodes{ login } } comments(last:30){ nodes{ body createdAt author{ login } } } } } }","variables":{"o":"{owner}","r":"{repo}","n":{value.2}}}
+  each pairs data.repository
+    when is.title
+      page # {is.title}
+      page {is.repository.nameWithOwner} #{is.number} by {is.author.login}, {is.createdAt|ago}
+      page
+      page - **State** {is.state|lower|capital}
+      page - **Assigned to** {is.assignees.nodes|list:login}
+      page - **Labels** {is.labels.nodes|list:name}
+      page
+      page {is.body}
+      each is.comments.nodes
+        page ## {author.login}, {createdAt|ago}
+        page {body}
+      end
+      open {is.url}
+      do comment {is.repository.nameWithOwner} {is.number}
+      label Comment
+      question text What do you want to say?
+      when is.state = OPEN
+        ask close {is.repository.nameWithOwner} {is.number}
+        label Close
+      else
+        do reopen {is.repository.nameWithOwner} {is.number}
+        label Reopen
+      end
+      copy {is.url}
+      label Copy Link
+      copy [{is.title}]({is.url})
+      label Copy as Markdown
+    end
+  end
+
+[do pulls comment]
+  fetch https://api.github.com/repos/{value.1}/issues/{value.2}/comments
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"body":"{answer.text}"}
+    failed 422 There is nothing to say
+  say Said
+
+[do pulls close]
+  fetch https://api.github.com/repos/{value.1}/issues/{value.2}
+  method PATCH
+  header Authorization: Bearer {secret:token}
+  body {"state":"closed"}
+  say Closed
+
+[do pulls reopen]
+  fetch https://api.github.com/repos/{value.1}/issues/{value.2}
+  method PATCH
+  header Authorization: Bearer {secret:token}
+  body {"state":"open"}
+  say Open again
+
+[do search-pulls comment]
+  fetch https://api.github.com/repos/{value.1}/issues/{value.2}/comments
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"body":"{answer.text}"}
+    failed 422 There is nothing to say
+  say Said
+
+[do search-pulls close]
+  fetch https://api.github.com/repos/{value.1}/issues/{value.2}
+  method PATCH
+  header Authorization: Bearer {secret:token}
+  body {"state":"closed"}
+  say Closed
+
+[do search-pulls reopen]
+  fetch https://api.github.com/repos/{value.1}/issues/{value.2}
+  method PATCH
+  header Authorization: Bearer {secret:token}
+  body {"state":"open"}
+  say Open again
+
+[do issues comment]
+  fetch https://api.github.com/repos/{value.1}/issues/{value.2}/comments
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"body":"{answer.text}"}
+    failed 422 There is nothing to say
+  say Said
+
+[do issues close]
+  fetch https://api.github.com/repos/{value.1}/issues/{value.2}
+  method PATCH
+  header Authorization: Bearer {secret:token}
+  body {"state":"closed"}
+  say Closed
+
+[do issues reopen]
+  fetch https://api.github.com/repos/{value.1}/issues/{value.2}
+  method PATCH
+  header Authorization: Bearer {secret:token}
+  body {"state":"open"}
+  say Open again
+
+[do search-issues comment]
+  fetch https://api.github.com/repos/{value.1}/issues/{value.2}/comments
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"body":"{answer.text}"}
+    failed 422 There is nothing to say
+  say Said
+
+[do search-issues close]
+  fetch https://api.github.com/repos/{value.1}/issues/{value.2}
+  method PATCH
+  header Authorization: Bearer {secret:token}
+  body {"state":"closed"}
+  say Closed
+
+[do search-issues reopen]
+  fetch https://api.github.com/repos/{value.1}/issues/{value.2}
+  method PATCH
+  header Authorization: Bearer {secret:token}
+  body {"state":"open"}
+  say Open again
+
+[do repos comment]
+  fetch https://api.github.com/repos/{value.1}/issues/{value.2}/comments
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"body":"{answer.text}"}
+    failed 422 There is nothing to say
+  say Said
+
+[do repos close]
+  fetch https://api.github.com/repos/{value.1}/issues/{value.2}
+  method PATCH
+  header Authorization: Bearer {secret:token}
+  body {"state":"closed"}
+  say Closed
+
+[do repos reopen]
+  fetch https://api.github.com/repos/{value.1}/issues/{value.2}
+  method PATCH
+  header Authorization: Bearer {secret:token}
+  body {"state":"open"}
+  say Open again
+
+[do starred comment]
+  fetch https://api.github.com/repos/{value.1}/issues/{value.2}/comments
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"body":"{answer.text}"}
+    failed 422 There is nothing to say
+  say Said
+
+[do starred close]
+  fetch https://api.github.com/repos/{value.1}/issues/{value.2}
+  method PATCH
+  header Authorization: Bearer {secret:token}
+  body {"state":"closed"}
+  say Closed
+
+[do starred reopen]
+  fetch https://api.github.com/repos/{value.1}/issues/{value.2}
+  method PATCH
+  header Authorization: Bearer {secret:token}
+  body {"state":"open"}
+  say Open again

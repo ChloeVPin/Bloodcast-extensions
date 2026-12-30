@@ -1,0 +1,230 @@
+[forms]
+fetch https://api.tally.so/forms?page={more|or:1}&limit=50
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+failed * {refusal.message|or:Tally did not list the forms}
+let only {filter|or:all}
+each items
+  match {name} {status}
+  let shown yes
+  when only != all
+    when status != {only}
+      set shown no
+    end
+  end
+  when shown = yes
+    row {name|or:Untitled}
+    beside {status|capital|lower|capital}
+    note Edited {updatedAt|ago}
+    icon list
+    go forms answers {id}
+    label Submissions
+    go forms edit {id}
+    label Update Form
+    open https://tally.so/forms/{id}
+    label Open in Tally
+  end
+end
+when hasMore
+  more {=page + 1}
+end
+nothing No forms here
+
+[forms answers]
+fetch https://api.tally.so/forms/{value}/submissions?page={more|or:1}
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+failed * {refusal.message|or:Tally did not list the submissions}
+each submissions
+  let text
+  let first
+  let sid {id}
+  each responses
+    let qid {questionId}
+    let said {answer}
+    when answer.0
+      set said {answer|list}
+    end
+    let heading Unknown
+    each questions
+      when id = {qid}
+        set heading {title}
+      end
+    end
+    when !first
+      set first {said|line}
+    end
+    set text {text}## {heading}¶{said}¶¶
+  end
+  let hay {first} {text}
+  let low {hay|lower}
+  let want {typed|lower|trim}
+  let shown yes
+  when want
+    set shown no
+    when low has {want}
+      set shown yes
+    end
+  end
+  when shown = yes
+    row {first|or:{sid}}
+    beside {submittedAt|date}
+    note {sid}
+    icon file-text
+    page {text|replace:¶=\n}
+    label Read
+    copy {text|replace:¶=\n}
+    label Copy Answers
+    open https://tally.so/forms/{value}/submissions
+    label Open in Tally
+  end
+end
+when hasMore
+  more {=page + 1}
+end
+nothing No submissions yet
+
+[forms edit]
+fetch https://api.tally.so/forms/{value}
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+failed * {refusal.message|or:Tally did not give the form}
+row Update {name|or:Untitled}
+beside {status|capital|lower|capital}
+icon list
+do save {value}
+label Save Changes
+question name Name
+start {name|or:Untitled}
+question status Status
+kind choice
+choice BLANK Blank
+choice DRAFT Draft
+choice PUBLISHED Published
+choice DELETED Deleted
+start {status|or:DRAFT}
+question hasProgressBar Progress bar
+kind choice
+choice no No
+choice yes Yes
+start {settings.hasProgressBar|or:false|map:true=yes,*=no}
+question hasSelfEmailNotifications Self email notifications
+kind choice
+choice no No
+choice yes Yes
+start {settings.hasSelfEmailNotifications|or:false|map:true=yes,*=no}
+question isClosed Close form
+kind choice
+choice no No
+choice yes Yes
+start {settings.isClosed|or:false|map:true=yes,*=no}
+question pageAutoJump Auto-jump to next page
+kind choice
+choice no No
+choice yes Yes
+start {settings.pageAutoJump|or:false|map:true=yes,*=no}
+question saveForLater Save answers for later
+kind choice
+choice no No
+choice yes Yes
+start {settings.saveForLater|or:false|map:true=yes,*=no}
+question password Password protect form
+about Left empty, the password stays as it is
+question submissionsLimit Limit submissions
+when settings.submissionsLimit
+  start {settings.submissionsLimit}
+end
+open https://tally.so/forms/{value}
+label Open in Tally
+
+[do forms save]
+let name {answer.name|trim}
+let limit {answer.submissionsLimit|trim}
+let password {answer.password}
+let hasProgressBar false
+when answer.hasProgressBar = yes
+  set hasProgressBar true
+end
+let hasSelfEmailNotifications false
+when answer.hasSelfEmailNotifications = yes
+  set hasSelfEmailNotifications true
+end
+let isClosed false
+when answer.isClosed = yes
+  set isClosed true
+end
+let pageAutoJump false
+when answer.pageAutoJump = yes
+  set pageAutoJump true
+end
+let saveForLater false
+when answer.saveForLater = yes
+  set saveForLater true
+end
+let extra
+when password
+  set extra ,"password":"{password}"
+end
+let good yes
+when limit
+  set good no
+  let n {=limit * 1}
+  when n >= 1
+    set good yes
+  end
+end
+when !name
+  say Give the form a name
+else
+  when good = no
+    say Limit submissions should be a number, 1 or more
+  else
+    when limit
+      set extra {extra|raw},"submissionsLimit":{limit}
+    end
+    fetch https://api.tally.so/forms/{value}
+    method PATCH
+    header Authorization: Bearer {secret:token}
+    header Content-Type: application/json
+    body {"name":"{name}","status":"{answer.status}","settings":{"hasProgressBar":{hasProgressBar|raw},"hasSelfEmailNotifications":{hasSelfEmailNotifications|raw},"isClosed":{isClosed|raw},"pageAutoJump":{pageAutoJump|raw},"saveForLater":{saveForLater|raw}{extra|raw}}}
+    failed * {refusal.message|or:Tally could not update the form}
+    say Updated
+  end
+end
+
+[workspaces]
+fetch https://api.tally.so/workspaces?page={more|or:1}
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+failed * {refusal.message|or:Tally did not list the workspaces}
+each items
+  match {name|or:My workspace}
+  row {name|or:My workspace}
+  beside {members|count|plural:member/members}
+  note {invites|count} invites
+  icon folder
+  open https://tally.so/workspaces/{id}
+  label Open in Tally
+  do rename {id}
+  label Update Workspace
+  question name Workspace name
+  start {name|or:My workspace}
+end
+when hasMore
+  more {=page + 1}
+end
+nothing No workspace is called that
+
+[do workspaces rename]
+let name {answer.name|trim}
+when !name
+  say Give the workspace a name
+else
+  fetch https://api.tally.so/workspaces/{value}
+  method PATCH
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"name":"{name}"}
+  failed * {refusal.message|or:Tally could not rename it}
+  say Renamed to {name}
+end

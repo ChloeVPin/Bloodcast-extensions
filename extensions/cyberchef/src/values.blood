@@ -1,0 +1,319 @@
+/// Units, colors, filler text and the ways to write bytes.
+namespace cyberchef
+
+/// Each kind with its units: the short name, how many of the first one it is, and all names it is called by.
+priv const UNITS: str = "distance m 1 metre metres meter meters
+distance km 1000 kilometre kilometres kilometer kilometers
+distance cm 0.01 centimetre centimetres centimeter centimeters
+distance mm 0.001 millimetre millimetres millimeter millimeters
+distance µm 0.000001 um micron microns micrometre micrometer micrometres micrometers
+distance nm 0.000000001 nanometre nanometer nanometres nanometers
+distance mi 1609.344 mile miles
+distance yd 0.9144 yard yards
+distance ft 0.3048 foot feet
+distance in 0.0254 inch inches
+distance nmi 1852 nautical-mile nautical-miles
+distance fathom 1.8288 fathoms
+distance furlong 201.168 furlongs
+distance AU 149597870700 au astronomical-unit
+distance ly 9460730472580800 light-year light-years lightyear lightyears
+distance pc 30856775814913670 parsec parsecs
+area m² 1 m2 sqm sq-m
+area km² 1000000 km2 sqkm sq-km
+area cm² 0.0001 cm2 sq-cm
+area mm² 0.000001 mm2 sq-mm
+area ha 10000 hectare hectares
+area a 100 are ares
+area acre 4046.8564224 acres ac
+area mi² 2589988.110336 mi2 sqmi sq-mi
+area yd² 0.83612736 yd2 sqyd sq-yd
+area ft² 0.09290304 ft2 sqft sq-ft
+area in² 0.00064516 in2 sqin sq-in
+mass kg 1 kilogram kilograms kilo kilos
+mass g 0.001 gram grams
+mass mg 0.000001 milligram milligrams
+mass µg 0.000000001 ug mcg microgram micrograms
+mass t 1000 tonne tonnes
+mass lb 0.45359237 lbs pound pounds
+mass oz 0.028349523125 ounce ounces
+mass st 6.35029318 stone stones
+mass ton 907.18474 tons short-ton
+mass long-ton 1016.0469088 long-tons
+mass ct 0.0002 carat carats
+mass gr 0.00006479891 grain grains
+speed m/s 1 mps
+speed km/h 0.2777777777777778 kmh kph kmph
+speed mph 0.44704 mi/h
+speed ft/s 0.3048 fps
+speed kn 0.5144444444444445 kt kts knot knots
+speed mach 340.29
+speed c 299792458 light"
+
+/// Amounts and what they are in all other units of that kind, or in the one asked for: `5 km`, `5 km to mi`, or units behind `asked`.
+pub fn converted(text: str, asked: str, kind: str) -> Result<str, str> {
+    let units = [std.text.split_whitespace(l) for l in UNITS.split("\n")]
+    let out: Vec<str> = []
+    let lines = [l.trim().clone() for l in kit.lines_of(text) if l.trim().len() > 0u64]
+    if lines.len() == 0u64 { return .Err("There is no amount, such as 5 km") }
+    for l in lines {
+        let end = std.text.skip_bytes(l, 0u64, |b| std.text.is_ascii_digit(b) || b is 46u8 | 44u8 | 45u8 | 32u8)
+        let n = std.num.parse_f64(l[0u64..end].clone().replace(",", "").replace(" ", "")) ?? return .Err("“${kit.clipped(l, 30)}” begins with no number")
+        let words = [w.clone() for w in std.text.split_whitespace("${l[end..]} $asked") if !(w is "to" | "as" | "into" | "=")]
+        let found: Vec<u64> = []
+        for i in 0u64..words.len() {
+            let w = words[i].clone()
+            // The word before a unit, or inches.
+            if w == "in" && found.len() == 1u64 && i + 1u64 < words.len() { continue }
+            let .Some(at) = units.find_index(|u| u[0u64] == kind && (u[1u64] == w || [x.clone() for x in u if x == w.lower()].len() > 0u64 && w.lower() != kind)) else { return .Err("“$w” is no unit of $kind") }
+            found.push(at)
+        }
+        if found.len() == 0u64 { return .Err("Say what $n is, such as ${if kind == "mass" { "kg to lb" } else if kind == "area" { "acres to m2" } else if kind == "speed" { "km/h to mph" } else { "km to mi" }}") }
+        let base = n * (std.num.parse_f64(units[found[0u64]][2u64]) ?? 1.0)
+        for i in 0u64..units.len() {
+            let u = units[i]
+            if u[0u64] != kind || i == found[0u64] || (found.len() > 1u64 && i != found[found.len() - 1u64]) { continue }
+            let v = base / (std.num.parse_f64(u[2u64]) ?? 1.0)
+            let size = if v < 0.0 { 0.0 - v } else { v }
+            let said = if size != 0.0 && (size < 0.001 || size >= 1000000000000000.0) { std.text.fmt_f64_sci(v, 6u64) } else { kit.decimal(v, if size < 1.0 { 8u64 } else { 4u64 }).replace(",", "") }
+            out.push("$said ${u[1u64]}")
+        }
+    }
+    .Ok(std.text.join(out, "\n"))
+}
+
+/// Of what is not below zero.
+priv fn whole(x: f64) -> i64 { (x + 0.5).to_i64() }
+
+priv fn hex_two(n: i64) -> str { std.text.fmt_hex_u64(n.to_u64(), 2u64) }
+
+/// `#rgb`, `#rrggbb`, `#rrggbbaa`, `rgb(…)`, `hsl(…)` or three numbers, as red, green and blue from 0 to 255.
+pub fn color(text: str) -> Option<(i64, i64, i64)> {
+    let t = text.trim().lower()
+    let hex = if t.starts_with("#") { t[1u64..].clone() } else { t }
+    if hex.len() is 3u64 | 4u64 | 6u64 | 8u64 && std.text.skip_bytes(hex, 0u64, |b| std.text.is_ascii_hexdigit(b)) == hex.len() {
+        let full = if hex.len() < 5u64 { "${hex[0u64..1u64]}${hex[0u64..1u64]}${hex[1u64..2u64]}${hex[1u64..2u64]}${hex[2u64..3u64]}${hex[2u64..3u64]}" } else { hex[0u64..6u64].clone() }
+        let n = (std.num.parse_u64_radix(full, 16u8) ?? return .None).to_i64()
+        return .Some((n / 65536, n / 256 % 256, n % 256))
+    }
+    let numbers: Vec<f64> = []
+    let i = 0u64
+    while i < t.len() {
+        let end = std.text.skip_bytes(t, i, |b| std.text.is_ascii_digit(b) || b == 46u8)
+        if end > i { numbers.push(std.num.parse_f64(t[i..end]) ?? return .None); i = end } else { i += 1u64 }
+    }
+    if numbers.len() < 3u64 || numbers.len() > 4u64 { return .None }
+    if t.starts_with("hsl") {
+        let (h, s, l) = (numbers[0u64], numbers[1u64] / 100.0, numbers[2u64] / 100.0)
+        if h > 360.0 || s > 1.0 || l > 1.0 { return .None }
+        return .Some((of_hsl(h, s, l, 0.0), of_hsl(h, s, l, 8.0), of_hsl(h, s, l, 4.0)))
+    }
+    if !(t.starts_with("rgb") || std.text.is_ascii_digit(t.byte(0u64))) || numbers.any(|n| n > 255.0) { return .None }
+    .Some((whole(numbers[0u64]), whole(numbers[1u64]), whole(numbers[2u64])))
+}
+
+priv fn of_hsl(h: f64, s: f64, l: f64, n: f64) -> i64 {
+    let k = n + h / 30.0
+    while k >= 12.0 { k -= 12.0 }
+    let a = s * if l < 1.0 - l { l } else { 1.0 - l }
+    let m = if k - 3.0 < 9.0 - k { k - 3.0 } else { 9.0 - k }
+    let m = if m > 1.0 { 1.0 } else if m < 0.0 - 1.0 { 0.0 - 1.0 } else { m }
+    whole((l - a * m) * 255.0)
+}
+
+pub fn color_forms(c: (i64, i64, i64)) -> Vec<(str, str)> {
+    let (r, g, b) = (c.0.to_f64() / 255.0, c.1.to_f64() / 255.0, c.2.to_f64() / 255.0)
+    let most = if r > g { if r > b { r } else { b } } else if g > b { g } else { b }
+    let least = if r < g { if r < b { r } else { b } } else if g < b { g } else { b }
+    let gap = most - least
+    let h = if gap == 0.0 { 0.0 } else if most == r { 60.0 * (g - b) / gap } else if most == g { 60.0 * (b - r) / gap + 120.0 } else { 60.0 * (r - g) / gap + 240.0 }
+    let h = if h < 0.0 { h + 360.0 } else { h }
+    let l = (most + least) / 2.0
+    let s = if gap == 0.0 { 0.0 } else { gap / (1.0 - std.f64.abs(2.0 * l - 1.0)) }
+    let sv = if most == 0.0 { 0.0 } else { gap / most }
+    let k = 1.0 - most
+    let of_k = if k >= 1.0 { 1.0 } else { 1.0 - k }
+    let deg = whole(h) % 360
+    [("Hex", "#${hex_two(c.0)}${hex_two(c.1)}${hex_two(c.2)}"), ("RGB", "rgb(${c.0}, ${c.1}, ${c.2})"), ("HSL", "hsl($deg, ${percent(s)}%, ${percent(l)}%)")
+     ("HSV", "hsv($deg, ${percent(sv)}%, ${percent(most)}%)"), ("CMYK", "cmyk(${percent((1.0 - r - k) / of_k)}%, ${percent((1.0 - g - k) / of_k)}%, ${percent((1.0 - b - k) / of_k)}%, ${percent(k)}%)")]
+}
+
+priv fn percent(x: f64) -> i64 { whole(x * 100.0) }
+
+priv const LATIN: str = "lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua enim ad minim veniam quis nostrud exercitation ullamco laboris nisi aliquip ex ea commodo consequat duis aute irure in reprehenderit voluptate velit esse cillum fugiat nulla pariatur excepteur sint occaecat cupidatat non proident sunt culpa qui officia deserunt mollit anim id est laborum"
+
+/// So many sentences of the filler text of printers, four in a paragraph.
+pub fn latin(count: u64) -> str {
+    let words = std.text.split_whitespace(LATIN)
+    let dice = std.rand.seeded(1500u64)
+    let out = ""
+    for n in 0u64..count {
+        let long = if n == 0u64 { 8u64 } else { 6u64 + dice.below(8u64) }
+        let said: Vec<str> = [if n == 0u64 { words[i].clone() } else { words[dice.below(words.len())].clone() } for i in 0u64..long]
+        let line = std.text.join(said, " ")
+        if n > 0u64 { out.push(if n % 4u64 == 0u64 { "\n\n" } else { " " }) }
+        out.push("${std.text.upper(line[0u64..1u64])}${line[1u64..]}.")
+    }
+    out
+}
+
+pub fn escaped(text: str) -> str { let t = kit.in_json(text); t[1u64..t.len() - 1u64].clone().replace("'", "\\'") }
+
+/// What `\n`, `\t`, `\'`, `\x41` and `\u00e9` stand for.
+pub fn unescaped(text: str) -> str {
+    let out = ""
+    let from = 0u64
+    let i = 0u64
+    while i < text.len() {
+        if text.byte(i) != 92u8 || i + 1u64 >= text.len() { i += 1u64; continue }
+        out.push(text[from..i])
+        let c = text.byte(i + 1u64)
+        let digits = match c { 120u8 => 2u64, 117u8 => 4u64, _ => 0u64 }
+        i += 2u64
+        if digits > 0u64 && i + digits <= text.len() && std.text.skip_bytes(text, i, |b| std.text.is_ascii_hexdigit(b)) >= i + digits {
+            let n = std.num.parse_u64_radix(text[i..i + digits], 16u8) ?? 63u64
+            i += digits
+            if n >= 0xD800u64 && n < 0xDC00u64 && std.text.matches_at(text, i, "\\u") && i + 6u64 <= text.len() {
+                let low = std.num.parse_u64_radix(text[i + 2u64..i + 6u64], 16u8) ?? 0u64
+                if low >= 0xDC00u64 && low < 0xE000u64 { n = 0x10000u64 + (n - 0xD800u64) * 1024u64 + low - 0xDC00u64; i += 6u64 }
+            }
+            out.push(if n >= 0xD800u64 && n < 0xE000u64 { "\u{FFFD}" } else { std.text.from_scalar(n.to_u32()) })
+            from = i
+            continue
+        }
+        from = if c is 110u8 | 116u8 | 114u8 { i } else { i - 1u64 }
+        if c == 110u8 { out.push("\n") } else if c == 116u8 { out.push("\t") } else if c == 114u8 { out.push("\r") }
+    }
+    out.push(text[from..])
+    out
+}
+
+/// The bytes of a text, or what they say in `hex` or `binary`.
+pub fn in_bytes(text: str, how: str) -> str {
+    let out = ""
+    for i in 0u64..text.len() {
+        if i > 0u64 { out.push(" ") }
+        let b = text.byte(i).to_u64()
+        if how == "hex" { std.text.push_hex_u64(mut out, b, 2u64) } else { for k in 0u64..8u64 { out.push(if (b >> (7u64 - k)) & 1u64 == 1u64 { "1" } else { "0" }) } }
+    }
+    out
+}
+
+pub fn of_bytes(text: str, how: str) -> Option<str> {
+    let t = without_spaces(text).replace("0x", "").replace(",", "").replace("\\x", "").replace(":", "")
+    let size = if how == "hex" { 2u64 } else { 8u64 }
+    if t.len() == 0u64 || t.len() % size != 0u64 { return .None }
+    let all: Vec<u8> = []
+    for i in 0u64..t.len() / size { all.push((std.num.parse_u64_radix(t[i * size..(i + 1u64) * size], if how == "hex" { 16u8 } else { 2u8 }) ?? return .None).to_u8()) }
+    readable(all)
+}
+
+/// Bytes as a text, if they are one.
+pub fn readable(all: Vec<u8>) -> Option<str> { let t = std.text.from_utf8_slice(all.view_of()) ?? return .None; if t.contains("\0") { .None } else { .Some(t) } }
+
+pub fn base64_read(text: str) -> Option<str> {
+    let t = without_spaces(text).replace("-", "+").replace("_", "/")
+    let bare = t[0u64..std.text.rskip_bytes(t, t.len(), |b| b == 61u8)].clone()
+    if bare.len() == 0u64 || bare.len() % 4u64 == 1u64 { return .None }
+    let full = "$bare${["", "", "==", "="][bare.len() % 4u64]}"
+    readable(std.enc.base64_decode_vec(full, .Standard) ?? return .None)
+}
+
+pub fn url_read(text: str) -> str {
+    let all: Vec<u8> = []
+    let i = 0u64
+    while i < text.len() {
+        let b = text.byte(i)
+        if b == 37u8 && i + 2u64 < text.len() + 0u64 && std.text.skip_bytes(text, i + 1u64, |x| std.text.is_ascii_hexdigit(x)) >= i + 3u64 { all.push((std.num.parse_u64_radix(text[i + 1u64..i + 3u64], 16u8) ?? 63u64).to_u8()); i += 3u64; continue }
+        all.push(if b == 43u8 { 32u8 } else { b })
+        i += 1u64
+    }
+    std.text.from_utf8_lossy(all.view_of())
+}
+
+/// CSV with any of the usual signs between its cells, as rows.
+pub fn cells(text: str) -> Vec<Vec<str>> {
+    if text.trim().len() == 0u64 { return [] }
+    let head = (kit.lines_of(text.trim()))[0u64].clone()
+    let sign = ","
+    let most = 0u64
+    for s in [",", ";", "\t", "|"] { let n = std.text.count(head, s); if n > most { most = n; sign = s.clone() } }
+    let out: Vec<Vec<str>> = []
+    let row: Vec<str> = []
+    let cell = ""
+    let inside = false
+    let t = text.trim().replace("\r\n", "\n")
+    let i = 0u64
+    let from = 0u64
+    while i < t.len() {
+        let b = t.byte(i)
+        if inside {
+            if b == 34u8 { cell.push(t[from..i]); if i + 1u64 < t.len() && t.byte(i + 1u64) == 34u8 { cell.push("\""); i += 1u64 } else { inside = false }; from = i + 1u64 }
+        } else if b == 34u8 && cell == "" && t[from..i].trim() == "" { inside = true; from = i + 1u64 }
+        else if std.text.matches_at(t, i, sign) || b == 10u8 {
+            cell.push(t[from..i])
+            row.push(cell.trim().clone())
+            cell = ""
+            from = i + 1u64
+            if b == 10u8 { out.push(row.clone()); row = [] }
+        }
+        i += 1u64
+    }
+    cell.push(t[from..])
+    row.push(cell.trim().clone())
+    out.push(row.clone())
+    out
+}
+
+priv fn as_value(t: str) -> str {
+    let number = t.len() > 0u64 && t.len() < 16u64 && kit.is_json(t) && (std.text.is_ascii_digit(t.byte(0u64)) || t.byte(0u64) == 45u8)
+    if number || t is "true" | "false" | "null" { t.clone() } else { kit.in_json(t) }
+}
+
+pub fn csv_json(text: str) -> str {
+    let all = cells(text)
+    let out: Vec<str> = []
+    for i in 1u64..all.len() {
+        let one: Vec<str> = []
+        for k in 0u64..all[0u64].len() { one.push("    ${kit.in_json(all[0u64][k])}: ${if k < all[i].len() { as_value(all[i][k]) } else { "null" }}") }
+        out.push("  {\n${std.text.join(one, ",\n")}\n  }")
+    }
+    if out.len() == 0u64 { "[]" } else { "[\n${std.text.join(out, ",\n")}\n]" }
+}
+
+priv fn csv_cell(t: str) -> str { if t.contains(",") || t.contains("\"") || t.contains("\n") { "\"${t.replace("\"", "\"\"")}\"" } else { t.clone() } }
+
+pub fn json_csv(text: str) -> Option<str> {
+    let j = kit.json(text.trim())
+    if !kit.is_json(text.trim()) { return .None }
+    let all = if text.trim().starts_with("[") { j.list("") } else { let one: Vec<kit.Json> = [j]; one }
+    let heads: Vec<str> = []
+    for x in all { for (k, _) in x.pairs("") { if !heads.contains(k) { heads.push(k.clone()) } } }
+    let out: Vec<str> = []
+    if heads.len() > 0u64 { out.push(std.text.join([csv_cell(h) for h in heads], ",")) }
+    for x in all {
+        if heads.len() == 0u64 { let row = x.list(""); out.push(if row.len() > 0u64 { std.text.join([csv_cell(c.text()) for c in row], ",") } else { csv_cell(x.text()) }); continue }
+        let pairs = x.pairs("")
+        let row: Vec<str> = []
+        for h in heads { let said = ""; for (k, v) in pairs { if k == h { said = if v.there() { v.text() } else { "" } } }; row.push(csv_cell(said)) }
+        out.push(std.text.join(row, ","))
+    }
+    .Some(std.text.join(out, "\n"))
+}
+
+/// Cells in a table of signs, or in Markdown.
+pub fn table(text: str, markdown: bool) -> str {
+    let all = cells(text)
+    let wide: Vec<u64> = []
+    for row in all { for i in 0u64..row.len() { let w = std.text.str_width(row[i]); if i < wide.len() { if w > wide[i] { wide[i] = w } } else { wide.push(w) } } }
+    let rule = if markdown { "|${std.text.join(["${std.text.repeat("-", w + 2u64)}" for w in wide], "|")}|" } else { "+${std.text.join([std.text.repeat("-", w + 2u64) for w in wide], "+")}+" }
+    let out: Vec<str> = []
+    if !markdown { out.push(rule.clone()) }
+    for i in 0u64..all.len() {
+        let row = "|"
+        for k in 0u64..wide.len() { let c = if k < all[i].len() { all[i][k].clone() } else { "" }; row.push(" $c${std.text.repeat(" ", wide[k] - std.text.str_width(c))} |") }
+        out.push(row)
+        if i == 0u64 { out.push(rule.clone()) }
+    }
+    if !markdown && all.len() > 1u64 { out.push(rule) }
+    std.text.join(out, "\n")
+}

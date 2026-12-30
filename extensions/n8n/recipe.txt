@@ -1,0 +1,290 @@
+[workflows]
+when set.tag
+  when more
+    fetch {set.server|site}/api/v1/workflows?limit=100&excludePinnedData=true&tags={set.tag}&cursor={more}
+      header X-N8N-API-KEY: {secret:key}
+  else
+    fetch {set.server|site}/api/v1/workflows?limit=100&excludePinnedData=true&tags={set.tag}
+      header X-N8N-API-KEY: {secret:key}
+  end
+else
+  when more
+    fetch {set.server|site}/api/v1/workflows?limit=100&excludePinnedData=true&cursor={more}
+      header X-N8N-API-KEY: {secret:key}
+  else
+    fetch {set.server|site}/api/v1/workflows?limit=100&excludePinnedData=true
+      header X-N8N-API-KEY: {secret:key}
+  end
+end
+each data
+  when !isArchived
+    when filter = on && !active
+    else
+      when filter = off && active
+      else
+        row {name}
+        beside {tags|list:name}
+        note {updatedAt|ago}
+        words {id}
+        when active
+          icon check #30a46c
+        else
+          icon dot
+        end
+        open {set.server|site}/workflow/{id}
+        label Open in n8n
+        go of {id}
+        label Show Executions
+        let id {id}
+        let on {active}
+        each nodes
+          when type = n8n-nodes-base.webhook && parameters.path && on = true
+            when !parameters.httpMethod || parameters.httpMethod = GET
+              ask call {parameters.path}
+              label Run by Webhook
+            end
+            copy {set.server|site}/webhook/{parameters.path}
+            label Copy Webhook Address
+          end
+          when type = n8n-nodes-base.formTrigger && on = true
+            open {set.server|site}/form/{parameters.path, webhookId}
+            label Open Form
+          end
+        end
+        when active
+          do off {id}
+          label Deactivate
+        else
+          do on {id}
+          label Activate
+        end
+        copy {id}
+        label Copy ID
+      end
+    end
+  end
+end
+when nextCursor
+  more {nextCursor}
+end
+nothing No workflow is called that
+
+[workflows of]
+use executions
+
+[do workflows on]
+fetch {set.server|site}/api/v1/workflows/{value}/activate
+  method POST
+  header X-N8N-API-KEY: {secret:key}
+  failed 400 {refusal.message}
+say {name} is active
+
+[do workflows off]
+fetch {set.server|site}/api/v1/workflows/{value}/deactivate
+  method POST
+  header X-N8N-API-KEY: {secret:key}
+say {name} is not active any more
+
+[do workflows call]
+fetch {set.server|site}/webhook/{value}
+  failed 404 This webhook only answers when its workflow is active
+say It runs
+
+[runs]
+fetch {set.server|site}/api/v1/workflows?limit=250&excludePinnedData=true
+  header X-N8N-API-KEY: {secret:key}
+  as flows
+use executions
+
+[do runs again]
+use again
+[do workflows again]
+use again
+
+[part again]
+fetch {set.server|site}/api/v1/executions/{value}/retry
+  method POST
+  header X-N8N-API-KEY: {secret:key}
+  body {"loadWorkflow":true}
+  failed 404 This execution is no longer kept
+  failed 409 {refusal.message}
+say It runs again
+
+[part executions]
+let which limit=50
+when value
+  let which limit=50&workflowId={value}
+else
+  when filter && filter != all
+    let which limit=50&status={filter}
+  end
+end
+when more
+  let which {which}&cursor={more}
+end
+fetch {set.server|site}/api/v1/executions?{which|raw}
+  header X-N8N-API-KEY: {secret:key}
+each data
+  let flow {workflowId}
+  let title
+  each flows.data
+    when id = {flow}
+      set title {name}
+    end
+  end
+  row {title|or:{startedAt|date}}
+  beside {mode|map:manual=By hand,trigger=By its trigger,webhook=By a webhook,retry=Tried again,error=After an error,integrated=By another workflow,cli=By the command line,*=} {customData.message}
+  when status
+    note {status|map:success=Successful,error=Failed,crashed=Crashed,waiting=Waiting,running=Running,canceled=Canceled,new=Queued,*=*} · {startedAt|ago}
+    icon {status|map:success=check #30a46c,error=close #e5484d,crashed=close #e5484d,*=clock}
+  else
+    note {startedAt|ago}
+    when finished
+      icon check #30a46c
+    else
+      icon close #e5484d
+    end
+  end
+  open {set.server|site}/workflow/{workflowId}/executions/{id}
+  label Open in n8n
+  when status = error || status = crashed
+    do again {id}
+    label Run Again
+  end
+  copy {id}
+  label Copy ID
+end
+when nextCursor
+  more {nextCursor}
+end
+nothing Nothing ran yet
+
+[activate]
+when set.tag
+  fetch {set.server|site}/api/v1/workflows?active=false&limit=42&tags={set.tag}
+    header X-N8N-API-KEY: {secret:key}
+else
+  fetch {set.server|site}/api/v1/workflows?active=false&limit=42
+    header X-N8N-API-KEY: {secret:key}
+end
+let many {data|count}
+when many > 0
+  row Activate {many|plural:Workflow/Workflows}
+  beside {data|list:name}
+  icon check
+  ask all
+  label Activate All
+else
+  nothing Every workflow is active
+end
+each data
+  row {name}
+  beside {tags|list:name}
+  icon dot
+  do one {id}
+  label Activate
+  open {set.server|site}/workflow/{id}
+  label Open in n8n
+end
+
+[do activate one]
+fetch {set.server|site}/api/v1/workflows/{value}/activate
+  method POST
+  header X-N8N-API-KEY: {secret:key}
+  failed 400 {refusal.message}
+say {name} is active
+
+[do activate all]
+when set.tag
+  fetch {set.server|site}/api/v1/workflows?active=false&limit=42&tags={set.tag}
+    header X-N8N-API-KEY: {secret:key}
+else
+  fetch {set.server|site}/api/v1/workflows?active=false&limit=42
+    header X-N8N-API-KEY: {secret:key}
+end
+let many {data|count}
+let next {nextCursor}
+# Six at once, the most that may be asked for together.
+each data
+  when ={nr} % 6 == 1
+    fetch {set.server|site}/api/v1/workflows/{id}/activate
+      method POST
+      header X-N8N-API-KEY: {secret:key}
+      failed * go on
+  else
+    also {set.server|site}/api/v1/workflows/{id}/activate
+      method POST
+      header X-N8N-API-KEY: {secret:key}
+      failed * go on
+  end
+end
+when next
+  say Asked n8n to activate {many} workflows. There are more: do it once more
+else
+  say Asked n8n to activate {many|plural:workflow/workflows}
+end
+
+[deactivate]
+when set.tag
+  fetch {set.server|site}/api/v1/workflows?active=true&limit=42&tags={set.tag}
+    header X-N8N-API-KEY: {secret:key}
+else
+  fetch {set.server|site}/api/v1/workflows?active=true&limit=42
+    header X-N8N-API-KEY: {secret:key}
+end
+let many {data|count}
+when many > 0
+  row Deactivate {many|plural:Workflow/Workflows}
+  beside {data|list:name}
+  icon close
+  ask all
+  label Deactivate All
+else
+  nothing No workflow is active
+end
+each data
+  row {name}
+  beside {tags|list:name}
+  icon check #30a46c
+  do one {id}
+  label Deactivate
+  open {set.server|site}/workflow/{id}
+  label Open in n8n
+end
+
+[do deactivate one]
+fetch {set.server|site}/api/v1/workflows/{value}/deactivate
+  method POST
+  header X-N8N-API-KEY: {secret:key}
+  failed 400 {refusal.message}
+say {name} is switched off
+
+[do deactivate all]
+when set.tag
+  fetch {set.server|site}/api/v1/workflows?active=true&limit=42&tags={set.tag}
+    header X-N8N-API-KEY: {secret:key}
+else
+  fetch {set.server|site}/api/v1/workflows?active=true&limit=42
+    header X-N8N-API-KEY: {secret:key}
+end
+let many {data|count}
+let next {nextCursor}
+# Six at once, the most that may be asked for together.
+each data
+  when ={nr} % 6 == 1
+    fetch {set.server|site}/api/v1/workflows/{id}/deactivate
+      method POST
+      header X-N8N-API-KEY: {secret:key}
+      failed * go on
+  else
+    also {set.server|site}/api/v1/workflows/{id}/deactivate
+      method POST
+      header X-N8N-API-KEY: {secret:key}
+      failed * go on
+  end
+end
+when next
+  say Asked n8n to switch off {many} workflows. There are more: do it once more
+else
+  say Asked n8n to switch off {many|plural:workflow/workflows}
+end

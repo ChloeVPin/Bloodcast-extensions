@@ -1,0 +1,249 @@
+# The Roam backend API through its proxy, and the append API.
+
+[part graph]
+let graph {set.graph|trim|encode}
+let web https://roamresearch.com/#/app/{graph}/page/
+let app roam://#/app/{graph}/page/
+
+[part open]
+when set.open = app
+  open {app}{uid}
+  label Open in Roam
+  open {web}{uid}
+  label Open in Browser
+else
+  open {web}{uid}
+  label Open in Browser
+  open {app}{uid}
+  label Open in Roam
+end
+
+[part block]
+let uid {0}
+row {1|line}
+beside {2|line}
+icon M4 4H6M9 4H13M4 8H6M9 8H13M4 12H6M9 12H11
+use open
+go block {0}
+label Quick Look
+copy {1}
+label Copy Text
+copy (({0}))
+label Copy Block Reference
+
+[part page]
+let uid {0}
+row {1|line}
+icon M4 2H10L13 5V14H4ZM10 2V5H13
+use open
+go block {0}
+label Quick Look
+copy [[{1}]]
+label Copy Page Link
+
+[search]
+when !set.graph || !set.token
+  nothing Add your graph name and a token
+  settings
+else
+  use graph
+  when typed
+    let want {typed|lower}
+    fetch https://proxy.api.roamresearch.com/api/graph/{graph}/q
+      method POST
+      header x-authorization: Bearer {secret:token}
+      header Content-Type: application/json
+      body {"query":"[:find ?uid ?title :in $ ?q :where [?p :node/title ?title] [(clojure.string/lower-case ?title) ?l] [(clojure.string/includes? ?l ?q)] [?p :block/uid ?uid]]","args":["{want}"]}
+      failed 401 Roam does not take this token for this graph
+      failed 403 Roam does not take this token for this graph
+      failed 404 No graph of that name
+      failed 429 Roam asks to wait a moment
+      as p
+    also https://proxy.api.roamresearch.com/api/graph/{graph}/q
+      method POST
+      header x-authorization: Bearer {secret:token}
+      header Content-Type: application/json
+      body {"query":"[:find ?uid ?s ?title :in $ ?q :where [?b :block/string ?s] [(clojure.string/lower-case ?s) ?l] [(clojure.string/includes? ?l ?q)] [?b :block/uid ?uid] [?b :block/page ?p] [?p :node/title ?title]]","args":["{want}"]}
+      failed 401 Roam does not take this token for this graph
+      failed 403 Roam does not take this token for this graph
+      failed 404 No graph of that name
+      failed 429 Roam asks to wait a moment
+      as b
+    nothing Nothing found
+    section Pages
+    each p.result
+      take 10
+      use page
+    end
+    section Blocks
+    each b.result
+      take 50
+      use block
+    end
+  else
+    fetch https://proxy.api.roamresearch.com/api/graph/{graph}/q
+      method POST
+      header x-authorization: Bearer {secret:token}
+      header Content-Type: application/json
+      body {"query":"[:find ?uid ?title ?time :where [?p :node/title ?title] [?p :block/uid ?uid] [(get-else $ ?p :edit/time 0) ?time]]"}
+      failed 401 Roam does not take this token for this graph
+      failed 403 Roam does not take this token for this graph
+      failed 404 No graph of that name
+      failed 429 Roam asks to wait a moment
+      as p
+    nothing This graph has no pages
+    section Recently Changed
+    each p.result
+      sort 2 down
+      take 30
+      use page
+    end
+  end
+end
+
+[search block]
+use graph
+fetch https://proxy.api.roamresearch.com/api/graph/{graph}/q
+  method POST
+  header x-authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"query":"[:find (pull ?e [:block/string :node/title :block/uid { :block/children [:block/string :block/uid :block/order { :block/children [:block/string :block/order]}]}]) . :in $ ?uid :where [?e :block/uid ?uid]]","args":["{value}"]}
+  failed 401 Roam does not take this token for this graph
+  failed 403 Roam does not take this token for this graph
+  failed 404 No graph of that name
+  failed 429 Roam asks to wait a moment
+  as d
+also https://proxy.api.roamresearch.com/api/graph/{graph}/q
+  method POST
+  header x-authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"query":"[:find ?uid ?s ?title :in $ ?id :where [?e :block/uid ?id] [?b :block/refs ?e] [?b :block/string ?s] [?b :block/uid ?uid] [?b :block/page ?p] [?p :node/title ?title]]","args":["{value}"]}
+  failed 401 Roam does not take this token for this graph
+  failed 403 Roam does not take this token for this graph
+  failed 404 No graph of that name
+  failed 429 Roam asks to wait a moment
+  as f
+let uid {value}
+nothing This block is gone
+page # {d.result.:node/title|or:{d.result.:block/string}}
+each d.result.:block/children
+  sort :block/order
+  page - {.:block/string}
+  each :block/children
+    sort :block/order
+    page - ↳ {.:block/string}
+  end
+end
+when f.result.0.0
+  page
+  page ## Linked References
+  each f.result
+    take 20
+    page - **{2}** {1|line}
+  end
+end
+use open
+copy {d.result.:block/string|or:{d.result.:node/title}}
+label Copy Text
+
+[random]
+when !set.graph || !set.token
+  nothing Add your graph name and a token
+  settings
+else
+  use graph
+  fetch https://proxy.api.roamresearch.com/api/graph/{graph}/q
+    method POST
+    header x-authorization: Bearer {secret:token}
+    header Content-Type: application/json
+    body {"query":"[:find (rand 20 ?uid) . :where [?b :block/uid ?uid] [?b :block/page _] [?b :block/string _] [_ :block/refs ?b]]"}
+    failed 401 Roam does not take this token for this graph
+    failed 403 Roam does not take this token for this graph
+    failed 404 No graph of that name
+    failed 429 Roam asks to wait a moment
+    as x
+  fetch https://proxy.api.roamresearch.com/api/graph/{graph}/q
+    method POST
+    header x-authorization: Bearer {secret:token}
+    header Content-Type: application/json
+    body {"query":"[:find ?uid ?s ?title :in $ [?uid ...] :where [?b :block/uid ?uid] [?b :block/string ?s] [?b :block/page ?p] [?p :node/title ?title]]","args":[{x.result|json|raw}]}
+    failed 401 Roam does not take this token for this graph
+    failed 403 Roam does not take this token for this graph
+    failed 404 No graph of that name
+    failed 429 Roam asks to wait a moment
+    as b
+  nothing No block is referenced yet
+  section Random Notes
+  each b.result
+    use block
+  end
+end
+
+[capture]
+when !set.graph || !set.token
+  nothing Add your graph name and a token
+  settings
+else
+  use graph
+  nothing Type the note
+  when typed
+    section Capture
+    row {typed}
+    icon plus
+    note to today’s daily note
+    do today {typed}
+    label Add to Today
+    do topage {typed}
+    label Add to a Page
+    question page Page Title
+    question under Under the Block, or empty
+      start {set.under}
+    copy {typed}
+    label Copy
+  end
+end
+
+[do capture today]
+use graph
+let note {value}
+when set.tag
+  let note {value} {set.tag}
+end
+let nest {none}
+when set.under
+  let nest ,"nest-under":{ "string":"{set.under|replace:"=}","open":false}
+end
+let day {now|iso|before:T}
+let md {day|after:-}
+let date {md}-{day|before:-}
+fetch https://append-api.roamresearch.com/api/graph/{graph}/append-blocks
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"location":{ "page":{ "title":{ "daily-note-page":"{date}"}}{nest|raw}},"append-data":[{ "string":"{note}"}]}
+  failed 401 Roam does not take this token for this graph
+  failed 403 This token may not write: make one with edit or append access
+  failed 429 Roam asks to wait a moment
+  as r
+say Added to today
+
+[do capture topage]
+use graph
+let note {value}
+when set.tag
+  let note {value} {set.tag}
+end
+let nest {none}
+when answer.under
+  let nest ,"nest-under":{ "string":"{answer.under|replace:"=}","open":false}
+end
+fetch https://append-api.roamresearch.com/api/graph/{graph}/append-blocks
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"location":{ "page":{ "title":"{answer.page}"}{nest|raw}},"append-data":[{ "string":"{note}"}]}
+  failed 401 Roam does not take this token for this graph
+  failed 403 This token may not write: make one with edit or append access
+  failed 429 Roam asks to wait a moment
+  as r
+say Added

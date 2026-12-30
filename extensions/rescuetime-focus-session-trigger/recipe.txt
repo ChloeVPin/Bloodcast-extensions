@@ -1,0 +1,161 @@
+[today]
+let date {now|iso|cut:0,10}
+fetch https://www.rescuetime.com/anapi/daily_summary_feed?date={date}&key={secret:key}
+failed * RescueTime did not take the request. Check the API key
+each .
+  take 1
+  row Pulse {productivity_pulse} · {total_duration_formatted}
+  beside {date|date}
+  go day {date}
+  label Show the Day
+  open https://www.rescuetime.com/dashboard
+  label Open RescueTime Dashboard
+  copy {date}: pulse {productivity_pulse}, {total_duration_formatted} in total
+  label Copy Daily Overview
+  row All productive
+  beside {all_productive_duration_formatted}
+  note {all_productive_percentage}%
+  row Neutral
+  beside {neutral_duration_formatted}
+  note {neutral_percentage}%
+  row All distracting
+  beside {all_distracting_duration_formatted}
+  note {all_distracting_percentage}%
+end
+nothing RescueTime has no data for today yet
+
+[today day]
+fetch https://www.rescuetime.com/anapi/daily_summary_feed?date={value}&key={secret:key}
+failed * RescueTime did not take the request. Check the API key
+each .
+  match {date}
+  take 1
+  page # Pulse: {productivity_pulse} · Time: {total_duration_formatted}
+  page
+  page - Very productive: {very_productive_duration_formatted} ({very_productive_percentage}%)
+  page - Productive: {productive_duration_formatted} ({productive_percentage}%)
+  page - All productive: {all_productive_duration_formatted} ({all_productive_percentage}%)
+  page - Neutral: {neutral_duration_formatted} ({neutral_percentage}%)
+  page - All distracting: {all_distracting_duration_formatted} ({all_distracting_percentage}%)
+  page - Distracting: {distracting_duration_formatted} ({distracting_percentage}%)
+  page - Very distracting: {very_distracting_duration_formatted} ({very_distracting_percentage}%)
+  page - Software development: {software_development_duration_formatted} ({software_development_percentage}%)
+  page - Communication and scheduling: {communication_and_scheduling_duration_formatted} ({communication_and_scheduling_percentage}%)
+  page - Reference and learning: {reference_and_learning_duration_formatted} ({reference_and_learning_percentage}%)
+  page - Design and composition: {design_and_composition_duration_formatted} ({design_and_composition_percentage}%)
+  page - Business: {business_duration_formatted} ({business_percentage}%)
+  page - Social networking: {social_networking_duration_formatted} ({social_networking_percentage}%)
+  page - Entertainment: {entertainment_duration_formatted} ({entertainment_percentage}%)
+  page - News: {news_duration_formatted} ({news_percentage}%)
+  page - Shopping: {shopping_duration_formatted} ({shopping_percentage}%)
+  page - Utilities: {utilities_duration_formatted} ({utilities_percentage}%)
+  page - Uncategorized: {uncategorized_duration_formatted} ({uncategorized_percentage}%)
+  copy {very_productive_duration_formatted} very productive, {productive_duration_formatted} productive, {neutral_duration_formatted} neutral, {distracting_duration_formatted} distracting, {very_distracting_duration_formatted} very distracting
+  label Copy Daily Breakdown
+  open https://www.rescuetime.com/dashboard
+  label Open Day in RescueTime
+end
+
+[start]
+row Start Focus Session
+  beside {set.focus|or:25} minutes
+  do go {set.focus|or:25}
+  label Start Focus Session
+row One Hour
+  do go 60
+  label Start Focus Session
+row Two Hours
+  do go 120
+  label Start Focus Session
+row FocusTime Settings
+  open https://www.rescuetime.com/settings/focustime
+  label Open FocusTime Settings
+
+[do start go]
+fetch https://www.rescuetime.com/anapi/start_focustime?key={secret:key}&duration={value}
+method POST
+failed * RescueTime did not take the request. Check the API key
+say Focus Session started. The desktop app can take a minute to show it
+
+[do stop]
+fetch https://www.rescuetime.com/anapi/end_focustime?key={secret:key}
+method POST
+failed * RescueTime did not take the request. Check the API key
+say Focus Session ended
+
+[feed]
+fetch https://www.rescuetime.com/anapi/focustime_started_feed?key={secret:key}
+failed * RescueTime did not take the request. Check the API key
+each .
+  row {created_at|date}
+  beside {duration} {duration_unit}
+  note {created_at|ago}
+  open https://www.rescuetime.com/settings/focustime
+  label FocusTime Settings
+  copy {duration} {duration_unit}
+end
+nothing No focus sessions yet
+
+[alerts]
+fetch https://www.rescuetime.com/anapi/alerts_feed?op=status&key={secret:key}
+failed * RescueTime did not take the request. Check the API key
+each .
+  match {description}
+  row {description}
+  note {created_at|date}
+  let day {created_at|cut:0,10}
+  open https://www.rescuetime.com/browse/goals/{alert_id}/by/hour/for/the/day/of/{day}
+  label Open Alert/Goal in RescueTime
+  copy {description}
+end
+nothing No alerts
+
+[highlights]
+fetch https://www.rescuetime.com/anapi/highlights_feed?key={secret:key}
+failed * RescueTime did not take the request. Check the API key
+each .
+  match {description}
+  row {description}
+  note {created_at|date}
+  let day {created_at|cut:0,10}
+  open https://www.rescuetime.com/browse/highlights/for/the/day/of/{day}
+  label Open Highlight in RescueTime
+  copy {description}
+end
+nothing No highlights yet
+
+[highlight]
+row Log Daily Highlight
+  do log
+  label Submit Highlight
+  question description Highlight
+  question date Date
+  start {now|iso|cut:0,10}
+
+[do highlight log]
+fetch https://www.rescuetime.com/anapi/highlights_post
+method POST
+header Content-Type: application/json
+body {"key":"{secret:key}","highlight_date":"{answer.date}","description":"{answer.description}"}
+failed * RescueTime did not take the request. Check the API key
+say Highlight logged
+
+[offline]
+row Log Offline Time
+  do log
+  label Submit Offline Time
+  question activity Activity
+  question details Details
+  question start Started
+  about A day and a time, such as 2026-12-30 14:00
+  start {now|iso|cut:0,10} 09:00
+  question duration Minutes
+  start {set.offline|or:30}
+
+[do offline log]
+fetch https://www.rescuetime.com/anapi/offline_time_post?key={secret:key}
+method POST
+header Content-Type: application/json
+body {"start_time":"{answer.start}:00","duration":{answer.duration},"activity_name":"{answer.activity}","activity_details":"{answer.details}"}
+failed * RescueTime did not take the request. Check the API key
+say Offline time logged

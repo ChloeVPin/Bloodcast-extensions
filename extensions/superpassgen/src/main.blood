@@ -1,0 +1,81 @@
+/// The passwords of SuperGenPass: the master password and the name of a site are hashed until they make a good password. Nothing
+/// is kept, and nothing leaves this Mac.
+namespace superpassgen
+
+pub struct Way { pub length: u64 = 10, pub rounds: u64 = 10, pub sha: bool = false }
+
+priv fn hashed(text: str, sha: bool) -> str {
+    let raw = if sha { std.enc.base64_str(std.crypto.sha512(text), .Standard) } else { std.enc.base64_str(std.crypto.md5(text), .Standard) }
+    raw.replace("+", "9").replace("/", "8").replace("=", "A")
+}
+
+priv fn has(t: str, fits: u8 -> bool) -> bool { std.text.find_byte_from(t, 0u64, fits) is .Some(_) }
+
+/// Whether it begins with a small letter and has a large one and a digit.
+priv fn is_good(t: str) -> bool {
+    t.len() > 0u64 && std.text.is_ascii_lower(t.byte(0u64)) && has(t, |b| std.text.is_ascii_upper(b)) && has(t, |b| std.text.is_ascii_digit(b))
+}
+
+/// The password for `site`. `master` has the second secret joined to it.
+pub fn password(master: str, site: str, way: Way) -> str {
+    let t = "$master:$site"
+    let n = 0u64
+    while n < way.rounds || !is_good(t[0u64..way.length]) { t = hashed(t, way.sha); n += 1u64 }
+    t[0u64..way.length].clone()
+}
+
+priv fn number(a: kit.Ask, id: str, least: u64, most: u64) -> Option<u64> {
+    let said = kit.setting(a, id)
+    if said.trim() == "" { return .Some(10u64) }
+    let n = std.num.parse_u64(said.trim()) ?? return .None
+    if n < least || n > most { .None } else { .Some(n) }
+}
+
+/// What is typed, or an address that was copied. Other copied text is left alone: it may be anything.
+priv fn address(a: kit.Ask) -> str {
+    if a.typed.trim() != "" { return a.typed.trim().clone() }
+    let copied = kit.fact(a, "clipboard").trim()
+    if copied.len() > 2000u64 || copied.contains("\n") || copied.contains(" ") { return "" }
+    if copied.starts_with("https://") || copied.starts_with("http://") { copied.clone() } else { "" }
+}
+
+priv fn questions(mut r: kit.Rows, extra: bool) {
+    kit.question(mut r, "master", "Master Password", "hidden", "")
+    if extra { kit.question(mut r, "extra", "Second Secret", "hidden", "") }
+}
+
+pub fn rows_for(a: kit.Ask) -> kit.Rows {
+    let r = kit.Rows {}
+    let .Some(length) = number(a, "length", 4u64, 24u64) else { kit.nothing(mut r, "The length has to be from 4 to 24"); kit.settings(mut r, "length"); return r }
+    let .Some(rounds) = number(a, "rounds", 1u64, 100000u64) else { kit.nothing(mut r, "The hash rounds have to be from 1 to 100000"); kit.settings(mut r, "rounds"); return r }
+    let way = Way { length: length, rounds: rounds, sha: kit.setting(a, "method") == "sha512" }
+    if a.does {
+        let gap = std.text.find(a.value, " ") ?? return r
+        let act = a.value[0u64..gap].clone()
+        let site = a.value[gap + 1u64..].clone()
+        let master = kit.answered(a, "master")
+        if master.contains("{secret:") { kit.say(mut r, "This needs a newer Bloodcast"); return r }
+        let all = "$master${kit.answered(a, "extra")}"
+        if all == "" { kit.say(mut r, "Enter your master password"); return r }
+        let made = password(all, site, way)
+        if act == "paste" { kit.paste(mut r, made, "") } else { kit.copy_secret(mut r, made, ""); kit.say(mut r, "Password for $site copied") }
+        return r
+    }
+    let whole = kit.setting(a, "whole") == "yes"
+    let from = address(a)
+    let site = if whole { from.clone() } else { site_in(from, kit.setting(a, "subdomains") == "yes") }
+    if site == "" || site.contains(" ") { kit.nothing(mut r, if from == "" { "Type a website, such as example.com" } else { "This is not the address of a website" }); return r }
+    let extra = kit.setting(a, "extra") == "yes"
+    kit.row(mut r, "Password for $site")
+    kit.icon(mut r, "key")
+    kit.beside(mut r, "$length letters · ${if way.sha { "SHA-512" } else { "MD5" }}")
+    if !whole && !site.contains(".") && site != "localhost" { kit.note(mut r, "No ending such as .com") }
+    kit.do_it(mut r, "copy $site", "Copy Password")
+    questions(mut r, extra)
+    kit.do_it(mut r, "paste $site", "Paste Password")
+    questions(mut r, extra)
+    kit.settings(mut r, "")
+    r
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } { kit.answer(rows_for(kit.asked())) }

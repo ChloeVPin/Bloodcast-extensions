@@ -1,0 +1,288 @@
+[search]
+let api https://api.postiz.com/public/v1
+let web https://platform.postiz.com
+when set.server
+  when set.server has api.postiz.com
+  else
+    set api {set.server|site}/api/public/v1
+    set web {set.server|site}
+  end
+end
+let len 604800
+when filter = day
+  set len 86400
+end
+when filter = month
+  set len 2678400
+end
+when filter = year
+  set len 31622400
+end
+let shift {value|or:0}
+let typedday {typed|unix}
+let words {typed}
+let end {=now - shift * len}
+when typedday
+  set end {=typedday + 86399}
+  set words
+end
+let start {=end - len}
+use list
+
+[search shift]
+let api https://api.postiz.com/public/v1
+let web https://platform.postiz.com
+when set.server
+  when set.server has api.postiz.com
+  else
+    set api {set.server|site}/api/public/v1
+    set web {set.server|site}
+  end
+end
+let len 604800
+when filter = day
+  set len 86400
+end
+when filter = month
+  set len 2678400
+end
+when filter = year
+  set len 31622400
+end
+let shift {value}
+let words {typed}
+let end {=now - shift * len}
+let start {=end - len}
+use list
+
+[part list]
+let from {start|iso}
+let to {end|iso}
+when set.version = 1
+  fetch {api}/posts?display=week&day={end|iso|before:T}&week=1&month=1&year={end|iso|before:-}
+  header Authorization: {secret:key}
+  failed 401 Postiz did not take this API key
+  failed 429 Too many requests, wait a moment
+else
+  fetch {api}/posts?startDate={from}&endDate={to}
+  header Authorization: {secret:key}
+  failed 401 Postiz did not take this API key
+  failed 429 Too many requests, wait a moment
+end
+section {start|date} – {end|date}
+each posts
+  sort publishDate down
+  match {words}
+  row {content|plain|line|or:(no text)}
+  beside {integration.providerIdentifier|capital}
+  note {state|lower|capital} · {publishDate|date} · {publishDate|clock}
+  words {state}
+  icon dot #f5b301
+  when state = QUEUE
+    icon dot #0a84ff
+  end
+  when state = PUBLISHED
+    icon dot #30a46c
+  end
+  when state = ERROR
+    icon dot #e5484d
+  end
+  go post {id}~{end}~{len}
+  label Show Post
+  open {releaseURL}
+  label View Post
+  open {web}/p/{id}
+  label Preview Post
+  copy {web}/p/{id}
+  label Share with a Client
+  ask delete {id}
+  label Delete Post
+end
+section Other Times
+row Previous Period
+icon M10 3L5 8l5 5
+go shift {=shift + 1}
+label Go to Previous Period
+when =shift > 0
+  row Next Period
+  icon M6 3l5 5l-5 5
+  go shift {=shift - 1}
+  label Go to Next Period
+  row Jump to Today
+  icon clock
+  go shift 0
+  label Jump to Today
+end
+
+[search post]
+let api https://api.postiz.com/public/v1
+let web https://platform.postiz.com
+when set.server
+  when set.server has api.postiz.com
+  else
+    set api {set.server|site}/api/public/v1
+    set web {set.server|site}
+  end
+end
+let id {value|before:~}
+let rest {value|after:~}
+let end {rest|before:~}
+let len {rest|after:~}
+let start {=end - len}
+fetch {api}/posts?startDate={start|iso}&endDate={end|iso}
+header Authorization: {secret:key}
+failed 401 Postiz did not take this API key
+failed 429 Too many requests, wait a moment
+each posts
+  when id = {id}
+    page # {integration.providerIdentifier|capital} · {state|lower|capital}
+    page {content|markdown}
+    page - **Publish date:** {publishDate|date} {publishDate|clock}
+    open {releaseURL}
+    label View Post
+    open {web}/p/{id}
+    label Preview Post
+    copy {content|plain}
+    label Copy Text
+  end
+end
+nothing This post is gone
+
+[new]
+let api https://api.postiz.com/public/v1
+let web https://platform.postiz.com
+when set.server
+  when set.server has api.postiz.com
+  else
+    set api {set.server|site}/api/public/v1
+    set web {set.server|site}
+  end
+end
+fetch {api}/integrations
+header Authorization: {secret:key}
+failed 401 Postiz did not take this API key
+failed 429 Too many requests, wait a moment
+section Draft For
+each .
+  when disabled != true
+    let limit {identifier|map:x=280,bluesky=300,linkedin=3000,*=}
+    row {name, profile}
+    beside {identifier|capital}
+    icon user
+    when !typed
+      open {web}
+      label Open Postiz
+    end
+    when typed
+      note {typed|length}
+      when limit
+        note {typed|length} of {limit}
+      end
+    end
+    when typed
+      when identifier = x
+      do draft {id}~{typed}
+        label Create Draft
+        question date Date
+        about Such as 2027-01-05 or 2027-01-05 09:00, empty for now
+        question reply Who Can Reply
+        kind choice
+        choice everyone Everyone
+        choice following Accounts you follow
+        choice mentionedUsers Mentioned accounts
+        choice subscribers Subscribers
+        choice verified Verified accounts
+        question community Community URL
+        about Only to post into a community
+      end
+      when identifier != x
+      do draft {id}~{typed}
+        label Create Draft
+        question date Date
+        about Such as 2027-01-05 or 2027-01-05 09:00, empty for now
+      end
+    end
+  end
+end
+nothing No channel is connected
+
+[channels]
+let api https://api.postiz.com/public/v1
+let web https://platform.postiz.com
+when set.server
+  when set.server has api.postiz.com
+  else
+    set api {set.server|site}/api/public/v1
+    set web {set.server|site}
+  end
+end
+fetch {api}/integrations
+header Authorization: {secret:key}
+failed 401 Postiz did not take this API key
+failed 429 Too many requests, wait a moment
+each .
+  row {name}
+  beside {profile}
+  note Enabled · {identifier|capital}
+  icon check #30a46c
+  when disabled = true
+    note Disabled · {identifier|capital}
+    icon dot #e5484d
+  end
+  words {identifier}
+  copy {profile, name}
+  label Copy Name
+  open {web}
+  label Open Postiz
+end
+nothing No channel is connected
+
+[do new draft]
+let api https://api.postiz.com/public/v1
+let web https://platform.postiz.com
+when set.server
+  when set.server has api.postiz.com
+  else
+    set api {set.server|site}/api/public/v1
+    set web {set.server|site}
+  end
+end
+let id {value|before:~}
+let text {value|after:~}
+let at {answer.date|unix|or:{now}|iso}
+let settings
+when answer.reply
+  set settings ,"settings":{"__type":"x","who_can_reply_post":"{answer.reply}","community":{answer.community|json}}
+end
+let extra
+when set.version != 1
+  set extra ,"image":[]
+end
+when set.version = 1
+  set settings
+end
+fetch {api}/posts
+method POST
+header Authorization: {secret:key}
+failed 401 Postiz did not take this API key
+failed 429 Too many requests, wait a moment
+header Content-Type: application/json
+body {"type":"draft","date":"{at}","tags":[],"shortLink":false,"posts":[{"integration":{"id":"{id}"},"value":[{"content":"{text}"{extra|raw}}]{settings|raw}}]}
+say Draft created
+
+[do search delete]
+let api https://api.postiz.com/public/v1
+let web https://platform.postiz.com
+when set.server
+  when set.server has api.postiz.com
+  else
+    set api {set.server|site}/api/public/v1
+    set web {set.server|site}
+  end
+end
+fetch {api}/posts/{value}
+method DELETE
+header Authorization: {secret:key}
+failed 401 Postiz did not take this API key
+failed 429 Too many requests, wait a moment
+say Post deleted

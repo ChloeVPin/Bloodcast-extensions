@@ -1,0 +1,964 @@
+[part entry]
+let paper_ {in|inside:id|after:/abs/}
+let id_ {paper_|replace:v15=|replace:v14=|replace:v13=|replace:v12=|replace:v11=|replace:v10=|replace:v9=|replace:v8=|replace:v7=|replace:v6=|replace:v5=|replace:v4=|replace:v3=|replace:v2=|replace:v1=}
+let title_ {in|inside:title|unescape|plain|line}
+let first_ {in|inside:name|unescape}
+let more_ {in|after:</author>|inside:name}
+let who_ {first_}
+when more_
+  set who_ {first_} et al.
+end
+let names_ {in|after:<name>|replace:</name>\n    </author>\n    <author>\n      <name>=, |before:</name>|plain|unescape|line}
+let day_ {in|inside:published}
+let sum_ {in|inside:summary|unescape|plain}
+let said2_ {in|inside:arxiv:comment|unescape|plain|line}
+let where_ {in|inside:arxiv:journal_ref|unescape|plain|line}
+let doi_ {in|inside:arxiv:doi}
+let cat_ {in|after:primary_category term="|before:"}
+let field_ {cat_|look:cats}
+let new_ {in|inside:updated}
+
+[part row]
+use entry
+when title_ && id_
+  row {title_}
+  words {names_} {field_}
+  beside {who_}
+  note {cat_} · {day_|date}
+  icon M4 2.5h5.5L12.5 5.5v8H4zM9.5 2.5v3h3M6 8.5h4.5M6 11h4.5
+  when id_ in saved
+    icon star #f5a524
+  end
+  page # {title_}
+  page {names_}
+  page
+  page {day_|date} · {field_} · arXiv:{id_}
+  page
+  page {sum_}
+  when said2_ || where_ || doi_
+    page
+    page ## More
+    when where_
+      page - Published in {where_}
+    end
+    when said2_
+      page - {said2_}
+    end
+    when =floor(({new_|unix} - {day_|unix}) / 86400) > 1
+      page - Changed {new_|date}
+    end
+  end
+  label Read the Abstract
+  open https://arxiv.org/pdf/{id_|raw}
+  label Open the PDF
+  open https://arxiv.org/abs/{id_|raw}
+  label Open Its Page
+  open https://arxiv.org/html/{id_|raw}
+  label Read It in the Browser
+  go cite {id_}
+  label Cite
+  do bibtex {id_}
+  label Copy BibTeX
+  when id_ in saved
+    do unsave {id_}
+    label Take It off Saved Papers
+  else
+    do save {id_}\t{title_}\t{who_}\t{day_}
+    label Save for Later
+  end
+  go by {first_}
+  label Show More by {first_}
+  go in {cat_}
+  label Show the Newest in {field_}
+  open https://doi.org/{doi_|raw}
+  label Open Where It Was Published
+  copy https://arxiv.org/abs/{id_}
+  label Copy the Link
+  copy {id_}
+  label Copy the Number
+  copy {title_}
+  label Copy the Title
+  open https://arxiv.org/src/{id_|raw}
+  label Download the LaTeX Source
+end
+
+[search]
+let head_ {none}
+let mode_ {filter|or:relevance}
+let area_ {none}
+when mode_ has .
+  set area_ {mode_}
+end
+when typed
+  # A number or an address is the paper itself
+  let number_ {typed|trim}
+  when number_ has arxiv.org/
+    set number_ {number_|last:/|replace:.pdf=}
+    when typed has /abs/
+      set number_ {typed|after:/abs/|trim}
+    end
+  end
+  set number_ {number_|replace:arXiv:=|replace:arxiv:=}
+  let mid_ {number_|cut:4,1}
+  let year_ {number_|cut:0,4}
+  let is_ {none}
+  let text_ {number_|replace: =+}
+  when mid_ = . && year_ >= 700 && !text_ has +
+    set is_ yes
+  end
+  when typed has /abs/
+    set is_ yes
+  end
+  when is_
+    fetch https://export.arxiv.org/api/query?id_list={number_}
+    set head_ The Paper
+    each tags entry
+      section The Paper
+      use row
+    end
+    nothing arXiv has no paper with this number
+  else
+    let long_ {typed|trim|length}
+    when long_ < 3
+      nothing Type at least three letters
+    else
+      let words_ _ {typed|lower} _
+      let words_ {words_|replace: a = |replace: an = |replace: are = |replace: as = |replace: at = |replace: be = |replace: by = |replace: for = |replace: if = |replace: in = |replace: into = |replace: is = |replace: it = |replace: of = |replace: on = |replace: or = |replace: the = |replace: to = |replace: was = |replace: with = |replace: and = |replace:_ =|replace: _=|replace:_=|trim}
+      let query_ all:{words_|replace: = AND all:}
+      let sort_ relevance
+      let titled_ ti:"{typed|trim}"
+      when mode_ = submittedDate
+        set sort_ submittedDate
+      end
+      when mode_ = title
+        set query_ ti:"{typed|trim}"
+      end
+      when mode_ = author
+        set query_ au:"{typed|trim}"
+        set sort_ submittedDate
+      end
+      when area_
+        set query_ cat:{area_} AND {query_}
+      end
+      set head_ {mode_|map:submittedDate=Newest First,title=In the Title,*=Papers}
+      when mode_ = author
+        set head_ By This Author
+      end
+      # arXiv does not put a paper on top whose very title was typed. So with more than one word it is asked for titles first,
+      # and what comes after them is everything else.
+      let quick_ {none}
+      let text_ {typed|trim|replace: =+}
+      when mode_ = relevance && text_ has + && !more
+        set quick_ yes
+      end
+      when quick_
+        fetch https://export.arxiv.org/api/query?start=0&max_results=10&sortOrder=descending&sortBy=relevance&search_query={titled_}
+          failed 429 arXiv wants a short break. Try again in a few seconds
+          failed 503 arXiv is busy. Try again in a few seconds
+        let found_ {.|inside:opensearch:totalResults}
+        when found_ > 0
+          set head_ With This Title
+          each tags entry
+            section {head_}
+            use row
+          end
+          more e0
+        else
+          set quick_ {none}
+        end
+      end
+      when !quick_
+        let from_ {more|or:0}
+        when from_ has e
+          set from_ {from_|after:e}
+          set query_ {query_} ANDNOT {titled_}
+        end
+        fetch https://export.arxiv.org/api/query?start={from_}&max_results=30&sortOrder=descending&sortBy={sort_}&search_query={query_}
+          failed 429 arXiv wants a short break. Try again in a few seconds
+          failed 503 arXiv is busy. Try again in a few seconds
+        let all_ {.|inside:opensearch:totalResults}
+        each tags entry
+          section {head_}
+          use row
+        end
+        let seen_ {=from_ + 30}
+        when =seen_ < all_
+          when more has e
+            more e{seen_}
+          else
+            more {seen_}
+          end
+        end
+      end
+      nothing No paper is about that
+    end
+  end
+else
+  when area_
+    set head_ Newest
+    let from_ {more|or:0}
+    fetch https://export.arxiv.org/api/query?start={from_}&max_results=30&sortOrder=descending&sortBy=submittedDate&search_query=cat:{area_}
+      failed 429 arXiv wants a short break. Try again in a few seconds
+      failed 503 arXiv is busy. Try again in a few seconds
+    let all_ {.|inside:opensearch:totalResults}
+    each tags entry
+      section {head_}
+      use row
+    end
+    let seen_ {=from_ + 30}
+    when =seen_ < all_
+      more {seen_}
+    end
+  else
+    kept saved
+    each lines
+      take 60
+      use saved
+    end
+    nothing Type a subject, a title, a number or an author
+  end
+end
+
+[part saved]
+let one_ {1}
+section Saved Papers
+row {2}
+beside {3}
+note {4|date}
+icon star #f5a524
+go paper {one_}
+label Read the Abstract
+open https://arxiv.org/pdf/{one_|raw}
+label Open the PDF
+open https://arxiv.org/abs/{one_|raw}
+label Open Its Page
+go cite {one_}
+label Cite
+do bibtex {one_}
+label Copy BibTeX
+copy https://arxiv.org/abs/{one_}
+label Copy the Link
+do unsave {one_}
+label Take It off Saved Papers
+
+[saved]
+kept saved
+each lines
+  use saved
+end
+nothing Save a paper in its menu, and it stands here
+
+[* paper]
+fetch https://export.arxiv.org/api/query?id_list={value}
+each tags entry
+  use entry
+  page # {title_}
+  page {names_}
+  page
+  page {day_|date} · {field_} · arXiv:{id_}
+  page
+  page {sum_}
+  when said2_ || where_ || doi_
+    page
+    page ## More
+    when where_
+      page - Published in {where_}
+    end
+    when said2_
+      page - {said2_}
+    end
+    when =floor(({new_|unix} - {day_|unix}) / 86400) > 1
+      page - Changed {new_|date}
+    end
+  end
+  open https://arxiv.org/pdf/{id_|raw}
+  label Open the PDF
+  open https://arxiv.org/abs/{id_|raw}
+  label Open Its Page
+  open https://arxiv.org/html/{id_|raw}
+  label Read It in the Browser
+  go cite {id_}
+  label Cite
+  do bibtex {id_}
+  label Copy BibTeX
+  when id_ in saved
+    do unsave {id_}
+    label Take It off Saved Papers
+  else
+    do save {id_}\t{title_}\t{who_}\t{day_}
+    label Save for Later
+  end
+  go by {first_}
+  label Show More by {first_}
+  go in {cat_}
+  label Show the Newest in {field_}
+  open https://doi.org/{doi_|raw}
+  label Open Where It Was Published
+  copy https://arxiv.org/abs/{id_}
+  label Copy the Link
+  copy {id_}
+  label Copy the Number
+  copy {title_}
+  label Copy the Title
+  open https://arxiv.org/src/{id_|raw}
+  label Download the LaTeX Source
+end
+
+[* by]
+let head_ {value}
+let query_ au:"{value}"
+let from_ {more|or:0}
+fetch https://export.arxiv.org/api/query?start={from_}&max_results=30&sortOrder=descending&sortBy=submittedDate&search_query={query_}
+  failed 429 arXiv wants a short break. Try again in a few seconds
+  failed 503 arXiv is busy. Try again in a few seconds
+let all_ {.|inside:opensearch:totalResults}
+each tags entry
+  section {head_}
+  use row
+end
+let seen_ {=from_ + 30}
+when =seen_ < all_
+  more {seen_}
+end
+nothing No paper is by {value}
+
+[* in]
+let head_ Newest in {value|look:cats}
+let from_ {more|or:0}
+fetch https://export.arxiv.org/api/query?start={from_}&max_results=30&sortOrder=descending&sortBy=submittedDate&search_query=cat:{value}
+  failed 429 arXiv wants a short break. Try again in a few seconds
+  failed 503 arXiv is busy. Try again in a few seconds
+let all_ {.|inside:opensearch:totalResults}
+each tags entry
+  section {head_}
+  use row
+end
+let seen_ {=from_ + 30}
+when =seen_ < all_
+  more {seen_}
+end
+nothing No paper is in this subject
+
+[do * save]
+keep saved {value}
+say Saved
+
+[do * unsave]
+forget saved {value}
+say It is no longer saved
+
+[do * follow]
+keep fields {value}
+say You follow {value|look:cats} now
+
+[do * unfollow]
+forget fields {value}
+say You no longer follow {value|look:cats}
+
+[do * bibtex]
+fetch https://arxiv.org/bibtex/{value|raw}
+let bib_ {.}
+copy {bib_}
+say BibTeX copied
+
+[new]
+let query_ {none}
+let many_ 0
+kept fields
+each lines
+  take 20
+  set query_ {query_}{query_|then: OR }cat:{1}
+  set many_ {=many_ + 1}
+end
+when query_
+  let head_ In {many_} Subjects That You Follow
+  when many_ = 1
+    set head_ In the Subject That You Follow
+  end
+  let from_ {more|or:0}
+  fetch https://export.arxiv.org/api/query?start={from_}&max_results=30&sortOrder=descending&sortBy=submittedDate&search_query={query_}
+    failed 429 arXiv wants a short break. Try again in a few seconds
+    failed 503 arXiv is busy. Try again in a few seconds
+  let all_ {.|inside:opensearch:totalResults}
+  each tags entry
+    section {head_}
+    use row
+  end
+  let seen_ {=from_ + 30}
+  when =seen_ < all_
+    more {seen_}
+  end
+else
+  row Choose Your Subjects
+  beside Their newest papers stand here from then on
+  icon star
+  go subjects
+  label Choose
+end
+nothing Nothing is new
+
+[subjects]
+kept fields
+each lines
+  let code_ {1}
+  section You Follow
+  row {code_|look:cats}
+  beside {code_}
+  icon star #f5a524
+  go in {code_}
+  label Show the Newest
+  do unfollow {code_}
+  label Stop Following
+  open https://arxiv.org/list/{code_|raw}/recent
+  label Open in the Browser
+end
+data cats
+each lines
+  let code_ {1}
+  when !code_ in fields
+    section {3}
+    row {2}
+    beside {code_}
+    words {3}
+    icon M4 2.5h5.5L12.5 5.5v8H4zM9.5 2.5v3h3
+    go in {code_}
+    label Show the Newest
+    do follow {code_}
+    label Follow
+    open https://arxiv.org/list/{code_|raw}/recent
+    label Open in the Browser
+  end
+end
+
+[new subjects]
+kept fields
+each lines
+  let code_ {1}
+  section You Follow
+  row {code_|look:cats}
+  beside {code_}
+  icon star #f5a524
+  go in {code_}
+  label Show the Newest
+  do unfollow {code_}
+  label Stop Following
+  open https://arxiv.org/list/{code_|raw}/recent
+  label Open in the Browser
+end
+data cats
+each lines
+  let code_ {1}
+  when !code_ in fields
+    section {3}
+    row {2}
+    beside {code_}
+    words {3}
+    icon M4 2.5h5.5L12.5 5.5v8H4zM9.5 2.5v3h3
+    go in {code_}
+    label Show the Newest
+    do follow {code_}
+    label Follow
+    open https://arxiv.org/list/{code_|raw}/recent
+    label Open in the Browser
+  end
+end
+
+[* cite]
+fetch https://export.arxiv.org/api/query?id_list={value}
+let id_ {value|replace:v15=|replace:v14=|replace:v13=|replace:v12=|replace:v11=|replace:v10=|replace:v9=|replace:v8=|replace:v7=|replace:v6=|replace:v5=|replace:v4=|replace:v3=|replace:v2=|replace:v1=}
+let entry_ {.|after:<entry>}
+let title_ {entry_|inside:title|unescape|plain|line}
+let day_ {entry_|inside:published}
+let year_ {day_|cut:0,4}
+let many_ 0
+each tags name
+  set many_ {=many_ + 1}
+end
+let apa_ {none}
+let harvard_ {none}
+let ieee_ {none}
+let full_ {none}
+let plain_ {none}
+let mla_ {none}
+let nr_ 0
+each tags name
+  set nr_ {=nr_ + 1}
+  let name_ {in|unescape|plain|trim}
+  let family_ {name_|last: }
+  let given_ {none}
+  let short_ {none}
+  each words {name_}
+    when . != {family_}
+      set given_ {given_}{given_|then: }{.}
+      set short_ {short_}{short_|then: }{.|cut:0,1}.
+    end
+  end
+  let turned_ {family_}
+  let brief_ {family_}
+  let ahead_ {family_}
+  when given_
+    set turned_ {family_}, {given_}
+    set brief_ {family_}, {short_}
+    set ahead_ {short_} {family_}
+  end
+  when nr_ = 1
+    set mla_ {turned_}
+    when many_ > 2
+      set mla_ {turned_}, et al
+    end
+  end
+  when many_ = 2 && nr_ = 2
+    set mla_ {mla_}, and {name_}
+  end
+  let this_ {brief_}
+  when nr_ = 1
+    set this_ {brief_}
+    set apa_ {this_}
+  end
+  when =nr_ > 1 && nr_ < many_ && nr_ < 20
+    set apa_ {apa_}, {this_}
+  end
+  when =nr_ > 1 && nr_ == many_
+    when many_ > 20
+      set apa_ {apa_}, … {this_}
+    else
+    when many_ = 2
+      set apa_ {apa_}, & {this_}
+    else
+      set apa_ {apa_}, & {this_}
+    end
+    end
+  end
+  let this_ {brief_}
+  when nr_ = 1
+    set this_ {brief_}
+    set harvard_ {this_}
+  end
+  when =nr_ > 1 && nr_ < many_ && nr_ < 20
+    set harvard_ {harvard_}, {this_}
+  end
+  when =nr_ > 1 && nr_ == many_
+    when many_ > 20
+      set harvard_ {harvard_} et al.
+    else
+    when many_ = 2
+      set harvard_ {harvard_} and {this_}
+    else
+      set harvard_ {harvard_} and {this_}
+    end
+    end
+  end
+  let this_ {ahead_}
+  when nr_ = 1
+    set this_ {ahead_}
+    set ieee_ {this_}
+  end
+  when =nr_ > 1 && nr_ < many_ && nr_ < 20
+    set ieee_ {ieee_}, {this_}
+  end
+  when =nr_ > 1 && nr_ == many_
+    when many_ > 20
+      set ieee_ {ieee_} et al
+    else
+    when many_ = 2
+      set ieee_ {ieee_} and {this_}
+    else
+      set ieee_ {ieee_}, and {this_}
+    end
+    end
+  end
+  let this_ {name_}
+  when nr_ = 1
+    set this_ {turned_}
+    set full_ {this_}
+  end
+  when =nr_ > 1 && nr_ < many_ && nr_ < 20
+    set full_ {full_}, {this_}
+  end
+  when =nr_ > 1 && nr_ == many_
+    when many_ > 20
+      set full_ {full_} et al
+    else
+    when many_ = 2
+      set full_ {full_}, and {this_}
+    else
+      set full_ {full_}, and {this_}
+    end
+    end
+  end
+  let this_ {name_}
+  when nr_ = 1
+    set this_ {name_}
+    set plain_ {this_}
+  end
+  when =nr_ > 1 && nr_ < many_ && nr_ < 20
+    set plain_ {plain_}, {this_}
+  end
+  when =nr_ > 1 && nr_ == many_
+    when many_ > 20
+      set plain_ {plain_} et al
+    else
+    when many_ = 2
+      set plain_ {plain_} and {this_}
+    else
+      set plain_ {plain_}, and {this_}
+    end
+    end
+  end
+end
+when many_ > 6
+  set ieee_ {ieee_|before:, } et al.
+end
+set full_ {full_|trim}.
+set mla_ {mla_|trim}.
+set full_ {full_|replace:..=.}
+set mla_ {mla_|replace:..=.}
+when title_
+  let style_ {set.style|or:apa}
+  when style_ = apa
+    section Your Style
+    row APA
+    beside {apa_} ({year_}). {title_}. arXiv. https://doi.org/10.48550/arXiv.{id_}
+    icon M3.5 5h9M3.5 8h9M3.5 11h5
+    copy {apa_} ({year_}). {title_}. arXiv. https://doi.org/10.48550/arXiv.{id_}
+    label Copy the Citation
+    paste {apa_} ({year_}). {title_}. arXiv. https://doi.org/10.48550/arXiv.{id_}
+    label Paste It
+    page # APA
+    page {apa_} ({year_}). {title_}. arXiv. https://doi.org/10.48550/arXiv.{id_}
+    label Read It
+  end
+  when style_ = mla
+    section Your Style
+    row MLA
+    beside {mla_} “{title_}.” arXiv, {day_|date}, arxiv.org/abs/{id_}.
+    icon M3.5 5h9M3.5 8h9M3.5 11h5
+    copy {mla_} “{title_}.” arXiv, {day_|date}, arxiv.org/abs/{id_}.
+    label Copy the Citation
+    paste {mla_} “{title_}.” arXiv, {day_|date}, arxiv.org/abs/{id_}.
+    label Paste It
+    page # MLA
+    page {mla_} “{title_}.” arXiv, {day_|date}, arxiv.org/abs/{id_}.
+    label Read It
+  end
+  when style_ = chicago
+    section Your Style
+    row Chicago
+    beside {full_} {year_}. “{title_}.” arXiv preprint arXiv:{id_}.
+    icon M3.5 5h9M3.5 8h9M3.5 11h5
+    copy {full_} {year_}. “{title_}.” arXiv preprint arXiv:{id_}.
+    label Copy the Citation
+    paste {full_} {year_}. “{title_}.” arXiv preprint arXiv:{id_}.
+    label Paste It
+    page # Chicago
+    page {full_} {year_}. “{title_}.” arXiv preprint arXiv:{id_}.
+    label Read It
+  end
+  when style_ = ieee
+    section Your Style
+    row IEEE
+    beside {ieee_}, “{title_},” arXiv preprint arXiv:{id_}, {year_}.
+    icon M3.5 5h9M3.5 8h9M3.5 11h5
+    copy {ieee_}, “{title_},” arXiv preprint arXiv:{id_}, {year_}.
+    label Copy the Citation
+    paste {ieee_}, “{title_},” arXiv preprint arXiv:{id_}, {year_}.
+    label Paste It
+    page # IEEE
+    page {ieee_}, “{title_},” arXiv preprint arXiv:{id_}, {year_}.
+    label Read It
+  end
+  when style_ = acm
+    section Your Style
+    row ACM
+    beside {plain_}. {year_}. {title_}. arXiv:{id_}. Retrieved from https://arxiv.org/abs/{id_}
+    icon M3.5 5h9M3.5 8h9M3.5 11h5
+    copy {plain_}. {year_}. {title_}. arXiv:{id_}. Retrieved from https://arxiv.org/abs/{id_}
+    label Copy the Citation
+    paste {plain_}. {year_}. {title_}. arXiv:{id_}. Retrieved from https://arxiv.org/abs/{id_}
+    label Paste It
+    page # ACM
+    page {plain_}. {year_}. {title_}. arXiv:{id_}. Retrieved from https://arxiv.org/abs/{id_}
+    label Read It
+  end
+  when style_ = harvard
+    section Your Style
+    row Harvard
+    beside {harvard_} ({year_}) ‘{title_}’, arXiv preprint arXiv:{id_}.
+    icon M3.5 5h9M3.5 8h9M3.5 11h5
+    copy {harvard_} ({year_}) ‘{title_}’, arXiv preprint arXiv:{id_}.
+    label Copy the Citation
+    paste {harvard_} ({year_}) ‘{title_}’, arXiv preprint arXiv:{id_}.
+    label Paste It
+    page # Harvard
+    page {harvard_} ({year_}) ‘{title_}’, arXiv preprint arXiv:{id_}.
+    label Read It
+  end
+  when style_ = turabian
+    section Your Style
+    row Turabian
+    beside {full_} “{title_}.” arXiv preprint, submitted {day_|date}. https://arxiv.org/abs/{id_}.
+    icon M3.5 5h9M3.5 8h9M3.5 11h5
+    copy {full_} “{title_}.” arXiv preprint, submitted {day_|date}. https://arxiv.org/abs/{id_}.
+    label Copy the Citation
+    paste {full_} “{title_}.” arXiv preprint, submitted {day_|date}. https://arxiv.org/abs/{id_}.
+    label Paste It
+    page # Turabian
+    page {full_} “{title_}.” arXiv preprint, submitted {day_|date}. https://arxiv.org/abs/{id_}.
+    label Read It
+  end
+  when !style_ = apa
+    section Other Styles
+    row APA
+    beside {apa_} ({year_}). {title_}. arXiv. https://doi.org/10.48550/arXiv.{id_}
+    icon M3.5 5h9M3.5 8h9M3.5 11h5
+    copy {apa_} ({year_}). {title_}. arXiv. https://doi.org/10.48550/arXiv.{id_}
+    label Copy the Citation
+    paste {apa_} ({year_}). {title_}. arXiv. https://doi.org/10.48550/arXiv.{id_}
+    label Paste It
+    page # APA
+    page {apa_} ({year_}). {title_}. arXiv. https://doi.org/10.48550/arXiv.{id_}
+    label Read It
+  end
+  when !style_ = mla
+    section Other Styles
+    row MLA
+    beside {mla_} “{title_}.” arXiv, {day_|date}, arxiv.org/abs/{id_}.
+    icon M3.5 5h9M3.5 8h9M3.5 11h5
+    copy {mla_} “{title_}.” arXiv, {day_|date}, arxiv.org/abs/{id_}.
+    label Copy the Citation
+    paste {mla_} “{title_}.” arXiv, {day_|date}, arxiv.org/abs/{id_}.
+    label Paste It
+    page # MLA
+    page {mla_} “{title_}.” arXiv, {day_|date}, arxiv.org/abs/{id_}.
+    label Read It
+  end
+  when !style_ = chicago
+    section Other Styles
+    row Chicago
+    beside {full_} {year_}. “{title_}.” arXiv preprint arXiv:{id_}.
+    icon M3.5 5h9M3.5 8h9M3.5 11h5
+    copy {full_} {year_}. “{title_}.” arXiv preprint arXiv:{id_}.
+    label Copy the Citation
+    paste {full_} {year_}. “{title_}.” arXiv preprint arXiv:{id_}.
+    label Paste It
+    page # Chicago
+    page {full_} {year_}. “{title_}.” arXiv preprint arXiv:{id_}.
+    label Read It
+  end
+  when !style_ = ieee
+    section Other Styles
+    row IEEE
+    beside {ieee_}, “{title_},” arXiv preprint arXiv:{id_}, {year_}.
+    icon M3.5 5h9M3.5 8h9M3.5 11h5
+    copy {ieee_}, “{title_},” arXiv preprint arXiv:{id_}, {year_}.
+    label Copy the Citation
+    paste {ieee_}, “{title_},” arXiv preprint arXiv:{id_}, {year_}.
+    label Paste It
+    page # IEEE
+    page {ieee_}, “{title_},” arXiv preprint arXiv:{id_}, {year_}.
+    label Read It
+  end
+  when !style_ = acm
+    section Other Styles
+    row ACM
+    beside {plain_}. {year_}. {title_}. arXiv:{id_}. Retrieved from https://arxiv.org/abs/{id_}
+    icon M3.5 5h9M3.5 8h9M3.5 11h5
+    copy {plain_}. {year_}. {title_}. arXiv:{id_}. Retrieved from https://arxiv.org/abs/{id_}
+    label Copy the Citation
+    paste {plain_}. {year_}. {title_}. arXiv:{id_}. Retrieved from https://arxiv.org/abs/{id_}
+    label Paste It
+    page # ACM
+    page {plain_}. {year_}. {title_}. arXiv:{id_}. Retrieved from https://arxiv.org/abs/{id_}
+    label Read It
+  end
+  when !style_ = harvard
+    section Other Styles
+    row Harvard
+    beside {harvard_} ({year_}) ‘{title_}’, arXiv preprint arXiv:{id_}.
+    icon M3.5 5h9M3.5 8h9M3.5 11h5
+    copy {harvard_} ({year_}) ‘{title_}’, arXiv preprint arXiv:{id_}.
+    label Copy the Citation
+    paste {harvard_} ({year_}) ‘{title_}’, arXiv preprint arXiv:{id_}.
+    label Paste It
+    page # Harvard
+    page {harvard_} ({year_}) ‘{title_}’, arXiv preprint arXiv:{id_}.
+    label Read It
+  end
+  when !style_ = turabian
+    section Other Styles
+    row Turabian
+    beside {full_} “{title_}.” arXiv preprint, submitted {day_|date}. https://arxiv.org/abs/{id_}.
+    icon M3.5 5h9M3.5 8h9M3.5 11h5
+    copy {full_} “{title_}.” arXiv preprint, submitted {day_|date}. https://arxiv.org/abs/{id_}.
+    label Copy the Citation
+    paste {full_} “{title_}.” arXiv preprint, submitted {day_|date}. https://arxiv.org/abs/{id_}.
+    label Paste It
+    page # Turabian
+    page {full_} “{title_}.” arXiv preprint, submitted {day_|date}. https://arxiv.org/abs/{id_}.
+    label Read It
+  end
+  section For LaTeX
+  row BibTeX
+  beside As arXiv writes it
+  icon code
+  do bibtex {id_}
+  label Copy BibTeX
+end
+nothing arXiv has no paper with this number
+
+[data cats]
+cs.AI	Artificial Intelligence	Computer Science
+cs.AR	Hardware Architecture	Computer Science
+cs.CC	Computational Complexity	Computer Science
+cs.CE	Computational Engineering, Finance, and Science	Computer Science
+cs.CG	Computational Geometry	Computer Science
+cs.CL	Computation and Language	Computer Science
+cs.CR	Cryptography and Security	Computer Science
+cs.CV	Computer Vision and Pattern Recognition	Computer Science
+cs.CY	Computers and Society	Computer Science
+cs.DB	Databases	Computer Science
+cs.DC	Distributed, Parallel, and Cluster Computing	Computer Science
+cs.DL	Digital Libraries	Computer Science
+cs.DM	Discrete Mathematics	Computer Science
+cs.DS	Data Structures and Algorithms	Computer Science
+cs.ET	Emerging Technologies	Computer Science
+cs.FL	Formal Languages and Automata Theory	Computer Science
+cs.GL	General Literature	Computer Science
+cs.GR	Graphics	Computer Science
+cs.GT	Computer Science and Game Theory	Computer Science
+cs.HC	Human-Computer Interaction	Computer Science
+cs.IR	Information Retrieval	Computer Science
+cs.IT	Information Theory	Computer Science
+cs.LG	Machine Learning	Computer Science
+cs.LO	Logic in Computer Science	Computer Science
+cs.MA	Multiagent Systems	Computer Science
+cs.MM	Multimedia	Computer Science
+cs.MS	Mathematical Software	Computer Science
+cs.NA	Numerical Analysis	Computer Science
+cs.NE	Neural and Evolutionary Computing	Computer Science
+cs.NI	Networking and Internet Architecture	Computer Science
+cs.OH	Other Computer Science	Computer Science
+cs.OS	Operating Systems	Computer Science
+cs.PF	Performance	Computer Science
+cs.PL	Programming Languages	Computer Science
+cs.RO	Robotics	Computer Science
+cs.SC	Symbolic Computation	Computer Science
+cs.SD	Sound	Computer Science
+cs.SE	Software Engineering	Computer Science
+cs.SI	Social and Information Networks	Computer Science
+cs.SY	Systems and Control	Computer Science
+econ.EM	Econometrics	Economics
+econ.GN	General Economics	Economics
+econ.TH	Theoretical Economics	Economics
+eess.AS	Audio and Speech Processing	Electrical Engineering
+eess.IV	Image and Video Processing	Electrical Engineering
+eess.SP	Signal Processing	Electrical Engineering
+eess.SY	Systems and Control	Electrical Engineering
+math.AC	Commutative Algebra	Mathematics
+math.AG	Algebraic Geometry	Mathematics
+math.AP	Analysis of PDEs	Mathematics
+math.AT	Algebraic Topology	Mathematics
+math.CA	Classical Analysis and ODEs	Mathematics
+math.CO	Combinatorics	Mathematics
+math.CT	Category Theory	Mathematics
+math.CV	Complex Variables	Mathematics
+math.DG	Differential Geometry	Mathematics
+math.DS	Dynamical Systems	Mathematics
+math.FA	Functional Analysis	Mathematics
+math.GM	General Mathematics	Mathematics
+math.GN	General Topology	Mathematics
+math.GR	Group Theory	Mathematics
+math.GT	Geometric Topology	Mathematics
+math.HO	History and Overview	Mathematics
+math.IT	Information Theory	Mathematics
+math.KT	K-Theory and Homology	Mathematics
+math.LO	Logic	Mathematics
+math.MG	Metric Geometry	Mathematics
+math.MP	Mathematical Physics	Mathematics
+math.NA	Numerical Analysis	Mathematics
+math.NT	Number Theory	Mathematics
+math.OA	Operator Algebras	Mathematics
+math.OC	Optimization and Control	Mathematics
+math.PR	Probability	Mathematics
+math.QA	Quantum Algebra	Mathematics
+math.RA	Rings and Algebras	Mathematics
+math.RT	Representation Theory	Mathematics
+math.SG	Symplectic Geometry	Mathematics
+math.SP	Spectral Theory	Mathematics
+math.ST	Statistics Theory	Mathematics
+astro-ph.CO	Cosmology and Nongalactic Astrophysics	Physics
+astro-ph.EP	Earth and Planetary Astrophysics	Physics
+astro-ph.GA	Astrophysics of Galaxies	Physics
+astro-ph.HE	High Energy Astrophysical Phenomena	Physics
+astro-ph.IM	Instrumentation and Methods for Astrophysics	Physics
+astro-ph.SR	Solar and Stellar Astrophysics	Physics
+cond-mat.dis-nn	Disordered Systems and Neural Networks	Physics
+cond-mat.mes-hall	Mesoscale and Nanoscale Physics	Physics
+cond-mat.mtrl-sci	Materials Science	Physics
+cond-mat.other	Other Condensed Matter	Physics
+cond-mat.quant-gas	Quantum Gases	Physics
+cond-mat.soft	Soft Condensed Matter	Physics
+cond-mat.stat-mech	Statistical Mechanics	Physics
+cond-mat.str-el	Strongly Correlated Electrons	Physics
+cond-mat.supr-con	Superconductivity	Physics
+gr-qc	General Relativity and Quantum Cosmology	Physics
+hep-ex	High Energy Physics - Experiment	Physics
+hep-lat	High Energy Physics - Lattice	Physics
+hep-ph	High Energy Physics - Phenomenology	Physics
+hep-th	High Energy Physics - Theory	Physics
+math-ph	Mathematical Physics	Physics
+nlin.AO	Adaptation and Self-Organizing Systems	Physics
+nlin.CD	Chaotic Dynamics	Physics
+nlin.CG	Cellular Automata and Lattice Gases	Physics
+nlin.PS	Pattern Formation and Solitons	Physics
+nlin.SI	Exactly Solvable and Integrable Systems	Physics
+nucl-ex	Nuclear Experiment	Physics
+nucl-th	Nuclear Theory	Physics
+physics.acc-ph	Accelerator Physics	Physics
+physics.ao-ph	Atmospheric and Oceanic Physics	Physics
+physics.app-ph	Applied Physics	Physics
+physics.atm-clus	Atomic and Molecular Clusters	Physics
+physics.atom-ph	Atomic Physics	Physics
+physics.bio-ph	Biological Physics	Physics
+physics.chem-ph	Chemical Physics	Physics
+physics.class-ph	Classical Physics	Physics
+physics.comp-ph	Computational Physics	Physics
+physics.data-an	Data Analysis, Statistics and Probability	Physics
+physics.ed-ph	Physics Education	Physics
+physics.flu-dyn	Fluid Dynamics	Physics
+physics.gen-ph	General Physics	Physics
+physics.geo-ph	Geophysics	Physics
+physics.hist-ph	History and Philosophy of Physics	Physics
+physics.ins-det	Instrumentation and Detectors	Physics
+physics.med-ph	Medical Physics	Physics
+physics.optics	Optics	Physics
+physics.plasm-ph	Plasma Physics	Physics
+physics.pop-ph	Popular Physics	Physics
+physics.soc-ph	Physics and Society	Physics
+physics.space-ph	Space Physics	Physics
+quant-ph	Quantum Physics	Physics
+q-bio.BM	Biomolecules	Biology
+q-bio.CB	Cell Behavior	Biology
+q-bio.GN	Genomics	Biology
+q-bio.MN	Molecular Networks	Biology
+q-bio.NC	Neurons and Cognition	Biology
+q-bio.OT	Other Quantitative Biology	Biology
+q-bio.PE	Populations and Evolution	Biology
+q-bio.QM	Quantitative Methods	Biology
+q-bio.SC	Subcellular Processes	Biology
+q-bio.TO	Tissues and Organs	Biology
+q-fin.CP	Computational Finance	Finance
+q-fin.EC	Economics	Finance
+q-fin.GN	General Finance	Finance
+q-fin.MF	Mathematical Finance	Finance
+q-fin.PM	Portfolio Management	Finance
+q-fin.PR	Pricing of Securities	Finance
+q-fin.RM	Risk Management	Finance
+q-fin.ST	Statistical Finance	Finance
+q-fin.TR	Trading and Market Microstructure	Finance
+stat.AP	Applications	Statistics
+stat.CO	Computation	Statistics
+stat.ME	Methodology	Statistics
+stat.ML	Machine Learning	Statistics
+stat.OT	Other Statistics	Statistics
+stat.TH	Statistics Theory	Statistics

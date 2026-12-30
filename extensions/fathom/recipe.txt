@@ -1,0 +1,234 @@
+[meetings]
+let kind {value|word:1}
+let id {value|word:2}
+let cursor {value|word:3}
+when !value
+  fetch https://api.fathom.ai/external/v1/meetings?cursor={more|or:-}
+  header X-Api-Key: {secret:key}
+  section Meetings
+  let outside -
+  each items
+  match {title} {meeting_title} {recorded_by.name} {calendar_invitees|list:name} {calendar_invitees|list:email}
+    set outside no
+    each calendar_invitees
+      when is_external = true
+        set outside yes
+      end
+    end
+    let fits yes
+    when filter = external && outside = no || filter = internal && outside = yes
+      set fits no
+    end
+    when fits = yes
+      row {title|or:{meeting_title|or:Untitled Meeting}}
+      beside {recorded_by.name}
+      note {recording_start_time|or:{created_at}|date}
+      icon clock
+      go meeting {recording_id} {more|or:-}
+      label View Details
+      open {url}
+      label Open in Fathom
+      open {share_url}
+      label Open Share Link
+      copy {share_url}
+      label Copy Share Link
+      copy {calendar_invitees|list:email}
+      label Copy Calendar Invitees Emails
+      go summary {recording_id}
+      label View Summary
+      go transcript {recording_id} {url}
+      label View Transcript
+    end
+  end
+  when next_cursor
+    more {next_cursor}
+  end
+  nothing No meeting
+end
+when kind = meeting
+  fetch https://api.fathom.ai/external/v1/meetings?include_action_items=true&cursor={cursor}
+  header X-Api-Key: {secret:key}
+  each items
+    when recording_id = {id}
+      section {title|or:{meeting_title}}
+      row Summary
+      icon file-text
+      go summary {id}
+      label View Summary
+      row Transcript
+      icon file-text
+      go transcript {id} {url}
+      label View Transcript
+      row Open in Fathom
+      beside {recording_start_time|date}
+      icon globe
+      open {url}
+      label Open in Fathom
+      copy {url}
+      label Copy
+      when share_url
+        row Share Link
+        beside {share_url}
+        icon globe
+        copy {share_url}
+        label Copy Share Link
+        open {share_url}
+        label Open Share Link
+      end
+      section Action Items
+      let doc -
+      each action_items
+        set doc {doc}␤- [{completed|map:true=x,*= }] {description}
+      end
+      when doc != -
+        row Copy All Action Items
+        icon clipboard
+        copy {doc|replace:-␤=|replace:␤=\n}
+        label Copy All Action Items
+      end
+      each action_items
+        row {description}
+        beside {assignee.name|or:{assignee.email}}
+        note {recording_timestamp}
+        icon {completed|map:true=check,*=dot}
+        copy {description}
+        label Copy Action Item
+        open {recording_playback_url}
+        label Jump to Timestamp
+      end
+      section Invited
+      each calendar_invitees
+        row {name|or:{email}}
+        beside {email}
+        icon user
+        copy {email}
+      end
+    end
+  end
+  nothing This meeting is no longer on that page
+end
+when kind = summary
+  fetch https://api.fathom.ai/external/v1/recordings/{id}/summary
+  header X-Api-Key: {secret:key}
+  failed 404 No summary for this meeting
+  page {summary.markdown_formatted|or:{summary.text|or:No summary yet}}
+  copy {summary.markdown_formatted|or:{summary.text}}
+  label Export Summary as Markdown
+  copy {summary.markdown_formatted|markdown|or:{summary.text}}
+  label Export Summary as Text
+end
+when kind = transcript
+  let link {value|after: |after: }
+  fetch https://api.fathom.ai/external/v1/recordings/{id}/transcript
+  header X-Api-Key: {secret:key}
+  failed 404 No transcript for this meeting
+  let doc -
+  let plain -
+  each transcript
+    set doc {doc}␤**{speaker.display_name}** ({timestamp}): {text}
+    set plain {plain}␤{speaker.display_name} ({timestamp}): {text}
+  end
+  section Transcript
+  when doc != -
+    row Copy the Whole Transcript
+    icon clipboard
+    copy {doc|replace:-␤=|replace:␤=\n\n}
+    label Export Transcript as Markdown
+    copy {plain|replace:-␤=|replace:␤=\n}
+    label Export Transcript as Text
+  end
+  each transcript
+    let h {timestamp|cut:0,2}
+    let m {timestamp|cut:3,2}
+    let s {timestamp|cut:6,2}
+    row {text}
+    beside {speaker.display_name}
+    note {timestamp}
+    icon user
+    open {link}?timestamp={=h * 3600 + m * 60 + s}
+    label Jump to Timestamp
+    copy {text}
+    label Copy
+  end
+  nothing No transcript yet
+end
+
+[members]
+let kind {value|word:1}
+let rest {value|after: }
+when !value
+  fetch https://api.fathom.ai/external/v1/team_members?cursor={more|or:-}
+  header X-Api-Key: {secret:key}
+  section Team Members
+  each items
+    match {name} {email} {team}
+    row {name|or:{email}}
+    beside {email}
+    note {team}
+    icon user
+    go member {email}
+    label View Meetings
+    copy {email}
+    label Copy Email Address
+    go team {team}
+    label Filter by Team
+  end
+  when next_cursor
+    more {next_cursor}
+  end
+  nothing No team member
+end
+when kind = team
+  fetch https://api.fathom.ai/external/v1/team_members?team={rest}
+  header X-Api-Key: {secret:key}
+  section {rest}
+  each items
+    match {name} {email}
+    row {name|or:{email}}
+    beside {email}
+    icon user
+    go member {email}
+    label View Meetings
+    copy {email}
+    label Copy Email Address
+  end
+end
+when kind = member
+  fetch https://api.fathom.ai/external/v1/meetings?recorded_by[]={rest}
+  header X-Api-Key: {secret:key}
+  section Recorded By {rest}
+  each items
+    match {title}
+    row {title|or:{meeting_title}}
+    note {recording_start_time|date}
+    icon clock
+    open {url}
+    label Open in Fathom
+    copy {share_url}
+    label Copy Share Link
+  end
+  # The service has no filter for who was invited: it is looked for in each meeting.
+  fetch https://api.fathom.ai/external/v1/meetings
+  header X-Api-Key: {secret:key}
+  as all
+  section Invited To
+  each all.items
+    match {title}
+    let hit no
+    each calendar_invitees
+      when email = {rest}
+        set hit yes
+      end
+    end
+    when hit = yes
+      row {title|or:{meeting_title}}
+      note {recording_start_time|date}
+      icon clock
+      open {url}
+      label Open in Fathom
+      copy {share_url}
+      label Copy Share Link
+    end
+  end
+  nothing No meeting
+end

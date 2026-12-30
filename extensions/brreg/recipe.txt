@@ -1,0 +1,161 @@
+[brreg-search]
+when !typed
+  kept saved
+  each lines
+    section Favorites
+    row {2}
+    beside {1}
+    note {3}
+    go company {1}
+    label Show Company
+    open https://virksomhet.brreg.no/nb/oppslag/enheter/{1}
+    label Open in Brreg
+    do unsave {1}
+    label Remove from Favorites
+    do save {1}/{2}/{3}
+    label Move to Top
+  end
+  nothing Type a company name or an organization number
+else
+  let digits {typed|replace: =}
+  when digits > 99999999 && digits < 1000000000
+    fetch https://data.brreg.no/enhetsregisteret/api/enheter?organisasjonsnummer={digits}
+  else
+    fetch https://data.brreg.no/enhetsregisteret/api/enheter?navn={typed}&size=30
+  end
+  each _embedded.enheter
+    row {navn}
+    beside {organisasjonsnummer}
+    note {forretningsadresse.poststed, postadresse.poststed|lower|capital:words} · {organisasjonsform.kode}
+    go company {organisasjonsnummer}
+    label Show Company
+    open https://virksomhet.brreg.no/nb/oppslag/enheter/{organisasjonsnummer}
+    label Open in Brreg
+    copy {organisasjonsnummer}
+    label Copy Organization Number
+    do save {organisasjonsnummer}/{navn}/{forretningsadresse.poststed, postadresse.poststed|lower|capital:words}
+    label Add to Favorites
+  end
+  nothing No company is called that
+end
+
+[brreg-search company]
+fetch https://data.brreg.no/enhetsregisteret/api/enheter/{value}
+as company
+failed 404 No company has this number
+also https://data.brreg.no/enhetsregisteret/api/enheter/{value}/roller
+as roles
+failed * go on
+also https://data.brreg.no/regnskapsregisteret/regnskap/{value}
+as accounts
+failed * go on
+let street {company.forretningsadresse.adresse.0, company.postadresse.adresse.0}
+let town {company.forretningsadresse.postnummer, company.postadresse.postnummer} {company.forretningsadresse.poststed, company.postadresse.poststed|lower|capital:words}
+section Company
+row {company.navn}
+beside {company.organisasjonsform.beskrivelse}
+open https://virksomhet.brreg.no/nb/oppslag/enheter/{value}
+label Open in Brreg
+open https://alle.as/selskap/{value}
+label Open in Alle.as
+open https://proff.no/bransjes%C3%B8k?q={value}
+label Search in Proff
+do save {value}/{company.navn}/{company.forretningsadresse.poststed|lower|capital:words}
+label Add to Favorites
+when company.konkurs = true
+  row Bankrupt
+end
+when company.underAvvikling = true
+  row Being wound up
+end
+row Organization Number
+beside {value}
+copy {value}
+label Copy Organization Number
+when company.registrertIMvaregisteret = true
+  row VAT Number
+  beside NO{value}MVA
+  copy NO{value}MVA
+  label Copy VAT Number
+end
+when street
+  row Address
+  beside {street}, {town}
+  copy {street}, {town}
+  label Copy Business Address
+  open https://www.openstreetmap.org/search?query={street}, {town}
+  label Directions
+end
+when company.hjemmeside
+  row Website
+  beside {company.hjemmeside}
+  open https://{company.hjemmeside|replace:https://=|replace:http://=}
+  label Open Website
+end
+when company.antallAnsatte
+  row Employees
+  beside {company.antallAnsatte|thousands}
+end
+when company.stiftelsesdato
+  row Founded
+  beside {company.stiftelsesdato}
+end
+when company.naeringskode1.kode
+  row Industry
+  beside {company.naeringskode1.beskrivelse}
+  note NACE {company.naeringskode1.kode}
+end
+when company.forretningsadresse.kommune
+  row Municipality
+  beside {company.forretningsadresse.kommune|lower|capital:words}
+end
+each roles.rollegrupper
+  each roller
+    when !fratraadt && !avregistrert
+      section People and Roles
+      when person.navn.mellomnavn
+        row {person.navn.fornavn} {person.navn.mellomnavn} {person.navn.etternavn}
+      else
+        when person.navn.etternavn
+          row {person.navn.fornavn} {person.navn.etternavn}
+        else
+          row {enhet.navn.0}
+        end
+      end
+      beside {type.beskrivelse}
+    end
+  end
+end
+each accounts
+  take 1
+  section Accounts {regnskapsperiode.tilDato|cut:0,4}
+  row Revenue
+  beside {resultatregnskapResultat.driftsresultat.driftsinntekter.sumDriftsinntekter|thousands} {valuta}
+  copy {resultatregnskapResultat.driftsresultat.driftsinntekter.sumDriftsinntekter}
+  label Copy Revenue
+  row Operating Result
+  beside {resultatregnskapResultat.driftsresultat.driftsresultat|thousands} {valuta}
+  row Net Result
+  beside {resultatregnskapResultat.aarsresultat|thousands} {valuta}
+  copy {resultatregnskapResultat.aarsresultat}
+  label Copy Net Result
+  row Equity
+  beside {egenkapitalGjeld.egenkapital.sumEgenkapital|thousands} {valuta}
+  row Total Assets
+  beside {eiendeler.sumEiendeler|thousands} {valuta}
+  when revisjon.ikkeRevidertAarsregnskap = true
+    row Audited Accounts
+    beside No
+  else
+    row Audited Accounts
+    beside Yes
+  end
+end
+
+[do brreg-search save]
+keep saved {value|before:/}\t{value|after:/|before:/}\t{value|after:/|after:/}
+say Added to the favorites
+
+[do brreg-search unsave]
+forget saved {value}
+say Removed from the favorites

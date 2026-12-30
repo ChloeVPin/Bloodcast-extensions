@@ -1,0 +1,287 @@
+# Where Redmine is, what it colors, and how a row looks
+[part colors]
+let reds ,{set.red|or:Critical,Urgent|lower|replace: =},
+let oranges ,{set.orange|or:High|lower|replace: =},
+let blues ,{set.blue|or:Low|lower|replace: =},
+
+[part row]
+let p ,{priority.name|lower|replace: =},
+let color -
+set color
+when reds has {p}
+  set color #e5484d
+end
+when oranges has {p}
+  set color #f76b15
+end
+when blues has {p}
+  set color #0090ff
+end
+let iid {id}
+let what {subject}
+row #{id} · {subject}
+beside {project.name|before: - } · {status.name}
+note {assigned_to.name|or:Unassigned} · {priority.name}
+when color
+  icon dot {color}
+else
+  icon dot
+end
+go issue {iid}
+label Show Details
+open {set.domain|site}/issues/{iid}
+label Open in Browser
+copy {set.domain|site}/issues/{iid}
+label Copy URL
+copy [{iid}: {what}]({set.domain|site}/issues/{iid})
+label Copy Markdown Link
+copy <a href="{set.domain|site}/issues/{iid}">{iid}: {what}</a>
+label Copy HTML Link
+go project {project.id}
+label Filter by Project
+
+[part list]
+use colors
+let asked {typed|trim}
+when asked
+  fetch {set.domain|site}/search.json?q={asked}&issues=1&open_issues=1&limit=100
+  header Accept: application/json
+  header X-Redmine-API-Key: {secret:token}
+  failed 401 Redmine authentication failed: check the token in the settings
+  failed 422 {refusal}
+  as found
+  let ids -
+  set ids
+  each found.results
+    when type = issue
+      set ids {ids},{id}
+    end
+  end
+  when ids
+    fetch {set.domain|site}/issues.json?status_id=open&limit=100&sort=updated_on:desc&issue_id={ids|after:,}{scope|raw}
+    header Accept: application/json
+    header X-Redmine-API-Key: {secret:token}
+    failed 401 Redmine authentication failed: check the token in the settings
+    failed 422 {refusal}
+    as got
+  end
+else
+  fetch {set.domain|site}/issues.json?status_id=open&limit=100&sort=updated_on:desc{scope|raw}
+  header Accept: application/json
+  header X-Redmine-API-Key: {secret:token}
+  failed 401 Redmine authentication failed: check the token in the settings
+  failed 422 {refusal}
+  as got
+end
+each got.issues
+  use row
+end
+nothing No open issues like this
+
+[open]
+let scope &status_id=open
+use list
+
+[mine]
+let scope &assigned_to_id=me
+use list
+
+[created]
+fetch {set.domain|site}/users/current.json
+header Accept: application/json
+header X-Redmine-API-Key: {secret:token}
+failed 401 Redmine authentication failed: check the token in the settings
+failed 422 {refusal}
+as me
+use created-list
+
+[part created-list]
+let scope &author_id={me.user.id}
+use list
+
+[part project]
+use colors
+fetch {set.domain|site}/issues.json?status_id=open&limit=100&sort=updated_on:desc&project_id={value}{scope|raw}
+header Accept: application/json
+header X-Redmine-API-Key: {secret:token}
+failed 401 Redmine authentication failed: check the token in the settings
+failed 422 {refusal}
+as got
+each got.issues
+  use row
+end
+nothing No open issues in this project
+
+[part issue]
+fetch {set.domain|site}/issues/{value}.json?include=journals,allowed_statuses
+header Accept: application/json
+header X-Redmine-API-Key: {secret:token}
+failed 401 Redmine authentication failed: check the token in the settings
+failed 422 {refusal}
+failed 404 This issue is gone
+as one
+when one.issue.id
+  fetch {set.domain|site}/enumerations/issue_priorities.json
+  header Accept: application/json
+  header X-Redmine-API-Key: {secret:token}
+  failed * go on
+  as priorities
+  also {set.domain|site}/projects/{one.issue.project.id}/memberships.json?limit=100
+  header Accept: application/json
+  header X-Redmine-API-Key: {secret:token}
+  failed * go on
+  as members
+  also {set.domain|site}/issue_statuses.json
+  header Accept: application/json
+  header X-Redmine-API-Key: {secret:token}
+  failed * go on
+  as statuses
+  let iid {one.issue.id}
+  page # #{one.issue.id} · {one.issue.subject}
+  page {one.issue.description|or:_No description_}
+  page
+  page **Project:** {one.issue.project.name} · **Status:** {one.issue.status.name} · **Priority:** {one.issue.priority.name}
+  page
+  page **Assignee:** {one.issue.assigned_to.name|or:Unassigned} · **Tracker:** {one.issue.tracker.name} · **Author:** {one.issue.author.name}
+  page
+  page **Done:** {one.issue.done_ratio}%
+  page
+  page **Start date:** {one.issue.start_date} · **Due date:** {one.issue.due_date}
+  each one.issue.journals
+    when notes
+      page ---
+      page **{user.name|or:Someone}** · {created_on|before:T}
+      page
+      page {notes}
+    end
+  end
+  do comment {iid}
+  label Add Comment
+  question notes Comment
+  kind long
+  do status {iid}
+  label Change Status
+  question status Status
+  kind choice
+  when one.issue.allowed_statuses.0.id
+    each one.issue.allowed_statuses
+      choice {id} {name}
+    end
+  else
+    each statuses.issue_statuses
+      choice {id} {name}
+    end
+  end
+  start {one.issue.status.id}
+  do assignee {iid}
+  label Change Assignee
+  question assignee Assignee
+  kind choice
+  choice - Unassigned
+  each members.memberships
+    choice {user.id, group.id} {user.name, group.name}
+  end
+  start {one.issue.assigned_to.id|or:-}
+  do priority {iid}
+  label Change Priority
+  question priority Priority
+  kind choice
+  each priorities.issue_priorities
+    choice {id} {name}
+  end
+  start {one.issue.priority.id}
+  open {set.domain|site}/issues/{iid}
+  label Open in Browser
+  copy {set.domain|site}/issues/{iid}
+  label Copy URL
+end
+
+[open project]
+let scope &status_id=open
+use project
+
+[open issue]
+use issue
+
+[mine project]
+let scope &assigned_to_id=me
+use project
+
+[mine issue]
+use issue
+
+[created project]
+fetch {set.domain|site}/users/current.json
+header Accept: application/json
+header X-Redmine-API-Key: {secret:token}
+failed 401 Redmine authentication failed: check the token in the settings
+failed 422 {refusal}
+as me
+let scope &author_id={me.user.id}
+use project
+
+[created issue]
+use issue
+
+[do * status]
+fetch {set.domain|site}/issues/{value}.json
+method PUT
+header Content-Type: application/json
+header Accept: application/json
+header X-Redmine-API-Key: {secret:token}
+body {"issue":{"status_id":{answer.status}}}
+failed 403 You don't have permission to change this issue
+failed 422 Redmine rejected the change: {refusal}
+failed 401 Redmine authentication failed: check the token
+say Status changed
+
+[do * priority]
+fetch {set.domain|site}/issues/{value}.json
+method PUT
+header Content-Type: application/json
+header Accept: application/json
+header X-Redmine-API-Key: {secret:token}
+body {"issue":{"priority_id":{answer.priority}}}
+failed 403 You don't have permission to change this issue
+failed 422 Redmine rejected the change: {refusal}
+failed 401 Redmine authentication failed: check the token
+say Priority changed
+
+[do * comment]
+let notes {answer.notes|trim}
+when notes
+  fetch {set.domain|site}/issues/{value}.json
+  method PUT
+  header Content-Type: application/json
+  header Accept: application/json
+  header X-Redmine-API-Key: {secret:token}
+  body {"issue":{"notes":"{notes}"}}
+  failed 403 You don't have permission to change this issue
+  failed 422 Redmine rejected the comment: {refusal}
+  say Comment added
+else
+  say Comment is empty
+end
+
+[do * assignee]
+when answer.assignee = -
+  fetch {set.domain|site}/issues/{value}.json
+  method PUT
+  header Content-Type: application/json
+  header Accept: application/json
+  header X-Redmine-API-Key: {secret:token}
+  body {"issue":{"assigned_to_id":""}}
+  failed 403 You don't have permission to change this issue
+  failed 422 Redmine rejected the change: {refusal}
+  say Assignee changed
+else
+  fetch {set.domain|site}/issues/{value}.json
+  method PUT
+  header Content-Type: application/json
+  header Accept: application/json
+  header X-Redmine-API-Key: {secret:token}
+  body {"issue":{"assigned_to_id":"{answer.assignee}"}}
+  failed 403 You don't have permission to change this issue
+  failed 422 Redmine rejected the change: {refusal}
+  say Assignee changed
+end

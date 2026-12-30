@@ -1,0 +1,685 @@
+# what zdump says, one line for each zone, as columns: time, zone
+[part clock]
+let format {set.format|or:24h}
+let times
+each lines said
+  let zone {.|word:1}
+  let hms {.|word:5}
+  when zone has /
+    let h {hms|before::}
+    let m {hms|after::|before::}
+    let shown {h}:{m}
+    when format = 12h
+      let hour {=(h + 11) % 12 + 1|pad:2}
+      let half AM
+      when h >= 12
+        set half PM
+      end
+      set shown {hour}:{m} {half}
+    end
+    set times {times}{zone}→{shown}¶
+  end
+end
+
+[cities]
+kept cities
+let saved
+each lines
+  set saved {saved}{1}→{2}→{3}→{4}¶
+end
+let show {filter|or:all}
+let mine {saved|replace:¶=\n|replace:→=\t}
+let wanted {typed|trim|lower}
+run zdump
+let said {.}
+each lines mine
+  with {1}
+end
+data zones
+each lines
+  match {1} {2} {3}
+  take 30
+  with {3}
+end
+use clock
+let table {times|replace:¶=\n|replace:→=\t}
+when show != available
+  each lines mine
+    match {2} {3} {1}
+    section My Team’s Times
+    let zone {1}
+    let now
+    each lines table
+      let z {1}
+      when z = {zone}
+        set now {2}
+      end
+    end
+    row {4} {2}, {3}
+    beside {now}
+    do remove {zone}
+    label Remove City
+    do up {zone}
+    label Move Up
+    do down {zone}
+    label Move Down
+    copy {now}
+    label Copy Time
+  end
+end
+when show != saved
+  data zones
+  each lines
+    match {1} {2} {3}
+    take 30
+    section Available Cities
+    let zone {3}
+    let now
+    each lines table
+      let z {1}
+      when z = {zone}
+        set now {2}
+      end
+    end
+    row {4} {1}, {2}
+    beside {now} ({zone})
+    do add {zone}
+    label Add {1}
+  end
+end
+nothing No city is called that
+
+[do cities add]
+kept cities
+let there no
+each lines
+  let z {1}
+  when z = {value}
+    set there yes
+  end
+end
+when there = yes
+  say Already in your list
+else
+  data zones
+  each lines
+    let z {3}
+    when z = {value}
+      keep cities {3}\t{1}\t{2}\t{4}
+      say {1} added
+    end
+  end
+end
+
+[do cities remove]
+forget cities {value}
+say Removed
+
+# the list as it is shown, with one line moved, is written back from the bottom up
+[part move]
+kept cities
+let all
+each lines
+  set all {all}{1}→{2}→{3}→{4}¶
+end
+let rows {all|replace:¶=\n|replace:→=\t}
+let at 0
+let n 0
+each lines rows
+  set n {=n + 1}
+  let z {1}
+  when z = {value}
+    set at {n}
+  end
+end
+let other {=at + step}
+when at > 0
+  when other >= 1
+    when other <= {n}
+      let order
+      each numbers 1 to {n}
+        let want {.}
+        when want = {at}
+          set want {other}
+        else
+          when want = {other}
+            set want {at}
+          end
+        end
+        let k 0
+        each lines rows
+          set k {=k + 1}
+          when k = {want}
+            set order {1}→{2}→{3}→{4}¶{order}
+          end
+        end
+      end
+      forget cities
+      let back {order|replace:¶=\n|replace:→=\t}
+      each lines back
+        keep cities {1}\t{2}\t{3}\t{4}
+      end
+    end
+  end
+end
+say Moved
+
+[do cities up]
+let step -1
+use move
+
+[do cities down]
+let step 1
+use move
+
+[team]
+kept cities
+let saved
+each lines
+  set saved {saved}{1}→{2}→{3}→{4}¶
+end
+let labels
+kept labels
+each lines
+  set labels {labels}{1}→{2}¶
+end
+let mine {saved|replace:¶=\n|replace:→=\t}
+let named {labels|replace:¶=\n|replace:→=\t}
+when saved
+  run zdump
+  let said {.}
+  each lines mine
+    with {1}
+  end
+  use clock
+  let table {times|replace:¶=\n|replace:→=\t}
+  let joined
+  each lines table
+    let zone {1}
+    let now {2}
+    each lines mine
+      let z {1}
+      when z = {zone}
+        set joined {joined}{now}→{2}→{4}→{zone}¶
+      end
+    end
+  end
+  let groups {joined|replace:¶=\n|replace:→=\t}
+  each lines groups
+    once {1}
+    let time {1}
+    let cities
+    let flags
+    let zones
+    each lines groups
+      let t {1}
+      when t = {time}
+        set cities {cities}, {2}
+        set zones {zones}{4}¶
+        when flags has {3}
+        else
+          set flags {flags}{3}␣
+        end
+      end
+    end
+    let signature {zones|replace:¶=\n|lines:sorted|replace:\n=,}
+    let label
+    each lines named
+      let key {1}
+      when key = {signature}
+        set label {2}
+      end
+    end
+    let head {label|or:{flags|replace:␣= |trim}}
+    row {head} {time}
+    beside {cities|after:, }
+    icon clock
+    copy {head} {time}
+    label Copy
+    do label {signature}
+    label Edit Label
+    question label Label
+    start {head}
+    do reset
+    label Reset to Default
+  end
+else
+  row Add a city
+  beside Manage Time Zones
+  icon plus
+  nothing No Groups Found
+end
+
+[do team label]
+let label {answer.label|trim}
+when label
+  keep labels {value}\t{label}
+  say Custom label saved
+else
+  forget labels {value}
+  say Reset to default
+end
+
+[do team reset]
+forget labels
+say Reset to default
+
+[data zones]
+Abidjan	Côte d’Ivoire	Africa/Abidjan	🇨🇮
+Accra	Ghana	Africa/Accra	🇬🇭
+Adak	United States	America/Adak	🇺🇸
+Addis Ababa	Ethiopia	Africa/Addis_Ababa	🇪🇹
+Adelaide	Australia	Australia/Adelaide	🇦🇺
+Aden	Yemen	Asia/Aden	🇾🇪
+Algiers	Algeria	Africa/Algiers	🇩🇿
+Almaty	Kazakhstan	Asia/Almaty	🇰🇿
+Amman	Jordan	Asia/Amman	🇯🇴
+Amsterdam	Netherlands	Europe/Amsterdam	🇳🇱
+Anadyr	Russia	Asia/Anadyr	🇷🇺
+Anchorage	United States	America/Anchorage	🇺🇸
+Andorra	Andorra	Europe/Andorra	🇦🇩
+Anguilla	Anguilla	America/Anguilla	🇦🇮
+Antananarivo	Madagascar	Indian/Antananarivo	🇲🇬
+Antigua	Antigua & Barbuda	America/Antigua	🇦🇬
+Apia	Samoa (western)	Pacific/Apia	🇼🇸
+Aqtau	Kazakhstan	Asia/Aqtau	🇰🇿
+Aqtobe	Kazakhstan	Asia/Aqtobe	🇰🇿
+Araguaina	Brazil	America/Araguaina	🇧🇷
+Aruba	Aruba	America/Aruba	🇦🇼
+Ashgabat	Turkmenistan	Asia/Ashgabat	🇹🇲
+Asmara	Eritrea	Africa/Asmara	🇪🇷
+Astrakhan	Russia	Europe/Astrakhan	🇷🇺
+Asuncion	Paraguay	America/Asuncion	🇵🇾
+Athens	Greece	Europe/Athens	🇬🇷
+Atikokan	Canada	America/Atikokan	🇨🇦
+Atyrau	Kazakhstan	Asia/Atyrau	🇰🇿
+Auckland	New Zealand	Pacific/Auckland	🇳🇿
+Azores	Portugal	Atlantic/Azores	🇵🇹
+Baghdad	Iraq	Asia/Baghdad	🇮🇶
+Bahia	Brazil	America/Bahia	🇧🇷
+Bahia Banderas	Mexico	America/Bahia_Banderas	🇲🇽
+Bahrain	Bahrain	Asia/Bahrain	🇧🇭
+Baku	Azerbaijan	Asia/Baku	🇦🇿
+Bamako	Mali	Africa/Bamako	🇲🇱
+Bangkok	Thailand	Asia/Bangkok	🇹🇭
+Bangui	Central African Rep.	Africa/Bangui	🇨🇫
+Banjul	Gambia	Africa/Banjul	🇬🇲
+Barbados	Barbados	America/Barbados	🇧🇧
+Barnaul	Russia	Asia/Barnaul	🇷🇺
+Beirut	Lebanon	Asia/Beirut	🇱🇧
+Belem	Brazil	America/Belem	🇧🇷
+Belgrade	Serbia	Europe/Belgrade	🇷🇸
+Belize	Belize	America/Belize	🇧🇿
+Berlin	Germany	Europe/Berlin	🇩🇪
+Bermuda	Bermuda	Atlantic/Bermuda	🇧🇲
+Beulah	United States	America/North_Dakota/Beulah	🇺🇸
+Bishkek	Kyrgyzstan	Asia/Bishkek	🇰🇬
+Bissau	Guinea-Bissau	Africa/Bissau	🇬🇼
+Blanc-Sablon	Canada	America/Blanc-Sablon	🇨🇦
+Blantyre	Malawi	Africa/Blantyre	🇲🇼
+Boa Vista	Brazil	America/Boa_Vista	🇧🇷
+Bogota	Colombia	America/Bogota	🇨🇴
+Boise	United States	America/Boise	🇺🇸
+Bougainville	Papua New Guinea	Pacific/Bougainville	🇵🇬
+Bratislava	Slovakia	Europe/Bratislava	🇸🇰
+Brazzaville	Congo (Rep.)	Africa/Brazzaville	🇨🇬
+Brisbane	Australia	Australia/Brisbane	🇦🇺
+Broken Hill	Australia	Australia/Broken_Hill	🇦🇺
+Brunei	Brunei	Asia/Brunei	🇧🇳
+Brussels	Belgium	Europe/Brussels	🇧🇪
+Bucharest	Romania	Europe/Bucharest	🇷🇴
+Budapest	Hungary	Europe/Budapest	🇭🇺
+Buenos Aires	Argentina	America/Argentina/Buenos_Aires	🇦🇷
+Bujumbura	Burundi	Africa/Bujumbura	🇧🇮
+Busingen	Germany	Europe/Busingen	🇩🇪
+Cairo	Egypt	Africa/Cairo	🇪🇬
+Cambridge Bay	Canada	America/Cambridge_Bay	🇨🇦
+Campo Grande	Brazil	America/Campo_Grande	🇧🇷
+Canary	Spain	Atlantic/Canary	🇪🇸
+Cancun	Mexico	America/Cancun	🇲🇽
+Cape Verde	Cape Verde	Atlantic/Cape_Verde	🇨🇻
+Caracas	Venezuela	America/Caracas	🇻🇪
+Casablanca	Morocco	Africa/Casablanca	🇲🇦
+Casey	Antarctica	Antarctica/Casey	🇦🇶
+Catamarca	Argentina	America/Argentina/Catamarca	🇦🇷
+Cayenne	French Guiana	America/Cayenne	🇬🇫
+Cayman	Cayman Islands	America/Cayman	🇰🇾
+Center	United States	America/North_Dakota/Center	🇺🇸
+Ceuta	Spain	Africa/Ceuta	🇪🇸
+Chagos	British Indian Ocean Territory	Indian/Chagos	🇮🇴
+Chatham	New Zealand	Pacific/Chatham	🇳🇿
+Chicago	United States	America/Chicago	🇺🇸
+Chihuahua	Mexico	America/Chihuahua	🇲🇽
+Chisinau	Moldova	Europe/Chisinau	🇲🇩
+Chita	Russia	Asia/Chita	🇷🇺
+Christmas	Christmas Island	Indian/Christmas	🇨🇽
+Chuuk	Micronesia	Pacific/Chuuk	🇫🇲
+Ciudad Juarez	Mexico	America/Ciudad_Juarez	🇲🇽
+Cocos	Cocos (Keeling) Islands	Indian/Cocos	🇨🇨
+Colombo	Sri Lanka	Asia/Colombo	🇱🇰
+Comoro	Comoros	Indian/Comoro	🇰🇲
+Conakry	Guinea	Africa/Conakry	🇬🇳
+Copenhagen	Denmark	Europe/Copenhagen	🇩🇰
+Cordoba	Argentina	America/Argentina/Cordoba	🇦🇷
+Costa Rica	Costa Rica	America/Costa_Rica	🇨🇷
+Coyhaique	Chile	America/Coyhaique	🇨🇱
+Creston	Canada	America/Creston	🇨🇦
+Cuiaba	Brazil	America/Cuiaba	🇧🇷
+Curacao	Curaçao	America/Curacao	🇨🇼
+Dakar	Senegal	Africa/Dakar	🇸🇳
+Damascus	Syria	Asia/Damascus	🇸🇾
+Danmarkshavn	Greenland	America/Danmarkshavn	🇬🇱
+Dar es Salaam	Tanzania	Africa/Dar_es_Salaam	🇹🇿
+Darwin	Australia	Australia/Darwin	🇦🇺
+Davis	Antarctica	Antarctica/Davis	🇦🇶
+Dawson	Canada	America/Dawson	🇨🇦
+Dawson Creek	Canada	America/Dawson_Creek	🇨🇦
+Denver	United States	America/Denver	🇺🇸
+Detroit	United States	America/Detroit	🇺🇸
+Dhaka	Bangladesh	Asia/Dhaka	🇧🇩
+Dili	East Timor	Asia/Dili	🇹🇱
+Djibouti	Djibouti	Africa/Djibouti	🇩🇯
+Dominica	Dominica	America/Dominica	🇩🇲
+Douala	Cameroon	Africa/Douala	🇨🇲
+Dubai	United Arab Emirates	Asia/Dubai	🇦🇪
+Dublin	Ireland	Europe/Dublin	🇮🇪
+DumontDUrville	Antarctica	Antarctica/DumontDUrville	🇦🇶
+Dushanbe	Tajikistan	Asia/Dushanbe	🇹🇯
+Easter	Chile	Pacific/Easter	🇨🇱
+Edmonton	Canada	America/Edmonton	🇨🇦
+Efate	Vanuatu	Pacific/Efate	🇻🇺
+Eirunepe	Brazil	America/Eirunepe	🇧🇷
+El Aaiun	Western Sahara	Africa/El_Aaiun	🇪🇭
+El Salvador	El Salvador	America/El_Salvador	🇸🇻
+Eucla	Australia	Australia/Eucla	🇦🇺
+Fakaofo	Tokelau	Pacific/Fakaofo	🇹🇰
+Famagusta	Cyprus	Asia/Famagusta	🇨🇾
+Faroe	Faroe Islands	Atlantic/Faroe	🇫🇴
+Fiji	Fiji	Pacific/Fiji	🇫🇯
+Fort Nelson	Canada	America/Fort_Nelson	🇨🇦
+Fortaleza	Brazil	America/Fortaleza	🇧🇷
+Freetown	Sierra Leone	Africa/Freetown	🇸🇱
+Funafuti	Tuvalu	Pacific/Funafuti	🇹🇻
+Gaborone	Botswana	Africa/Gaborone	🇧🇼
+Galapagos	Ecuador	Pacific/Galapagos	🇪🇨
+Gambier	French Polynesia	Pacific/Gambier	🇵🇫
+Gaza	Palestine	Asia/Gaza	🇵🇸
+Gibraltar	Gibraltar	Europe/Gibraltar	🇬🇮
+Glace Bay	Canada	America/Glace_Bay	🇨🇦
+Goose Bay	Canada	America/Goose_Bay	🇨🇦
+Grand Turk	Turks & Caicos Is	America/Grand_Turk	🇹🇨
+Grenada	Grenada	America/Grenada	🇬🇩
+Guadalcanal	Solomon Islands	Pacific/Guadalcanal	🇸🇧
+Guadeloupe	Guadeloupe	America/Guadeloupe	🇬🇵
+Guam	Guam	Pacific/Guam	🇬🇺
+Guatemala	Guatemala	America/Guatemala	🇬🇹
+Guayaquil	Ecuador	America/Guayaquil	🇪🇨
+Guernsey	Guernsey	Europe/Guernsey	🇬🇬
+Guyana	Guyana	America/Guyana	🇬🇾
+Halifax	Canada	America/Halifax	🇨🇦
+Harare	Zimbabwe	Africa/Harare	🇿🇼
+Havana	Cuba	America/Havana	🇨🇺
+Hebron	Palestine	Asia/Hebron	🇵🇸
+Helsinki	Finland	Europe/Helsinki	🇫🇮
+Hermosillo	Mexico	America/Hermosillo	🇲🇽
+Ho Chi Minh	Vietnam	Asia/Ho_Chi_Minh	🇻🇳
+Hobart	Australia	Australia/Hobart	🇦🇺
+Hong Kong	Hong Kong	Asia/Hong_Kong	🇭🇰
+Honolulu	United States	Pacific/Honolulu	🇺🇸
+Hovd	Mongolia	Asia/Hovd	🇲🇳
+Indianapolis	United States	America/Indiana/Indianapolis	🇺🇸
+Inuvik	Canada	America/Inuvik	🇨🇦
+Iqaluit	Canada	America/Iqaluit	🇨🇦
+Irkutsk	Russia	Asia/Irkutsk	🇷🇺
+Isle of Man	Isle of Man	Europe/Isle_of_Man	🇮🇲
+Istanbul	Turkey	Europe/Istanbul	🇹🇷
+Jakarta	Indonesia	Asia/Jakarta	🇮🇩
+Jamaica	Jamaica	America/Jamaica	🇯🇲
+Jayapura	Indonesia	Asia/Jayapura	🇮🇩
+Jersey	Jersey	Europe/Jersey	🇯🇪
+Jerusalem	Israel	Asia/Jerusalem	🇮🇱
+Johannesburg	South Africa	Africa/Johannesburg	🇿🇦
+Juba	South Sudan	Africa/Juba	🇸🇸
+Jujuy	Argentina	America/Argentina/Jujuy	🇦🇷
+Juneau	United States	America/Juneau	🇺🇸
+Kabul	Afghanistan	Asia/Kabul	🇦🇫
+Kaliningrad	Russia	Europe/Kaliningrad	🇷🇺
+Kamchatka	Russia	Asia/Kamchatka	🇷🇺
+Kampala	Uganda	Africa/Kampala	🇺🇬
+Kanton	Kiribati	Pacific/Kanton	🇰🇮
+Karachi	Pakistan	Asia/Karachi	🇵🇰
+Kathmandu	Nepal	Asia/Kathmandu	🇳🇵
+Kerguelen	French S. Terr.	Indian/Kerguelen	🇹🇫
+Khandyga	Russia	Asia/Khandyga	🇷🇺
+Khartoum	Sudan	Africa/Khartoum	🇸🇩
+Kigali	Rwanda	Africa/Kigali	🇷🇼
+Kinshasa	Congo (Dem. Rep.)	Africa/Kinshasa	🇨🇩
+Kiritimati	Kiribati	Pacific/Kiritimati	🇰🇮
+Kirov	Russia	Europe/Kirov	🇷🇺
+Knox	United States	America/Indiana/Knox	🇺🇸
+Kolkata	India	Asia/Kolkata	🇮🇳
+Kosrae	Micronesia	Pacific/Kosrae	🇫🇲
+Kralendijk	Caribbean NL	America/Kralendijk	🇧🇶
+Krasnoyarsk	Russia	Asia/Krasnoyarsk	🇷🇺
+Kuala Lumpur	Malaysia	Asia/Kuala_Lumpur	🇲🇾
+Kuching	Malaysia	Asia/Kuching	🇲🇾
+Kuwait	Kuwait	Asia/Kuwait	🇰🇼
+Kwajalein	Marshall Islands	Pacific/Kwajalein	🇲🇭
+Kyiv	Ukraine	Europe/Kyiv	🇺🇦
+La Paz	Bolivia	America/La_Paz	🇧🇴
+La Rioja	Argentina	America/Argentina/La_Rioja	🇦🇷
+Lagos	Nigeria	Africa/Lagos	🇳🇬
+Libreville	Gabon	Africa/Libreville	🇬🇦
+Lima	Peru	America/Lima	🇵🇪
+Lindeman	Australia	Australia/Lindeman	🇦🇺
+Lisbon	Portugal	Europe/Lisbon	🇵🇹
+Ljubljana	Slovenia	Europe/Ljubljana	🇸🇮
+Lome	Togo	Africa/Lome	🇹🇬
+London	Britain (UK)	Europe/London	🇬🇧
+Longyearbyen	Svalbard & Jan Mayen	Arctic/Longyearbyen	🇸🇯
+Lord Howe	Australia	Australia/Lord_Howe	🇦🇺
+Los Angeles	United States	America/Los_Angeles	🇺🇸
+Louisville	United States	America/Kentucky/Louisville	🇺🇸
+Lower Princes	St Maarten (Dutch)	America/Lower_Princes	🇸🇽
+Luanda	Angola	Africa/Luanda	🇦🇴
+Lubumbashi	Congo (Dem. Rep.)	Africa/Lubumbashi	🇨🇩
+Lusaka	Zambia	Africa/Lusaka	🇿🇲
+Luxembourg	Luxembourg	Europe/Luxembourg	🇱🇺
+Macau	Macau	Asia/Macau	🇲🇴
+Maceio	Brazil	America/Maceio	🇧🇷
+Macquarie	Australia	Antarctica/Macquarie	🇦🇺
+Madeira	Portugal	Atlantic/Madeira	🇵🇹
+Madrid	Spain	Europe/Madrid	🇪🇸
+Magadan	Russia	Asia/Magadan	🇷🇺
+Mahe	Seychelles	Indian/Mahe	🇸🇨
+Majuro	Marshall Islands	Pacific/Majuro	🇲🇭
+Makassar	Indonesia	Asia/Makassar	🇮🇩
+Malabo	Equatorial Guinea	Africa/Malabo	🇬🇶
+Maldives	Maldives	Indian/Maldives	🇲🇻
+Malta	Malta	Europe/Malta	🇲🇹
+Managua	Nicaragua	America/Managua	🇳🇮
+Manaus	Brazil	America/Manaus	🇧🇷
+Manila	Philippines	Asia/Manila	🇵🇭
+Maputo	Mozambique	Africa/Maputo	🇲🇿
+Marengo	United States	America/Indiana/Marengo	🇺🇸
+Mariehamn	Åland Islands	Europe/Mariehamn	🇦🇽
+Marigot	St Martin (French)	America/Marigot	🇲🇫
+Marquesas	French Polynesia	Pacific/Marquesas	🇵🇫
+Martinique	Martinique	America/Martinique	🇲🇶
+Maseru	Lesotho	Africa/Maseru	🇱🇸
+Matamoros	Mexico	America/Matamoros	🇲🇽
+Mauritius	Mauritius	Indian/Mauritius	🇲🇺
+Mawson	Antarctica	Antarctica/Mawson	🇦🇶
+Mayotte	Mayotte	Indian/Mayotte	🇾🇹
+Mazatlan	Mexico	America/Mazatlan	🇲🇽
+Mbabane	Eswatini (Swaziland)	Africa/Mbabane	🇸🇿
+McMurdo	Antarctica	Antarctica/McMurdo	🇦🇶
+Melbourne	Australia	Australia/Melbourne	🇦🇺
+Mendoza	Argentina	America/Argentina/Mendoza	🇦🇷
+Menominee	United States	America/Menominee	🇺🇸
+Merida	Mexico	America/Merida	🇲🇽
+Metlakatla	United States	America/Metlakatla	🇺🇸
+Mexico City	Mexico	America/Mexico_City	🇲🇽
+Midway	US minor outlying islands	Pacific/Midway	🇺🇲
+Minsk	Belarus	Europe/Minsk	🇧🇾
+Miquelon	St Pierre & Miquelon	America/Miquelon	🇵🇲
+Mogadishu	Somalia	Africa/Mogadishu	🇸🇴
+Monaco	Monaco	Europe/Monaco	🇲🇨
+Moncton	Canada	America/Moncton	🇨🇦
+Monrovia	Liberia	Africa/Monrovia	🇱🇷
+Monterrey	Mexico	America/Monterrey	🇲🇽
+Montevideo	Uruguay	America/Montevideo	🇺🇾
+Monticello	United States	America/Kentucky/Monticello	🇺🇸
+Montserrat	Montserrat	America/Montserrat	🇲🇸
+Moscow	Russia	Europe/Moscow	🇷🇺
+Muscat	Oman	Asia/Muscat	🇴🇲
+Nairobi	Kenya	Africa/Nairobi	🇰🇪
+Nassau	Bahamas	America/Nassau	🇧🇸
+Nauru	Nauru	Pacific/Nauru	🇳🇷
+Ndjamena	Chad	Africa/Ndjamena	🇹🇩
+New Salem	United States	America/North_Dakota/New_Salem	🇺🇸
+New York	United States	America/New_York	🇺🇸
+Niamey	Niger	Africa/Niamey	🇳🇪
+Nicosia	Cyprus	Asia/Nicosia	🇨🇾
+Niue	Niue	Pacific/Niue	🇳🇺
+Nome	United States	America/Nome	🇺🇸
+Norfolk	Norfolk Island	Pacific/Norfolk	🇳🇫
+Noronha	Brazil	America/Noronha	🇧🇷
+Nouakchott	Mauritania	Africa/Nouakchott	🇲🇷
+Noumea	New Caledonia	Pacific/Noumea	🇳🇨
+Novokuznetsk	Russia	Asia/Novokuznetsk	🇷🇺
+Novosibirsk	Russia	Asia/Novosibirsk	🇷🇺
+Nuuk	Greenland	America/Nuuk	🇬🇱
+Ojinaga	Mexico	America/Ojinaga	🇲🇽
+Omsk	Russia	Asia/Omsk	🇷🇺
+Oral	Kazakhstan	Asia/Oral	🇰🇿
+Oslo	Norway	Europe/Oslo	🇳🇴
+Ouagadougou	Burkina Faso	Africa/Ouagadougou	🇧🇫
+Pago Pago	Samoa (American)	Pacific/Pago_Pago	🇦🇸
+Palau	Palau	Pacific/Palau	🇵🇼
+Palmer	Antarctica	Antarctica/Palmer	🇦🇶
+Panama	Panama	America/Panama	🇵🇦
+Paramaribo	Suriname	America/Paramaribo	🇸🇷
+Paris	France	Europe/Paris	🇫🇷
+Perth	Australia	Australia/Perth	🇦🇺
+Petersburg	United States	America/Indiana/Petersburg	🇺🇸
+Phnom Penh	Cambodia	Asia/Phnom_Penh	🇰🇭
+Phoenix	United States	America/Phoenix	🇺🇸
+Pitcairn	Pitcairn	Pacific/Pitcairn	🇵🇳
+Podgorica	Montenegro	Europe/Podgorica	🇲🇪
+Pohnpei	Micronesia	Pacific/Pohnpei	🇫🇲
+Pontianak	Indonesia	Asia/Pontianak	🇮🇩
+Port Moresby	Papua New Guinea	Pacific/Port_Moresby	🇵🇬
+Port of Spain	Trinidad & Tobago	America/Port_of_Spain	🇹🇹
+Port-au-Prince	Haiti	America/Port-au-Prince	🇭🇹
+Porto Velho	Brazil	America/Porto_Velho	🇧🇷
+Porto-Novo	Benin	Africa/Porto-Novo	🇧🇯
+Prague	Czech Republic	Europe/Prague	🇨🇿
+Puerto Rico	Puerto Rico	America/Puerto_Rico	🇵🇷
+Punta Arenas	Chile	America/Punta_Arenas	🇨🇱
+Pyongyang	Korea (North)	Asia/Pyongyang	🇰🇵
+Qatar	Qatar	Asia/Qatar	🇶🇦
+Qostanay	Kazakhstan	Asia/Qostanay	🇰🇿
+Qyzylorda	Kazakhstan	Asia/Qyzylorda	🇰🇿
+Rankin Inlet	Canada	America/Rankin_Inlet	🇨🇦
+Rarotonga	Cook Islands	Pacific/Rarotonga	🇨🇰
+Recife	Brazil	America/Recife	🇧🇷
+Regina	Canada	America/Regina	🇨🇦
+Resolute	Canada	America/Resolute	🇨🇦
+Reunion	Réunion	Indian/Reunion	🇷🇪
+Reykjavik	Iceland	Atlantic/Reykjavik	🇮🇸
+Riga	Latvia	Europe/Riga	🇱🇻
+Rio Branco	Brazil	America/Rio_Branco	🇧🇷
+Rio Gallegos	Argentina	America/Argentina/Rio_Gallegos	🇦🇷
+Riyadh	Saudi Arabia	Asia/Riyadh	🇸🇦
+Rome	Italy	Europe/Rome	🇮🇹
+Rothera	Antarctica	Antarctica/Rothera	🇦🇶
+Saipan	Northern Mariana Islands	Pacific/Saipan	🇲🇵
+Sakhalin	Russia	Asia/Sakhalin	🇷🇺
+Salta	Argentina	America/Argentina/Salta	🇦🇷
+Samara	Russia	Europe/Samara	🇷🇺
+Samarkand	Uzbekistan	Asia/Samarkand	🇺🇿
+San Juan	Argentina	America/Argentina/San_Juan	🇦🇷
+San Luis	Argentina	America/Argentina/San_Luis	🇦🇷
+San Marino	San Marino	Europe/San_Marino	🇸🇲
+Santarem	Brazil	America/Santarem	🇧🇷
+Santiago	Chile	America/Santiago	🇨🇱
+Santo Domingo	Dominican Republic	America/Santo_Domingo	🇩🇴
+Sao Paulo	Brazil	America/Sao_Paulo	🇧🇷
+Sao Tome	Sao Tome & Principe	Africa/Sao_Tome	🇸🇹
+Sarajevo	Bosnia & Herzegovina	Europe/Sarajevo	🇧🇦
+Saratov	Russia	Europe/Saratov	🇷🇺
+Scoresbysund	Greenland	America/Scoresbysund	🇬🇱
+Seoul	Korea (South)	Asia/Seoul	🇰🇷
+Shanghai	China	Asia/Shanghai	🇨🇳
+Simferopol	Ukraine	Europe/Simferopol	🇺🇦
+Singapore	Singapore	Asia/Singapore	🇸🇬
+Sitka	United States	America/Sitka	🇺🇸
+Skopje	North Macedonia	Europe/Skopje	🇲🇰
+Sofia	Bulgaria	Europe/Sofia	🇧🇬
+South Georgia	South Georgia & the South Sandwich Islands	Atlantic/South_Georgia	🇬🇸
+Srednekolymsk	Russia	Asia/Srednekolymsk	🇷🇺
+St Barthelemy	St Barthelemy	America/St_Barthelemy	🇧🇱
+St Helena	St Helena	Atlantic/St_Helena	🇸🇭
+St Johns	Canada	America/St_Johns	🇨🇦
+St Kitts	St Kitts & Nevis	America/St_Kitts	🇰🇳
+St Lucia	St Lucia	America/St_Lucia	🇱🇨
+St Thomas	Virgin Islands (US)	America/St_Thomas	🇻🇮
+St Vincent	St Vincent	America/St_Vincent	🇻🇨
+Stanley	Falkland Islands	Atlantic/Stanley	🇫🇰
+Stockholm	Sweden	Europe/Stockholm	🇸🇪
+Swift Current	Canada	America/Swift_Current	🇨🇦
+Sydney	Australia	Australia/Sydney	🇦🇺
+Syowa	Antarctica	Antarctica/Syowa	🇦🇶
+Tahiti	French Polynesia	Pacific/Tahiti	🇵🇫
+Taipei	Taiwan	Asia/Taipei	🇹🇼
+Tallinn	Estonia	Europe/Tallinn	🇪🇪
+Tarawa	Kiribati	Pacific/Tarawa	🇰🇮
+Tashkent	Uzbekistan	Asia/Tashkent	🇺🇿
+Tbilisi	Georgia	Asia/Tbilisi	🇬🇪
+Tegucigalpa	Honduras	America/Tegucigalpa	🇭🇳
+Tehran	Iran	Asia/Tehran	🇮🇷
+Tell City	United States	America/Indiana/Tell_City	🇺🇸
+Thimphu	Bhutan	Asia/Thimphu	🇧🇹
+Thule	Greenland	America/Thule	🇬🇱
+Tijuana	Mexico	America/Tijuana	🇲🇽
+Tirane	Albania	Europe/Tirane	🇦🇱
+Tokyo	Japan	Asia/Tokyo	🇯🇵
+Tomsk	Russia	Asia/Tomsk	🇷🇺
+Tongatapu	Tonga	Pacific/Tongatapu	🇹🇴
+Toronto	Canada	America/Toronto	🇨🇦
+Tortola	Virgin Islands (UK)	America/Tortola	🇻🇬
+Tripoli	Libya	Africa/Tripoli	🇱🇾
+Troll	Antarctica	Antarctica/Troll	🇦🇶
+Tucuman	Argentina	America/Argentina/Tucuman	🇦🇷
+Tunis	Tunisia	Africa/Tunis	🇹🇳
+Ulaanbaatar	Mongolia	Asia/Ulaanbaatar	🇲🇳
+Ulyanovsk	Russia	Europe/Ulyanovsk	🇷🇺
+Urumqi	China	Asia/Urumqi	🇨🇳
+Ushuaia	Argentina	America/Argentina/Ushuaia	🇦🇷
+Ust-Nera	Russia	Asia/Ust-Nera	🇷🇺
+Vaduz	Liechtenstein	Europe/Vaduz	🇱🇮
+Vancouver	Canada	America/Vancouver	🇨🇦
+Vatican	Vatican City	Europe/Vatican	🇻🇦
+Vevay	United States	America/Indiana/Vevay	🇺🇸
+Vienna	Austria	Europe/Vienna	🇦🇹
+Vientiane	Laos	Asia/Vientiane	🇱🇦
+Vilnius	Lithuania	Europe/Vilnius	🇱🇹
+Vincennes	United States	America/Indiana/Vincennes	🇺🇸
+Vladivostok	Russia	Asia/Vladivostok	🇷🇺
+Volgograd	Russia	Europe/Volgograd	🇷🇺
+Vostok	Antarctica	Antarctica/Vostok	🇦🇶
+Wake	US minor outlying islands	Pacific/Wake	🇺🇲
+Wallis	Wallis & Futuna	Pacific/Wallis	🇼🇫
+Warsaw	Poland	Europe/Warsaw	🇵🇱
+Whitehorse	Canada	America/Whitehorse	🇨🇦
+Winamac	United States	America/Indiana/Winamac	🇺🇸
+Windhoek	Namibia	Africa/Windhoek	🇳🇦
+Winnipeg	Canada	America/Winnipeg	🇨🇦
+Yakutat	United States	America/Yakutat	🇺🇸
+Yakutsk	Russia	Asia/Yakutsk	🇷🇺
+Yangon	Myanmar (Burma)	Asia/Yangon	🇲🇲
+Yekaterinburg	Russia	Asia/Yekaterinburg	🇷🇺
+Yerevan	Armenia	Asia/Yerevan	🇦🇲
+Zagreb	Croatia	Europe/Zagreb	🇭🇷
+Zurich	Switzerland	Europe/Zurich	🇨🇭

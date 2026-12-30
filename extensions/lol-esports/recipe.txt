@@ -1,0 +1,107 @@
+[schedule]
+let league {filter|or:usual}
+when league = usual
+  set league {set.league|or:98767991302996019}
+end
+fetch https://esports-api.lolesports.com/persisted/gw/getSchedule?hl=en-US&leagueId={league}
+  header x-api-key: 0TvQnueqKa5mxJntVWt0w4LpLfEkrV1Ta8rQBb9Z
+each data.schedule.events
+  match {match.teams.0.name} {match.teams.1.name} {match.teams.0.code} {match.teams.1.code} {blockName} {startTime|date}
+  when type = match
+    when state != completed
+      section {startTime|date}
+      row {match.teams.0.name} vs {match.teams.1.name}
+      beside {startTime|clock}
+      note {blockName} · BO{match.strategy.count}
+      icon dot {state|map:inProgress=#e5484d,*=#888888}
+      do calendar {startTime} {match.strategy.count} {match.teams.0.code} vs {match.teams.1.code}
+      label Add to Calendar
+      copy {match.teams.0.name} vs {match.teams.1.name}, {startTime|date} {startTime|clock}
+      label Copy Match
+      open https://lolesports.com/en-US/live/{league.slug}
+      label Open LoL Esports
+    end
+  end
+end
+each data.schedule.events
+  match {match.teams.0.name} {match.teams.1.name} {match.teams.0.code} {match.teams.1.code} {blockName} {startTime|date}
+  reverse
+  when type = match
+    when state = completed
+      section Results, {startTime|date}
+      row {match.teams.0.name} {match.teams.0.result.gameWins} - {match.teams.1.result.gameWins} {match.teams.1.name}
+      beside {startTime|clock}
+      note {blockName} · BO{match.strategy.count}
+      icon dot #30a46c
+      copy {match.teams.0.name} {match.teams.0.result.gameWins} - {match.teams.1.result.gameWins} {match.teams.1.name}
+      label Copy Result
+      do calendar {startTime} {match.strategy.count} {match.teams.0.code} vs {match.teams.1.code}
+      label Add to Calendar
+      open https://lolesports.com/en-US/vods/{league.slug}
+      label Open Videos
+    end
+  end
+end
+nothing No match of this league with that name
+
+[standings]
+let league {filter|or:usual}
+when league = usual
+  set league {set.league|or:98767991302996019}
+end
+fetch https://esports-api.lolesports.com/persisted/gw/getTournamentsForLeague?hl=en-US&leagueId={league}
+  header x-api-key: 0TvQnueqKa5mxJntVWt0w4LpLfEkrV1Ta8rQBb9Z
+let id
+each data.leagues.0.tournaments
+  sort startDate down
+  let began {startDate|unix}
+  let tid {.id}
+  when !id
+    when =began <= now
+      set id {tid}
+    end
+  end
+end
+fetch https://esports-api.lolesports.com/persisted/gw/getStandingsV3?hl=en-US&tournamentId={id}
+  header x-api-key: 0TvQnueqKa5mxJntVWt0w4LpLfEkrV1Ta8rQBb9Z
+each data.standings.0.stages
+  let stage {name}
+  each sections
+    each rankings
+      let place {ordinal}
+      each teams
+        match {name} {code} {stage}
+        section {stage}
+        row {place}. {name}
+        beside {code}
+        note {record.wins|then:{record.wins} W - {record.losses} L}
+        picture {image|replace:http://=https://}
+        copy {name}
+        label Copy Team
+        open https://lolesports.com/en-US/leagues
+        label Open LoL Esports
+      end
+    end
+  end
+end
+nothing This league has no standings right now
+
+[do * calendar]
+let start {value|word:1}
+let games {value|word:2}
+let title {value|after: |after: |replace:"='|replace:\\=}
+let cal {set.calendar|replace:"='|replace:\\=}
+let year {start|cut:0,4}
+let month {start|cut:5,2}
+let day {start|cut:8,2}
+let hour {start|cut:11,2}
+let minute {start|cut:14,2}
+let seconds {=hour * 3600 + minute * 60}
+when cal
+  script run script "set d to current date\nset day of d to 1\nset year of d to {year}\nset month of d to {month}\nset day of d to {day}\nset time of d to {seconds}\nset d to d + (time to GMT)\ntell application \"Calendar\"\nset c to first calendar whose name is \"{cal}\"\nmake new event at end of events of c with properties {summary:\"{title}\", start date:d, end date:d + {games} * 3600}\nend tell"
+  failed * Calendar did not take it. Is there a calendar with the name in Settings?
+else
+  script run script "set d to current date\nset day of d to 1\nset year of d to {year}\nset month of d to {month}\nset day of d to {day}\nset time of d to {seconds}\nset d to d + (time to GMT)\ntell application \"Calendar\"\nset c to first calendar whose writable is true\nmake new event at end of events of c with properties {summary:\"{title}\", start date:d, end date:d + {games} * 3600}\nend tell"
+  failed * Calendar did not take it
+end
+say Added {title} to the calendar

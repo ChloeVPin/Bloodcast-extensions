@@ -1,0 +1,744 @@
+# Which server: the one picked under Odoo Profile, else the first.
+[part profile]
+kept profile
+let nr
+each lines
+  take 1
+  set nr {1}
+end
+let nr {nr|or:1}
+let db {set.db}
+let login {set.login}
+let url {set.url|site}
+when nr = 2
+  let db {set.db2}
+  let login {set.login2}
+  let url {set.url2|site}
+end
+
+# `model`, `fields`, `dom`, `order` and `limit` are set. `rows` is what comes back.
+# With a login it speaks the older JSON-RPC, without one the JSON-2 API of Odoo 19.
+[part ask]
+use profile
+when login
+  use rpc
+else
+  use json2
+end
+
+[part json2]
+when nr = 1
+  fetch {url}/json/2/{model}/search_read
+    method POST
+    header Authorization: bearer {secret:key}
+    header Content-Type: application/json
+    header X-Odoo-Database: {db}
+    body {"domain":[{dom|raw}],"fields":{fields|raw},"limit":{limit},"order":"{order}"}
+    failed 401 Odoo refused the key. Check it in Settings
+    failed * {refusal.message, refusal.error.data.message|or:Odoo does not answer. Check the URL and database}
+  read rows {.|json|replace:: false=: null}
+end
+when nr = 2
+  fetch {url}/json/2/{model}/search_read
+    method POST
+    header Authorization: bearer {secret:key2}
+    header Content-Type: application/json
+    header X-Odoo-Database: {db}
+    body {"domain":[{dom|raw}],"fields":{fields|raw},"limit":{limit},"order":"{order}"}
+    failed 401 Odoo refused the key. Check it in Settings
+    failed * {refusal.message, refusal.error.data.message|or:Odoo does not answer. Check the URL and database}
+  read rows {.|json|replace:: false=: null}
+end
+
+[part rpc]
+when nr = 1
+  fetch {url}/jsonrpc
+    method POST
+    header Content-Type: application/json
+    body {"jsonrpc":"2.0","method":"call","params":{"service":"common","method":"login","args":["{db}","{login}","{secret:key}"]}}
+    failed 401 Odoo refused the key. Check it in Settings
+    failed * {refusal.message, refusal.error.data.message|or:Odoo does not answer. Check the URL and database}
+  let uid {result}
+  when uid && uid != false
+    fetch {url}/jsonrpc
+      method POST
+      header Content-Type: application/json
+      body {"jsonrpc":"2.0","method":"call","params":{"service":"object","method":"execute_kw","args":["{db}",{uid},"{secret:key}","{model}","search_read",[[{dom|raw}]],{"fields":{fields|raw},"limit":{limit},"order":"{order}"}]}}
+    failed 401 Odoo refused the key. Check it in Settings
+    failed * {refusal.message, refusal.error.data.message|or:Odoo does not answer. Check the URL and database}
+    read rows {result|json|replace:: false=: null}
+  else
+    nothing The login or the key is wrong. Check them in Settings
+  end
+end
+when nr = 2
+  fetch {url}/jsonrpc
+    method POST
+    header Content-Type: application/json
+    body {"jsonrpc":"2.0","method":"call","params":{"service":"common","method":"login","args":["{db}","{login}","{secret:key2}"]}}
+    failed 401 Odoo refused the key. Check it in Settings
+    failed * {refusal.message, refusal.error.data.message|or:Odoo does not answer. Check the URL and database}
+  let uid {result}
+  when uid && uid != false
+    fetch {url}/jsonrpc
+      method POST
+      header Content-Type: application/json
+      body {"jsonrpc":"2.0","method":"call","params":{"service":"object","method":"execute_kw","args":["{db}",{uid},"{secret:key2}","{model}","search_read",[[{dom|raw}]],{"fields":{fields|raw},"limit":{limit},"order":"{order}"}]}}
+    failed 401 Odoo refused the key. Check it in Settings
+    failed * {refusal.message, refusal.error.data.message|or:Odoo does not answer. Check the URL and database}
+    read rows {result|json|replace:: false=: null}
+  else
+    nothing The login or the key is wrong. Check them in Settings
+  end
+end
+
+# `what` names the line of `[data models]`. Each typed text is looked for in the fields there.
+[part find]
+data models
+each lines
+  when 1 = {what}
+    set model {2}
+    set fields {3}
+    set match {4}
+    set order {5}
+    set kind {6}
+  end
+end
+data filters
+each lines
+  when 1 = {what} && 2 = {pick}
+    set cond {3}
+  end
+end
+let q {typed|json}
+let or_
+when typed
+  let or_ {match|replace:Q={q|raw}},
+end
+let cond_
+when cond
+  let cond_ {cond},
+end
+let dom {cond_}{or_}["id",">",0]
+let limit {set.limit|or:50}
+use ask
+
+[part row]
+# A record. `kind` and `model` are set.
+let title {name, display_name}
+row {title|or:{id}}
+icon {kind}
+open {url}/web#id={id}&model={model}&view_type=form
+label Open in Odoo
+go view {what}:{id}
+label Show Details
+copy {title}
+label Copy Name
+copy {url}/web#id={id}&model={model}&view_type=form
+label Copy Link
+
+[contacts]
+let what contacts
+let pick {filter|or:all}
+let model
+let fields
+let match
+let order
+let kind
+let cond
+use find
+each rows
+  use row
+  beside {email}
+  note {phone}
+  when email
+    copy {email}
+    label Copy Email
+  end
+  when phone
+    copy {phone}
+    label Copy Phone
+  end
+end
+nothing Nothing found. {filter|map:all=Is the app installed and may you see it?,*=Try another filter}
+
+[contacts view]
+let id {value|after::}
+let what contacts
+let pick all
+let model
+let fields
+let match
+let order
+let kind
+let cond {none}
+data models
+each lines
+  when 1 = {what}
+    set model {2}
+    set fields {3}
+    set order {5}
+    set kind {6}
+  end
+end
+let dom ["id","=",{id}]
+let limit 1
+let typed
+use ask
+each rows
+  take 1
+  section {display_name, name}
+  each pairs .
+    when key != id
+      let shown {is.1|or:{is}}
+      when shown && shown != false
+        row {shown}
+        beside {key|replace:_id=|replace:_= |capital}
+        copy {shown}
+        label Copy
+        open {url}/web#id={id}&model={model}&view_type=form
+        label Open in Odoo
+      end
+    end
+  end
+end
+nothing This record is gone
+
+[products]
+let what products
+let pick {filter|or:all}
+let model
+let fields
+let match
+let order
+let kind
+let cond
+use find
+each rows
+  use row
+  beside {default_code}
+  note {qty_available|then:{=qty_available} on hand}
+end
+nothing Nothing found. {filter|map:all=Is the app installed and may you see it?,*=Try another filter}
+
+[products view]
+let id {value|after::}
+let what products
+let pick all
+let model
+let fields
+let match
+let order
+let kind
+let cond {none}
+data models
+each lines
+  when 1 = {what}
+    set model {2}
+    set fields {3}
+    set order {5}
+    set kind {6}
+  end
+end
+let dom ["id","=",{id}]
+let limit 1
+let typed
+use ask
+each rows
+  take 1
+  section {display_name, name}
+  each pairs .
+    when key != id
+      let shown {is.1|or:{is}}
+      when shown && shown != false
+        row {shown}
+        beside {key|replace:_id=|replace:_= |capital}
+        copy {shown}
+        label Copy
+        open {url}/web#id={id}&model={model}&view_type=form
+        label Open in Odoo
+      end
+    end
+  end
+end
+nothing This record is gone
+
+[sales]
+let what sales
+let pick {filter|or:all}
+let model
+let fields
+let match
+let order
+let kind
+let cond
+use find
+each rows
+  use row
+  beside {partner_id.1}
+  note {state|map:draft=Quotation,sent=Sent,sale=Confirmed,done=Done,cancel=Canceled}
+end
+nothing Nothing found. {filter|map:all=Is the app installed and may you see it?,*=Try another filter}
+
+[sales view]
+let id {value|after::}
+let what sales
+let pick all
+let model
+let fields
+let match
+let order
+let kind
+let cond {none}
+data models
+each lines
+  when 1 = {what}
+    set model {2}
+    set fields {3}
+    set order {5}
+    set kind {6}
+  end
+end
+let dom ["id","=",{id}]
+let limit 1
+let typed
+use ask
+each rows
+  take 1
+  section {display_name, name}
+  each pairs .
+    when key != id
+      let shown {is.1|or:{is}}
+      when shown && shown != false
+        row {shown}
+        beside {key|replace:_id=|replace:_= |capital}
+        copy {shown}
+        label Copy
+        open {url}/web#id={id}&model={model}&view_type=form
+        label Open in Odoo
+      end
+    end
+  end
+end
+nothing This record is gone
+
+[invoices]
+let what invoices
+let pick {filter|or:all}
+let model
+let fields
+let match
+let order
+let kind
+let cond
+use find
+each rows
+  use row
+  beside {partner_id.1}
+  note {state|map:draft=Draft,posted=Posted,cancel=Canceled}
+end
+nothing Nothing found. {filter|map:all=Is the app installed and may you see it?,*=Try another filter}
+
+[invoices view]
+let id {value|after::}
+let what invoices
+let pick all
+let model
+let fields
+let match
+let order
+let kind
+let cond {none}
+data models
+each lines
+  when 1 = {what}
+    set model {2}
+    set fields {3}
+    set order {5}
+    set kind {6}
+  end
+end
+let dom ["id","=",{id}]
+let limit 1
+let typed
+use ask
+each rows
+  take 1
+  section {display_name, name}
+  each pairs .
+    when key != id
+      let shown {is.1|or:{is}}
+      when shown && shown != false
+        row {shown}
+        beside {key|replace:_id=|replace:_= |capital}
+        copy {shown}
+        label Copy
+        open {url}/web#id={id}&model={model}&view_type=form
+        label Open in Odoo
+      end
+    end
+  end
+end
+nothing This record is gone
+
+[purchases]
+let what purchases
+let pick {filter|or:all}
+let model
+let fields
+let match
+let order
+let kind
+let cond
+use find
+each rows
+  use row
+  beside {partner_id.1}
+  note {state|map:draft=RFQ,sent=RFQ sent,to approve=To approve,purchase=Purchase order,done=Done,cancel=Canceled}
+end
+nothing Nothing found. {filter|map:all=Is the app installed and may you see it?,*=Try another filter}
+
+[purchases view]
+let id {value|after::}
+let what purchases
+let pick all
+let model
+let fields
+let match
+let order
+let kind
+let cond {none}
+data models
+each lines
+  when 1 = {what}
+    set model {2}
+    set fields {3}
+    set order {5}
+    set kind {6}
+  end
+end
+let dom ["id","=",{id}]
+let limit 1
+let typed
+use ask
+each rows
+  take 1
+  section {display_name, name}
+  each pairs .
+    when key != id
+      let shown {is.1|or:{is}}
+      when shown && shown != false
+        row {shown}
+        beside {key|replace:_id=|replace:_= |capital}
+        copy {shown}
+        label Copy
+        open {url}/web#id={id}&model={model}&view_type=form
+        label Open in Odoo
+      end
+    end
+  end
+end
+nothing This record is gone
+
+[leads]
+let what leads
+let pick {filter|or:all}
+let model
+let fields
+let match
+let order
+let kind
+let cond
+use find
+each rows
+  use row
+  beside {partner_id.1|or:{email_from}}
+  note {stage_id.1}
+end
+nothing Nothing found. {filter|map:all=Is the app installed and may you see it?,*=Try another filter}
+
+[leads view]
+let id {value|after::}
+let what leads
+let pick all
+let model
+let fields
+let match
+let order
+let kind
+let cond {none}
+data models
+each lines
+  when 1 = {what}
+    set model {2}
+    set fields {3}
+    set order {5}
+    set kind {6}
+  end
+end
+let dom ["id","=",{id}]
+let limit 1
+let typed
+use ask
+each rows
+  take 1
+  section {display_name, name}
+  each pairs .
+    when key != id
+      let shown {is.1|or:{is}}
+      when shown && shown != false
+        row {shown}
+        beside {key|replace:_id=|replace:_= |capital}
+        copy {shown}
+        label Copy
+        open {url}/web#id={id}&model={model}&view_type=form
+        label Open in Odoo
+      end
+    end
+  end
+end
+nothing This record is gone
+
+[tasks]
+let what tasks
+let pick {filter|or:all}
+let model
+let fields
+let match
+let order
+let kind
+let cond
+use find
+each rows
+  use row
+  beside {project_id.1}
+  note {stage_id.1}
+end
+nothing Nothing found. {filter|map:all=Is the app installed and may you see it?,*=Try another filter}
+
+[tasks view]
+let id {value|after::}
+let what tasks
+let pick all
+let model
+let fields
+let match
+let order
+let kind
+let cond {none}
+data models
+each lines
+  when 1 = {what}
+    set model {2}
+    set fields {3}
+    set order {5}
+    set kind {6}
+  end
+end
+let dom ["id","=",{id}]
+let limit 1
+let typed
+use ask
+each rows
+  take 1
+  section {display_name, name}
+  each pairs .
+    when key != id
+      let shown {is.1|or:{is}}
+      when shown && shown != false
+        row {shown}
+        beside {key|replace:_id=|replace:_= |capital}
+        copy {shown}
+        label Copy
+        open {url}/web#id={id}&model={model}&view_type=form
+        label Open in Odoo
+      end
+    end
+  end
+end
+nothing This record is gone
+
+[tickets]
+let what tickets
+let pick {filter|or:all}
+let model
+let fields
+let match
+let order
+let kind
+let cond
+use find
+each rows
+  use row
+  beside {partner_id.1|or:{team_id.1}}
+  note {stage_id.1}
+end
+nothing Nothing found. {filter|map:all=Is the app installed and may you see it?,*=Try another filter}
+
+[tickets view]
+let id {value|after::}
+let what tickets
+let pick all
+let model
+let fields
+let match
+let order
+let kind
+let cond {none}
+data models
+each lines
+  when 1 = {what}
+    set model {2}
+    set fields {3}
+    set order {5}
+    set kind {6}
+  end
+end
+let dom ["id","=",{id}]
+let limit 1
+let typed
+use ask
+each rows
+  take 1
+  section {display_name, name}
+  each pairs .
+    when key != id
+      let shown {is.1|or:{is}}
+      when shown && shown != false
+        row {shown}
+        beside {key|replace:_id=|replace:_= |capital}
+        copy {shown}
+        label Copy
+        open {url}/web#id={id}&model={model}&view_type=form
+        label Open in Odoo
+      end
+    end
+  end
+end
+nothing This record is gone
+
+[odoo]
+when typed
+  data models
+  each lines
+    section Search Records
+    row {typed}
+    beside in {7}
+    icon {6}
+    go all {1}:{typed}
+    label Search
+  end
+end
+let model ir.ui.menu
+let fields ["complete_name","action"]
+let order complete_name
+let dom ["action","!=",false]
+let limit 100
+when typed
+  let dom ["complete_name","ilike",{typed|json}],["action","!=",false]
+end
+use ask
+each rows
+  section Menus
+  row {complete_name}
+  icon list
+  open {url}/web#menu_id={id}
+  label Open Menu
+  copy {url}/web#menu_id={id}
+  label Copy Link
+end
+nothing No menu has this name
+
+[odoo all]
+let what {value|before::}
+let typed {value|after::}
+let pick all
+let model
+let fields
+let match
+let order
+let kind
+let cond
+use find
+each rows
+  use row
+  beside {partner_id.1, email, default_code, project_id.1}
+  note {stage_id.1, state, phone}
+end
+nothing Nothing found
+
+[profile]
+use profile
+data profiles
+each lines
+  let u {set.url}
+  when 1 = 2
+    let u {set.url2}
+  end
+  when u
+    row {u|replace:https://=}
+    beside {2} server
+    icon globe
+    when 1 = nr
+      icon check
+    end
+    do use {1}
+    label Use This One
+  end
+end
+row Add or Change Servers
+icon key
+settings url2
+label Open Settings
+
+[do profile use]
+forget profile
+keep profile {value}
+say Switched
+
+[data profiles]
+1	First
+2	Second
+
+[data models]
+contacts	res.partner	["display_name","name","email","phone","city","parent_id"]	"|","|","|","|","|","|",["name","ilike",Q],["email","ilike",Q],["phone","ilike",Q],["vat","ilike",Q],["ref","ilike",Q],["parent_id","ilike",Q],["country_id","ilike",Q]	name asc, id asc	user	contacts
+products	product.product	["display_name","default_code","type","qty_available","virtual_available"]	"|","|","|",["name","ilike",Q],["default_code","ilike",Q],["barcode","ilike",Q],["product_template_attribute_value_ids.name","ilike",Q]	name asc, id asc	box	products
+sales	sale.order	["display_name","name","partner_id","client_order_ref","state"]	"|","|","|",["name","ilike",Q],["partner_id","ilike",Q],["client_order_ref","ilike",Q],["origin","ilike",Q]	date_order desc, id desc	cart	sale orders
+invoices	account.move	["display_name","name","partner_id","state"]	"|","|","|",["name","ilike",Q],["partner_id","ilike",Q],["ref","ilike",Q],["payment_reference","ilike",Q]	date desc, id desc	file-text	invoices
+purchases	purchase.order	["display_name","name","partner_id","origin","state"]	"|","|","|",["name","ilike",Q],["partner_id","ilike",Q],["origin","ilike",Q],["partner_ref","ilike",Q]	date_order desc, id desc	credit-card	purchase orders
+leads	crm.lead	["display_name","name","partner_id","email_from","stage_id"]	"|","|","|",["name","ilike",Q],["partner_id","ilike",Q],["email_from","ilike",Q],["contact_name","ilike",Q]	create_date desc, id desc	bar-chart	CRM leads
+tasks	project.task	["display_name","name","project_id","stage_id","date_deadline"]	"|","|",["name","ilike",Q],["project_id","ilike",Q],["partner_id","ilike",Q]	date_deadline asc, id desc	check	project tasks
+tickets	helpdesk.ticket	["display_name","name","partner_id","team_id","stage_id","priority"]	"|","|","|",["name","ilike",Q],["partner_id","ilike",Q],["team_id","ilike",Q],["user_id","ilike",Q]	create_date desc, id desc	tag	helpdesk tickets
+
+[data filters]
+contacts	companies	["is_company","=",true]
+contacts	contacts	["is_company","=",false]
+contacts	customers	["customer_rank",">",0]
+contacts	vendors	["supplier_rank",">",0]
+products	goods	["type","in",["consu","product"]]
+products	services	["type","=","service"]
+sales	quotations	["state","in",["draft","sent"]]
+sales	confirmed	["state","=","sale"]
+sales	invoice	["state","=","sale"],["invoice_status","=","to invoice"]
+sales	done	["state","=","done"]
+sales	cancelled	["state","=","cancel"]
+invoices	all	["move_type","in",["out_invoice","out_refund","in_invoice","in_refund"]]
+invoices	customer	["move_type","=","out_invoice"]
+invoices	credit	["move_type","=","out_refund"]
+invoices	bills	["move_type","=","in_invoice"]
+invoices	refunds	["move_type","=","in_refund"]
+purchases	rfqs	["state","in",["draft","sent"]]
+purchases	approve	["state","=","to approve"]
+purchases	orders	["state","=","purchase"]
+purchases	done	["state","=","done"]
+purchases	cancelled	["state","=","cancel"]
+leads	leads	["type","=","lead"]
+leads	opportunities	["type","=","opportunity"]
+leads	won	["stage_id.is_won","=",true]
+leads	lost	["active","=",false]
+tasks	open	["state","not in",["1_done","1_canceled"]]
+tasks	progress	["state","=","01_in_progress"]
+tasks	done	["state","=","1_done"]
+tasks	cancelled	["state","=","1_canceled"]
+tickets	open	["stage_id.fold","=",false]
+tickets	closed	["stage_id.fold","=",true]

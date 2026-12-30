@@ -1,0 +1,68 @@
+[glucose]
+let host shareous1.dexcom.com
+when set.region = us
+  let host share2.dexcom.com
+end
+fetch https://{host}/ShareWebServices/Services/General/AuthenticatePublisherAccount
+method POST
+header Content-Type: application/json
+header Accept: application/json
+body {"accountName":"{set.account}","password":"{secret:password}","applicationId":"d8665ade-9673-4e27-9ff6-92db4ce13d13"}
+failed * Dexcom turns this away. Check account, password and region, and do not try many times in a row
+let account {.}
+fetch https://{host}/ShareWebServices/Services/General/LoginPublisherAccountById
+method POST
+header Content-Type: application/json
+header Accept: application/json
+body {"accountId":"{account}","password":"{secret:password}","applicationId":"d8665ade-9673-4e27-9ff6-92db4ce13d13"}
+failed * Dexcom turns this away. Check account, password and region, and do not try many times in a row
+let session {.}
+fetch https://{host}/ShareWebServices/Services/Publisher/ReadPublisherLatestGlucoseValues
+method POST
+header Content-Type: application/json
+header Accept: application/json
+body {"sessionId":"{session}","minutes":1440,"maxCount":200}
+failed * Dexcom turns this away. Check account, password and region, and do not try many times in a row
+let low {set.low|or:70}
+let high {set.high|or:180}
+let first yes
+each .
+  take 100
+  let mg {Value}
+  let shown {Value}
+  let unit mg/dL
+  let lo {low}
+  let hi {high}
+  when set.unit = mmol
+    let shown {=mg / 18.016|fixed:1}
+    let unit mmol/L
+    let lo {set.low|or:3.9}
+    let hi {set.high|or:10}
+  end
+  let arrow {Trend|map:DoubleUp=↑↑,SingleUp=↑,FortyFiveUp=↗,Flat=→,FortyFiveDown=↘,SingleDown=↓,DoubleDown=↓↓,*=}
+  let state In range
+  let color #30a46c
+  when =shown < lo
+    let state Low
+    let color #e5484d
+  end
+  when =shown > hi
+    let state High
+    let color #f5a524
+  end
+  let at {DT|after:(|cut:0,10}
+  when first = yes
+    section Now
+  end
+  row {shown} {unit} {arrow}
+  beside {state}
+  note {at|ago}
+  icon dot {color}
+  copy {shown} {unit}
+  label Copy Reading
+  when first = yes
+    section Last 24 Hours
+    set first no
+  end
+end
+nothing Dexcom has nothing from the last 24 hours

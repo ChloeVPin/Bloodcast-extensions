@@ -1,0 +1,258 @@
+# The numbers of the sky are those of the WMO. Lists stand beside each other in the answer: the time with number 3 belongs to the rain with number 3.
+[part now]
+let speed {set.units|or:metric|map:us=mph,uk=mph,*=km/h}
+let wet {set.units|or:metric|map:us=in,*=mm}
+let offset {utc_offset_seconds}
+let sky {current.weather_code|map:0=Clear,1=Mostly clear,2=Partly cloudy,3=Overcast,45=Fog,48=Freezing fog,51=Light drizzle,53=Drizzle,55=Heavy drizzle,56=Freezing drizzle,57=Freezing drizzle,61=Light rain,63=Rain,65=Heavy rain,66=Freezing rain,67=Freezing rain,71=Light snow,73=Snow,75=Heavy snow,77=Snow grains,80=Light showers,81=Showers,82=Heavy showers,85=Snow showers,86=Heavy snow showers,95=Thunderstorm,96=Thunderstorm with hail,99=Thunderstorm with hail}
+section {place}
+row {current.temperature_2m|decimal:0}° {sky}
+beside Feels like {current.apparent_temperature|decimal:0}° · wind {current.wind_speed_10m|decimal:0} {speed} {=round(current.wind_direction_10m / 45)|map:0=N,1=NE,2=E,3=SE,4=S,5=SW,6=W,7=NW,8=N} · humidity {current.relative_humidity_2m} %
+note {daily.temperature_2m_min.0|decimal:0}° to {daily.temperature_2m_max.0|decimal:0}°
+when current.is_day = 0
+  icon {current.weather_code|map:0=moon,1=moon,0=sun #f5a524,1=sun #f5a524,2=cloud,3=cloud,45=cloud-fog,48=cloud-fog,71=cloud-snow,73=cloud-snow,75=cloud-snow,77=cloud-snow,85=cloud-snow,86=cloud-snow,95=cloud-lightning #f5a524,96=cloud-lightning #f5a524,99=cloud-lightning #f5a524,*=cloud-rain #3b82f6}
+else
+  icon {current.weather_code|map:0=sun #f5a524,1=sun #f5a524,2=cloud,3=cloud,45=cloud-fog,48=cloud-fog,71=cloud-snow,73=cloud-snow,75=cloud-snow,77=cloud-snow,85=cloud-snow,86=cloud-snow,95=cloud-lightning #f5a524,96=cloud-lightning #f5a524,99=cloud-lightning #f5a524,*=cloud-rain #3b82f6}
+end
+go hours {spot}
+label Show Hour by Hour
+use keeping
+copy {place}: {current.temperature_2m|decimal:0}°, {sky|lower}, {daily.temperature_2m_min.0|decimal:0}° to {daily.temperature_2m_max.0|decimal:0}°
+label Copy the Weather
+open https://www.windy.com/{lat}/{lon}?rain,{lat},{lon},9
+label Show the Rain on a Map
+
+[part keeping]
+when place in places
+  do keep {spot}
+  label Put on Top of Your Places
+  do drop {place}
+  label Remove from Your Places
+else
+  do keep {spot}
+  label Keep This Place
+end
+
+[part rain]
+# Eight quarters of an hour: when it begins, or when it ends.
+let first {minutely_15.precipitation.0}
+let turn 0
+set turn 0
+each numbers 1 to 7
+  let i {.}
+  when turn = 0
+    when first > 0
+      when minutely_15.precipitation.{i} < 0.01
+        set turn {i}
+      end
+    else
+      when minutely_15.precipitation.{i} > 0
+        set turn {i}
+      end
+    end
+  end
+end
+when first > 0
+  when turn > 0
+    row Dry in {=turn * 15} Minutes
+  else
+    row Wet for the Next Two Hours
+  end
+  icon cloud-rain #3b82f6
+else
+  when turn > 0
+    row Wet in {=turn * 15} Minutes
+    icon cloud-rain #3b82f6
+  end
+end
+
+[part sun]
+row Sunrise {daily.sunrise.0|after:T}
+beside Sunset {daily.sunset.0|after:T}
+note UV index {daily.uv_index_max.0|decimal:0}
+icon sun
+
+[part hour]
+row {time.{i}|after:T}
+beside {weather_code.{i}|map:0=Clear,1=Mostly clear,2=Partly cloudy,3=Overcast,45=Fog,48=Freezing fog,51=Light drizzle,53=Drizzle,55=Heavy drizzle,56=Freezing drizzle,57=Freezing drizzle,61=Light rain,63=Rain,65=Heavy rain,66=Freezing rain,67=Freezing rain,71=Light snow,73=Snow,75=Heavy snow,77=Snow grains,80=Light showers,81=Showers,82=Heavy showers,85=Snow showers,86=Heavy snow showers,95=Thunderstorm,96=Thunderstorm with hail,99=Thunderstorm with hail} · wind {wind_speed_10m.{i}|decimal:0} {speed}
+note {precipitation_probability.{i}|map:0=}{precipitation_probability.{i}|map:0=|then: %} · {precipitation.{i}|map:0.00=,0.0=,0=,0.000=}{precipitation.{i}|map:0.00=,0.0=,0=,0.000=|then: {wet}} · {temperature_2m.{i}|decimal:0}°
+when is_day.{i} = 0
+  icon {weather_code.{i}|map:0=moon,1=moon,0=sun #f5a524,1=sun #f5a524,2=cloud,3=cloud,45=cloud-fog,48=cloud-fog,71=cloud-snow,73=cloud-snow,75=cloud-snow,77=cloud-snow,85=cloud-snow,86=cloud-snow,95=cloud-lightning #f5a524,96=cloud-lightning #f5a524,99=cloud-lightning #f5a524,*=cloud-rain #3b82f6}
+else
+  icon {weather_code.{i}|map:0=sun #f5a524,1=sun #f5a524,2=cloud,3=cloud,45=cloud-fog,48=cloud-fog,71=cloud-snow,73=cloud-snow,75=cloud-snow,77=cloud-snow,85=cloud-snow,86=cloud-snow,95=cloud-lightning #f5a524,96=cloud-lightning #f5a524,99=cloud-lightning #f5a524,*=cloud-rain #3b82f6}
+end
+
+[part days]
+each part daily
+each numbers 0 to 9
+  let i {.}
+  when time.{i}
+    let date {time.{i}}
+    let name {=(floor((now + offset) / 86400) + 4 + i) % 7|map:0=Sunday,1=Monday,2=Tuesday,3=Wednesday,4=Thursday,5=Friday,6=Saturday}
+    section Next Days
+    row {i|map:0=Today,1=Tomorrow,*=|or:{name}}
+    words {name} {date|date}
+    beside {weather_code.{i}|map:0=Clear,1=Mostly clear,2=Partly cloudy,3=Overcast,45=Fog,48=Freezing fog,51=Light drizzle,53=Drizzle,55=Heavy drizzle,56=Freezing drizzle,57=Freezing drizzle,61=Light rain,63=Rain,65=Heavy rain,66=Freezing rain,67=Freezing rain,71=Light snow,73=Snow,75=Heavy snow,77=Snow grains,80=Light showers,81=Showers,82=Heavy showers,85=Snow showers,86=Heavy snow showers,95=Thunderstorm,96=Thunderstorm with hail,99=Thunderstorm with hail} · wind {wind_speed_10m_max.{i}|decimal:0} {speed}
+    note {precipitation_probability_max.{i}|map:0=}{precipitation_probability_max.{i}|map:0=|then: %} · {precipitation_sum.{i}|map:0.00=,0.0=,0=,0.000=}{precipitation_sum.{i}|map:0.00=,0.0=,0=,0.000=|then: {wet}} · {temperature_2m_min.{i}|decimal:0}° to {temperature_2m_max.{i}|decimal:0}°
+    icon {weather_code.{i}|map:0=sun #f5a524,1=sun #f5a524,2=cloud,3=cloud,45=cloud-fog,48=cloud-fog,71=cloud-snow,73=cloud-snow,75=cloud-snow,77=cloud-snow,85=cloud-snow,86=cloud-snow,95=cloud-lightning #f5a524,96=cloud-lightning #f5a524,99=cloud-lightning #f5a524,*=cloud-rain #3b82f6}
+    go day {date}\t{spot}
+    label Show Hour by Hour
+    copy {place}, {date|date}: {weather_code.{i}|map:0=Clear,1=Mostly clear,2=Partly cloudy,3=Overcast,45=Fog,48=Freezing fog,51=Light drizzle,53=Drizzle,55=Heavy drizzle,56=Freezing drizzle,57=Freezing drizzle,61=Light rain,63=Rain,65=Heavy rain,66=Freezing rain,67=Freezing rain,71=Light snow,73=Snow,75=Heavy snow,77=Snow grains,80=Light showers,81=Showers,82=Heavy showers,85=Snow showers,86=Heavy snow showers,95=Thunderstorm,96=Thunderstorm with hail,99=Thunderstorm with hail|lower}, {temperature_2m_min.{i}|decimal:0}° to {temperature_2m_max.{i}|decimal:0}°
+    label Copy the Forecast
+  end
+end
+end
+
+[part whole]
+fetch https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&current=temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m,wind_direction_10m,relative_humidity_2m&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max,precipitation_sum,precipitation_probability_max,wind_speed_10m_max&hourly=temperature_2m,weather_code,is_day,precipitation_probability,precipitation,wind_speed_10m&minutely_15=precipitation&forecast_minutely_15=8&forecast_hours=5&forecast_days=10&timezone=auto&models={set.model|or:best_match}{set.units|map:us=&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch,uk=&wind_speed_unit=mph,*=|raw}
+  failed * The weather is not reachable. Try again in a moment
+use now
+use rain
+each part hourly
+  each numbers 0 to 4
+    let i {.}
+    section Next Hours
+    use hour
+    go hours {spot}
+    label Show More Hours
+  end
+end
+use days
+section Today
+use sun
+
+[search]
+when typed
+  fetch https://geocoding-api.open-meteo.com/v1/search?count=8&language=en&name={typed}
+    as found
+  when !found.results.0.name
+    nothing No place is called that
+  else
+    let place {found.results.0.name}, {found.results.0.country, found.results.0.admin1}
+    let lat {found.results.0.latitude|decimal:4}
+    let lon {found.results.0.longitude|decimal:4}
+    let spot {lat} {lon} {place}
+    use whole
+    each found.results
+      when nr > 1
+        section Others with That Name
+        row {name}
+        beside {admin1|then:}{admin1} · {country}
+        note {population|short} people
+        icon globe
+        go place {latitude|decimal:4} {longitude|decimal:4} {name}, {country, admin1}
+        label Show the Weather
+      end
+    end
+  end
+else
+  kept places
+  let lats {none}
+  let lons {none}
+  each lines
+    set lats {lats}{lats|then:,}{2}
+    set lons {lons}{lons|then:,}{3}
+  end
+  when !lats
+    nothing Type a city, then choose Keep This Place in its menu. From then on it stands here
+  else
+    let place {none}
+    let lat {none}
+    let lon {none}
+    kept places
+    each lines
+      take 1
+      set place {1}
+      set lat {2}
+      set lon {3}
+    end
+    let spot {lat} {lon} {place}
+    use whole
+    when lats has ,
+      fetch https://api.open-meteo.com/v1/forecast?latitude={lats|raw}&longitude={lons|raw}&current=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min&forecast_days=1&timezone=auto&models={set.model|or:best_match}{set.units|map:us=&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch,uk=&wind_speed_unit=mph,*=|raw}
+        as others
+      kept places
+      each lines
+        let n {=nr - 1}
+        when nr > 1
+          section Your Places
+          row {1}
+          beside {others.{n}.current.weather_code|map:0=Clear,1=Mostly clear,2=Partly cloudy,3=Overcast,45=Fog,48=Freezing fog,51=Light drizzle,53=Drizzle,55=Heavy drizzle,56=Freezing drizzle,57=Freezing drizzle,61=Light rain,63=Rain,65=Heavy rain,66=Freezing rain,67=Freezing rain,71=Light snow,73=Snow,75=Heavy snow,77=Snow grains,80=Light showers,81=Showers,82=Heavy showers,85=Snow showers,86=Heavy snow showers,95=Thunderstorm,96=Thunderstorm with hail,99=Thunderstorm with hail}
+          note {others.{n}.daily.temperature_2m_min.0|decimal:0}° to {others.{n}.daily.temperature_2m_max.0|decimal:0}° · {others.{n}.current.temperature_2m|decimal:0}°
+          icon {others.{n}.current.weather_code|map:0=sun #f5a524,1=sun #f5a524,2=cloud,3=cloud,45=cloud-fog,48=cloud-fog,71=cloud-snow,73=cloud-snow,75=cloud-snow,77=cloud-snow,85=cloud-snow,86=cloud-snow,95=cloud-lightning #f5a524,96=cloud-lightning #f5a524,99=cloud-lightning #f5a524,*=cloud-rain #3b82f6}
+          go place {2} {3} {1}
+          label Show the Weather
+          do keep {2} {3} {1}
+          label Put on Top of Your Places
+          do drop {1}
+          label Remove from Your Places
+        end
+      end
+    end
+  end
+end
+
+[* place]
+let lat {value.1}
+let lon {value.2}
+let place {value|after: |after: }
+let spot {value}
+use whole
+
+[* hours]
+let lat {value.1}
+let lon {value.2}
+let place {value|after: |after: }
+fetch https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&hourly=temperature_2m,weather_code,is_day,precipitation_probability,precipitation,wind_speed_10m&forecast_hours=48&timezone=auto&models={set.model|or:best_match}{set.units|map:us=&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch,uk=&wind_speed_unit=mph,*=|raw}
+use many
+
+[* day]
+let date {value|before:\t}
+let spot {value|after:\t}
+let lat {spot|word:1}
+let lon {spot|word:2}
+let place {spot|after: |after: }
+fetch https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&hourly=temperature_2m,weather_code,is_day,precipitation_probability,precipitation,wind_speed_10m&start_date={date}&end_date={date}&timezone=auto&models={set.model|or:best_match}{set.units|map:us=&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch,uk=&wind_speed_unit=mph,*=|raw}
+use many
+
+[part many]
+let speed {set.units|or:metric|map:us=mph,uk=mph,*=km/h}
+let wet {set.units|or:metric|map:us=in,*=mm}
+each part hourly
+each numbers 0 to 47
+  let i {.}
+  let day {time.{i}|before:T|date}
+  when time.{i}
+    section {place}, {day}
+    use hour
+    copy {place}, {day}, {time.{i}|after:T}: {weather_code.{i}|map:0=Clear,1=Mostly clear,2=Partly cloudy,3=Overcast,45=Fog,48=Freezing fog,51=Light drizzle,53=Drizzle,55=Heavy drizzle,56=Freezing drizzle,57=Freezing drizzle,61=Light rain,63=Rain,65=Heavy rain,66=Freezing rain,67=Freezing rain,71=Light snow,73=Snow,75=Heavy snow,77=Snow grains,80=Light showers,81=Showers,82=Heavy showers,85=Snow showers,86=Heavy snow showers,95=Thunderstorm,96=Thunderstorm with hail,99=Thunderstorm with hail|lower}, {temperature_2m.{i}|decimal:0}°
+    label Copy the Forecast
+  end
+end
+end
+
+[hours]
+let spot {none}
+kept places
+each lines
+  take 1
+  set spot {2} {3} {1}
+end
+when !spot
+  nothing Keep a place in Weather first
+else
+  let lat {spot|word:1}
+  let lon {spot|word:2}
+  let place {spot|after: |after: }
+  fetch https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&hourly=temperature_2m,weather_code,is_day,precipitation_probability,precipitation,wind_speed_10m&forecast_hours=48&timezone=auto&models={set.model|or:best_match}{set.units|map:us=&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch,uk=&wind_speed_unit=mph,*=|raw}
+  use many
+end
+
+[do * keep]
+let place {value|after: |after: }
+forget places {place}
+keep places {place}\t{value.1}\t{value.2}
+say {place} is on top of your places
+
+[do * drop]
+forget places {value}
+say {value} is gone

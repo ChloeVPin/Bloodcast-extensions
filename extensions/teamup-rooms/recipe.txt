@@ -1,0 +1,66 @@
+[rooms]
+let minutes {filter|or:30}
+let till {=now + minutes * 60}
+when set.password
+  fetch https://api.teamup.com/{set.calendar}/events
+  header Teamup-Token: {secret:token}
+  header Teamup-Password: {secret:password}
+else
+  fetch https://api.teamup.com/{set.calendar}/events
+  header Teamup-Token: {secret:token}
+end
+let busy ,
+each events
+  let from {start_dt|unix}
+  let to {end_dt|unix}
+  when from < {till}
+    when to > {now}
+      set busy {busy}{subcalendar_id},
+      each subcalendar_ids
+        set busy {busy}{.},
+      end
+    end
+  end
+end
+when set.password
+  fetch https://api.teamup.com/{set.calendar}/subcalendars
+  header Teamup-Token: {secret:token}
+  header Teamup-Password: {secret:password}
+else
+  fetch https://api.teamup.com/{set.calendar}/subcalendars
+  header Teamup-Token: {secret:token}
+end
+each subcalendars
+  match {name}
+  let key ,{id},
+  when busy has {key}
+  else
+    row {name}
+    icon dot {color|map:33=#553711,20=#133897,34=#724f22,19=#2951b9,35=#9c6013,18=#4770d8,5=#ca7609,17=#668cb3,6=#f16c20,21=#1a5173,7=#f58a4b,22=#1a699c,8=#d2b53b,23=#0080a6,36=#f6c811,24=#4aaace,3=#a01a1a,28=#176413,37=#ce1212,27=#2d850e,2=#cf2424,26=#5a8121,1=#f2665b,25=#88b347,38=#b20d47,29=#0f4c30,39=#d8135a,30=#386651,40=#e81f78,31=#00855b,41=#f5699a,32=#4fb5a1,12=#7a0f60,42=#5c1c1c,11=#9d3283,4=#7e3838,10=#b84e9d,43=#a55757,9=#d96fbf,44=#c37070,13=#542382,45=#000000,14=#7742a9,46=#383838,15=#8763ca,47=#757575,16=#b586e2,48=#a3a3a3,*=#757575}
+    do {id} {minutes}
+    label Quick Book
+  end
+end
+nothing No rooms are open; try a shorter time
+
+[do *]
+let till {=now + value.2 * 60}
+when set.password
+  fetch https://api.teamup.com/{set.calendar}/events
+  method POST
+  header Teamup-Token: {secret:token}
+  header Teamup-Password: {secret:password}
+  header Content-Type: application/json
+  body {"title":"{set.title}","start_dt":"{now|iso}","end_dt":"{till|iso}","subcalendar_ids":[{value.1|raw}]}
+  failed 400 {refusal.error.title}
+  failed 409 This room is already booked
+else
+  fetch https://api.teamup.com/{set.calendar}/events
+  method POST
+  header Teamup-Token: {secret:token}
+  header Content-Type: application/json
+  body {"title":"{set.title}","start_dt":"{now|iso}","end_dt":"{till|iso}","subcalendar_ids":[{value.1|raw}]}
+  failed 400 {refusal.error.title}
+  failed 409 This room is already booked
+end
+say Room booked

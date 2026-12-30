@@ -1,0 +1,101 @@
+[search]
+fetch {set.site|site}/api/issues?$top=40&fields=idReadable,summary,updated,resolved,reporter(fullName),customFields(name,value(name,fullName))&query={typed|or:for: me #Unresolved sort by: updated}
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+failed 400 YouTrack does not understand this query
+each .
+  row {summary}
+  beside {idReadable}
+  icon {resolved|then:check #30a46c|or:dot #f5a524}
+  note {customFields|list:value.name}
+  open {set.site|site}/issue/{idReadable}
+  label Open Issue
+  copy {idReadable}
+  label Copy ID
+  copy {set.site|site}/issue/{idReadable}
+  label Copy Link
+  copy {idReadable} {summary}
+  label Copy ID and Title
+  go issue {idReadable}
+  label Show Details
+  do command {idReadable}
+  label Run a Command
+  question command Command, such as State Fixed
+  do work {idReadable}
+  label Add Work
+  question time Time Spent, such as 1h 30m
+  question note What You Did
+  ask delete {idReadable}
+  label Delete Issue
+end
+when set.project
+  when typed
+    row Create Issue “{typed}”
+    beside in {set.project}
+    icon plus
+    do create {typed}
+    label Create Issue
+  end
+end
+nothing {typed|then:No issue matches that|or:No open issues of yours}
+
+[do search command]
+when answer.command
+  fetch {set.site|site}/api/commands
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"query":"{answer.command}","issues":[{"idReadable":"{value}"}]}
+  failed 400 YouTrack does not know this command
+  say Done
+end
+
+[do search create]
+fetch {set.site|site}/api/admin/projects?fields=id,shortName&query={set.project}
+header Authorization: Bearer {secret:token}
+each .
+  when shortName = {set.project}
+    let found {id}
+  end
+end
+let project {0.id}
+when project
+  fetch {set.site|site}/api/issues?fields=idReadable
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"project":{"id":"{project}"},"summary":"{value}"}
+  say Created {idReadable}
+else
+  say No project is called {set.project}
+end
+
+[search issue]
+fetch {set.site|site}/api/issues/{value}?fields=idReadable,summary,description,reporter(fullName),comments(text,created,author(fullName))
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+let all # {idReadable} {summary}\n\n{reporter.fullName|then:Reported by }{reporter.fullName}\n\n{description}
+each comments
+  set all {all}\n\n**{author.fullName}** · {created|over:1000|date}\n\n{text}
+end
+page {all}
+open {set.site|site}/issue/{value}
+label Open Issue
+copy {set.site|site}/issue/{value}
+label Copy Link
+
+[do search work]
+when answer.time
+  fetch {set.site|site}/api/issues/{value}/timeTracking/workItems
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"duration":{"presentation":"{answer.time}"},"text":"{answer.note}"}
+  say Added {answer.time} to {value}
+end
+
+[do search delete]
+fetch {set.site|site}/api/issues/{value}
+method DELETE
+header Authorization: Bearer {secret:token}
+say Deleted {value}

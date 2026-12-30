@@ -1,0 +1,1069 @@
+# Google's own interface for calendars, with the account of the user. What it answers is described at developers.google.com/workspace/calendar/api.
+[part days]
+let zero_ 2000-01-01
+let zero_ {zero_|unix}
+let off_ {=946684800 - zero_}
+let today_ {=floor((now + off_) / 86400)}
+let start_ {=today_ * 86400 - off_}
+
+[part day-name]
+let far_ {=day_ - today_}
+let name_ {=(day_ + 4) % 7|map:0=Sunday,1=Monday,2=Tuesday,3=Wednesday,4=Thursday,5=Friday,6=Saturday}
+let iso_ {=day_ * 86400|iso|before:T}
+let long_ {name_}, {iso_|date}
+let when_ {far_|map:0=Today,1=Tomorrow,-1=Yesterday,*=}
+let when_ {when_|or:{long_}}
+
+[part load]
+fetch https://www.googleapis.com/calendar/v3/users/me/calendarList?maxResults=250&fields=items(id,summary,summaryOverride,backgroundColor,accessRole,selected,primary)
+  header Authorization: Bearer {secret:account}
+  as cals
+let lines_ 
+let nr_ 0
+each cals.items
+  let cal_ {id}
+  let calname_ {summaryOverride, summary}
+  let color_ {backgroundColor|lower}
+  let may_ {accessRole|map:owner=yes,writer=yes,*=}
+  when only_
+    let shows_ 
+    when only_ = {cal_}
+      let shows_ yes
+    end
+  else
+    let shows_ {.selected|map:true=yes,*=}
+  end
+  when shows_
+    set nr_ {=nr_ + 1}
+  end
+  when shows_ && nr_ < 19
+    let got 
+    also https://www.googleapis.com/calendar/v3/calendars/{cal_|encode|raw}/events?singleEvents=true&orderBy=startTime&maxResults={many_|or:100}&timeMin={from_|iso}{until_|then:&timeMax=}{until_|iso}{words_|then:&q=}{words_}&eventTypes=default&eventTypes=focusTime&eventTypes=fromGmail&eventTypes=outOfOffice&eventTypes=birthday&fields=items(id,summary,location,start,end,hangoutLink,conferenceData(entryPoints(entryPointType,uri)),attendees(email,self,responseStatus,resource),recurringEventId,htmlLink,status)
+      header Authorization: Bearer {secret:account}
+      failed * go on
+      as got
+    each got.items
+      let at_ {.start.dateTime|unix}
+      let end_ {.end.dateTime|unix}
+      let whole_ 
+      when !at_
+        let whole_ yes
+        let at_ {.start.date|unix}
+        let end_ {.end.date|unix}
+      end
+      let link_ {hangoutLink}
+      each conferenceData.entryPoints
+        when !link_ && entryPointType = video
+          set link_ {uri}
+        end
+      end
+      let me_ 
+      let answer_ 
+      let guests_ 
+      let count_ 0
+      each attendees
+        when self
+          set me_ {email}
+          set answer_ {responseStatus}
+        end
+        when !resource
+          set count_ {=count_ + 1}
+          when !self
+            set guests_ {guests_}{guests_|then:,}{email}
+          end
+        end
+      end
+      set lines_ {lines_}\n{at_}\t{end_}\t{whole_}\t{cal_}\t{.id}\t{.summary|line}\t{.location|line}\t{link_}\t{answer_}\t{calname_}\t{color_}\t{.htmlLink}\t{.recurringEventId}\t{guests_}\t{count_}\t{may_}\t{me_}
+    end
+  end
+end
+
+[part acts]
+open {page_}
+label Open in Google Calendar
+when answer_ && answer_ != accepted
+  do say-yes {cal_}\t{id_}\t{me_}
+  label Answer Yes
+end
+when answer_ && answer_ != tentative
+  do say-maybe {cal_}\t{id_}\t{me_}
+  label Answer Maybe
+end
+when answer_ && answer_ != declined
+  do say-no {cal_}\t{id_}\t{me_}
+  label Answer No
+end
+when answer_
+  do say-note {cal_}\t{id_}\t{me_}
+  label Answer with a Note
+  question how What do you say?
+  kind choice
+  start {answer_|map:needsAction=accepted}
+  choice accepted Yes
+  choice tentative Maybe
+  choice declined No
+  question note What should they know?
+end
+when may_
+  do change {cal_}\t{id_}
+  label Change It
+  question title What is it called?
+  when title_
+    start {title_}
+  end
+  question date Which day?
+  when iso_
+    start {iso_}
+  end
+  question time When does it begin? Leave it empty for the whole day
+  when clock_
+    start {clock_}
+  end
+  question length How many minutes does it take?
+  when long_min_
+    start {long_min_}
+  end
+  question place Where is it?
+  start {place_}
+  do shift {cal_}\t{id_}\t86400
+  label Move to the Next Day
+  do shift {cal_}\t{id_}\t604800
+  label Move to the Next Week
+  do invite {cal_}\t{id_}
+  label Invite Somebody
+  question guests Which addresses? With commas between them
+  when link_
+    ask unmeet {cal_}\t{id_}
+    label Take the Video Call Away
+  else
+    do meet {cal_}\t{id_}
+    label Add a Google Meet Call
+  end
+end
+when at_ > {soon_}
+  remind {=at_ - 600} {title_}
+  label Remind Me 10 Minutes Before
+end
+when place_ && !place_ has ://
+  open https://www.google.com/maps/dir/?api=1&destination={place_}
+  label Show the Way There
+end
+when guests_
+  open mailto:{guests_|raw}?subject={title_}
+  label Write to All Guests
+end
+copy {link_}
+label Copy the Link of the Call
+let what_ {title_}, {long_}
+when clock_
+  set what_ {what_}, {clock_}
+end
+copy {what_}
+label Copy What and When
+copy {page_}
+label Copy the Link to the Event
+when may_
+  ask delete {cal_}\t{id_}
+  label Delete It
+  when series_
+    ask delete {cal_}\t{series_}
+    label Delete the Whole Series
+  end
+end
+
+[part event]
+let at_ {1}
+let end_ {2}
+let whole_ {3}
+let cal_ {4}
+let id_ {5}
+let title_ {6|or:Busy}
+let place_ {7}
+let link_ {8}
+let answer_ {9}
+let calname_ {10}
+let color_ {11}
+let page_ {12}
+let series_ {13}
+let guests_ {14}
+let count_ {15}
+let may_ {16}
+let me_ {17}
+let day_ {=floor((at_ + off_) / 86400)}
+use day-name
+let clock_ {at_|clock}
+let to_ {end_|clock}
+let long_min_ {=round((end_ - at_) / 60)}
+let soon_ {=now + 600}
+when whole_
+  let clock_ 
+  let to_ 
+end
+let runs_ 
+when at_ <= {now} && end_ > {now} && !whole_
+  let runs_ yes
+  let when_ Now
+end
+let near_ {=at_ - now}
+let note_ 
+when near_ > 0 && near_ < 5400
+  let note_ in {=ceil(near_ / 60)|plural:minute/minutes}
+end
+when runs_
+  let note_ until {to_}
+end
+section {under_|or:{when_}}
+row {title_}
+when whole_
+  beside {place_|or:All Day}
+else
+  beside {clock_}–{to_}{place_|then: · }{place_}
+end
+words {calname_} {guests_} {place_}
+note {answer_|map:needsAction=Not Answered,declined=Declined,tentative=Maybe,*=} · {note_|or:{calname_}}
+icon dot {color_|or:#8b8d98}
+when link_
+  icon video {color_|or:#8b8d98}
+end
+when link_ && near_ < 900 && end_ > {now}
+  open {link_}
+  label Join the Call
+  go show {cal_}\t{id_}
+  label Read
+else
+  go show {cal_}\t{id_}
+  label Read
+  when link_
+    open {link_}
+    label Join the Call
+  end
+end
+use acts
+
+[agenda]
+use days
+let from_ {now}
+let until_ {filter|map:today=1,tomorrow=2,month=31,*=7|or:7}
+let until_ {=start_ + until_ * 86400}
+when filter = tomorrow
+  let from_ {=start_ + 86400}
+end
+let only_ 
+use load
+each lines lines_
+  sort 1
+  once {5}
+  let ok_ yes
+  when filter = calls && !8
+    let ok_ 
+  end
+  when filter = open && 9 != needsAction
+    let ok_ 
+  end
+  when 1
+    when ok_
+      use event
+    end
+  end
+end
+nothing {filter|map:today=Nothing more today,tomorrow=Tomorrow is free,calls=No call in the next 7 days,open=You have answered everything,month=Nothing in the next 31 days,*=Nothing in the next 7 days|or:Nothing in the next 7 days}
+
+[search]
+let len_ {typed|length|or:0}
+when len_ < 3
+  nothing Type a word of its title, its place or a guest
+else
+  use days
+  let only_ 
+  let words_ {typed}
+  let many_ 50
+  when filter = past
+    let from_ {=now - 31536000}
+    let until_ {now}
+    let many_ 250
+    use load
+    each lines lines_
+      sort 1 down
+      once {5}
+      when 1
+        use event
+      end
+    end
+    nothing Nothing in the last year is like that
+  else
+    let from_ {now}
+    use load
+    each lines lines_
+      sort 1
+      once {5}
+      when 1
+        use event
+      end
+    end
+    nothing Nothing to come is like that. Look in what is over with the choice above
+  end
+end
+
+[* events]
+use days
+let from_ {now}
+let only_ {value}
+let many_ 50
+use load
+each lines lines_
+  sort 1
+  once {5}
+  when 1
+    use event
+  end
+end
+nothing Nothing to come is in this calendar
+
+[* with]
+use days
+let from_ {now}
+let only_ 
+let words_ {value}
+let many_ 20
+use load
+each lines lines_
+  sort 1
+  once {5}
+  when 1
+    use event
+  end
+end
+nothing You meet nowhere yet
+
+[* show]
+let cal_ {value.1}
+let id_ {value.2}
+use days
+fetch https://www.googleapis.com/calendar/v3/calendars/{cal_|encode|raw}/events/{id_}
+  header Authorization: Bearer {secret:account}
+  as e
+also https://www.googleapis.com/calendar/v3/users/me/calendarList/{cal_|encode|raw}
+  header Authorization: Bearer {secret:account}
+  failed * go on
+  as c
+  let title_ {e.summary|or:Busy}
+  let place_ {e.location|line}
+  let page_ {e.htmlLink}
+  let series_ {e.recurringEventId}
+  let calname_ {c.summaryOverride, c.summary}
+  let may_ {c.accessRole|map:owner=yes,writer=yes,*=}
+  let at_ {e.start.dateTime|unix}
+  let end_ {e.end.dateTime|unix}
+  let whole_ 
+  when !at_
+    let whole_ yes
+    let at_ {e.start.date|unix}
+    let end_ {e.end.date|unix}
+  end
+  let link_ {e.hangoutLink}
+  each e.conferenceData.entryPoints
+    when !link_ && entryPointType = video
+      set link_ {uri}
+    end
+  end
+  let me_ 
+  let answer_ 
+  let guests_ 
+  let count_ 0
+  each e.attendees
+    when self
+      set me_ {email}
+      set answer_ {responseStatus}
+    end
+    when !resource
+      set count_ {=count_ + 1}
+      when !self
+        set guests_ {guests_}{guests_|then:,}{email}
+      end
+    end
+  end
+  let day_ {=floor((at_ + off_) / 86400)}
+  use day-name
+  let clock_ {at_|clock}
+  let to_ {end_|clock}
+  let long_min_ {=round((end_ - at_) / 60)}
+  let soon_ {=now + 600}
+  when whole_
+    let clock_ 
+    let to_ 
+  end
+  page # {title_}
+  when when_ != {long_}
+    page **{when_}, {long_}**
+  else
+    page
+    page **{long_}**
+  end
+  page  
+  page {clock_}{to_|then:–}{to_}{whole_|then:All Day}
+  page  
+  page {place_}
+  page  
+  page {link_}
+  page  
+  page {calname_|then:Calendar: }{calname_}{series_|then: · It comes again and again}
+  page  
+  when count_ > 0
+    page ## {count_|plural:Guest/Guests}
+    each e.attendees
+      when !resource
+        page - {displayName, email} · {responseStatus|map:accepted=Yes,declined=No,tentative=Maybe,*=Not Answered}{comment|then: · }{comment}
+      end
+    end
+    page  
+  end
+  page {e.description|then:## Notes}
+  page
+  page {e.description|replace:<br=<div |markdown}
+  when link_
+    open {link_}
+    label Join the Call
+  end
+  use acts
+
+[add]
+fetch https://www.googleapis.com/calendar/v3/users/me/calendarList?maxResults=250&minAccessRole=writer
+  header Authorization: Bearer {secret:account}
+  as cals
+use days
+let day_ {today_}
+let iso_ {=day_ * 86400|iso|before:T}
+let clock_ {=ceil((now + 60) / 1800) * 1800|clock}
+let guests_ 
+each cals.items
+  sort primary down
+  let calname_ {summaryOverride, summary}
+  let color_ {backgroundColor|lower|or:#8b8d98}
+  when typed
+    section Add It To
+    row {calname_}
+    beside {typed}
+    icon plus {color_}
+    do quick {id}\t{typed}
+    label Add
+  else
+    section With Every Detail
+    row New Event in {calname_}
+    icon plus {color_}
+  end
+  do create {id}\t{timeZone}
+  label Fill In Every Detail
+  question title What is it called?
+  question date Which day?
+  when iso_
+    start {iso_}
+  end
+  question time When does it begin? Leave it empty for the whole day
+  when clock_
+    start {clock_}
+  end
+  question length How long?
+  kind choice
+  start {set.duration|or:30}
+  choice 15 15 minutes
+  choice 30 30 minutes
+  choice 45 45 minutes
+  choice 60 1 hour
+  choice 90 1.5 hours
+  choice 120 2 hours
+  choice 180 3 hours
+  choice 240 4 hours
+  question place Where is it?
+  about You can leave this empty
+  question guests Who comes? Addresses with commas between them
+  when guests_
+    start {guests_}
+  end
+  about You can leave this empty
+  question meet With a Google Meet call?
+  kind switch
+  question repeat Does it come again?
+  kind choice
+  start no
+  choice no No
+  choice DAILY Every Day
+  choice WEEKLY Every Week
+  choice MONTHLY Every Month
+  choice YEARLY Every Year
+  question text Notes
+  kind long
+  about You can leave this empty
+end
+nothing You may not write into any calendar
+
+[free]
+use days
+let begins_ {set.begins|or:09:00}
+let stops_ {set.ends|or:17:00}
+let need_ {=filter * 60}
+fetch https://www.googleapis.com/calendar/v3/users/me/calendarList?maxResults=250&minAccessRole=owner
+  header Authorization: Bearer {secret:account}
+  as cals
+let ask_ 
+let main_ 
+let tz_ 
+each cals.items
+  set ask_ {ask_}{ask_|then:,}{"id":"{.id}"}
+  when primary
+    set main_ {.id}
+    set tz_ {timeZone}
+  end
+end
+let until_ {=start_ + 8 * 86400}
+fetch https://www.googleapis.com/calendar/v3/freeBusy
+  header Authorization: Bearer {secret:account}
+  method POST
+  header Content-Type: application/json
+  body {"timeMin":"{now|iso}","timeMax":"{until_|iso}","items":[{ask_|raw}]}
+  as busy
+let taken_ 
+let read_ |
+let missing_ 
+each pairs busy.calendars
+  when is.errors.0.reason
+    set missing_ {missing_}{missing_|then:, }{key}
+  else
+    set read_ {read_}{key}|
+  end
+  each is.busy
+    set taken_ {taken_}\n{.start|unix}\t{.end|unix}
+  end
+end
+each cals.items
+  when !missing_ && !read_ has |{.id}|
+    set missing_ {summaryOverride, summary, id}
+  end
+end
+let free_ 
+let all_ 
+each numbers 0 to 7
+  let i_ {.}
+  let day_ {=today_ + i_}
+  let week_ {=(day_ + 4) % 7}
+  let works_ yes
+  let rests_ {=week_ == 0 || week_ == 6}
+  when set.weekends != yes && rests_
+    let works_ 
+  end
+  when works_ && !missing_
+    # Each day is read on its own, so that a change of the clocks moves nothing.
+    let date_ {=day_ * 86400|iso|before:T}
+    let first_ {date_} {begins_}
+    let first_ {first_|unix}
+    let close_ {date_} {stops_}
+    let close_ {close_|unix}
+    let open_ {=max(first_, ceil(now / 900) * 900)}
+    each lines taken_
+      sort 1
+      when 1
+        when =min({1}, close_) - open_ >= need_
+          set free_ {free_}\n{day_}\t{open_}\t{=min({1}, close_)}
+        end
+        set open_ {=max(open_, {2})}
+      end
+    end
+    when =close_ - open_ >= need_
+      set free_ {free_}\n{day_}\t{open_}\t{close_}
+    end
+  end
+end
+each lines free_
+  when 1
+    let day_ {1}
+    use day-name
+    set all_ {all_}\n{long_}, {2|clock}–{3|clock}
+  end
+end
+when all_
+  section Everything
+  row Copy All Free Times
+  beside For a mail or a message
+  icon copy
+  copy {all_|trim}
+  label Copy
+end
+let guests_ 
+each lines free_
+  when 1
+    let day_ {1}
+    use day-name
+    let clock_ {2|clock}
+    let mins_ {=({3} - {2}) / 60}
+    section {when_}
+    row {clock_}–{3|clock}
+    when mins_ < 60
+      note {mins_|plural:minute/minutes}
+    else
+      note {=mins_ / 60|decimal:1} {=mins_|map:60=hour,*=hours}
+    end
+    icon clock
+    do create {main_}\t{tz_}
+    label Make an Event Then
+    question title What is it called?
+    question date Which day?
+    when iso_
+      start {iso_}
+    end
+    question time When does it begin? Leave it empty for the whole day
+    when clock_
+      start {clock_}
+    end
+    question length How long?
+    kind choice
+    start {set.duration|or:30}
+    choice 15 15 minutes
+    choice 30 30 minutes
+    choice 45 45 minutes
+    choice 60 1 hour
+    choice 90 1.5 hours
+    choice 120 2 hours
+    choice 180 3 hours
+    choice 240 4 hours
+    question place Where is it?
+    about You can leave this empty
+    question guests Who comes? Addresses with commas between them
+    when guests_
+      start {guests_}
+    end
+    about You can leave this empty
+    question meet With a Google Meet call?
+    kind switch
+    question repeat Does it come again?
+    kind choice
+    start no
+    choice no No
+    choice DAILY Every Day
+    choice WEEKLY Every Week
+    choice MONTHLY Every Month
+    choice YEARLY Every Year
+    question text Notes
+    kind long
+    about You can leave this empty
+    copy {long_}, {clock_}–{3|clock}
+    label Copy This Time
+  end
+end
+nothing {missing_|then:Free time cannot be told. Not readable: }{missing_|or:No free time that long in the next days}
+
+[calendars]
+fetch https://www.googleapis.com/calendar/v3/users/me/calendarList?maxResults=250&showHidden=true
+  header Authorization: Bearer {secret:account}
+each items
+  let calname_ {summaryOverride, summary}
+  let shown_ {selected|map:true=yes,*=}
+  when shown_
+    section Shown
+  else
+    section Not Shown
+  end
+  row {calname_}
+  beside {description|line}
+  note {accessRole|map:owner=Yours,writer=You May Write,reader=You May Read,freeBusyReader=Only Free or Busy}
+  icon dot {backgroundColor|lower|or:#8b8d98}
+  go events {id}
+  label Show Its Events
+  when shown_
+    do hide {id}
+    label Leave It out of My Schedule
+  else
+    do unhide {id}
+    label Show It in My Schedule
+  end
+  open https://calendar.google.com/calendar/r?cid={id|encode|raw}
+  label Open in Google Calendar
+  copy {id}
+  label Copy Its Address
+end
+
+[contacts]
+when typed
+  fetch https://people.googleapis.com/v1/people:searchContacts?query={typed}&readMask=names,emailAddresses,phoneNumbers&pageSize=20
+    header Authorization: Bearer {secret:account}
+    as mine
+  also https://people.googleapis.com/v1/otherContacts:search?query={typed}&readMask=names,emailAddresses,phoneNumbers&pageSize=20
+    header Authorization: Bearer {secret:account}
+    failed * go on
+    as other
+  also https://www.googleapis.com/calendar/v3/users/me/settings/timezone
+    header Authorization: Bearer {secret:account}
+    failed * go on
+    as tz
+  use days
+  let day_ {today_}
+  let iso_ {=day_ * 86400|iso|before:T}
+  let clock_ {=ceil((now + 60) / 1800) * 1800|clock}
+  each mine.results
+    let guests_ {person.emailAddresses.0.value}
+    let mail_ {person.emailAddresses.0.value}
+    when mail_
+      section Your Contacts
+      row {person.names.0.displayName, person.emailAddresses.0.value}
+      beside {mail_}
+      icon user
+      go with {mail_}
+      label Show When You Meet
+      do create primary\t{tz.value}
+      label Meet Them
+      question title What is it called?
+      question date Which day?
+      when iso_
+        start {iso_}
+      end
+      question time When does it begin? Leave it empty for the whole day
+      when clock_
+        start {clock_}
+      end
+      question length How long?
+      kind choice
+      start {set.duration|or:30}
+      choice 15 15 minutes
+      choice 30 30 minutes
+      choice 45 45 minutes
+      choice 60 1 hour
+      choice 90 1.5 hours
+      choice 120 2 hours
+      choice 180 3 hours
+      choice 240 4 hours
+      question place Where is it?
+      about You can leave this empty
+      question guests Who comes? Addresses with commas between them
+      when guests_
+        start {guests_}
+      end
+      about You can leave this empty
+      question meet With a Google Meet call?
+      kind switch
+      question repeat Does it come again?
+      kind choice
+      start no
+      choice no No
+      choice DAILY Every Day
+      choice WEEKLY Every Week
+      choice MONTHLY Every Month
+      choice YEARLY Every Year
+      question text Notes
+      kind long
+      about You can leave this empty
+      copy {mail_}
+      label Copy the Address
+      copy {person.phoneNumbers.0.value}
+      label Copy the Phone Number
+      open mailto:{mail_|raw}
+      label Write a Mail
+    end
+  end
+  each other.results
+    let guests_ {person.emailAddresses.0.value}
+    let mail_ {person.emailAddresses.0.value}
+    when mail_
+      section You Wrote To
+      row {person.names.0.displayName, person.emailAddresses.0.value}
+      beside {mail_}
+      icon user
+      go with {mail_}
+      label Show When You Meet
+      do create primary\t{tz.value}
+      label Meet Them
+      question title What is it called?
+      question date Which day?
+      when iso_
+        start {iso_}
+      end
+      question time When does it begin? Leave it empty for the whole day
+      when clock_
+        start {clock_}
+      end
+      question length How long?
+      kind choice
+      start {set.duration|or:30}
+      choice 15 15 minutes
+      choice 30 30 minutes
+      choice 45 45 minutes
+      choice 60 1 hour
+      choice 90 1.5 hours
+      choice 120 2 hours
+      choice 180 3 hours
+      choice 240 4 hours
+      question place Where is it?
+      about You can leave this empty
+      question guests Who comes? Addresses with commas between them
+      when guests_
+        start {guests_}
+      end
+      about You can leave this empty
+      question meet With a Google Meet call?
+      kind switch
+      question repeat Does it come again?
+      kind choice
+      start no
+      choice no No
+      choice DAILY Every Day
+      choice WEEKLY Every Week
+      choice MONTHLY Every Month
+      choice YEARLY Every Year
+      question text Notes
+      kind long
+      about You can leave this empty
+      copy {mail_}
+      label Copy the Address
+      copy {person.phoneNumbers.0.value}
+      label Copy the Phone Number
+      open mailto:{mail_|raw}
+      label Write a Mail
+    end
+  end
+  nothing Nobody is called that
+else
+  nothing Type a name or an address
+end
+
+[do * say-yes]
+fetch https://www.googleapis.com/calendar/v3/calendars/{value.1|encode|raw}/events/{value.2}?sendUpdates=none
+  header Authorization: Bearer {secret:account}
+  method PATCH
+  header Content-Type: application/json
+  body {"attendeesOmitted":true,"attendees":[{"email":"{value.3}","responseStatus":"accepted"}]}
+say You said yes
+
+[do * say-maybe]
+fetch https://www.googleapis.com/calendar/v3/calendars/{value.1|encode|raw}/events/{value.2}?sendUpdates=none
+  header Authorization: Bearer {secret:account}
+  method PATCH
+  header Content-Type: application/json
+  body {"attendeesOmitted":true,"attendees":[{"email":"{value.3}","responseStatus":"tentative"}]}
+say You said maybe
+
+[do * say-no]
+fetch https://www.googleapis.com/calendar/v3/calendars/{value.1|encode|raw}/events/{value.2}?sendUpdates=none
+  header Authorization: Bearer {secret:account}
+  method PATCH
+  header Content-Type: application/json
+  body {"attendeesOmitted":true,"attendees":[{"email":"{value.3}","responseStatus":"declined"}]}
+say You said no
+
+[do * say-note]
+fetch https://www.googleapis.com/calendar/v3/calendars/{value.1|encode|raw}/events/{value.2}?sendUpdates={set.send|or:all}
+  header Authorization: Bearer {secret:account}
+  method PATCH
+  header Content-Type: application/json
+  body {"attendeesOmitted":true,"attendees":[{"email":"{value.3}","responseStatus":"{answer.how}","comment":"{answer.note}"}]}
+say Answered with your note
+
+[do * change]
+use days
+let times_ 
+when answer.time
+  let first_ {answer.date} {answer.time}
+  let first_ {first_|unix}
+  when first_
+    let last_ {=first_ + answer.length * 60}
+    let times_ "start":{"dateTime":"{first_|iso}","date":null},"end":{"dateTime":"{last_|iso}","date":null}
+  end
+else
+  let first_ {answer.date|unix}
+  when first_
+    let next_ {=floor((first_ + off_) / 86400) * 86400 + 86400}
+    let times_ "start":{"date":"{answer.date}","dateTime":null},"end":{"date":"{next_|iso|before:T}","dateTime":null}
+  end
+end
+when times_
+  fetch https://www.googleapis.com/calendar/v3/calendars/{value.1|encode|raw}/events/{value.2}?sendUpdates={set.send|or:all}
+    header Authorization: Bearer {secret:account}
+    method PATCH
+    header Content-Type: application/json
+    body {"summary":"{answer.title}","location":"{answer.place}",{times_|raw}}
+  say It is changed
+else
+  say Write the day as 2027-01-31 and the time as 14:30
+end
+
+[do * shift]
+use days
+fetch https://www.googleapis.com/calendar/v3/calendars/{value.1|encode|raw}/events/{value.2}
+  header Authorization: Bearer {secret:account}
+  as e
+let at_ {e.start.dateTime|unix}
+let end_ {e.end.dateTime|unix}
+when at_
+  let at_ {=at_ + value.3}
+  let end_ {=end_ + value.3}
+  let times_ "start":{"dateTime":"{at_|iso}"},"end":{"dateTime":"{end_|iso}"}
+else
+  let at_ {e.start.date|unix}
+  let end_ {e.end.date|unix}
+  let at_ {=at_ + off_ + value.3}
+  let end_ {=end_ + off_ + value.3}
+  let times_ "start":{"date":"{at_|iso|before:T}"},"end":{"date":"{end_|iso|before:T}"}
+end
+fetch https://www.googleapis.com/calendar/v3/calendars/{value.1|encode|raw}/events/{value.2}?sendUpdates={set.send|or:all}
+  header Authorization: Bearer {secret:account}
+  method PATCH
+  header Content-Type: application/json
+  body {{times_|raw}}
+  as new_
+say It is on {new_.start.dateTime, new_.start.date|date} now
+
+[do * invite]
+fetch https://www.googleapis.com/calendar/v3/calendars/{value.1|encode|raw}/events/{value.2}
+  header Authorization: Bearer {secret:account}
+  as e
+let guests_ 
+each e.attendees
+  set guests_ {guests_}{guests_|then:,}{.|json}
+end
+let had_ {guests_}
+let more_ {answer.guests|replace: =|replace:;=,|replace:,=\n}
+each lines more_
+  when . has @
+    set guests_ {guests_}{guests_|then:,}{"email":"{.}"}
+  end
+end
+when guests_ != {had_}
+  fetch https://www.googleapis.com/calendar/v3/calendars/{value.1|encode|raw}/events/{value.2}?sendUpdates={set.send|or:all}
+    header Authorization: Bearer {secret:account}
+    method PATCH
+    header Content-Type: application/json
+    body {"attendees":[{guests_|raw}]}
+  say They are invited
+else
+  say An address has an @ in it
+end
+
+[do * meet]
+fetch https://www.googleapis.com/calendar/v3/calendars/{value.1|encode|raw}/events/{value.2}?conferenceDataVersion=1&sendUpdates={set.send|or:all}
+  header Authorization: Bearer {secret:account}
+  method PATCH
+  header Content-Type: application/json
+  body {"conferenceData":{"createRequest":{"requestId":"{new.uuid}","conferenceSolutionKey":{"type":"hangoutsMeet"}}}}
+say It has a Google Meet call now
+
+[do * unmeet]
+fetch https://www.googleapis.com/calendar/v3/calendars/{value.1|encode|raw}/events/{value.2}?conferenceDataVersion=1&sendUpdates={set.send|or:all}
+  header Authorization: Bearer {secret:account}
+  method PATCH
+  header Content-Type: application/json
+  body {"conferenceData":null}
+say The call is gone
+
+[do * delete]
+fetch https://www.googleapis.com/calendar/v3/calendars/{value.1|encode|raw}/events/{value.2}?sendUpdates={set.send|or:all}
+  header Authorization: Bearer {secret:account}
+  method DELETE
+say It is deleted
+
+[do * quick]
+fetch https://www.googleapis.com/calendar/v3/calendars/{value.1|encode|raw}/events/quickAdd?text={value.2}&sendUpdates={set.send|or:all}
+  header Authorization: Bearer {secret:account}
+  method POST
+  as new_
+say {new_.summary}: {new_.start.dateTime, new_.start.date|date}{new_.start.dateTime|then:, }{new_.start.dateTime|clock}
+
+[do * create]
+use days
+let times_ 
+when answer.time
+  let first_ {answer.date} {answer.time}
+  let first_ {first_|unix}
+  when first_
+    let last_ {=first_ + answer.length * 60}
+    let times_ "start":{"dateTime":"{first_|iso}","timeZone":"{value.2|or:UTC}"},"end":{"dateTime":"{last_|iso}","timeZone":"{value.2|or:UTC}"}
+  end
+else
+  let first_ {answer.date|unix}
+  when first_
+    let next_ {=floor((first_ + off_) / 86400) * 86400 + 86400}
+    let times_ "start":{"date":"{answer.date}"},"end":{"date":"{next_|iso|before:T}"}
+  end
+end
+let guests_ 
+let more_ {answer.guests|replace: =|replace:;=,|replace:,=\n}
+each lines more_
+  when . has @
+    set guests_ {guests_}{guests_|then:,}{"email":"{.}"}
+  end
+end
+let extra_ 
+when answer.meet = yes
+  let extra_ ,"conferenceData":{"createRequest":{"requestId":"{new.uuid}","conferenceSolutionKey":{"type":"hangoutsMeet"}}}
+end
+when answer.repeat && answer.repeat != no
+  let extra_ {extra_},"recurrence":["RRULE:FREQ={answer.repeat}"]
+end
+when times_ && answer.title
+  fetch https://www.googleapis.com/calendar/v3/calendars/{value.1|encode|raw}/events?conferenceDataVersion=1&sendUpdates={set.send|or:all}
+    header Authorization: Bearer {secret:account}
+    method POST
+    header Content-Type: application/json
+    body {"summary":"{answer.title}","location":"{answer.place}","description":"{answer.text}",{times_|raw},"attendees":[{guests_|raw}]{extra_|raw}}
+    as new_
+  say {new_.summary}: {new_.start.dateTime, new_.start.date|date}{new_.start.dateTime|then:, }{new_.start.dateTime|clock}
+else
+  say It needs a title, a day such as 2027-01-31 and a time such as 14:30
+end
+
+[do * hide]
+fetch https://www.googleapis.com/calendar/v3/users/me/calendarList/{value|encode|raw}
+  header Authorization: Bearer {secret:account}
+  method PATCH
+  header Content-Type: application/json
+  body {"selected":false}
+say It is left out of your schedule
+
+[do * unhide]
+fetch https://www.googleapis.com/calendar/v3/users/me/calendarList/{value|encode|raw}
+  header Authorization: Bearer {secret:account}
+  method PATCH
+  header Content-Type: application/json
+  body {"selected":true}
+say It is in your schedule now
+
+[do join]
+let from_ {now}
+let until_ {=now + 43200}
+let only_ 
+use load
+let done_ 
+let title_ 
+each lines lines_
+  sort 1
+  once {5}
+  when !done_ && 8
+    when 9 != declined
+      set done_ {8}
+      set title_ {6}
+    end
+  end
+end
+when done_
+  open {done_}
+  say {title_}
+else
+  say No call in the next 12 hours
+end
+
+[do agenda]
+# By itself: says what begins in the next minutes.
+let from_ {now}
+let until_ {=now + 660}
+let only_ 
+use load
+let done_ 
+each lines lines_
+  sort 1
+  once {5}
+  let key_ {5}
+  when !done_ && !3 && 1 > {now}
+    when 9 != declined && !key_ in told
+      set done_ {6|or:Busy} begins at {1|clock}{7|then:, }{7}
+      keep told {key_}
+    end
+  end
+end
+when done_
+  say {done_}
+end

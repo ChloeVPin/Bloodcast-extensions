@@ -1,0 +1,55 @@
+[search]
+let words {set.words|or:code,verify,verification,login,sign in,otp,2fa,authentication,register}
+fetch https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=20&q=newer_than%3A1d%20%28%22{words|replace:,=" OR "}%22%29
+  header Authorization: Bearer {secret:account}
+each messages
+  take 12
+  fetch https://gmail.googleapis.com/gmail/v1/users/me/messages/{id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject
+    header Authorization: Bearer {secret:account}
+    as m
+  let from
+  let subject
+  each m.payload.headers
+    when name = From
+      set from {value|before:<|trim}
+    end
+    when name = Subject
+      set subject {value}
+    end
+  end
+  let code
+  each words {m.snippet|replace:.= |replace:,= |replace::= |replace:!= }
+    when !code && . >= 1000 && . < 100000000
+      when .|length > 3
+        set code {.}
+      end
+    end
+  end
+  when code
+    section Verification Codes
+    when set.hide = yes
+      row ••••••
+    else
+      row {code}
+    end
+  else
+    section Recent Emails
+    row {subject}
+  end
+  beside {from}
+  note {m.internalDate|over:1000|ago}
+  icon key
+  when code
+    copy {code}
+    label Copy to Clipboard
+    paste {code}
+    label Paste
+  end
+  page # {subject}\n\nFrom {from}\n\n{m.snippet|unescape}
+  label Show Email Content
+  open https://mail.google.com/mail/u/0/#inbox/{id}
+  label Open in Gmail
+  settings words
+  label Open Extension Preferences
+end
+nothing No verification email since yesterday

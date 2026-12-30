@@ -1,0 +1,129 @@
+# A conversation is a line: ID, first question, model, last question, last answer, all of it. ⏎ stands for a new line
+[part model]
+question model Model
+start {set.model|or:muse-spark-1.3}
+
+[ask]
+let said {typed|trim}
+when said
+  row {said}
+  beside Ask
+  icon sparkles
+  do ask {now};{said}
+  label Start New Conversation with Search Text
+  do ask {now};{said}
+  label Ask with Another Model
+  use model
+else
+  row New Conversation
+  beside Ask a new question
+  icon plus
+  do ask {now};
+  label Start New Conversation
+  question question Question
+  kind long
+  use model
+end
+kept chats
+each lines
+  match {2}
+  row {2}
+  beside {3}
+  note {4|replace:⏎= |line}
+  icon note
+  go chat {1}
+  label View Conversation
+  copy {6|replace:⏎=\n}
+  label Copy Conversation
+  ask delete {1}
+  label Delete Conversation
+  ask wipe all
+  label Delete All Conversations
+end
+
+[ask chat]
+kept chats
+each lines
+  when 1 = {value}
+    page {6|replace:⏎=\n}
+    copy {5|replace:⏎=\n}
+    label Copy Answer
+    copy {4|replace:⏎=\n}
+    label Copy Question
+    copy Q: {4|replace:⏎=\n}\n\nA: {5|replace:⏎=\n}
+    label Copy Q&A
+    copy {6|replace:⏎=\n}
+    label Copy Conversation
+    go reply {1}
+    label Continue This Conversation
+    ask delete {1}
+    label Delete Conversation
+  end
+end
+nothing This conversation is gone
+
+[ask reply]
+let said {typed|trim}
+when said
+  row {said}
+  beside Say this next
+  icon sparkles
+  do ask {value};{said}
+  label Ask Question
+  do ask {value};{said}
+  label Ask with Another Model
+  use model
+else
+  nothing Type what you say next
+end
+
+[do ask ask]
+let chat {value|before:;}
+let said {value|after:;|or:{answer.question|trim}}
+when !said
+  say Please enter a question
+else
+  let title {said}
+  let old -
+  let model {answer.model|or:{set.model|or:muse-spark-1.3}}
+  set old
+  kept chats
+  each lines
+    when 1 = {chat}
+      set title {2}
+      set model {answer.model|or:{3}}
+      set old {6}
+    end
+  end
+  let content {said}
+  when old
+    set content Our conversation so far:\n\n{old|replace:⏎=\n}\n\nNow: {said}
+  end
+  fetch https://api.meta.ai/v1/chat/completions
+  method POST
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/json
+  body {"model":"{model}","messages":[{"role":"user","content":"{content}"}]}
+  failed * Failed to get a response: {refusal.error.message|or:check your Model API key}
+  let reply {choices.0.message.content}
+  when reply
+    let q {said|replace:\n=⏎|replace:\t= }
+    let a {reply|replace:\n=⏎|replace:\t= }
+    let all **You:** {q}⏎⏎**Muse:** {a}
+    when old
+      set all {old}⏎⏎{all}
+    end
+    keep chats {chat}\t{title|replace:\n= |replace:⏎= }\t{model}\t{q}\t{a}\t{all}
+    say Answered: it is first in the list
+  else
+    say No answer came back
+  end
+end
+
+[do ask delete]
+forget chats {value}
+say Conversation deleted
+
+[do ask wipe]
+forget chats
+say All conversations deleted

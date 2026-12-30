@@ -1,0 +1,55 @@
+namespace markdown_converter
+
+priv fn is_as(t: str, form: Form) -> str { written(read(t), form, true) }
+
+test "a line in HTML" {
+    for (t, h) in [
+        ("a **b** *c* _d_ ~~e~~ `f<g`", "a <strong>b</strong> <em>c</em> <em>d</em> <del>e</del> <code>f&lt;g</code>"), ("***both***", "<strong><em>both</em></strong>"), ("**a *b* c**", "<strong>a <em>b</em> c</strong>"), ("*a **b** c*", "<em>a <strong>b</strong> c</em>")
+        ("snake_case_name and 2 * 3 * 4", "snake_case_name and 2 * 3 * 4"), ("[a *b*](https://x.y/z_(q) \"t\")", "<a href=\"https://x.y/z_(q)\">a <em>b</em></a>"), ("![pic](a.png)", "<img src=\"a.png\" alt=\"pic\">")
+        ("see https://a.b/c?d=1. Now", "see <a href=\"https://a.b/c?d=1\">https://a.b/c?d=1</a>. Now"), ("<me@a.b>", "<a href=\"mailto:me@a.b\">me@a.b</a>"), ("\\*no\\* a < b & c", "*no* a &lt; b &amp; c"), ("one\ntwo", "one<br>\ntwo"), ("**open and `**`", "**open and <code>**</code>")
+        ("Größe **ü** 🎉", "Größe <strong>ü</strong> 🎉"), ("``a ` b``", "<code>a ` b</code>"), ("a <kbd>K</kbd>", "a <kbd>K</kbd>")
+    ] { assert is_as(t, .Html) == "<p>$h</p>" }
+}
+
+test "blocks in HTML" {
+    for (t, h) in [
+        ("# A #\n\nB\n===\nC\n---", "<h1>A</h1>\n<h1>B</h1>\n<h2>C</h2>"), ("- a\n- b\n  - c\n\n1. x\n2. y", "<ul>\n<li>a</li>\n<li>b\n<ul>\n<li>c</li>\n</ul></li>\n</ul>\n<ol>\n<li>x</li>\n<li>y</li>\n</ol>")
+        ("- [ ] a\n- [x] b", "<ul>\n<li><input type=\"checkbox\" disabled> a</li>\n<li><input type=\"checkbox\" checked disabled> b</li>\n</ul>"), ("> a\nb\n\nc", "<blockquote>\n<p>a<br>\nb</p>\n</blockquote>\n<p>c</p>"), ("***", "<hr>")
+        ("| a | b |\n|:-:|--:|\n| 1 |", "<table>\n<thead>\n<tr><th style=\"text-align: center\">a</th><th style=\"text-align: right\">b</th></tr>\n</thead>\n<tbody>\n<tr><td style=\"text-align: center\">1</td><td style=\"text-align: right\"></td></tr>\n</tbody>\n</table>")
+        ("```\na < b\n\n# no\n```", "<pre><code>a &lt; b\n\n# no\n</code></pre>"), ("    code", "<pre><code>code\n</code></pre>"), ("[a][x]\n\n[x]: https://q.r", "<p><a href=\"https://q.r\">a</a></p>"), ("<div>\n*x*\n</div>", "<div>\n*x*\n</div>"), ("3. a\n4. b", "<ol start=\"3\">\n<li>a</li>\n<li>b</li>\n</ol>")
+    ] { assert is_as(t, .Html) == h }
+}
+
+test "code gets its colors" {
+    assert colored("js", "let a = \"x\" // y") == "<span class=\"k\">let</span> a = <span class=\"s\">&quot;x&quot;</span> <span class=\"c\">// y</span>"
+    assert colored("py", "x = 1 # y") == "x = <span class=\"n\">1</span> <span class=\"c\"># y</span>" && colored("", "let") == "let" && colored("js", "it's /* ü") == "it's <span class=\"c\">/* ü</span>"
+    assert colored("sql", "SELECT a -- b") == "<span class=\"k\">SELECT</span> a <span class=\"c\">-- b</span>"
+}
+
+test "Jira, Slack and plain text" {
+    let t = "## Hi **you**\n\n- a\n  1. b `c`\n- [x] d\n\n[Site](https://x.y) ~~no~~ {x}\n\n```js\n{}\n```\n\n| A | B |\n|---|---|\n| 1 | |\n\n> q"
+    assert is_as(t, .Jira) == "h2. Hi *you*\n\n* a\n*# b {{c}}\n* ☑ d\n\n[Site|https://x.y] -no- \\{x}\n\n{code:js}\n{}\n{code}\n\n||A||B||\n|1| |\n\n{quote}\nq\n{quote}"
+    assert is_as(t, .Slack) == "*Hi you*\n\n• a\n  1. b `c`\n• ☑ d\n\nSite (https://x.y) ~no~ {x}\n\n```\n{}\n```\n\n```\nA  B\n1\n```\n\n> q"
+    assert is_as(t, .Plain) == "Hi you\n\n- a\n  1. b c\n- ☑ d\n\nSite no {x}\n\n{}\n\nA  B\n1\n\nq"
+}
+
+test "tables for a spreadsheet" {
+    let t = "x\n\n| A | **B** |\n|---|---|\n| a \\| b | 1<br>2 |"
+    assert for_sheet(read(t), t) == ("A\tB\na | b\t\"1\n2\"", 2u64, 2u64)
+    let loose = "| a | b |\n| c | d |"
+    assert for_sheet(read(loose), loose).0 == "a\tb\nc\td" && for_sheet(read("a"), "a").1 == 0u64
+}
+
+test "odd and long texts come to an end" {
+    for t in ["", "*", "**", "[", "![](", "`", "<", "\\", "- ", "1.", ">", "|", "| a |\n|-", "```", "# ", "[a]: ", "*ü", "- - - - x", "\u{FEFF}a"] { for f in [Form.Html, Form.Jira, Form.Slack, Form.Plain] { let _ = is_as(t, f) } }
+    for t in ["*a ".repeat(4000), "[".repeat(5000), "> ".repeat(3000), "- ".repeat(3000), "**a* ".repeat(3000), "`".repeat(9001), "<a ".repeat(4000)] { let _ = is_as(t, .Html) }
+}
+
+test "text of other apps as Markdown" {
+    let all: Vec<(str, str)> = [
+        ("• a\n  ◦ b\n1) c\n☐ d", "- a\n  - b\n1. c\n- [ ] d"), ("x\ty\n1\t2|3\nend", "| x | y |\n| --- | --- |\n| 1 | 2\\|3 |\nend"), ("plain\n\ntext", "plain\n\ntext"), ("one\tline", "one\tline"),
+    ]
+    for (q, want) in all { let got = as_markdown(q); if got != want { assert "$q: $got" == want } }
+    assert as_markdown("<h1>T</h1><p>a <b>b</b></p>").contains("**b**")
+    assert measured("# A\n\ntwo words") == "3 words, 14 characters, 3 lines, 1 heading, 1 minute to read"
+}

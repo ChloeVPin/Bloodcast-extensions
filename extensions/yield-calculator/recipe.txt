@@ -1,0 +1,44 @@
+[search]
+let start {typed|word:1|replace:,=}
+let month {typed|word:2|replace:,=}
+let rate {typed|word:3|replace:%=}
+let years {typed|word:4}
+when years > 0
+  let way {filter|or:monthly}
+  let per {way|map:apy=1,daily=365,monthly=12,quarterly=4,half=2,simple=12}
+  let month_factor {=(1 + rate / 100 / per) ^ (per / 12) - 1}
+  when way = apy
+    set month_factor {=(1 + rate / 100) ^ (1 / 12) - 1}
+  end
+  let i {=rate > 0 ? month_factor : 0.000000001}
+  let cur {set.currency|or:USD}
+  let n {=years * 12}
+  let end {=start * (1 + i) ^ n + month * ((1 + i) ^ n - 1) / i}
+  when way = simple
+    set end {=start * (1 + rate / 100 * years) + month * n + month * rate / 1200 * n * (n - 1) / 2}
+  end
+  let paid {=start + month * n}
+  row {end|fixed:2|before:.|thousands}.{end|fixed:2|after:.}
+  beside After {years|plural:Year/Years}
+  note {=end - paid|fixed:2|thousands} {cur} Interest
+  copy {end|fixed:2}
+  label Copy Balance
+  copy {=end - paid|fixed:2}
+  label Copy Interest
+  each numbers 1 to {years}
+    let y {.}
+    let m {=y * 12}
+    let v {=start * (1 + i) ^ m + month * ((1 + i) ^ m - 1) / i}
+    when way = simple
+      set v {=start * (1 + rate / 100 * y) + month * m + month * rate / 1200 * m * (m - 1) / 2}
+    end
+    section Year by Year
+    row {v|fixed:2|before:.|thousands}.{v|fixed:2|after:.}
+    beside Year {.}
+    note Paid In: {=start + month * m|thousands}
+    copy {v|fixed:2}
+    label Copy
+  end
+else
+  nothing Type the start, the monthly payment, the yearly rate and the years
+end

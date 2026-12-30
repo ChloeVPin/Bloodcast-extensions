@@ -1,0 +1,319 @@
+/// End-of-life dates for software, languages and frameworks, from endoflife.date.
+namespace endoflife
+
+priv const API: str = "https://endoflife.date/api/v1/products"
+priv const SITE: str = "endoflife.date"
+/// Good, soon, and over.
+priv const GOOD: str = "dot #30a46c"
+priv const SOON: str = "dot #f5a524"
+priv const OVER: str = "dot #e5484d"
+/// The products people come for, first.
+priv const POPULAR: [str; 30] = ["nodejs", "python", "ubuntu", "macos", "postgresql", "mysql", "php", "go", "rust", "ruby", "dotnet", "django", "react", "vue", "angular", "kubernetes", "docker-engine", "nginx", "redis", "mongodb", "windows", "ios", "android", "debian", "fedora", "centos", "rhel", "laravel", "spring-boot", "kotlin"]
+
+pub struct Product {
+    pub name: str = ""
+    pub label: str = ""
+    pub aliases: Vec<str> = []
+    pub category: str = ""
+    pub tags: Vec<str> = []
+}
+
+pub struct Release {
+    pub name: str = ""
+    pub label: str = ""
+    pub codename: str = ""
+    pub release_date: str = ""
+    pub is_lts: bool = false
+    pub lts_from: str = ""
+    pub is_eoas: Option<bool> = .None
+    pub eoas_from: str = ""
+    pub is_eol: Option<bool> = .None
+    pub eol_from: str = ""
+    pub is_eoes: Option<bool> = .None
+    pub eoes_from: str = ""
+    pub is_discontinued: bool = false
+    pub discontinued_from: str = ""
+    pub is_maintained: Option<bool> = .None
+    pub latest: str = ""
+    pub latest_date: str = ""
+    pub latest_link: str = ""
+}
+
+pub struct ProductDetail {
+    pub name: str = ""
+    pub label: str = ""
+    pub html: str = ""
+    pub eoas_name: str = ""
+    pub eol_name: str = ""
+    pub eoes_name: str = ""
+    pub releases: Vec<Release> = []
+}
+
+/// A day of the site as `30 Apr 2026`, or as it came when it is not a day.
+pub fn nice_date(iso: str) -> str {
+    match kit.time_of(iso) {
+        .Some(at) => kit.date(at, 0i64),
+        .None => iso.clone()
+    }
+}
+
+/// The start of the day `now` is, seen from `zone`, in seconds since 1970.
+pub fn today_start(now: i64, zone: i64) -> i64 {
+    let (y, m, d) = kit.civil(now + zone)
+    kit.day_start(y, m, d)
+}
+
+pub fn category_name(c: str) -> str {
+    match c {
+        "server-app" => "Server app"
+        "framework" => "Framework"
+        "os" => "Operating system"
+        "app" => "App"
+        "lang" => "Language"
+        "database" => "Database"
+        "service" => "Service"
+        "device" => "Device"
+        "standard" => "Standard"
+        _ => ""
+    }
+}
+
+priv fn strings_of(j: kit.Json, path: str) -> Vec<str> { [t.text() for t in j.list(path)] }
+
+/// The products of the site, as it lists them.
+pub fn read_products(said: kit.Json) -> Vec<Product> {
+    let out: Vec<Product> = []
+    for one in said.list("result") {
+        let p = Product {
+            name: one.say("name")
+            label: one.say("label")
+            aliases: strings_of(one, "aliases")
+            category: one.say("category")
+            tags: strings_of(one, "tags")
+        }
+        if p.name.len() > 0u64 && p.label.len() > 0u64 { out.push(p) }
+    }
+    out
+}
+
+priv fn maybe_bool(j: kit.Json, path: str) -> Option<bool> {
+    let v = j.say(path)
+    if v.len() == 0u64 { .None } else { .Some(v == "true") }
+}
+
+pub fn read_release(one: kit.Json) -> Release {
+    Release {
+        name: one.say("name")
+        label: one.say("label")
+        codename: one.say("codename")
+        release_date: one.say("releaseDate")
+        is_lts: one.is("isLts")
+        lts_from: one.say("ltsFrom")
+        is_eoas: maybe_bool(one, "isEoas")
+        eoas_from: one.say("eoasFrom")
+        is_eol: maybe_bool(one, "isEol")
+        eol_from: one.say("eolFrom")
+        is_eoes: maybe_bool(one, "isEoes")
+        eoes_from: one.say("eoesFrom")
+        is_discontinued: one.is("isDiscontinued")
+        discontinued_from: one.say("discontinuedFrom")
+        is_maintained: maybe_bool(one, "isMaintained")
+        latest: one.say("latest.name")
+        latest_date: one.say("latest.date")
+        latest_link: one.say("latest.link")
+    }
+}
+
+/// One product with all its releases, as the site says.
+pub fn read_product(said: kit.Json) -> Option<ProductDetail> {
+    let result = said.at("result")
+    if !result.there() { return .None }
+    let releases: Vec<Release> = [read_release(one) for one in result.list("releases")]
+    .Some(ProductDetail {
+        name: result.say("name")
+        label: result.say("label")
+        html: result.say("links.html")
+        eoas_name: result.say("labels.eoas")
+        eol_name: result.say("labels.eol")
+        eoes_name: result.say("labels.eoes")
+        releases: releases
+    })
+}
+
+/// The day a release ends or ended, as a day of the site, or `""`.
+fn last_day(r: Release) -> str {
+    if r.discontinued_from.len() > 0u64 { return r.discontinued_from.clone() }
+    if r.eol_from.len() > 0u64 { return r.eol_from.clone() }
+    if r.eoes_from.len() > 0u64 { return r.eoes_from.clone() }
+    if r.eoas_from.len() > 0u64 { return r.eoas_from.clone() }
+    ""
+}
+
+/// What one compares about a release: when its support ends, or that it has ended.
+pub fn release_note(r: Release, today: i64) -> str {
+    if r.is_discontinued {
+        if r.discontinued_from.len() > 0u64 {
+            let d = nice_date(r.discontinued_from)
+            return "Discontinued $d"
+        }
+        return "Discontinued"
+    }
+    let ended = (r.is_eol is .Some(true)) || (r.is_maintained is .Some(false))
+    if ended {
+        let day = if r.eol_from.len() > 0u64 { r.eol_from.clone() } else { last_day(r) }
+        if day.len() == 0u64 { return "End of life" }
+        let d = nice_date(day)
+        let at = kit.time_of(day) ?? 0i64
+        if at < today { return "Ended $d" }
+        return "Ends $d"
+    }
+    let day = last_day(r)
+    if day.len() == 0u64 { return if r.is_lts { "LTS" } else { "Supported" } }
+    let d = nice_date(day)
+    let extended = (r.is_eoes is .Some(false)) || ((r.is_eoas is .Some(true)) && (r.is_eoes is .Some(false)))
+    if extended { return "Extended support until $d" }
+    if r.is_lts { return "LTS until $d" }
+    "Supported until $d"
+}
+
+/// The sign of a release: green while it is supported, amber when its end is within half a year, red when it ended.
+pub fn release_tone(r: Release, today: i64) -> str {
+    if r.is_discontinued { return OVER }
+    let ended = (r.is_eol is .Some(true)) || (r.is_maintained is .Some(false))
+    if ended { return OVER }
+    let day = last_day(r)
+    if day.len() == 0u64 { return GOOD }
+    let at = kit.time_of(day) ?? 0i64
+    if at == 0i64 { return GOOD }
+    if at - today <= 180i64 * 86400i64 { SOON } else { GOOD }
+}
+
+/// The products with the well-known ones first.
+pub fn ordered(move all: Vec<Product>) -> Vec<Product> {
+    let first: Vec<Product> = []
+    let rest: Vec<Product> = []
+    for p in move all {
+        if POPULAR.any(|n| n == p.name) { first.push(p) } else { rest.push(p) }
+    }
+    first.sort_by { a, b =>
+        let ai = POPULAR.find_index(|n| n == a.name) ?? 999u64
+        let bi = POPULAR.find_index(|n| n == b.name) ?? 999u64
+        ai.cmp(bi)
+    }
+    for p in move rest { first.push(p) }
+    first
+}
+
+pub fn products_url() -> str { API }
+pub fn product_url(name: str) -> str { "$API/${kit.encoded(name)}" }
+
+priv fn label_or(name: str, usual: str) -> str { if name.len() > 0u64 { name.clone() } else { usual.clone() } }
+
+priv fn words_of(p: Product) -> str {
+    let out: Vec<str> = [p.name.clone()]
+    let spaced = p.name.replace("-", " ")
+    if spaced != p.name { out.push(spaced) }
+    for a in p.aliases { out.push(a.clone()) }
+    for t in p.tags { out.push(t.replace("-", " ")) }
+    std.text.join(out, " ")
+}
+
+priv fn release_rows(a: kit.Ask, name: str) -> kit.Rows {
+    let r = kit.Rows {}
+    let .Some(said) = kit.get_json(mut r, a, product_url(name), SITE) else { return r }
+    let .Some(d) = read_product(said) else {
+        kit.nothing(mut r, "endoflife.date lists no releases for that")
+        return r
+    }
+    if d.releases.len() == 0u64 {
+        kit.nothing(mut r, "endoflife.date lists no releases for that")
+        return r
+    }
+    let today = today_start(kit.now(a), kit.zone(a))
+    kit.section(mut r, "${d.label} Releases")
+    for rel in d.releases {
+        kit.row(mut r, if rel.label.len() > 0u64 { rel.label.clone() } else { rel.name.clone() })
+        kit.note(mut r, release_note(rel.clone(), today))
+        kit.icon(mut r, release_tone(rel.clone(), today))
+        kit.go(mut r, "r/${d.name}/${rel.name}", "Show Dates")
+        if d.html.len() > 0u64 { kit.open(mut r, d.html, "Open on endoflife.date") }
+        if rel.latest_link.starts_with("https://") { kit.open(mut r, rel.latest_link, "Open Latest Release") }
+        if rel.latest.len() > 0u64 { kit.copy(mut r, rel.latest.clone(), "Copy Latest Version") }
+    }
+    r
+}
+
+priv fn date_rows(a: kit.Ask, name: str, release: str) -> kit.Rows {
+    let r = kit.Rows {}
+    let .Some(said) = kit.get_json(mut r, a, product_url(name), SITE) else { return r }
+    let .Some(d) = read_product(said) else {
+        kit.nothing(mut r, "That release is not on endoflife.date any more")
+        return r
+    }
+    let found: Vec<Release> = [x.clone() for x in d.releases if x.name == release]
+    if found.len() == 0u64 {
+        kit.nothing(mut r, "That release is not on endoflife.date any more")
+        return r
+    }
+    let rel = found[0u64].clone()
+    let page = "# ${d.label} ${if rel.label.len() > 0u64 { rel.label.clone() } else { rel.name.clone() }}\n\n"
+    if rel.release_date.len() > 0u64 { page.push("- Released ${nice_date(rel.release_date)}\n") }
+    if rel.codename.len() > 0u64 { page.push("- Codename ${rel.codename}\n") }
+    if rel.lts_from.len() > 0u64 { page.push("- Long-term support from ${nice_date(rel.lts_from)}\n") }
+    if rel.eoas_from.len() > 0u64 { page.push("- ${label_or(d.eoas_name, "Active support")} until ${nice_date(rel.eoas_from)}\n") }
+    if rel.eol_from.len() > 0u64 { page.push("- ${label_or(d.eol_name, "Support")} until ${nice_date(rel.eol_from)}\n") }
+    if rel.eoes_from.len() > 0u64 { page.push("- ${label_or(d.eoes_name, "Extended support")} until ${nice_date(rel.eoes_from)}\n") }
+    if rel.discontinued_from.len() > 0u64 { page.push("- Discontinued ${nice_date(rel.discontinued_from)}\n") }
+    if rel.latest.len() > 0u64 {
+        let when = if rel.latest_date.len() > 0u64 { " (${nice_date(rel.latest_date)})" } else { "" }
+        page.push("- Latest version ${rel.latest}$when\n")
+    }
+    kit.page(mut r, page)
+    if d.html.len() > 0u64 { kit.open(mut r, d.html, "Open on endoflife.date") }
+    if rel.latest_link.starts_with("https://") { kit.open(mut r, rel.latest_link, "Open Latest Release") }
+    if rel.latest.len() > 0u64 { kit.copy(mut r, rel.latest.clone(), "Copy Latest Version") }
+    r
+}
+
+pub fn rows_for(a: kit.Ask) -> kit.Rows {
+    if a.value.starts_with("p/") {
+        let name = a.value[2u64..].clone()
+        return release_rows(a, name)
+    }
+    if a.value.starts_with("r/") {
+        let rest = a.value[2u64..]
+        let slash = std.text.find(rest, "/") ?? 0u64
+        if slash == 0u64 {
+            let r = kit.Rows {}
+            kit.nothing(mut r, "That release is not on endoflife.date any more")
+            return r
+        }
+        let name = rest[0u64..slash].clone()
+        let release = rest[slash + 1u64..].clone()
+        return date_rows(a, name, release)
+    }
+    let r = kit.Rows {}
+    let .Some(said) = kit.get_json(mut r, a, products_url(), SITE) else { return r }
+    let all = read_products(said)
+    if all.len() == 0u64 {
+        kit.nothing(mut r, "endoflife.date lists no products right now")
+        return r
+    }
+    let section = ""
+    for p in ordered(all) {
+        let wanted = if POPULAR.any(|n| n == p.name) { "Popular" } else { "All Products" }
+        if wanted != section {
+            section = wanted.clone()
+            kit.section(mut r, section)
+        }
+        kit.row(mut r, p.label)
+        let cat = category_name(p.category)
+        if cat.len() > 0u64 { kit.beside(mut r, cat) }
+        kit.words(mut r, words_of(p))
+        kit.go(mut r, "p/${p.name}", "Show Releases")
+        kit.open(mut r, "https://endoflife.date/${p.name}", "Open on endoflife.date")
+    }
+    r
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } { kit.answer(rows_for(kit.asked())) }

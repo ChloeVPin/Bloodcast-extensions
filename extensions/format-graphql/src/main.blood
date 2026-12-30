@@ -1,0 +1,38 @@
+/// Lays out the GraphQL that is selected, copied or typed.
+namespace format_graphql
+
+priv fn unit(a: kit.Ask) -> str { match kit.setting(a, "indent") { "4" => "    ", "8" => "        ", "tab" => "\t", _ => "  " } }
+
+pub fn rows_for(a: kit.Ask) -> kit.Rows needs { std.sys.Fs } {
+    let r = kit.Rows {}
+    if kit.text_given(a) { return r }
+    let g = if a.does { kit.given_outside(a) } else if a.typed.trim().len() > 0u64 { kit.Given { text: a.typed.clone(), from: "Typed" } } else { kit.given(a) }
+    if g.text.len() == 0u64 {
+        if a.does { kit.say(mut r, "Select or copy some GraphQL first") } else { kit.given_row(mut r, g, "GraphQL") }
+        return r
+    }
+    let pasted = kit.setting(a, "after") == "paste"
+    match laid_out(g.text, unit(a)) {
+        .Err(why) => {
+            if a.does { kit.say(mut r, why); return r }
+            kit.row(mut r, why)
+            kit.icon(mut r, "warning-triangle #f5a524")
+            kit.beside(mut r, "So it can't be laid out")
+            kit.offer_text(mut r, g, "GraphQL")
+            kit.given_row(mut r, g, "GraphQL")
+        }
+        .Ok(text) => {
+            if a.does {
+                if pasted { kit.paste(mut r, text, "") } else { kit.copy(mut r, text, ""); kit.say(mut r, "Formatted GraphQL copied") }
+                return r
+            }
+            kit.page(mut r, "```graphql\n$text\n```")
+            if pasted { kit.paste(mut r, text, "Paste GraphQL"); kit.copy(mut r, text, "Copy GraphQL") } else { kit.copy(mut r, text, "Copy GraphQL"); kit.paste(mut r, text, "Paste GraphQL") }
+            kit.copy(mut r, in_line(g.text), "Copy on One Line")
+            kit.offer_text(mut r, g, "GraphQL")
+        }
+    }
+    r
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } { kit.answer(rows_for(kit.asked())) }

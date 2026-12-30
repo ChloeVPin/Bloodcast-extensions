@@ -1,0 +1,973 @@
+[part hit]
+let id_ {content.id}
+let kind_ {content.type, entityType}
+let title_ {title|replace:@@@hl@@@=|replace:@@@endhl@@@=|unescape}
+let link_ {base_}{url|raw}
+let seen_ {content.metadata.currentuser.viewed.lastSeen}
+row {title_}
+beside {resultGlobalContainer.title}
+note {lastModified|ago}
+icon file-text
+when kind_ = blogpost
+  icon newspaper
+end
+when kind_ = comment
+  icon message-circle
+end
+when kind_ = whiteboard
+  icon M2.500 3h11v8h-11ZM5 13.500l1.500-2.500M11 13.500l-1.500-2.500
+end
+when kind_ = database
+  icon database
+end
+when kind_ = folder
+  icon folder
+end
+when seen_
+  let changed_ {=0 + {lastModified|unix}}
+  let looked_ {=0 + {seen_|unix}}
+  when changed_ > {looked_}
+    note changed {lastModified|ago}
+  end
+end
+open {link_|raw}
+label Open
+when kind_ = page || kind_ = blogpost
+  use doings
+end
+copy {link_|raw}
+label Copy the Link
+copy [{title_}]({link_|raw})
+label Copy as a Markdown Link
+copy {title_}
+label Copy the Title
+
+[part doings]
+go read {kind_}\t{id_}
+label Read It Here
+open {base_}/pages/editpage.action?pageId={id_}
+label Edit
+do comment {kind_}\t{id_}
+label Comment
+  question text What do you want to say?
+  kind long
+when kind_ = page
+  go under {id_}\t{title_}
+  label Show the Pages under It
+end
+do watch {id_}
+label Watch
+do tag {id_}
+label Add a Label
+  question name Which one?
+  about Without spaces
+ask trash {kind_}\t{id_}
+label Move to the Trash
+
+[search]
+let base_ {set.site|site}/wiki
+let how_ {filter|or:all}
+let what_ type in (page,blogpost,whiteboard,database)
+when how_ = page
+  set what_ type = page
+end
+when how_ = blog
+  set what_ type = blogpost
+end
+when how_ = board
+  set what_ type in (whiteboard,database)
+end
+when how_ = file
+  set what_ type = attachment
+end
+when how_ = mine
+  set what_ type in (page,blogpost,whiteboard,database) and contributor = currentUser()
+end
+when how_ = fav
+  set what_ type in (page,blogpost,whiteboard,database) and favourite = currentUser()
+end
+let text_ {typed|replace:"= |replace:\= |trim}
+when text_
+  let q1_ title ~ "{text_}" and {what_}
+  let q2_ siteSearch ~ "{text_}" and {what_}
+  let q3_ type = space and title ~ "{text_}"
+  when more
+    fetch {base_}/rest/api/search?limit=30&cql={q2_}&expand=content.version,content.metadata.currentuser.viewed{more|then:&cursor=}{more|raw}
+      header Authorization: Basic {base64:{set.email}:{secret:token}}
+      header Accept: application/json
+      as all_
+      failed 401 Confluence refuses the email address or the token
+      failed 403 Confluence does not let you do that
+      failed 404 Confluence finds it no more, or it is not for you
+      failed * Confluence says: {refusal.message, refusal.errors.0.title, refusal}
+  else
+    fetch {base_}/rest/api/search?limit=30&cql={q2_}&expand=content.version,content.metadata.currentuser.viewed
+      header Authorization: Basic {base64:{set.email}:{secret:token}}
+      header Accept: application/json
+      as all_
+      failed 401 Confluence refuses the email address or the token
+      failed 403 Confluence does not let you do that
+      failed 404 Confluence finds it no more, or it is not for you
+      failed * Confluence says: {refusal.message, refusal.errors.0.title, refusal}
+    also {base_}/rest/api/search?limit=10&cql={q1_}&expand=content.version,content.metadata.currentuser.viewed
+      header Authorization: Basic {base64:{set.email}:{secret:token}}
+      header Accept: application/json
+      as titles_
+      failed * go on
+    when how_ = all
+      also {base_}/rest/api/search?limit=3&cql={q3_}&expand=content.version,content.metadata.currentuser.viewed
+        header Authorization: Basic {base64:{set.email}:{secret:token}}
+        header Accept: application/json
+        as spaces_
+        failed * go on
+    end
+  end
+  let had_ ,
+  each titles_.results
+    section In the Title
+    use hit
+    set had_ {had_}{id_},
+  end
+  each spaces_.results
+    section Spaces
+    row {title|replace:@@@hl@@@=|replace:@@@endhl@@@=|unescape}
+    beside {space.key}
+    icon folder
+    go space {space.key}\t{title|replace:@@@hl@@@=|replace:@@@endhl@@@=|unescape}
+    label Show What Is New in It
+    open {base_}{url|raw}
+    label Open
+  end
+  each all_.results
+    let this_ {content.id}
+    when !had_ has ,{this_},
+      section In the Text
+      use hit
+    end
+  end
+  let next_ {all_._links.next|after:cursor=|before:&}
+  when all_._links.next
+    more {next_}
+  end
+  nothing No page says that
+else
+  when how_ = all
+    fetch {base_}/rest/api/search?limit=50&cql=id in recentlyViewedContent(50)&expand=content.version,content.metadata.currentuser.viewed
+      header Authorization: Basic {base64:{set.email}:{secret:token}}
+      header Accept: application/json
+      as all_
+      failed 401 Confluence refuses the email address or the token
+      failed 403 Confluence does not let you do that
+      failed 404 Confluence finds it no more, or it is not for you
+      failed * Confluence says: {refusal.message, refusal.errors.0.title, refusal}
+    each all_.results
+      sort content.metadata.currentuser.viewed.lastSeen down
+      section Seen Last
+      use hit
+    end
+  else
+    let q_ {what_} order by lastmodified desc
+    fetch {base_}/rest/api/search?limit=30&cql={q_}&expand=content.version,content.metadata.currentuser.viewed{more|then:&cursor=}{more|raw}
+      header Authorization: Basic {base64:{set.email}:{secret:token}}
+      header Accept: application/json
+      as all_
+      failed 401 Confluence refuses the email address or the token
+      failed 403 Confluence does not let you do that
+      failed 404 Confluence finds it no more, or it is not for you
+      failed * Confluence says: {refusal.message, refusal.errors.0.title, refusal}
+    each all_.results
+      section Changed Last
+      use hit
+    end
+    let next_ {all_._links.next|after:cursor=|before:&}
+    when all_._links.next
+      more {next_}
+    end
+  end
+  nothing Nothing here yet
+end
+
+[* under]
+let base_ {set.site|site}/wiki
+fetch {base_}/api/v2/pages/{value.1}/direct-children?limit=100&sort=child-position
+  header Authorization: Basic {base64:{set.email}:{secret:token}}
+  header Accept: application/json
+  as in_
+  failed 401 Confluence refuses the email address or the token
+  failed 403 Confluence does not let you do that
+  failed 404 Confluence finds it no more, or it is not for you
+  failed * Confluence says: {refusal.message, refusal.errors.0.title, refusal}
+each in_.results
+  section Under {value.2|or:This Page}
+  row {.title}
+  icon file-text
+  let id_ {.id}
+  let title_ {.title}
+  let kind_ page
+  when .type != page
+    let kind_ {.type}
+    icon folder
+  end
+  when .type = page
+    go under {id_}\t{title_}
+    label Show the Pages under It
+    open {base_}/pages/viewpage.action?pageId={id_}
+    label Open
+    go read page\t{id_}
+    label Read It Here
+    copy {base_}/pages/viewpage.action?pageId={id_}
+    label Copy the Link
+  end
+end
+section More
+row New Page under {value.2|or:It}
+icon plus
+do addunder {value.1}
+label Add a Page
+  question title What is it called?
+nothing Nothing is under it
+
+[* space]
+let base_ {set.site|site}/wiki
+let q_ space = "{value.1}" and type in (page,blogpost,whiteboard,database) order by lastmodified desc
+fetch {base_}/rest/api/search?limit=50&cql={q_}&expand=content.version,content.metadata.currentuser.viewed{more|then:&cursor=}{more|raw}
+  header Authorization: Basic {base64:{set.email}:{secret:token}}
+  header Accept: application/json
+  as all_
+  failed 401 Confluence refuses the email address or the token
+  failed 403 Confluence does not let you do that
+  failed 404 Confluence finds it no more, or it is not for you
+  failed * Confluence says: {refusal.message, refusal.errors.0.title, refusal}
+each all_.results
+  section New in {value.2|or:This Space}
+  use hit
+end
+let next_ {all_._links.next|after:cursor=|before:&}
+when all_._links.next
+  more {next_}
+end
+nothing Nothing is in it yet
+
+[* read]
+let base_ {set.site|site}/wiki
+let part_ pages
+when value.1 = blogpost
+  set part_ blogposts
+end
+fetch {base_}/api/v2/{part_}/{value.2}?body-format=view&include-labels=true&include-likes=true
+  header Authorization: Basic {base64:{set.email}:{secret:token}}
+  header Accept: application/json
+  as one_
+  failed 401 Confluence refuses the email address or the token
+  failed 403 Confluence does not let you do that
+  failed 404 Confluence finds it no more, or it is not for you
+  failed * Confluence says: {refusal.message, refusal.errors.0.title, refusal}
+also {base_}/api/v2/{part_}/{value.2}/footer-comments?body-format=storage&sort=created-date&limit=50
+  header Authorization: Basic {base64:{set.email}:{secret:token}}
+  header Accept: application/json
+  as said_
+  failed * go on
+also {base_}/rest/api/user/watch/content/{value.2}
+  header Authorization: Basic {base64:{set.email}:{secret:token}}
+  header Accept: application/json
+  as eye_
+  failed * go on
+let who_ {one_.version.authorId|json}
+each said_.results
+  set who_ {who_},{.version.authorId|json}
+end
+fetch {base_}/api/v2/users-bulk
+  method POST
+  header Authorization: Basic {base64:{set.email}:{secret:token}}
+  header Accept: application/json
+  header Content-Type: application/json
+  body { "accountIds":[{who_|raw}]}
+  as people_
+  failed * go on
+let id_ {value.2}
+let kind_ {value.1}
+let title_ {one_.title}
+let link_ {base_}{one_._links.webui}
+let by_ {one_.version.authorId}
+let name_ {none}
+each people_.results
+  when accountId = {by_}
+    set name_ {displayName}
+  end
+end
+let labels_ {one_.labels.results|list:name}
+let likes_ {one_.likes.results|count}
+page # {title_}
+page
+let meta_ Changed {one_.version.createdAt|ago}{name_|then: by }{name_}
+when likes_ > 0
+  set meta_ {meta_} · {likes_|plural:like/likes}
+end
+when labels_
+  set meta_ {meta_} · {labels_}
+end
+page *{meta_}*
+page
+page {one_.body.view.value|markdown|or:There is no text on it}
+let told_ {none}
+each said_.results
+  let by_ {.version.authorId}
+  let name_ Somebody
+  each people_.results
+    when accountId = {by_}
+      set name_ {displayName}
+    end
+  end
+  set told_ {told_}\n\n**{name_}**, {.version.createdAt|ago}\n\n{.body.storage.value|markdown}
+end
+when told_
+  page
+  page ## Comments
+  page {told_}
+end
+open {link_|raw}
+label Open
+open {base_}/pages/editpage.action?pageId={id_}
+label Edit
+do comment {kind_}\t{id_}
+label Comment
+  question text What do you want to say?
+  kind long
+when eye_.watching = true
+  do unwatch {id_}
+  label Stop Watching
+else
+  do watch {id_}
+  label Watch
+end
+when kind_ = page
+  go under {id_}\t{title_}
+  label Show the Pages under It
+  do rename {id_}
+  label Rename
+    question title What should it be called?
+    start {title_}
+end
+do tag {id_}
+label Add a Label
+  question name Which one?
+  about Without spaces
+copy {link_|raw}
+label Copy the Link
+copy {one_.body.view.value|plain}
+label Copy the Text
+copy {one_.body.view.value|markdown}
+label Copy as Markdown
+
+[news]
+let base_ {set.site|site}/wiki
+let how_ {filter|or:me}
+let q_ (mention = currentUser() or watcher = currentUser()) and type in (page,blogpost,comment)
+when how_ = mentions
+  set q_ mention = currentUser() and type in (page,blogpost,comment)
+end
+when how_ = mine
+  set q_ creator = currentUser() and type in (page,blogpost)
+end
+when how_ = blog
+  set q_ type = blogpost
+end
+when how_ = all
+  set q_ type in (page,blogpost)
+end
+set q_ {q_} order by lastmodified desc
+fetch {base_}/rest/api/search?limit=50&cql={q_}&expand=content.version,content.metadata.currentuser.viewed{more|then:&cursor=}{more|raw}
+  header Authorization: Basic {base64:{set.email}:{secret:token}}
+  header Accept: application/json
+  as all_
+  failed 401 Confluence refuses the email address or the token
+  failed 403 Confluence does not let you do that
+  failed 404 Confluence finds it no more, or it is not for you
+  failed * Confluence says: {refusal.message, refusal.errors.0.title, refusal}
+each all_.results
+  section {how_|map:mentions=Where You Are Named,mine=Changes of What You Wrote,blog=Blog Posts,all=In All Spaces,*=Watched or Naming You}
+  use hit
+  beside {content.version.by.displayName}{content.version.by.displayName|then:{resultGlobalContainer.title|then: in }}{resultGlobalContainer.title}
+end
+let next_ {all_._links.next|after:cursor=|before:&}
+when all_._links.next
+  more {next_}
+end
+nothing {how_|map:mentions=Nobody has named you yet,*=Nothing is new}
+
+[people]
+let base_ {set.site|site}/wiki
+let text_ {typed|replace:"= |replace:\= |trim}
+let q_ type = user
+when text_
+  set q_ type = user and user.fullname ~ "{text_}"
+end
+fetch {base_}/rest/api/search/user?limit=50&cql={q_}
+  header Authorization: Basic {base64:{set.email}:{secret:token}}
+  header Accept: application/json
+  as all_
+  failed 401 Confluence refuses the email address or the token
+  failed 403 Confluence does not let you do that
+  failed 404 Confluence finds it no more, or it is not for you
+  failed * Confluence says: {refusal.message, refusal.errors.0.title, refusal}
+each all_.results
+  when user.accountType = atlassian
+    section People
+    row {user.displayName, user.publicName}
+    beside {user.email}
+    icon user
+    go by {user.accountId}\t{user.displayName}
+    label Show What They Wrote
+    open {base_}{url|raw}
+    label Open the Profile
+    when user.email
+      open mailto:{user.email|raw}
+      label Write an Email
+      copy {user.email}
+      label Copy the Email Address
+    end
+    copy {user.displayName}
+    label Copy the Name
+  end
+end
+nothing Nobody is called that
+
+[* by]
+let base_ {set.site|site}/wiki
+let q_ creator = "{value.1}" and type in (page,blogpost,whiteboard,database) order by lastmodified desc
+fetch {base_}/rest/api/search?limit=50&cql={q_}&expand=content.version,content.metadata.currentuser.viewed{more|then:&cursor=}{more|raw}
+  header Authorization: Basic {base64:{set.email}:{secret:token}}
+  header Accept: application/json
+  as all_
+  failed 401 Confluence refuses the email address or the token
+  failed 403 Confluence does not let you do that
+  failed 404 Confluence finds it no more, or it is not for you
+  failed * Confluence says: {refusal.message, refusal.errors.0.title, refusal}
+each all_.results
+  section Written by {value.2|or:Them}
+  use hit
+end
+let next_ {all_._links.next|after:cursor=|before:&}
+when all_._links.next
+  more {next_}
+end
+nothing Nothing that you may see
+
+[spaces]
+let base_ {set.site|site}/wiki
+fetch {base_}/rest/api/user/current
+  header Authorization: Basic {base64:{set.email}:{secret:token}}
+  header Accept: application/json
+  as me_
+  failed 401 Confluence refuses the email address or the token
+  failed 403 Confluence does not let you do that
+  failed 404 Confluence finds it no more, or it is not for you
+  failed * Confluence says: {refusal.message, refusal.errors.0.title, refusal}
+fetch {base_}/api/v2/spaces?limit=250&status=current&sort=name{more|then:&cursor=}{more|raw}
+  header Authorization: Basic {base64:{set.email}:{secret:token}}
+  header Accept: application/json
+  as all_
+  failed 401 Confluence refuses the email address or the token
+  failed 403 Confluence does not let you do that
+  failed 404 Confluence finds it no more, or it is not for you
+  failed * Confluence says: {refusal.message, refusal.errors.0.title, refusal}
+also {base_}/api/v2/spaces?limit=100&status=current&sort=name&favorited-by={me_.accountId}
+  header Authorization: Basic {base64:{set.email}:{secret:token}}
+  header Accept: application/json
+  as stars_
+  failed * go on
+let had_ ,
+when !more
+  each stars_.results
+    section Your Favorites
+    row {.name}
+    beside {.key}
+    icon folder
+    go space {.key}\t{.name}
+    label Show What Is New in It
+    open {base_}{._links.webui|raw}
+    label Open
+    when .homepageId
+      go under {.homepageId}\t{.name}
+      label Show Its Pages
+    end
+    do form page\t{.id}\t{.key}\t{.name}
+    label New Page in It
+      question title What is it called?
+      question text Text
+      kind long
+    copy {base_}{._links.webui|raw}
+    label Copy the Link
+    copy {.key}
+    label Copy the Key
+    set had_ {had_}{.id},
+  end
+end
+each all_.results
+  let this_ {.id}
+  when !had_ has ,{this_},
+    when type != personal
+      section Spaces
+      row {.name}
+      beside {.key}
+      icon folder
+      go space {.key}\t{.name}
+      label Show What Is New in It
+      open {base_}{._links.webui|raw}
+      label Open
+      when .homepageId
+        go under {.homepageId}\t{.name}
+        label Show Its Pages
+      end
+      do form page\t{.id}\t{.key}\t{.name}
+      label New Page in It
+        question title What is it called?
+        question text Text
+        kind long
+      copy {base_}{._links.webui|raw}
+      label Copy the Link
+      copy {.key}
+      label Copy the Key
+    end
+  end
+end
+each all_.results
+  let this_ {.id}
+  when !had_ has ,{this_},
+    when type = personal
+      section Of People
+      row {.name}
+      beside {.key}
+      icon folder
+      go space {.key}\t{.name}
+      label Show What Is New in It
+      open {base_}{._links.webui|raw}
+      label Open
+      when .homepageId
+        go under {.homepageId}\t{.name}
+        label Show Its Pages
+      end
+      do form page\t{.id}\t{.key}\t{.name}
+      label New Page in It
+        question title What is it called?
+        question text Text
+        kind long
+      copy {base_}{._links.webui|raw}
+      label Copy the Link
+      copy {.key}
+      label Copy the Key
+    end
+  end
+end
+let next_ {all_._links.next|after:cursor=|before:&}
+when all_._links.next
+  more {next_}
+end
+nothing No space is open to you
+
+[part days]
+let first_ 1970-01-02
+let zone_ {=86400 - {first_|unix}}
+let today_ {=floor((now + zone_) / 86400)}
+
+[tasks]
+let base_ {set.site|site}/wiki
+use days
+let how_ {filter|or:incomplete}
+fetch {base_}/rest/api/user/current
+  header Authorization: Basic {base64:{set.email}:{secret:token}}
+  header Accept: application/json
+  as me_
+  failed 401 Confluence refuses the email address or the token
+  failed 403 Confluence does not let you do that
+  failed 404 Confluence finds it no more, or it is not for you
+  failed * Confluence says: {refusal.message, refusal.errors.0.title, refusal}
+fetch {base_}/api/v2/tasks?limit=100&body-format=storage&status={how_}&assigned-to={me_.accountId}
+  header Authorization: Basic {base64:{set.email}:{secret:token}}
+  header Accept: application/json
+  as all_
+  failed 401 Confluence refuses the email address or the token
+  failed 403 Confluence does not let you do that
+  failed 404 Confluence finds it no more, or it is not for you
+  failed * Confluence says: {refusal.message, refusal.errors.0.title, refusal}
+let ids_ {none}
+each all_.results
+  let on_ {pageId, blogPostId}
+  when on_
+    set ids_ {ids_}{ids_|then:,}{on_}
+  end
+end
+when ids_
+  let q_ id in ({ids_})
+  fetch {base_}/rest/api/search?limit=100&cql={q_}
+    header Authorization: Basic {base64:{set.email}:{secret:token}}
+    header Accept: application/json
+    as where_
+    failed * go on
+end
+each all_.results
+  sort dueAt
+  let on_ {pageId, blogPostId}
+  let name_ {none}
+  each where_.results
+    when content.id = {on_}
+      set name_ {title|unescape}
+    end
+  end
+  let head_ Without a Day
+  let late_ {none}
+  when dueAt
+    let off_ {=floor(({dueAt|unix} + zone_) / 86400) - today_}
+    set head_ Later
+    when off_ = 0
+      set head_ Today
+    end
+    when off_ < 0
+      set head_ Overdue
+      set late_ yes
+    end
+  end
+  when how_ = complete
+    set head_ Done
+    set late_ {none}
+  end
+  section {head_}
+  row {body.storage.value|plain|line|or:A Task without a Text}
+  beside {name_}
+  icon M2.5 8a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0-11 0
+  when late_
+    icon M2.5 8a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0-11 0 #e5484d
+  end
+  note {dueAt|date}
+  when how_ = complete
+    note {completedAt|ago}
+    icon check #30a46c
+    do task {.id}\tincomplete
+    label Not Done Yet
+  else
+    do task {.id}\tcomplete
+    label Mark as Done
+  end
+  open {base_}/pages/viewpage.action?pageId={on_}
+  label Open the Page
+  copy {body.storage.value|plain}
+  label Copy the Task
+end
+nothing {how_|map:complete=Nothing is done yet,*=Nobody has given you a task}
+
+[new]
+let base_ {set.site|site}/wiki
+let any_ {none}
+when typed
+  kept spaces
+  each lines
+    take 1
+    set any_ yes
+    let id_ {1}
+    let key_ {2}
+    let name_ {3}
+    use add
+  end
+  fetch {base_}/api/v2/spaces?limit=250&status=current&type=global&sort=name
+    header Authorization: Basic {base64:{set.email}:{secret:token}}
+    header Accept: application/json
+    as all_
+    failed 401 Confluence refuses the email address or the token
+    failed 403 Confluence does not let you do that
+    failed 404 Confluence finds it no more, or it is not for you
+    failed * Confluence says: {refusal.message, refusal.errors.0.title, refusal}
+  let had_ {none}
+  kept spaces
+  each lines
+    take 1
+    set had_ {1}
+  end
+  each all_.results
+    let id_ {.id}
+    let key_ {.key}
+    let name_ {.name}
+    when id_ != {had_}
+      when !any_
+        set any_ yes
+        set had_ {id_}
+        use add
+      else
+        section Into Another Space
+        row {name_}
+        beside {key_}
+        icon folder
+        do add page\t{id_}\t{key_}\t{name_}\t{typed}
+        label Add It There
+        do form page\t{id_}\t{key_}\t{name_}
+        label Add It with Text
+          question title What is it called?
+          start {typed}
+          question text Text
+          kind long
+        do add blogpost\t{id_}\t{key_}\t{name_}\t{typed}
+        label Add It There as a Blog Post
+      end
+    end
+  end
+end
+nothing Type what the page is called
+
+[part add]
+section {name_}
+row Add “{typed}”
+icon plus
+do add page\t{id_}\t{key_}\t{name_}\t{typed}
+label Add and Write in the Browser
+row With Text
+icon file-text
+do form page\t{id_}\t{key_}\t{name_}
+label Add
+  question title What is it called?
+  start {typed}
+  question text Text
+  kind long
+row As a Blog Post
+icon newspaper
+do add blogpost\t{id_}\t{key_}\t{name_}\t{typed}
+label Add and Write in the Browser
+
+[go]
+let base_ {set.site|site}/wiki
+row Home
+icon home
+open {base_}/home
+copy {base_}/home
+label Copy the Link
+row Recent
+icon clock
+open {base_}/home/recent
+copy {base_}/home/recent
+label Copy the Link
+row Starred
+icon star
+open {base_}/home/starred
+copy {base_}/home/starred
+label Copy the Link
+row Drafts
+icon file-text
+open {base_}/home/drafts
+copy {base_}/home/drafts
+label Copy the Link
+row Spaces
+icon folder
+open {base_}/spaces
+copy {base_}/spaces
+label Copy the Link
+row People
+icon users
+open {base_}/people/search
+copy {base_}/people/search
+label Copy the Link
+row Templates
+icon copy
+open {base_}/templates
+copy {base_}/templates
+label Copy the Link
+row Search
+icon search
+open {base_}/search
+copy {base_}/search
+label Copy the Link
+row New Page
+icon plus
+open {base_}/create-content/page?spaceKey=&parentPageId=&withFallback=true&source=createBlankFabricPage
+copy {base_}/create-content/page?spaceKey=&parentPageId=&withFallback=true&source=createBlankFabricPage
+label Copy the Link
+row New Whiteboard
+icon plus
+open {base_}/create-content/whiteboard?spaceKey=&parentPageId=&withFallback=true&source=createBlankFabricPage
+copy {base_}/create-content/whiteboard?spaceKey=&parentPageId=&withFallback=true&source=createBlankFabricPage
+label Copy the Link
+
+[do * add]
+let base_ {set.site|site}/wiki
+let part_ pages
+when value.1 = blogpost
+  set part_ blogposts
+end
+fetch {base_}/api/v2/{part_}
+  method POST
+  header Authorization: Basic {base64:{set.email}:{secret:token}}
+  header Accept: application/json
+  header Content-Type: application/json
+  body { "spaceId":{value.2|json},"status":"current","title":{value.5|json},"body":{ "representation":"storage","value":""}}
+  as new_
+  failed 401 Confluence refuses the email address or the token
+  failed 403 Confluence does not let you do that
+  failed 404 Confluence finds it no more, or it is not for you
+  failed * Confluence says: {refusal.message, refusal.errors.0.title, refusal}
+keep spaces {value.2}\t{value.3}\t{value.4}
+open {base_}/pages/editpage.action?pageId={new_.id}
+
+[do * form]
+let base_ {set.site|site}/wiki
+when !answer.title
+  say It needs a name
+else
+  let html_ <p>{answer.text|replace:&=&amp;|replace:<=&lt;|replace:>=&gt;|replace:\n=</p><p>}</p>
+  let part_ pages
+  when value.1 = blogpost
+    set part_ blogposts
+  end
+  fetch {base_}/api/v2/{part_}
+    method POST
+    header Authorization: Basic {base64:{set.email}:{secret:token}}
+    header Accept: application/json
+    header Content-Type: application/json
+    body { "spaceId":{value.2|json},"status":"current","title":{answer.title|json},"body":{ "representation":"storage","value":{html_|json}}}
+    as new_
+    failed 401 Confluence refuses the email address or the token
+    failed 403 Confluence does not let you do that
+    failed 404 Confluence finds it no more, or it is not for you
+    failed * Confluence says: {refusal.message, refusal.errors.0.title, refusal}
+  keep spaces {value.2}\t{value.3}\t{value.4}
+  say Added to {value.4}
+end
+
+[do * addunder]
+let base_ {set.site|site}/wiki
+when !answer.title
+  say It needs a name
+else
+  fetch {base_}/api/v2/pages/{value}
+    header Authorization: Basic {base64:{set.email}:{secret:token}}
+    header Accept: application/json
+    as up_
+    failed 401 Confluence refuses the email address or the token
+    failed 403 Confluence does not let you do that
+    failed 404 Confluence finds it no more, or it is not for you
+    failed * Confluence says: {refusal.message, refusal.errors.0.title, refusal}
+  fetch {base_}/api/v2/pages
+    method POST
+    header Authorization: Basic {base64:{set.email}:{secret:token}}
+    header Accept: application/json
+    header Content-Type: application/json
+    body { "spaceId":{up_.spaceId|json},"parentId":{value|json},"status":"current","title":{answer.title|json},"body":{ "representation":"storage","value":""}}
+    as new_
+    failed 401 Confluence refuses the email address or the token
+    failed 403 Confluence does not let you do that
+    failed 404 Confluence finds it no more, or it is not for you
+    failed * Confluence says: {refusal.message, refusal.errors.0.title, refusal}
+  open {base_}/pages/editpage.action?pageId={new_.id}
+end
+
+[do * comment]
+let base_ {set.site|site}/wiki
+when !answer.text
+  say Nothing was written
+else
+  let html_ <p>{answer.text|replace:&=&amp;|replace:<=&lt;|replace:>=&gt;|replace:\n=</p><p>}</p>
+  let to_ pageId
+  when value.1 = blogpost
+    set to_ blogPostId
+  end
+  fetch {base_}/api/v2/footer-comments
+    method POST
+    header Authorization: Basic {base64:{set.email}:{secret:token}}
+    header Accept: application/json
+    header Content-Type: application/json
+    body { "{to_}":{value.2|json},"body":{ "representation":"storage","value":{html_|json}}}
+    failed 401 Confluence refuses the email address or the token
+    failed 403 Confluence does not let you do that
+    failed 404 Confluence finds it no more, or it is not for you
+    failed * Confluence says: {refusal.message, refusal.errors.0.title, refusal}
+  say The comment is there
+end
+
+[do * watch]
+let base_ {set.site|site}/wiki
+fetch {base_}/rest/api/user/watch/content/{value}
+  method POST
+  header Authorization: Basic {base64:{set.email}:{secret:token}}
+  header Accept: application/json
+  header X-Atlassian-Token: no-check
+  failed 401 Confluence refuses the email address or the token
+  failed 403 Confluence does not let you do that
+  failed 404 Confluence finds it no more, or it is not for you
+  failed * Confluence says: {refusal.message, refusal.errors.0.title, refusal}
+say You hear of its changes now
+
+[do * unwatch]
+let base_ {set.site|site}/wiki
+fetch {base_}/rest/api/user/watch/content/{value}
+  method DELETE
+  header Authorization: Basic {base64:{set.email}:{secret:token}}
+  header Accept: application/json
+  header X-Atlassian-Token: no-check
+  failed 401 Confluence refuses the email address or the token
+  failed 403 Confluence does not let you do that
+  failed 404 Confluence finds it no more, or it is not for you
+  failed * Confluence says: {refusal.message, refusal.errors.0.title, refusal}
+say You hear of it no more
+
+[do * tag]
+let base_ {set.site|site}/wiki
+let name_ {answer.name|trim|replace: =-|lower}
+when !name_
+  say It needs a name
+else
+  fetch {base_}/rest/api/content/{value}/label
+    method POST
+    header Authorization: Basic {base64:{set.email}:{secret:token}}
+    header Accept: application/json
+    header Content-Type: application/json
+    body [{ "prefix":"global","name":{name_|json}}]
+    failed 401 Confluence refuses the email address or the token
+    failed 403 Confluence does not let you do that
+    failed 404 Confluence finds it no more, or it is not for you
+    failed * Confluence says: {refusal.message, refusal.errors.0.title, refusal}
+  say Labeled {name_}
+end
+
+[do * rename]
+let base_ {set.site|site}/wiki
+when !answer.title
+  say It needs a name
+else
+  fetch {base_}/api/v2/pages/{value}/title
+    method PUT
+    header Authorization: Basic {base64:{set.email}:{secret:token}}
+    header Accept: application/json
+    header Content-Type: application/json
+    body { "status":"current","title":{answer.title|json}}
+    failed 401 Confluence refuses the email address or the token
+    failed 403 Confluence does not let you do that
+    failed 404 Confluence finds it no more, or it is not for you
+    failed * Confluence says: {refusal.message, refusal.errors.0.title, refusal}
+  say Renamed
+end
+
+[do * trash]
+let base_ {set.site|site}/wiki
+let part_ pages
+when value.1 = blogpost
+  set part_ blogposts
+end
+fetch {base_}/api/v2/{part_}/{value.2}
+  method DELETE
+  header Authorization: Basic {base64:{set.email}:{secret:token}}
+  header Accept: application/json
+  failed 401 Confluence refuses the email address or the token
+  failed 403 Confluence does not let you do that
+  failed 404 Confluence finds it no more, or it is not for you
+  failed * Confluence says: {refusal.message, refusal.errors.0.title, refusal}
+say It is in the trash of its space
+
+[do * task]
+let base_ {set.site|site}/wiki
+fetch {base_}/api/v2/tasks/{value.1}
+  method PUT
+  header Authorization: Basic {base64:{set.email}:{secret:token}}
+  header Accept: application/json
+  header Content-Type: application/json
+  body { "status":{value.2|json}}
+  failed 401 Confluence refuses the email address or the token
+  failed 403 Confluence does not let you do that
+  failed 404 Confluence finds it no more, or it is not for you
+  failed * Confluence says: {refusal.message, refusal.errors.0.title, refusal}
+say {value.2|map:complete=Done,*=Not done yet}

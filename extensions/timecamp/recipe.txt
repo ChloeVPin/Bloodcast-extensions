@@ -1,0 +1,123 @@
+[tasks]
+fetch https://app.timecamp.com/third_party/api/timer
+method POST
+header Accept: application/json
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"action":"status"}
+as timer
+fetch https://app.timecamp.com/third_party/api/tasks?status=active
+header Accept: application/json
+header Authorization: Bearer {secret:token}
+as tasks
+let from {=now - 2592000|iso|cut:0,10}
+let to {now|iso|cut:0,10}
+fetch https://app.timecamp.com/third_party/api/entries?from={from}&to={to}&opt_fields=breadcrumps&include_project=true
+header Accept: application/json
+header Authorization: Bearer {secret:token}
+as entries
+when timer.isTimerRunning = true && !typed
+  section Running
+  row {timer.name|or:Running timer}
+  beside {timer.note}
+  note Since {timer.start_time|cut:11,5}
+  icon dot #e5484d
+  do stop {timer.task_id}
+  label End Task
+end
+section Recent
+each entries
+once {description}
+reverse
+take 4
+  when !typed
+    row {breadcrumps|then:{breadcrumps} / }{name}
+    beside {description}
+    note {date|date}
+    icon clock
+    do resume {task_id} {description}
+    label Resume Task
+  end
+end
+section Tasks
+let child x
+each pairs tasks
+  match {is.name}
+  when !is.hasChildren && !is.name has ARCHIVED || is.hasChildren = 0 && !is.name has ARCHIVED
+    set child {is.name}
+    let parent {is.parent_id}
+    let up -
+    each pairs tasks
+      when is.task_id = {parent}
+        set up {is.name}
+      end
+    end
+    when up != -
+      set child {up} / {child}
+    end
+    row {child}
+    icon dot
+    do start {is.task_id}
+    label Start Task
+  end
+end
+when timer.isTimerRunning = true && typed
+  section Running
+  row Set Note: {typed}
+  note On {timer.name}
+  icon note
+  do note {timer.entry_id} {typed}
+  label Save Note
+end
+nothing No task is called that
+
+[do tasks start]
+fetch https://app.timecamp.com/third_party/api/timer
+method POST
+header Accept: application/json
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"action":"start","task_id":"{value}"}
+say Task started
+
+[do tasks stop]
+fetch https://app.timecamp.com/third_party/api/timer
+method POST
+header Accept: application/json
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"action":"stop","task_id":"{value}"}
+say Timer stopped
+
+[do tasks note]
+let note {value|after: }
+fetch https://app.timecamp.com/third_party/api/entries
+method PUT
+header Accept: application/json
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"id":"{value.1}","note":"{note}"}
+say Note saved
+
+[do tasks resume]
+let note {value|after: }
+fetch https://app.timecamp.com/third_party/api/timer
+method POST
+header Accept: application/json
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"action":"start","task_id":"{value.1}"}
+fetch https://app.timecamp.com/third_party/api/timer
+method POST
+header Accept: application/json
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"action":"status"}
+as timer
+fetch https://app.timecamp.com/third_party/api/entries
+method PUT
+header Accept: application/json
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"id":"{timer.entry_id}","note":"{note}"}
+say Entry resumed

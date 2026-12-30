@@ -1,0 +1,158 @@
+# What Imgur takes, among what is selected in Finder
+[part kinds]
+let low {path|lower}
+let kind {low|last:.|map:jpg=image,jpeg=image,png=image,gif=image,apng=image,tif=image,tiff=image,mp4=video,mpeg=video,mpg=video,avi=video,mkv=video,flv=video,wmv=video,*=}
+
+[upload]
+let count 0
+each selection.files
+  let path {.}
+  use kinds
+  when kind
+    set count {=count + 1}
+  end
+end
+let title {typed|trim}
+when count > 1
+  row Upload {=min(count, 5)} Files as an Album
+  beside {title}
+  icon upload
+  do send album;{title}
+  label Upload All
+end
+each selection.files
+  let path {.}
+  use kinds
+  when kind
+    row Upload {.|last:/}
+    beside {title|then:Album {title}}
+    icon upload
+    when title
+      do send album;{title};{.}
+    else
+      do send one;;{.}
+    end
+    label Upload
+  end
+end
+when count = 0
+  row Choose an Image or Video
+  beside {title|then:Album {title}}
+  icon image
+  when title
+    do send album;{title};pick
+  else
+    do send one;;pick
+  end
+  label Choose
+  question file Media
+  kind file
+end
+
+[part send]
+use kinds
+when kind
+  when n < 5
+    set n {=n + 1}
+    also https://api.imgur.com/3/upload
+      method POST
+      header Authorization: Client-ID {set.client}
+      attach {kind} {path}
+      part album {hash}
+      failed * Imgur refused: {refusal.data.error}
+      as got
+    keep imgur {got.data.link}\t{path|last:/}\t{got.data.type}\t{got.data.size}\t{got.data.width}x{got.data.height}\t{got.data.datetime}
+    set first {first|or:{got.data.link}}
+  end
+end
+
+[do upload send]
+let mode {value|before:;}
+let title {value|after:;|before:;}
+let pick {value|after:;|after:;}
+let hash -
+set hash
+let link -
+set link
+when mode = album
+  fetch https://api.imgur.com/3/album
+    method POST
+    header Authorization: Client-ID {set.client}
+    part title {title}
+    part description Uploaded from Bloodcast
+    failed * Imgur did not make the album: {refusal.data.error}
+    as album
+  set hash {album.data.deletehash}
+  set link https://imgur.com/a/{album.data.id}
+end
+let n 0
+let first -
+set first
+when pick = pick
+  let path {answer.file}
+  use send
+else
+  when pick
+    let path {pick}
+    use send
+  else
+    each selection.files
+      let path {.}
+      use send
+    end
+  end
+end
+copy {link|or:{first}}
+say Uploaded, the address is copied
+
+[images]
+tiles
+kept imgur
+each lines
+  match {2}
+  row {2|or:Untitled}
+  beside {5}
+  note {6|ago}
+  picture {1}
+  go details {1}
+  label Details
+  open {1}
+  label Open in Browser
+  copy {1}
+  label Copy Link
+  do download {1}
+  label Download
+  do forget {1}
+  label Remove from History
+end
+nothing No history found
+
+[details]
+kept imgur
+each lines
+  when 1 = {value}
+    page # {2|or:Untitled}
+    page [See the Picture]({1})
+    page - Type: {3}
+    page - Size: {4|size}
+    page - Dimensions: {5}
+    page - Uploaded: {6|date}
+    open {1}
+    label Open in Browser
+    copy {1}
+    label Copy Link
+    do download {1}
+    label Download
+  end
+end
+
+[do * download]
+let file {value|last:/}
+fetch {value|raw}
+  save {file}
+show kept/{file}
+say Saved and shown
+
+[do images forget]
+forget imgur {value}
+say Removed

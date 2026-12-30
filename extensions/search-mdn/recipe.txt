@@ -1,0 +1,159 @@
+[part acts]
+# Needs path and title.
+when !reading
+  when set.first != open
+    go read {path}
+    label Read Here
+  end
+end
+open https://developer.mozilla.org{path}
+label Open in Browser
+when !reading
+  when set.first = open
+    go read {path}
+    label Read Here
+  end
+end
+go support {path}
+label Show Browser Support
+when path in favorites
+  do drop {path}
+  label Remove from Favorites
+else
+  do save {path}\t{title}
+  label Add to Favorites
+end
+copy https://developer.mozilla.org{path}
+label Copy Link
+copy [{title}](https://developer.mozilla.org{path})
+label Copy as Markdown Link
+copy {title}
+label Copy Title
+
+[part kind]
+let kind {path|after:/docs/|replace:Web/=|before:/|map:CSS=CSS,HTML=HTML,JavaScript=JavaScript,API=Web API,HTTP=HTTP,SVG=SVG,MathML=MathML,XML=XML,Accessibility=Accessibility,WebAssembly=WebAssembly,Glossary=Glossary,Learn_web_development=Learn,Mozilla=Add-ons,*=Guide}
+
+[search]
+when typed
+  fetch https://developer.mozilla.org/api/v1/search?locale={set.language|or:en-US}&size=30&q={typed}
+  each documents
+    let path {mdn_url}
+    let title {title}
+    use kind
+    section Pages
+    row {title}
+    beside {summary|plain|line}
+    note {kind}
+    when path in favorites
+      icon star #f5a524
+    end
+    use acts
+  end
+  nothing No page on MDN says that
+else
+  kept favorites
+  each lines
+    let path {1}
+    let title {2}
+    use kind
+    section Favorites
+    row {2}
+    note {kind}
+    icon star #f5a524
+    use acts
+  end
+  data starts
+  each lines
+    let path /{set.language|or:en-US}/docs/{1}
+    let title {2}
+    section Start Here
+    row {2}
+    beside {3}
+    icon {4}
+    use acts
+  end
+end
+
+[do search save]
+keep favorites {value}
+say Kept
+
+[do search drop]
+forget favorites {value}
+say No longer kept
+
+[search read]
+fetch https://developer.mozilla.org{value}/index.json
+  failed 404 This page is not there in your language
+let path {doc.mdn_url}
+let title {doc.title}
+let reading yes
+page # {doc.title}
+page 
+when doc.baseline.baseline = high
+  page **Works in all browsers** since {doc.baseline.baseline_low_date|before:-}
+end
+when doc.baseline.baseline = low
+  page
+  page **New in all browsers** since {doc.baseline.baseline_low_date|date}
+end
+when doc.baseline.baseline = false
+  page
+  page **Not in all browsers yet**
+end
+page 
+each doc.body
+  each pairs .
+    when key = value
+      when is.id != try_it
+        when is.content
+          page {is.title|then:## {is.title}}
+          page 
+          page {is.content|replace:language-name">=x"><!--|replace:"/{set.language|or:en-US}/="https://developer.mozilla.org/{set.language|or:en-US}/|markdown}
+          page 
+        end
+      end
+    end
+  end
+end
+use acts
+open {doc.source.github_url}
+label Open Source on GitHub
+
+[search support]
+fetch https://developer.mozilla.org{value}/index.json
+  as it
+  failed 404 This page is not there in your language
+when it.doc.browserCompat.0
+  fetch https://bcd.developer.mozilla.org/bcd/api/v0/current/{it.doc.browserCompat.0}.json
+    failed * Nobody has written down which browsers can do that
+  each pairs data.__compat.support
+    let since {is.0.version_added}
+    let name {key|map:chrome=Chrome,chrome_android=Chrome for Android,edge=Edge,firefox=Firefox,firefox_android=Firefox for Android,ie=Internet Explorer,nodejs=Node.js,bun=Bun,deno=Deno,oculus=Quest Browser,opera=Opera,opera_android=Opera for Android,safari=Safari,safari_ios=Safari on iPhone and iPad,samsunginternet_android=Samsung Internet,webview_android=WebView on Android,webview_ios=WebView on iPhone and iPad}
+    section {it.doc.title}
+    row {name|or:{key}}
+    when since = false
+      beside Not there
+      icon close #e5484d
+    else
+      beside {since|map:true=There,preview=In the preview,*=|or:Since version {since}} · {is.0.partial_implementation|map:true=in part} · {is.0.prefix|then:as {is.0.prefix}} · {is.0.version_removed|then:gone in {is.0.version_removed}}
+      note {is.0.release_date|date}
+      icon check #30a46c
+    end
+    copy {name}: {since|map:false=no,true=yes,*=|or:since {since}}
+    open https://developer.mozilla.org{value}#browser_compatibility
+    label Open in Browser
+  end
+end
+nothing Nobody has written down which browsers can do that
+
+[data starts]
+Web/CSS/Reference	CSS Reference	Properties, selectors, functions and units	sliders
+Web/HTML/Reference/Elements	HTML Elements	Every element with its attributes	code
+Web/JavaScript/Reference	JavaScript Reference	Objects, operators and statements	terminal
+Web/API	Web APIs	What a page can ask of the browser	globe
+Web/HTTP/Reference/Status	HTTP Status Codes	What each number means	server
+Web/HTTP/Reference/Headers	HTTP Headers	What goes along with a request and an answer	list
+Web/SVG/Reference/Element	SVG Elements	Shapes, texts and filters	image
+Web/Accessibility	Accessibility	Pages that everybody can use	users
+Learn_web_development	Learn Web Development	From the first page to frameworks	graduation-cap

@@ -1,0 +1,118 @@
+[part get]
+fetch https://api.aiven.io/v1/{path|raw}
+  header Authorization: aivenv1 {secret:token}
+  failed * Aiven: {refusal.message|or:no answer}
+
+[projects]
+let path project
+use get
+each projects
+  row {project_name}
+  beside {account_name}
+  let tagged {tags|json|replace:\n= }
+  note {tags|count|plural:tag/tags}
+  icon folder
+  go services {project_name}\t{account_id}
+  label View Services
+  open https://console.aiven.io/account/{account_id}/project/{project_name}/services
+  label Open in Browser
+end
+nothing No projects
+
+[* services]
+let project {value.1}
+let account {value.2}
+let path project/{project}/service
+use get
+each services
+  let web https://console.aiven.io/account/{account}/project/{project}/services/{service_name}
+  row {service_name}
+  beside {service_type}
+  note {state|lower|capital} · Nodes ({node_count}) · {create_time|date}
+  icon dot #8b8d98
+  when state = RUNNING
+    icon dot #30a46c
+  end
+  go detail {project}\t{account}\t{service_name}
+  label Show Details
+  go backups {project}\t{account}\t{service_name}
+  label View Backups
+  go logs {project}\t{account}\t{service_name}
+  label View Logs
+  open {web}
+  label Open in Browser
+  ask delete {project}\t{service_name}
+  label Delete Service
+end
+nothing No services in this project
+
+[* detail]
+let wanted {value.3}
+let path project/{value.1}/service
+use get
+each services
+  when service_name = {wanted}
+    page # {service_name}
+    page {cloud_description}
+    page
+    page {service_type_description} · {state|lower|capital} · Nodes: {node_count}
+    page
+    page ## Features
+    each pairs features
+      page - {key}: {is|map:true=yes,*=no}
+    end
+    page
+    page ## Components
+    each components
+      page - {component}: {host}:{port} · {route} · {usage}
+    end
+    page
+    page ## Metadata
+    each pairs metadata
+      page - {key}: {is}
+    end
+  end
+end
+nothing That service is not there any more
+
+[* backups]
+let path project/{value.1}/service/{value.3}/backups
+use get
+each backups
+  row {backup_time|date} {backup_time|clock}
+  beside {storage_location}
+  note {data_size|size}
+  icon archive
+  copy {backup_name}
+  label Copy Backup Name
+  open https://console.aiven.io/account/{value.2}/project/{value.1}/services/{value.3}/backups
+  label Open in Browser
+end
+nothing No backups
+
+[* logs]
+fetch https://api.aiven.io/v1/project/{value.1}/service/{value.3}/logs
+  method POST
+  header Authorization: aivenv1 {secret:token}
+  header Content-Type: application/json
+  body {"sort_order":"desc"}
+  failed * Aiven: {refusal.message|or:no answer}
+each logs
+  row {msg|line}
+  beside {unit}
+  note {time|date} {time|clock}
+  icon list
+  copy {msg}
+  label Copy Message
+  open https://console.aiven.io/account/{value.2}/project/{value.1}/services/{value.3}/logs
+  label Open in Browser
+end
+nothing No logs
+
+[do * delete]
+fetch https://api.aiven.io/v1/project/{value.1}/service/{value.2}
+  method DELETE
+  header Authorization: aivenv1 {secret:token}
+  failed * Not deleted: {refusal.message|or:Aiven did not answer}
+  as done
+say Deleted {value.2}, with all its data

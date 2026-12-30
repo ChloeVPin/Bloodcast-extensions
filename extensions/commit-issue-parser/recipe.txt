@@ -1,0 +1,74 @@
+[parse]
+let link {typed|before:,|trim}
+let own {typed|after:,|trim}
+let body 
+let scope 
+let message {own}
+let url {link}
+when link has github.com/
+  let path {link|after:github.com/}
+  let issue {path|after:/issues/}
+  let repo {path|before:/issues/}
+  when issue
+    fetch https://api.github.com/repos/{repo|raw}/issues/{issue}
+    failed * go on
+    set scope #{issue}
+    set body {body|or:{.body}}
+    when !own
+      set message {title}
+    end
+  end
+end
+when link has gitlab.com/
+  set scope #{link|after:/issues/}
+end
+when link has atlassian.net/browse/
+  set scope {link|after:/browse/|before:?}
+end
+when scope
+  data types
+  each lines
+    let type {1}
+    when set.mode = gitmoji
+      set type {2}
+    end
+    let line {type}({scope}): {message}
+    when set.shape = plain
+      set line {type}: {message} ({scope})
+    end
+    let text Issue: {url}
+    when set.body != link
+      when body
+        set text {text}\n\n{body}
+      end
+    end
+    let out {line}
+    when set.format = lazygit
+      set out {line}\n{text}
+    end
+    when set.format = git
+      set out git commit -m "{line|replace:"=\\"}" -m "{text|replace:"=\\"}"
+    end
+    row {line}
+    beside {1}
+    copy {out}
+    label Copy
+    paste {out}
+    label Paste
+  end
+else
+  nothing Paste the link of a GitHub, GitLab or Jira issue
+end
+
+[data types]
+feat	✨
+fix	🐛
+chore	🧹
+refactor	♻️
+docs	📝
+build	🏗
+ci	👷
+style	💄
+test	✅
+perf	⚡️
+revert	⏪

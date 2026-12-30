@@ -1,0 +1,267 @@
+# The Render API with an API key.
+[part kind]
+let kind {service.type|replace:_= }
+when service.type = static_site
+  icon M3 2H10L13 5V14H3ZM10 2V5H13
+  let prefix static
+end
+when service.type = web_service
+  icon M8 2A6 6 0 1 0 8 14A6 6 0 1 0 8 2ZM2 8H14M8 2C4 6 4 10 8 14C12 10 12 6 8 2
+  let prefix web
+end
+when service.type = private_service
+  icon M4 7H12V14H4ZM5 7V5A3 3 0 0 1 11 5V7
+  let prefix pserv
+end
+when service.type = background_worker
+  icon M8 5A3 3 0 1 0 8 11A3 3 0 1 0 8 5ZM8 1V3M8 13V15M1 8H3M13 8H15
+  let prefix worker
+end
+when service.type = cron_job
+  icon M8 2A6 6 0 1 0 8 14A6 6 0 1 0 8 2ZM8 5V8L10 10
+  let prefix cron
+end
+
+[part service]
+row {service.name}
+use kind
+beside {kind}
+let page https://dashboard.render.com/{prefix}/{service.id}
+when service.suspended = suspended
+  note suspended · changed {service.updatedAt|ago}
+else
+  note changed {service.updatedAt|ago}
+end
+words {kind} {service.repo|after:github.com/}
+when set.first = deploys
+  go deploys {service.id}
+  label Show Deploys
+end
+when set.first = open
+  open {page}
+  label Open in Render
+end
+go details {service.id}
+label Show Details
+when set.first != deploys
+  go deploys {service.id}
+  label Show Deploys
+end
+when set.first != open
+  open {page}
+  label Open in Render
+end
+when service.repo
+  open {service.repo}
+  label Open Repository
+end
+go env {service.id}
+label Show Environment Variables
+go domains {service.id}
+label Show Custom Domains
+when service.serviceDetails.url
+  open {service.serviceDetails.url}
+  label Open the Site
+  copy {service.serviceDetails.url}
+  label Copy Site Address
+end
+when service.id in pins
+  do unpin {service.id}
+  label Unpin Service
+else
+  do pin {service.id}
+  label Pin Service
+end
+
+[services]
+when !set.key
+  nothing Add your Render API key
+  settings
+else
+  fetch https://api.render.com/v1/services?limit=100
+    header Authorization: Bearer {secret:key}
+    header Accept: application/json
+    failed 401 Render does not take this API key
+    as s
+  also https://api.render.com/v1/owners?limit=100
+    header Authorization: Bearer {secret:key}
+    header Accept: application/json
+    failed 401 Render does not take this API key
+    as o
+  nothing No services
+  section Pinned
+  each s
+    match {service.name} {service.type} {service.repo}
+    when service.id in pins
+      use service
+    end
+  end
+  each o
+    section {owner.name}
+    let who {owner.id}
+    each s
+      match {service.name} {service.type} {service.repo}
+      when service.ownerId = {who} && !service.id in pins
+        use service
+      end
+    end
+  end
+end
+
+[do services pin]
+keep pins {value}
+say Pinned
+then again
+
+[do services unpin]
+forget pins {value}
+say Unpinned
+then again
+
+[services details]
+fetch https://api.render.com/v1/services/{value}
+  header Authorization: Bearer {secret:key}
+  header Accept: application/json
+  failed 401 Render does not take this API key
+  as d
+also https://api.render.com/v1/services/{value}/deploys?limit=1
+  header Authorization: Bearer {secret:key}
+  header Accept: application/json
+  as last
+page # {d.name}
+page - **Type** {d.type|replace:_= }
+when last.0.deploy.status
+  page - **Latest deploy** {last.0.deploy.status|replace:_= } ({last.0.deploy.createdAt|ago})
+end
+when d.suspended = suspended
+  page - **Suspended** yes
+end
+when d.serviceDetails.env
+  page - **Runtime** {d.serviceDetails.env}
+end
+when d.serviceDetails.url
+  page - **Address** {d.serviceDetails.url}
+end
+when d.serviceDetails.schedule
+  page - **Schedule** {d.serviceDetails.schedule}
+end
+when d.serviceDetails.lastSuccessfulRunAt
+  page - **Last good run** {d.serviceDetails.lastSuccessfulRunAt|ago}
+end
+page - **Repository** {d.repo}
+page - **Changed** {d.updatedAt|date}
+go deploys {value}
+label Show Deploys
+when d.serviceDetails.url
+  open {d.serviceDetails.url}
+  label Open the Site
+end
+when d.repo
+  open {d.repo}
+  label Open Repository
+end
+go env {value}
+label Show Environment Variables
+go domains {value}
+label Show Custom Domains
+
+[services deploys]
+fetch https://api.render.com/v1/services/{value}/deploys?limit=50
+  header Authorization: Bearer {secret:key}
+  header Accept: application/json
+  failed 401 Render does not take this API key
+  as d
+also https://api.render.com/v1/services/{value}
+  header Authorization: Bearer {secret:key}
+  header Accept: application/json
+  as sv
+let type {sv.type}
+use prefix
+nothing No deploys yet
+section Deploys of {sv.name}
+each d
+  match {deploy.commit.message} {deploy.status} {deploy.commit.id}
+  let state {deploy.status|replace:_= }
+  row {deploy.commit.message|line|or:Manual deploy}
+  icon dot #3b82f6
+  when deploy.status = live
+    icon check #30a46c
+  end
+  when deploy.status = deactivated || deploy.status = canceled
+    icon dot #8b8d98
+  end
+  when deploy.status has failed
+    icon dot #e5484d
+  end
+  note {state} · {deploy.createdAt|ago}
+  open https://dashboard.render.com/{prefix}/{value}/deploys/{deploy.id}
+  label Open in Render
+  when sv.repo && deploy.commit.id
+    open {sv.repo}/commit/{deploy.commit.id}
+    label Open Commit
+  end
+  copy {deploy.commit.id}
+  label Copy Commit
+end
+
+[part prefix]
+when type = static_site
+  let prefix static
+end
+when type = web_service
+  let prefix web
+end
+when type = private_service
+  let prefix pserv
+end
+when type = background_worker
+  let prefix worker
+end
+when type = cron_job
+  let prefix cron
+end
+
+[services env]
+fetch https://api.render.com/v1/services/{value}/env-vars?limit=100
+  header Authorization: Bearer {secret:key}
+  header Accept: application/json
+  failed 401 Render does not take this API key
+  as e
+nothing No environment variables
+section Environment Variables
+each e
+  match {envVar.key}
+  row {envVar.key}
+  icon M10 2A4 4 0 1 0 10 10A4 4 0 1 0 10 2ZM7 9L2 14M4 12L6 14
+  note value hidden
+  copy-secret {envVar.value}
+  label Copy Value
+  large {envVar.value}
+  label Show Value
+  copy {envVar.key}
+  label Copy Name
+end
+
+[services domains]
+fetch https://api.render.com/v1/services/{value}/custom-domains?limit=100
+  header Authorization: Bearer {secret:key}
+  header Accept: application/json
+  failed 401 Render does not take this API key
+  as c
+nothing No custom domains
+section Custom Domains
+each c
+  match {customDomain.name}
+  row {customDomain.name}
+  when customDomain.verificationStatus = verified || customDomain.verified = true
+    icon check #30a46c
+    note verified
+  else
+    icon dot #f5a524
+    note not verified
+  end
+  open https://{customDomain.name}
+  label Open
+  copy {customDomain.name}
+  label Copy
+end

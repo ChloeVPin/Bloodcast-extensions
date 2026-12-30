@@ -1,0 +1,278 @@
+[pipelines]
+fetch https://graphql.buildkite.com/v1
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"query":"query($o:ID!,$s:String){organization(slug:$o){pipelines(first:50,search:$s){edges{node{name slug url description favorite builds(first:1){edges{node{state number}}}}}}}}","variables":{"o":"{set.org}","s":"{typed}"}}
+when errors
+  nothing Buildkite says: {errors.0.message}
+end
+each data.organization.pipelines.edges
+  when node.favorite = true
+    section Favorites
+    row {node.name}
+    beside {node.builds.edges.0.node.state|lower|capital}
+    note {node.description|line}
+    go builds {node.slug}
+    label View Builds
+    open {node.url}
+    label Open in Browser
+    copy {node.url}
+    label Copy URL
+  end
+end
+each data.organization.pipelines.edges
+  when node.favorite != true
+    section Pipelines
+    row {node.name}
+    beside {node.builds.edges.0.node.state|lower|capital}
+    note {node.description|line}
+    go builds {node.slug}
+    label View Builds
+    open {node.url}
+    label Open in Browser
+    copy {node.url}
+    label Copy URL
+  end
+end
+nothing No pipeline is called that
+
+[pipelines builds]
+fetch https://graphql.buildkite.com/v1
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"query":"query($p:ID!){pipeline(slug:$p){builds(first:40){edges{node{uuid number state message branch url createdAt createdBy{... on User{name} ... on UnregisteredUser{name}} pipeline{name slug}}}}}}","variables":{"p":"{set.org}/{value}"}}
+when errors
+  nothing Buildkite says: {errors.0.message}
+end
+each data.pipeline.builds.edges
+  when set.branches && set.branches has {node.branch}
+    section Favorite Branches
+    row {node.pipeline.name} #{node.number}
+    beside {node.state|lower|capital}
+    note {node.branch} · {node.message|line} · {node.createdAt|ago}
+    go build {node.uuid}
+    label Show Build Graph
+    open {node.url}
+    label Open Build in Browser
+    copy {node.url}
+    label Copy URL
+  end
+end
+each data.pipeline.builds.edges
+  when !set.branches || !(set.branches has {node.branch})
+    section Builds
+    row {node.pipeline.name} #{node.number}
+    beside {node.state|lower|capital}
+    note {node.branch} · {node.message|line} · {node.createdAt|ago}
+    go build {node.uuid}
+    label Show Build Graph
+    open {node.url}
+    label Open Build in Browser
+    copy {node.url}
+    label Copy URL
+  end
+end
+nothing No builds yet
+
+[builds]
+fetch https://graphql.buildkite.com/v1
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"query":"query{viewer{builds(first:40){edges{node{uuid number state message branch url createdAt createdBy{... on User{name} ... on UnregisteredUser{name}} pipeline{name slug}}}}}}","variables":{}}
+when errors
+  nothing Buildkite says: {errors.0.message}
+end
+each data.viewer.builds.edges
+  when set.branches && set.branches has {node.branch}
+    section Favorite Branches
+    row {node.pipeline.name} #{node.number}
+    beside {node.state|lower|capital}
+    note {node.branch} · {node.message|line} · {node.createdAt|ago}
+    go build {node.uuid}
+    label Show Build Graph
+    open {node.url}
+    label Open Build in Browser
+    copy {node.url}
+    label Copy URL
+  end
+end
+each data.viewer.builds.edges
+  when !set.branches || !(set.branches has {node.branch})
+    section My Builds
+    row {node.pipeline.name} #{node.number}
+    beside {node.state|lower|capital}
+    note {node.branch} · {node.message|line} · {node.createdAt|ago}
+    go build {node.uuid}
+    label Show Build Graph
+    open {node.url}
+    label Open Build in Browser
+    copy {node.url}
+    label Copy URL
+  end
+end
+nothing You have no builds yet
+
+[pipelines build]
+fetch https://graphql.buildkite.com/v1
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"query":"query($u:ID!){build(uuid:$u){number url state message pipeline{name} jobs(first:100){count edges{node{__typename ... on JobTypeCommand{id label state url step{key dependencies(first:20){edges{node{key}}}}} ... on JobTypeBlock{id label state isUnblockable step{key dependencies(first:20){edges{node{key}}}}} ... on JobTypeWait{id label state step{key dependencies(first:20){edges{node{key}}}}} ... on JobTypeTrigger{id label state step{key dependencies(first:20){edges{node{key}}}}}}}}}}","variables":{"u":"{value}"}}
+when errors
+  nothing Buildkite says: {errors.0.message}
+end
+section Build
+row {data.build.pipeline.name} #{data.build.number}
+beside {data.build.state|lower|capital}
+note {data.build.message|line}
+open {data.build.url}
+label Open Build in Browser
+copy {data.build.url}
+label Copy URL
+each data.build.jobs.edges
+  when node.__typename = JobTypeBlock && node.state = BLOCKED && node.isUnblockable != false
+    row Unblock All Steps
+    ask unblockall {value}
+    label Unblock All Steps
+    question sure Unblock every blocked step of this build?
+    kind choice
+    choice yes Unblock All
+    choice no Cancel
+  end
+end
+each data.build.jobs.edges
+  section Steps
+  let after
+  each node.step.dependencies.edges
+    when after
+      set after {after}, {node.key}
+    else
+      set after after {node.key}
+    end
+  end
+  let kind {node.__typename|replace:JobType=|lower}
+  row {node.label, node.step.key, kind|trim}
+  beside {node.state|replace:_= |lower|capital}
+  note {kind} · {after}
+  when node.url
+    open {node.url}
+    label Open Job in Browser
+  end
+  open {data.build.url}
+  label Open Build in Browser
+  when node.__typename = JobTypeBlock && node.state = BLOCKED && node.isUnblockable != false
+    ask unblock {node.id}
+    label Unblock Step
+    question sure Unblock this step?
+    kind choice
+    choice yes Unblock
+    choice no Cancel
+  end
+end
+when data.build.jobs.count > 100
+  row Open the Build for the Other Steps
+  open {data.build.url}
+end
+
+[builds build]
+fetch https://graphql.buildkite.com/v1
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"query":"query($u:ID!){build(uuid:$u){number url state message pipeline{name} jobs(first:100){count edges{node{__typename ... on JobTypeCommand{id label state url step{key dependencies(first:20){edges{node{key}}}}} ... on JobTypeBlock{id label state isUnblockable step{key dependencies(first:20){edges{node{key}}}}} ... on JobTypeWait{id label state step{key dependencies(first:20){edges{node{key}}}}} ... on JobTypeTrigger{id label state step{key dependencies(first:20){edges{node{key}}}}}}}}}}","variables":{"u":"{value}"}}
+when errors
+  nothing Buildkite says: {errors.0.message}
+end
+section Build
+row {data.build.pipeline.name} #{data.build.number}
+beside {data.build.state|lower|capital}
+note {data.build.message|line}
+open {data.build.url}
+label Open Build in Browser
+copy {data.build.url}
+label Copy URL
+each data.build.jobs.edges
+  when node.__typename = JobTypeBlock && node.state = BLOCKED && node.isUnblockable != false
+    row Unblock All Steps
+    ask unblockall {value}
+    label Unblock All Steps
+    question sure Unblock every blocked step of this build?
+    kind choice
+    choice yes Unblock All
+    choice no Cancel
+  end
+end
+each data.build.jobs.edges
+  section Steps
+  let after
+  each node.step.dependencies.edges
+    when after
+      set after {after}, {node.key}
+    else
+      set after after {node.key}
+    end
+  end
+  let kind {node.__typename|replace:JobType=|lower}
+  row {node.label, node.step.key, kind|trim}
+  beside {node.state|replace:_= |lower|capital}
+  note {kind} · {after}
+  when node.url
+    open {node.url}
+    label Open Job in Browser
+  end
+  open {data.build.url}
+  label Open Build in Browser
+  when node.__typename = JobTypeBlock && node.state = BLOCKED && node.isUnblockable != false
+    ask unblock {node.id}
+    label Unblock Step
+    question sure Unblock this step?
+    kind choice
+    choice yes Unblock
+    choice no Cancel
+  end
+end
+when data.build.jobs.count > 100
+  row Open the Build for the Other Steps
+  open {data.build.url}
+end
+
+[do * unblock]
+when answer.sure = yes
+  fetch https://graphql.buildkite.com/v1
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"query":"mutation($i:ID!){jobTypeBlockUnblock(input:{id:$i}){jobTypeBlock{state}}}","variables":{"i":"{value}"}}
+  when errors
+    say Buildkite says: {errors.0.message}
+  end
+  when !errors
+    say Unblocked
+  end
+else
+  say Nothing was changed
+end
+
+[do * unblockall]
+when answer.sure = yes
+  fetch https://graphql.buildkite.com/v1
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"query":"query($u:ID!){build(uuid:$u){number url state message pipeline{name} jobs(first:100){count edges{node{__typename ... on JobTypeCommand{id label state url step{key dependencies(first:20){edges{node{key}}}}} ... on JobTypeBlock{id label state isUnblockable step{key dependencies(first:20){edges{node{key}}}}} ... on JobTypeWait{id label state step{key dependencies(first:20){edges{node{key}}}}} ... on JobTypeTrigger{id label state step{key dependencies(first:20){edges{node{key}}}}}}}}}}","variables":{"u":"{value}"}}
+  each data.build.jobs.edges
+    when node.__typename = JobTypeBlock && node.state = BLOCKED && node.isUnblockable != false
+      fetch https://graphql.buildkite.com/v1
+      method POST
+      header Authorization: Bearer {secret:token}
+      header Content-Type: application/json
+      body {"query":"mutation($i:ID!){jobTypeBlockUnblock(input:{id:$i}){jobTypeBlock{state}}}","variables":{"i":"{node.id}"}}
+    end
+  end
+  say Unblocked
+else
+  say Nothing was changed
+end

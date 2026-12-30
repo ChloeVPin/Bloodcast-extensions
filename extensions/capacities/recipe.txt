@@ -1,0 +1,118 @@
+[search]
+let text {typed, clipboard}
+when typed
+  row Save to Daily Note
+  beside {typed}
+  do daily {typed}
+  label Save
+  row Create Task “{typed}”
+  do task normal {typed}
+  label Create Task
+  row Create Task with High Priority
+  do task high {typed}
+  label Create Task
+end
+let link {text|before:://}
+when link has http
+  row Save Weblink
+  beside {text}
+  do link {text}
+  label Save
+end
+fetch http://localhost:10334/spaces
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  failed * Capacities is not running, or the token is wrong
+when typed
+  let ids
+  each spaces
+    set ids {ids},"{id}"
+  end
+  let ids {ids|after:,}
+  fetch http://localhost:10334/search
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Content-Type: application/json
+    body { "mode":"fullText","searchTerm":"{typed}","spaceIds":[{ids}] }
+  each results
+    section Found
+    row {title}
+    beside {snippet, highlights.0.snippets.0}
+    open capacities://{spaceId}/{id}
+    label Open in Capacities
+    open https://app.capacities.io/{spaceId}/{id}
+    label Open in Browser
+    copy {title}\n\n{snippet, highlights.0.snippets.0}
+    label Copy Content
+  end
+else
+  each spaces
+    section Spaces
+    row {title}
+    open capacities://{id}
+    label Open Space
+    open https://app.capacities.io/{id}
+    label Open in Browser
+    copy {id}
+    label Copy Space ID
+  end
+end
+
+[do search daily]
+fetch http://localhost:10334/spaces
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  failed * Capacities is not running, or the token is wrong
+let space {spaces.0.id}
+each spaces
+  when title = {set.space}
+    set space {id}
+  end
+end
+fetch http://localhost:10334/save-to-daily-note
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body { "spaceId":"{space}","mdText":"{value}" }
+  failed * Capacities did not take it
+say Saved to today
+
+[do search link]
+fetch http://localhost:10334/spaces
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  failed * Capacities is not running, or the token is wrong
+let space {spaces.0.id}
+each spaces
+  when title = {set.space}
+    set space {id}
+  end
+end
+fetch http://localhost:10334/save-weblink
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body { "spaceId":"{space}","url":"{value}","tags":[] }
+  failed * Capacities did not take the link
+say Weblink saved
+
+[do search task]
+let priority {value|word:1}
+let title {value|after: }
+fetch http://localhost:10334/spaces
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  failed * Capacities is not running, or the token is wrong
+let space {spaces.0.id}
+each spaces
+  when title = {set.space}
+    set space {id}
+  end
+end
+fetch http://localhost:10334/save-task
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body { "spaceId":"{space}","title":"{title}","priority":"{priority|map:high=high,*=medium}" }
+  failed * Capacities did not make the task
+say Task created

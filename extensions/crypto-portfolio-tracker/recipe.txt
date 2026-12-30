@@ -1,0 +1,102 @@
+[search]
+kept address
+let any
+each lines
+  set any yes
+end
+when !any
+  nothing Add an Ethereum address first
+else
+  fetch https://api.coingecko.com/api/v3/simple/price?ids=ethereum&vs_currencies=usd
+    failed * go on
+    as price
+  let total {=0}
+  let missing
+  each lines
+    fetch https://ethereum-rpc.publicnode.com
+      method POST
+      header Content-Type: application/json
+      body {"jsonrpc":"2.0","method":"eth_getBalance","params":["{1}","latest"],"id":1}
+      failed * go on
+      as r
+    let wei {r.result}
+    when !wei
+      fetch https://eth.llamarpc.com
+        method POST
+        header Content-Type: application/json
+        body {"jsonrpc":"2.0","method":"eth_getBalance","params":["{1}","latest"],"id":1}
+        failed * go on
+        as other
+      set wei {other.result}
+    end
+    section Addresses
+    row {2|or:{1}}
+    beside {1}
+    icon dollar
+    when wei
+      let hex {wei|after:0x|pad:32|replace: =0}
+      let high {hex|cut:0,20|from:16}
+      let low {hex|cut:20,12|from:16}
+      let eth {=(high * 281474976710656 + low) / 1000000000000000000}
+      set total {=total + eth}
+      when price.ethereum.usd
+        note {=eth|fixed:4} ETH · ${=eth * price.ethereum.usd|fixed:2}
+      else
+        note {=eth|fixed:4} ETH
+      end
+    else
+      set missing yes
+      note Balance not available right now
+      icon dot #f5a524
+    end
+    copy {1}
+    label Copy Address
+    open https://etherscan.io/address/{1}
+    label Open in Etherscan
+    do forget {1}
+    label Remove from Portfolio
+  end
+  let title Total
+  when missing
+    set title Total without the unavailable ones:
+  end
+  section Portfolio
+  when price.ethereum.usd
+    row {title} ${=total * price.ethereum.usd|fixed:2}
+    note {=total|fixed:4} ETH · ETH ${price.ethereum.usd|thousands}
+    copy {=total * price.ethereum.usd|fixed:2}
+  else
+    row {title} {=total|fixed:4} ETH
+    note The price is not available right now
+    copy {=total|fixed:4}
+  end
+  icon dollar
+  label Copy
+end
+
+[part check]
+let address {typed|trim}
+let rest {address|lower|cut:2,40|replace:0=|replace:1=|replace:2=|replace:3=|replace:4=|replace:5=|replace:6=|replace:7=|replace:8=|replace:9=|replace:a=|replace:b=|replace:c=|replace:d=|replace:e=|replace:f=}
+let start {address|lower|cut:0,2}
+let size {address|length}
+
+[add]
+use check
+when start = 0x && size = 42 && !rest
+  row Add {address}
+  icon plus
+  do add {address}
+  label Add Ethereum Address
+  question name Name
+  start Main Eth Address
+else
+  nothing Type an Ethereum address: 0x and 40 digits or letters a to f
+end
+
+[do add add]
+keep address {value}\t{answer.name}
+say Added
+
+[do search forget]
+forget address {value}
+say Removed

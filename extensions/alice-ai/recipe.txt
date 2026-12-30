@@ -1,0 +1,151 @@
+[search]
+let marked {selection|or:{clipboard}}
+let text {marked|or:{typed}}
+let custom 
+when marked
+  set custom {typed}
+end
+when text
+  when custom has :
+    section New Action
+    row Save “{custom|before::|trim}”
+    beside {custom|after::|trim}
+    do save {custom|before::|trim}\t{custom|after::|trim}
+    label Save
+  else
+    when custom
+      section Your Instruction
+      row {custom}
+      beside {text|line}
+      go run {custom}
+      label Run
+    end
+  end
+  section Actions
+  kept actions
+  each lines
+    row {1}
+    beside {2}
+    go run {2}
+    label Run
+    do drop {1}
+    label Remove Action
+  end
+  data all
+  each lines
+    row {1}
+    beside {text|line}
+    go run {2}
+    label Run
+  end
+else
+  nothing Mark or copy some text first
+end
+
+[search run]
+let text {selection|or:{clipboard}}
+let temperature {set.temperature|or:1}
+let tokens {set.tokens|or:8192}
+when set.service = openai
+  let model {set.model|or:gpt-6-luna}
+  let effort 
+  when set.effort != default
+    set effort {set.effort}
+  end
+  when effort
+    fetch https://api.openai.com/v1/chat/completions
+    method POST
+    header Authorization: Bearer {secret:openai}
+    header Content-Type: application/json
+    body {"model":"{model}","reasoning_effort":"{effort}","max_completion_tokens":{tokens|raw},"messages":[{"role":"user","content":"{value}\n\n{text}"}]}
+    page {choices.0.message.content}
+    copy {choices.0.message.content}
+    label Copy
+    paste {choices.0.message.content}
+    label Paste
+    let short {choices.0.message.content|replace:\n=⏎|replace:\t= }
+    do keep {value|line}\t{short}
+    label Keep Answer
+  else
+    let warm
+    when temperature != 1
+      set warm "temperature":{temperature},
+      when model has luna
+        set warm "reasoning_effort":"none","temperature":{temperature},
+      end
+    end
+    fetch https://api.openai.com/v1/chat/completions
+    method POST
+    header Authorization: Bearer {secret:openai}
+    header Content-Type: application/json
+    body {"model":"{model}",{warm|raw}"max_completion_tokens":{tokens|raw},"messages":[{"role":"user","content":"{value}\n\n{text}"}]}
+    page {choices.0.message.content}
+    copy {choices.0.message.content}
+    label Copy
+    paste {choices.0.message.content}
+    label Paste
+    let short {choices.0.message.content|replace:\n=⏎|replace:\t= }
+    do keep {value|line}\t{short}
+    label Keep Answer
+  end
+else
+  fetch https://generativelanguage.googleapis.com/v1beta/models/{set.model|or:gemini-3.8-flash}:generateContent
+  method POST
+  header x-goog-api-key: {secret:key}
+  header Content-Type: application/json
+  body {"contents":[{"parts":[{"text":"{value}\n\n{text}"}]}],"generationConfig":{"temperature":{temperature|raw},"maxOutputTokens":{tokens|raw}}}
+  page {candidates.0.content.parts.0.text}
+  copy {candidates.0.content.parts.0.text}
+  label Copy
+  paste {candidates.0.content.parts.0.text}
+  label Paste
+  let short {candidates.0.content.parts.0.text|replace:\n=⏎|replace:\t= }
+  do keep {value|line}\t{short}
+  label Keep Answer
+end
+
+[history]
+kept answers
+each lines
+  row {2}
+  beside {1}
+  go answer {2}
+  label Read
+  copy {2|replace:⏎=\n}
+  label Copy
+  paste {2|replace:⏎=\n}
+  label Paste
+  do forget {1}
+  label Remove
+end
+nothing Keep an answer and it stays here
+
+[* answer]
+page {value|replace:⏎=\n}
+copy {value|replace:⏎=\n}
+label Copy
+
+[do search save]
+keep actions {value}
+say Saved
+
+[do search drop]
+forget actions {value}
+say Removed
+
+[do search keep]
+keep answers {value}
+say Kept
+
+[do history forget]
+forget answers {value}
+say Removed
+
+[data all]
+Fix Spelling and Grammar	Fix the spelling and grammar of this text. Answer with the corrected text only.
+Improve the Writing	Improve the writing of this text. Keep its language and meaning. Answer with the new text only.
+Make It Shorter	Make this text shorter. Keep its language. Answer with the new text only.
+Summarize	Summarize this text in a few short points, in its own language.
+Explain	Explain this text simply.
+Translate to English	Translate this text to English. Answer with the translation only.
+Write a Reply	Write a short, friendly reply to this message, in its own language.

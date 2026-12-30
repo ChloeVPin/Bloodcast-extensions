@@ -1,0 +1,88 @@
+[forms]
+fetch https://{set.center|raw}/workspaces?page_size=200
+header Authorization: Bearer {secret:key}
+failed 401 Typeform did not take this token
+failed * {refusal.description}
+each items
+  match {name}
+  row {name}
+  beside {forms.count|plural:form}
+  go space {id}
+  label List Forms
+  open https://admin.typeform.com/accounts/{account_id}/workspaces/{id}
+  label Open in Typeform
+end
+nothing No workspace is called that
+
+[forms space]
+fetch https://{set.center|raw}/forms?workspace_id={value}&page_size=200&page={more|or:1}
+header Authorization: Bearer {secret:key}
+failed 401 Typeform did not take this token
+failed * {refusal.description}
+let page {more|or:1}
+each items
+  match {title}
+  row {title}
+  beside {settings.is_public|map:true=Public,*=Private}
+  note changed {last_updated_at|ago}
+  go insights {id}
+  label Show Details
+  go responses {id}
+  label Show Responses
+  open https://admin.typeform.com/form/{id}/results
+  label Check Results
+  open {_links.display|raw}
+  label Fill Form
+  copy {_links.display}
+  label Copy Link
+  copy {id}
+  label Copy Form ID
+  open https://admin.typeform.com/form/{id}/create
+  label Edit
+end
+let last {page_count}
+when page < {last}
+  more {page|plus:1}
+end
+nothing Empty workspace
+
+[forms insights]
+fetch https://{set.center|raw}/insights/{value}/summary
+header Authorization: Bearer {secret:key}
+failed 401 Typeform did not take this token
+failed * {refusal.description}
+page # Numbers
+page - Views: {form.platforms.0.views, total_visits}
+page - Starts: {form.platforms.0.starts}
+page - Submissions: {form.platforms.0.responses_count, responses_count}
+page - Completion rate: {form.platforms.0.completion_rate}%
+open https://admin.typeform.com/form/{value}/results
+label Check Results
+
+[forms responses]
+fetch https://{set.center|raw}/forms/{value}/responses?page_size=50&before={more}
+header Authorization: Bearer {secret:key}
+failed 401 Typeform did not take this token
+failed * {refusal.description}
+each items
+  row {submitted_at|date}
+  beside {submitted_at|clock}
+  let said
+  each answers
+    let one {text, email, choice.label, number, boolean, date, url, phone_number}
+    when said
+      set said {said} · {one}
+    else
+      set said {one}
+    end
+  end
+  note {said}
+  open https://admin.typeform.com/form/{value}/results#responses
+  label View Responses in Typeform
+  copy {said}
+  label Copy Answers
+end
+when items.49.token
+  more {items.49.token}
+end
+nothing No responses yet

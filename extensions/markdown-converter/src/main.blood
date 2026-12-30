@@ -1,0 +1,71 @@
+/// Turns the selected or copied Markdown into HTML, Jira, Slack, plain text or rows for a spreadsheet.
+namespace markdown_converter
+
+fn first_line(doc: Doc) -> str {
+    for b in doc.blocks { if b is .Heading { deep: _, text } { return kit.plain(written(Doc { blocks: [Block.Para(text.clone())] }, Form.Plain, false)) } }
+    "Page"
+}
+
+/// One form of the text, that is copied, pasted or looked at.
+priv fn form(mut r: kit.Rows, name: str, sign: str, about: str, words: str, text: str, copy_first: bool) {
+    kit.row(mut r, name)
+    kit.icon(mut r, sign)
+    kit.beside(mut r, if about.len() > 0u64 { about } else { kit.clipped(text, 90) })
+    kit.words(mut r, words)
+    if copy_first { kit.copy(mut r, text, "Copy $name") }
+    kit.paste(mut r, text, "Paste $name")
+    if !copy_first { kit.copy(mut r, text, "Copy $name") }
+    let fence = if text.contains("```") { "````" } else { "```" }
+    kit.page(mut r, "# $name\n$fence\n$text\n$fence")
+    kit.write(mut r, "label", "Show $name")
+}
+
+priv fn for_table(mut r: kit.Rows, sheet: str, rows: u64, columns: u64) { form(mut r, "Spreadsheet", "bar-chart", "${kit.plural(rows.to_i64(), "row", "")}, ${kit.plural(columns.to_i64(), "column", "")}, for Excel, Numbers or Google Sheets", "excel numbers sheets table tsv", sheet, true) }
+
+priv fn source(a: kit.Ask) -> (str, str) {
+    for (word, name) in [("selection", "Selected"), ("clipboard", "Copied")] { let t = kit.fact(a, word); if t.trim().len() > 0u64 { return (t, name.clone()) } }
+    ("", "")
+}
+
+pub fn rows_for(a: kit.Ask) -> kit.Rows needs { std.sys.Fs } {
+    let r = kit.Rows {}
+    if previews(mut r, a) { return r }
+    let keep = kit.setting(a, "breaks") != "no"
+    let (text, from) = source(a)
+    if a.command == "convert" && a.value.len() == 0u64 && !a.does || text.len() == 0u64 {
+        if text.len() == 0u64 {
+            if a.does { kit.say(mut r, "Select or copy some Markdown first") } else { kit.nothing(mut r, "Select or copy some Markdown first") }
+            return r
+        }
+        let doc = read(text)
+        let (sheet, rows, columns) = for_sheet(doc, text)
+        let only = doc.blocks.len() == 1u64 && rows > 0u64
+        let body = written(doc, Form.Html, keep)
+        kit.section(mut r, "$from: ${kit.clipped(text, 50)}")
+        if only { for_table(mut r, sheet, rows, columns) }
+        form(mut r, "HTML", "code", "", "web", body, true)
+        form(mut r, "HTML Page", "globe", "With styles, colored code and a dark mode", "web site document", page(body, first_line(doc)), true)
+        form(mut r, "Jira", "bug", "", "confluence wiki markup atlassian", written(doc, Form.Jira, keep), false)
+        form(mut r, "Slack", "message-circle", "", "chat mrkdwn", written(doc, Form.Slack, keep), false)
+        form(mut r, "Plain Text", "align-left", "", "strip remove", written(doc, Form.Plain, keep), false)
+        if rows > 0u64 && !only { for_table(mut r, sheet, rows, columns) }
+        return r
+    }
+    let doc = read(text)
+    match a.command.clone() {
+        "html" => { kit.copy(mut r, page(written(doc, Form.Html, keep), first_line(doc)), ""); kit.say(mut r, "HTML page copied") }
+        "jira" => kit.paste(mut r, written(doc, Form.Jira, keep), "")
+        "plain" => kit.paste(mut r, written(doc, Form.Plain, keep), "")
+        "table" => {
+            let (sheet, rows, columns) = for_sheet(doc, text)
+            if rows == 0u64 { kit.say(mut r, "There is no table in it") } else {
+                kit.copy(mut r, sheet, "")
+                kit.say(mut r, "Copied ${kit.plural(rows.to_i64(), "row", "")} and ${kit.plural(columns.to_i64(), "column", "")}")
+            }
+        }
+        _ => {}
+    }
+    r
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } { kit.answer(rows_for(kit.asked())) }

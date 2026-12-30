@@ -1,0 +1,35 @@
+namespace eject_disk_images
+
+priv const LIST: str = "<plist><dict><key>images</key><array><dict><key>image-path</key><string>/Images/Å 😀.dmg</string><key>system-entities</key><array><dict><key>dev-entry</key><string>/dev/disk41s2</string><key>mount-point</key><string>/Volumes/Tools</string></dict><dict><key>dev-entry</key><string>/dev/disk41</string></dict></array></dict></array></dict></plist>"
+priv const ONE: str = "one\t/dev/disk41 %2FImages%2F%C3%85%20%F0%9F%98%80.dmg"
+
+test "the row keeps both parts of the identity and rechecks them before detaching" {
+    assert rows_for(kit.Ask {}).text == "run hdiutil\nwith info\nwith -plist\n"
+    let got = rows_for(kit.Ask { came: [.Text(LIST)] }).text
+    assert got.contains("ask $ONE\n") && got.contains("open /Volumes/Tools")
+    let a = kit.Ask { does: true, value: ONE, came: [.Text(LIST)] }
+    assert rows_for(a).text == "run hdiutil\nwith detach\nwith /dev/disk41\n"
+    a.value = ONE.replace("one", "force")
+    assert rows_for(a).text.ends_with("with -force\n")
+    a.came = [.Text(LIST.replace("Å", "Another"))]
+    assert !rows_for(a).text.contains("detach")
+    a.came = [.Text(LIST), .Failed(1)]
+    assert rows_for(a).text.contains("Close files")
+    a.came = [.Text(LIST), .Text("")]
+    assert rows_for(a).text.contains("Ejected 1 image")
+}
+
+test "skip backup images, excluded mounts and malformed devices" {
+    let a = kit.Ask { command: "all", came: [.Text(LIST.replace(".dmg", ".backupbundle"))] }
+    assert !rows_for(a).text.contains("ask all")
+    a.came = [.Text(LIST)]
+    a.facts = [("set", "exclude Test, TOOLS")]
+    assert !rows_for(a).text.contains("ask all")
+    a.facts = []
+    assert rows_for(a).text.starts_with("row Eject 1 Disk Image")
+    a.came = [.Text(LIST.replace("disk41", "disk41s1"))]
+    assert !rows_for(a).text.contains("ask ")
+    for bad in ["", "wrong", "<plist/>"] {
+        assert rows_for(kit.Ask { came: [.Text(bad.clone())] }).text.starts_with("nothing Could not")
+    }
+}

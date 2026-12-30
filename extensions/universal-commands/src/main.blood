@@ -1,0 +1,132 @@
+/// Commands that press other keys in each app, and on each site in a browser.
+namespace universal_commands
+
+priv const FILE: str = "commands.json"
+priv const BROWSERS: [str; 7] = ["Safari", "Google Chrome", "Brave Browser", "Microsoft Edge", "Arc", "Opera", "Vivaldi"]
+
+/// `place` is the name of an app, or a part of an address when it begins like one.
+pub struct Press { pub place: str, pub keys: str }
+pub struct Universal { pub id: str, pub name: str, pub all: Vec<Press> }
+
+pub fn is_site(place: str) -> bool { place.contains("://") || (place.contains(".") && place.contains("/")) }
+
+/// What is there at first.
+pub fn at_first() -> Vec<Universal> {
+    let out: Vec<Universal> = [
+        Universal { id: "mute", name: "Toggle Mute Everywhere", all: [Press { place: "https://meet.google.com/", keys: "cmd+d" }, Press { place: "zoom.us", keys: "shift+cmd+a" }, Press { place: "Slack", keys: "shift+cmd+space" }, Press { place: "Microsoft Teams", keys: "shift+cmd+m" }, Press { place: "Discord", keys: "shift+cmd+m" }] },
+        Universal { id: "hand", name: "Raise or Lower the Hand", all: [Press { place: "https://meet.google.com/", keys: "ctrl+cmd+h" }, Press { place: "zoom.us", keys: "alt+y" }, Press { place: "Microsoft Teams", keys: "shift+cmd+k" }] },
+    ]
+    for i in 1u64..7u64 { out.push(Universal { id: "own-$i", name: "Universal Command $i", all: [] }) }
+    out
+}
+
+pub fn read_all(text: str) -> Vec<Universal> {
+    let out = at_first()
+    for j in kit.json(text).list("") {
+        for i in 0u64..out.len() {
+            if out[i].id != j.say("id") { continue }
+            if j.say("name").trim().len() > 0u64 { out[i].name = j.say("name") }
+            out[i].all = [Press { place: p.say("place"), keys: read_keys(p.say("keys")) ?? "space" } for p in j.list("all") if p.say("place").len() > 0u64]
+        }
+    }
+    out
+}
+pub fn written(all: Vec<Universal>) -> str { "[${std.text.join(["{\"id\":\"${u.id}\",\"name\":${kit.in_json(u.name)},\"all\":[${std.text.join(["{\"place\":${kit.in_json(p.place)},\"keys\":${kit.in_json(p.keys)}}" for p in u.all], ",")}]}" for u in all], ",\n")}]\n" }
+
+priv fn kept() -> Vec<Universal> needs { std.sys.Fs } { read_all(std.text.from_utf8_lossy((std.sys.Fs.read(FILE) catch { _ => [] }).view_of())) }
+
+/// The keys for this app and address. A site comes before the browser that it is in, and the longest address before a shorter one.
+pub fn keys_for(u: Universal, app: str, address: str) -> str {
+    // The new Teams calls its process by another name than its own.
+    let app = if app == "MSTeams" { "Microsoft Teams" } else { app.clone() }
+    let (best, long) = ("", 0u64)
+    for p in u.all { if is_site(p.place) && address.len() > 0u64 && address.contains(p.place) && p.place.len() > long { best = p.keys.clone(); long = p.place.len() } }
+    if best.len() > 0u64 { return best }
+    for p in u.all { if !is_site(p.place) && p.place.lower() == app.lower() { return p.keys.clone() } }
+    ""
+}
+
+/// Asks which app is in front, then in a browser for the address, and then presses.
+priv fn run(mut r: kit.Rows, a: kit.Ask, u: Universal) {
+    if u.all.len() == 0u64 { kit.say(mut r, "Open Universal Commands and say which keys ${u.name} presses"); return }
+    if a.came.len() == 0u64 { kit.script(mut r, "tell application \"System Events\" to get name of first application process whose frontmost is true"); return }
+    let app = (kit.came(a, 0u64) ?? "").trim().clone()
+    if app.len() == 0u64 { kit.say(mut r, "Allow Bloodcast to control System Events, in the system settings under Privacy"); return }
+    let in_browser = [b.clone() for b in BROWSERS].contains(app)
+    if in_browser && a.came.len() == 1u64 { kit.script(mut r, if app == "Safari" { "tell application \"Safari\" to get URL of front document" } else { "tell application \"$app\" to get URL of active tab of front window" }); return }
+    let address = if in_browser { (kit.came(a, 1u64) ?? "").trim().clone() } else { "" }
+    let asked = if in_browser { 2u64 } else { 1u64 }
+    let keys = keys_for(u, app, address)
+    if keys.len() == 0u64 { kit.say(mut r, "${u.name} has no keys for $app"); return }
+    if a.came.len() == asked { kit.script(mut r, press(app, keys)); return }
+    kit.say(mut r, if kit.came(a, asked) is .None { "Allow Bloodcast to press keys, in the system settings under Privacy, Accessibility" } else { "${u.name}: ${signs(keys)} in $app" })
+}
+
+/// An app that was chosen comes as its path.
+priv fn app_name(path: str) -> str { let n = if kit.last_halves(path, "/") is .Some((_, end)) { end.clone() } else { path.trim().clone() }; std.text.strip_suffix(n, ".app") ?? n }
+
+priv fn change(mut r: kit.Rows, a: kit.Ask) needs { std.sys.Fs } {
+    let all = kept()
+    let p = [x.clone() for x in a.value.split(" ")]
+    let i = all.find_index(|u| p.len() > 1u64 && u.id == p[1]) ?? all.len()
+    if i == all.len() { return }
+    let which = if p.len() > 2u64 { std.num.parse_u64(p[2]) ?? 0u64 } else { 0u64 }
+    match p[0] {
+        "name" => { let n = kit.answered(a, "name").trim().clone(); if n.len() == 0u64 { kit.say(mut r, "It needs a name"); return }; all[i].name = n }
+        "app" | "site" | "keys" => {
+            let place = if p[0] == "app" { app_name(kit.answered(a, "app")) } else if p[0] == "site" { kit.answered(a, "site").trim().clone() } else { "" }
+            if p[0] == "site" && place.len() > 0u64 && !place.contains("://") { place = "https://$place" }
+            let .Some(keys) = read_keys(kit.answered(a, "keys")) else { kit.say(mut r, "Write the keys such as cmd shift a, with one key at the end"); return }
+            if p[0] == "keys" { if which < all[i].all.len() { all[i].all[which].keys = keys } } else {
+                if place.len() == 0u64 { kit.say(mut r, if p[0] == "app" { "Choose an app first" } else { "Write an address first" }); return }
+                all[i].all = [x.clone() for x in all[i].all if x.place.lower() != place.lower()]
+                all[i].all.push(Press { place, keys })
+            }
+        }
+        "remove" => all[i].all = [all[i].all[k].clone() for k in 0u64..all[i].all.len() if k != which]
+        "reset" => { for u in at_first() { if u.id == all[i].id { all[i] = u.clone() } } }
+        _ => return
+    }
+    let good = (try std.sys.Fs.write_atomic(FILE, std.bytes.of_str(written(all)))) is .Ok(_)
+    kit.say(mut r, if good { "${all[i].name} changed" } else { "It can’t be written to the disk" })
+}
+
+priv fn details(mut r: kit.Rows, u: Universal) {
+    if u.all.len() > 0u64 { kit.section(mut r, u.name) }
+    for i in 0u64..u.all.len() {
+        let p = u.all[i].clone()
+        kit.row(mut r, std.text.strip_prefix(p.place, "https://") ?? p.place)
+        kit.beside(mut r, if is_site(p.place) { "In a browser" } else { "App" })
+        kit.note(mut r, signs(p.keys))
+        kit.icon(mut r, if is_site(p.place) { "globe" } else { "monitor" })
+        kit.do_it(mut r, "keys ${u.id} $i", "Change the Keys"); kit.question(mut r, "keys", "Keys", "text", p.keys.replace("+", " "))
+        kit.ask_and_do(mut r, "remove ${u.id} $i", "Remove")
+    }
+    kit.section(mut r, "Change")
+    kit.row(mut r, "Add an App"); kit.icon(mut r, "plus"); kit.do_it(mut r, "app ${u.id}", "Choose"); kit.question(mut r, "app", "App", "app", ""); kit.question(mut r, "keys", "Keys", "text", ""); kit.write(mut r, "about", "Such as cmd shift a, or f5")
+    kit.row(mut r, "Add a Website"); kit.icon(mut r, "globe"); kit.do_it(mut r, "site ${u.id}", "Add"); kit.question(mut r, "site", "Address", "text", ""); kit.write(mut r, "about", "Its beginning is enough, such as meet.google.com/"); kit.question(mut r, "keys", "Keys", "text", ""); kit.write(mut r, "about", "Such as cmd shift a, or f5")
+    kit.row(mut r, "Rename"); kit.beside(mut r, u.name); kit.icon(mut r, "align-left"); kit.do_it(mut r, "name ${u.id}", "Rename"); kit.question(mut r, "name", "Name", "text", u.name)
+    kit.row(mut r, "Start Over"); kit.beside(mut r, "As it was at first"); kit.icon(mut r, "refresh"); kit.ask_and_do(mut r, "reset ${u.id}", "Start Over")
+}
+
+pub fn rows_for(a: kit.Ask) -> kit.Rows needs { std.sys.Fs } {
+    let r = kit.Rows {}
+    let all = kept()
+    if a.does {
+        let id = if a.value.starts_with("run ") { a.value[4u64..].clone() } else { a.command.clone() }
+        for u in all { if u.id == id { run(mut r, a, u); return r } }
+        change(mut r, a)
+        return r
+    }
+    for u in all { if u.id == a.value { details(mut r, u); return r } }
+    for u in all {
+        kit.row(mut r, u.name)
+        kit.beside(mut r, if u.all.len() == 0u64 { "Nothing yet" } else { std.text.join([p.place.replace("https://", "") for p in u.all], ", ") })
+        kit.icon(mut r, match u.id { "mute" => "mic-off", "hand" => "user", _ => "keyboard" })
+        kit.go(mut r, u.id, "Show and Change")
+        if u.all.len() > 0u64 { kit.do_it(mut r, "run ${u.id}", "Press It in the App in Front") }
+    }
+    r
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } { kit.answer(rows_for(kit.asked())) }

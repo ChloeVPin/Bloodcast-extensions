@@ -1,0 +1,1504 @@
+# All extensions
+
+1451 of them, made by `tools/market.py index`. In Bloodcast, type `marketplace`.
+
+[Apps](#apps) · [Work](#work) · [Web](#web) · [AI](#ai) · [Text](#text) · [Design](#design) · [Media](#media) · [Files](#files) · [News](#news) · [Money](#money) · [Travel](#travel) · [Everyday](#everyday) · [Fun](#fun) · [Knowledge](#knowledge) · [Tools](#tools) · [Code](#code)
+
+## Apps
+
+- [1Password](../extensions/1password) - Search your 1Password items and copy a password or username
+- [App Store Search](../extensions/mac-app-store-search) - Search the App Store of the Mac and the iPhone
+- [Awesome Mac](../extensions/awesome-mac) - Find Mac apps in the Awesome Mac list
+- [Background Sounds](../extensions/background-sounds) - Turn the background sounds of macOS on and off
+- [BetterShot](../extensions/bettershot) - Screenshots, text scanning, color picking and recording with BetterShot
+- [Bob](../extensions/bob) - Ask the Bob app to translate the selection, the screen or the clipboard
+- [Browser Tabs](../extensions/browser-tabs) - Find an open tab in Safari or Chrome and go to it
+- [Bundles](../extensions/bundles) - Groups of apps, websites and other bundles, opened one by one or all at once
+- [Clash](../extensions/clash) - Switch mode and proxies of a running Clash, and see its connections and rules
+- [Clear Clipboard](../extensions/clear-clipboard) - Empty the clipboard in one step
+- [Clone to a Private Window](../extensions/incognito-clone) - Open the tab in front again in a private window
+- [Dia](../extensions/dia) - Switch to an open tab in Dia and search its bookmarks, history and extensions
+- [Disk Images](../extensions/eject-disk-images) - See mounted disk images on a Mac and eject them individually or together
+- [Display Brightness](../extensions/brightness-control) - Adjust the Mac display under the pointer with the Lunar command line tool
+- [Dock Position](../extensions/dock) - Move the Dock to the left, the bottom or the right
+- [Docker Dashboard](../extensions/open-docker) - Bring up the Docker Desktop window
+- [Easy OCR](../extensions/easy-ocr) - Copy text from part of the Mac screen or an image file with Tesseract
+- [f.lux](../extensions/flux) - Turn f.lux off for a while, set its colors and options
+- [FaceTime](../extensions/facetime) - Make video and audio calls from Contacts or enter a number or email address on Mac
+- [Finder Windows](../extensions/close-finder) - Close every Finder window at once, or restart the Finder
+- [Flow Timer](../extensions/flow) - Start, pause and skip the Flow focus timer
+- [Focus](../extensions/focus) - Start, pause and stop sessions of the Focus app
+- [HazeOver](../extensions/hazeover) - Turn the dimming behind your window on, off, up or down
+- [Homebrew](../extensions/brew) - Find, install, upgrade and clean up apps and tools with Homebrew
+- [Keeper Security](../extensions/keeper-security) - Search your Keeper vault through Commander's service mode, and generate passwords
+- [Keyboard Maestro Macros](../extensions/keyboard-maestro) - Find a macro of Keyboard Maestro and run it
+- [Lightshot Gallery](../extensions/lightshot-gallery) - Your Lightshot screenshots, to open, copy or delete
+- [LookAway](../extensions/lookaway) - Start a break, put it off or pause LookAway
+- [Mac Browse](../extensions/mac-browse) - Mac apps from the Mac Browse directory: search, alternatives, deals and guides
+- [Mac Screenshots](../extensions/screenshot) - Capture an area, a window or the screen using the Mac screenshot tools
+- [Moment](../extensions/moment) - Start, pause and stop focus sessions of the app Moment
+- [Monocle](../extensions/monocle) - Turn the focus overlay of Monocle on and off, and set its blur, grain and tint
+- [Mouseless](../extensions/mouseless) - Show the overlay of Mouseless, enter free mode or open its settings
+- [MuteDeck](../extensions/mutedeck) - Mute, camera, screen share, recording and leaving a meeting through MuteDeck
+- [Named Desktops](../extensions/spacer) - Give your desktops names and switch between them
+- [Network Speed](../extensions/network-speed) - Measure download, upload and responsiveness with networkQuality on macOS
+- [New File](../extensions/finderutils) - Make an empty file in the front Finder window
+- [New Finder Window](../extensions/new-finder-window) - Open a folder in a window of its own
+- [NumPad](../extensions/numpad) - Type numbers, then paste them; keep the ones you need often
+- [OBS Control](../extensions/obs-control) - Switch scenes, stream, record and show sources in OBS Studio
+- [Open Link in Browser](../extensions/open-link-in-specific-browser) - Open a link, or search for words, in the browser of your choice
+- [Phone Calls](../extensions/phone) - Find a contact and call with your iPhone from the Mac
+- [Picture in Picture](../extensions/pip) - Float the video of the page open in Safari, or fill the screen with it
+- [Quick Call](../extensions/quick-call) - Call a number you type, select or copied
+- [QuickTime Recordings](../extensions/quicktime) - Start a screen, movie or sound recording
+- [Refresh Browsers](../extensions/refresh-browsers) - Reload every tab of a browser at once
+- [Screen Studio](../extensions/screen-studio) - Start, finish and restart recordings
+- [Screendrop](../extensions/screendrop) - Take screenshots, read text and record with Screendrop 0.40.1 or later on Mac
+- [ScreenLex](../extensions/screenlex) - Capture a screenshot or translate its text with ScreenLex for Mac
+- [Session Timer](../extensions/session) - Start, pause and finish focus sessions in Session
+- [Shottr](../extensions/shottr) - Capture, recognize text and edit screenshots with Shottr 1.8 or later on Mac
+- [Silent Mode](../extensions/silent-mode) - Silence the alert sounds without Do Not Disturb
+- [Snapzy](../extensions/snapzy) - Capture, record and annotate with Snapzy
+- [Spacetile](../extensions/spacetile) - Move windows, switch Spaces and change layouts in Spacetile
+- [Squelch Mute](../extensions/squelch) - Mute or unmute your microphone with Squelch
+- [Surge](../extensions/surge) - Outbound mode, policy groups, system proxy, capabilities and profiles of Surge
+- [System Monitor](../extensions/lemniscate-system-monitor) - Processor and memory use, and the processes that take the most
+- [Teams Controls](../extensions/teams-keys) - Mute, camera and calls of Microsoft Teams from the keyboard
+- [Terminal Windows](../extensions/terminal) - Open a new window or tab of Terminal
+- [Thaw](../extensions/thaw) - Show and hide menu bar sections and settings of the Thaw app
+- [Tomito](../extensions/tomito) - Start, restart and skip focus timers of Tomito
+- [Universal Commands](../extensions/universal-commands) - One key for mute, and more, that presses the right keys in each app
+- [Useful Apps](../extensions/useful-apps) - Find apps, alternatives to them, app deals and the best pick for a job
+- [V2RayA](../extensions/v2raya-control) - Turn your V2RayA proxy on or off and see its state
+- [Viscosity](../extensions/viscosity) - List, connect and disconnect your Viscosity VPN connections
+- [Wi-Fi Switch](../extensions/airplane) - Turn the Mac's Wi-Fi off and on
+- [Window Tiling](../extensions/sequoia-tiling) - Halves, quarters and more with the tiling of macOS
+- [Word Document](../extensions/microsoft-word) - Copy text from Word, switch Track Changes, or make a document from the clipboard
+- [Xecutor](../extensions/xecutor) - Presets that open several apps, files and pages at once
+- [zNotch](../extensions/znotch) - Show or hide the notch panel of zNotch
+
+## Work
+
+- [Addy](../extensions/addy) - Find your email aliases, make new ones and switch them off
+- [Adport](../extensions/adport) - Today's ad spend and return on ad spend, by currency
+- [AFFiNE](../extensions/affine) - Search and open the documents of your AFFiNE workspaces
+- [Aikoa](../extensions/aikoa) - Add a task to Aikoa, for today or for Anytime
+- [Airtable](../extensions/airtable) - Browse your Airtable bases, tables and records
+- [Anytype](../extensions/anytype) - Search, browse, create and edit objects, types, properties and lists in Anytype
+- [Apple Mail](../extensions/mail) - Read, answer, find, sort and write your mail
+- [Apple Notes](../extensions/apple-notes) - Find, read and write the notes of this Mac
+- [Asana](../extensions/asana) - See what is due, read and change tasks, add new ones, and keep up with your inbox
+- [Atlassian (Self-Hosted)](../extensions/atlassian-data-center) - Confluence and Jira on your own Data Center server: search, boards, worklogs, notices
+- [Atomic Data](../extensions/atomic) - Search your Atomic Server and open what you find
+- [Attio](../extensions/attio) - People, companies, deals, lists, notes, tasks and webhooks of your Attio CRM
+- [awork](../extensions/awork) - Search your awork projects and tasks, create and edit tasks and log time
+- [BambooHR](../extensions/bamboohr) - Who is out, and the people of your company
+- [Bear](../extensions/bear) - Write, search and save pages in Bear
+- [Beeminder](../extensions/beeminder) - Your goals by urgency, to enter datapoints and pin
+- [Beeper Desktop](../extensions/beeper) - Chats, unread and unanswered ones, contacts and messages in Beeper on this computer
+- [Bike](../extensions/bike) - Start a new outline in Bike
+- [Bluesky](../extensions/bluesky) - Your timeline and notifications, people, posts, trends, and a post in one step
+- [BookStack](../extensions/bookstack) - Search the pages, chapters and books of your BookStack
+- [Buffer](../extensions/buffer) - Write posts and save ideas in Buffer, with each network's own fields
+- [BusyCal](../extensions/busycal) - Search, add and find free time in BusyCal
+- [Calendly](../extensions/calendly) - Share your booking links and see your meetings
+- [Canva](../extensions/canva) - Find your Canva designs and open them to view or edit
+- [Capacities](../extensions/capacities) - Search your Capacities notes and add to them
+- [ChartMogul](../extensions/chartmogul) - Subscription metrics such as MRR and churn, and the latest movements
+- [Chat by Number](../extensions/phonenumber-in-im) - Open a WhatsApp or Telegram chat with a number you have not saved
+- [Chatwoot](../extensions/chatwoot) - Conversations, contacts, canned responses and teams of your Chatwoot
+- [Chatwork](../extensions/chatwork) - Find rooms and contacts, and read the latest messages
+- [ClickUp](../extensions/clickup) - See what is due, find and change tasks, add new ones, read docs and track your time
+- [Clockify](../extensions/clockify) - Start and stop timers, add time, and see where it went
+- [Clockodo](../extensions/clockodo) - Start and stop time tracking and see your week
+- [Cloudflare Email Aliases](../extensions/cloudflare-email-routing) - Make, label and delete addresses that forward to your inbox
+- [Confluence](../extensions/confluence-search) - Search, read and write pages, and see what is new and what you have to do
+- [Craft](../extensions/craftdocs) - Search blocks and documents of Craft on this Mac, open daily notes and add to them
+- [Crunchbase](../extensions/crunchbase) - Look a company up on Crunchbase
+- [Customer.io](../extensions/customer-io) - Find customers, campaigns and segments in Customer.io
+- [DataHub](../extensions/datahub) - Search the datasets and dashboards in your data catalog
+- [Datawrapper](../extensions/datawrapper) - Find your charts, start a new one and look up tooltip functions
+- [Days Until](../extensions/days2) - Count down the days to all-day events in your Google Calendar
+- [DEVONthink Search](../extensions/devonthink) - Search your open DEVONthink databases
+- [Dida365 Tasks](../extensions/dida365) - See, add, finish and move your Dida365 tasks
+- [Discord Webhooks](../extensions/discord) - Send a message to a channel through its webhook
+- [Dovetail](../extensions/dovetail) - Find docs, projects, data and contacts in your workspace
+- [DuckDuckGo Email Alias](../extensions/duckduckgo-email) - Make a new private address and copy it
+- [easyVerein](../extensions/easyverein) - Find members, invoices and pages of your club
+- [Email Aliases](../extensions/email-aliases) - A plus address for each site, ready to paste
+- [Email Check](../extensions/email-verifier) - Whether the domain of an address takes mail
+- [esa](../extensions/esa-search) - Search your team's posts on esa, and start new ones
+- [Everhour](../extensions/everhour) - Track time on your Everhour projects and tasks
+- [Evernote](../extensions/evernote) - Search recent notes and unfinished tasks in a local Evernote database on Mac
+- [Fantastical](../extensions/fantastical) - Add an event or a task to Fantastical in your own words
+- [Fastmail](../extensions/fastmail) - Search your mail, tidy it, and copy sign-in codes
+- [Fastmail Masked Email](../extensions/fastmail-masked-email) - Make a masked address for a site, and block the ones that got spam
+- [Fathom](../extensions/fathom) - Search your recorded meetings: summaries, transcripts and action items
+- [Featurebase](../extensions/featurebase) - Feedback, changelogs, help articles and users of your Featurebase
+- [Feishu Document Creator](../extensions/feishu-document-creator) - Start a new Feishu or Lark doc, sheet, base or mind note
+- [Fibery Capture](../extensions/fibery-quick-capture) - Save a line to Fibery as a new entry
+- [GLPI](../extensions/glpi) - Your GLPI tickets: read them, answer with followups and templates, change the status
+- [Gmail](../extensions/gmail) - Read whole conversations, answer, search, sort and write in Gmail
+- [Google Calendar](../extensions/google-calendar) - See what comes, join calls, find free time, make and change events
+- [Google Contacts](../extensions/google-contacts) - Write to, call and change your contacts, and see whose birthday is next
+- [Google Meet](../extensions/google-meet) - Start a meeting and copy its link, join with a code, and keep rooms by name
+- [Google Tasks](../extensions/google-tasks) - Your tasks by day or by list. Add, finish, plan and move them
+- [HubSpot](../extensions/hubspot) - Search contacts, companies and deals, and see your calls and messages in HubSpot
+- [ImprovMX](../extensions/improvmx) - Make email aliases on your domains and see their delivery logs
+- [In the Timezone](../extensions/in-the-time-zone) - What time it is for all of you, and which hour suits everybody
+- [Insert Date](../extensions/date-inserter) - Pick a day and paste it in your own format
+- [Jira](../extensions/jira) - See your issues, change them, add new ones and follow the sprint
+- [Jira Server](../extensions/jira-self-hosted) - Issues, sprints and projects of a Jira that runs on a server of your own
+- [Jira Time Tracking](../extensions/jira-time-tracking) - Log time on Jira issues and see what you logged each month
+- [Jitsi Meet Links](../extensions/jitsi) - A new Jitsi meeting link to copy or open
+- [Joplin Notes](../extensions/joplin) - Search your notes and read them
+- [Leave Time](../extensions/leave-time-calculator) - When the work day ends, from when you came and your break
+- [Lemmy](../extensions/lemmy) - Communities, posts, users and notifications of a Lemmy server
+- [Linear](../extensions/linear) - See your issues, change them, add new ones and read your inbox
+- [Lunatask](../extensions/lunatask) - Add tasks to Lunatask, into your default area or one you added
+- [Mail Finder](../extensions/email-finder) - Find someone's work address by name and company
+- [Mail Link](../extensions/mailto-link-generator) - Build a mailto link with a subject and text
+- [mailboxlayer](../extensions/mailboxlayer) - Check an address with your mailboxlayer key
+- [MailerLite](../extensions/mailerlite-stats) - Sent campaigns with their numbers, and your subscribers
+- [Mailsy](../extensions/mailsy) - A temporary email address, and the mail that arrives there
+- [Mailwip](../extensions/mailwip) - Your Mailwip domains, their aliases and the mail log
+- [Make](../extensions/make-dot-com) - Scenarios of your Make account and their executions
+- [Mastodon](../extensions/mastodon) - Read your timeline, bookmarks and notifications, and post
+- [Mastodon Search](../extensions/mastodon-search) - Find people and hashtags on Mastodon
+- [Mattermost](../extensions/mattermost) - Find a channel and set your status
+- [Meeting Room Check](../extensions/meeting-room-check) - See which meeting rooms are free right now, and book one
+- [Memo to flomo](../extensions/memo-to-flomo) - Write a memo with tags and send it to your flomo notes
+- [Memos](../extensions/memos) - Send quick notes to your own Memos server, write longer ones and browse them
+- [Messages](../extensions/messages) - Read, find and answer your messages, and paste sign-in codes
+- [Metabase](../extensions/metabase) - Search your saved questions, open or run them, and look through your databases
+- [Micro.blog](../extensions/microblog) - Write a post, publish it or keep it as a draft, and see your last ones
+- [Microsoft Teams](../extensions/microsoft-teams) - Read and answer chats, find and call people, join meetings, set your presence and status
+- [Migadu](../extensions/migadu) - Manage Migadu mailboxes, identities, aliases, rewrites and domains
+- [Minttr](../extensions/minttr) - Save notes, links and the page in your browser to Minttr
+- [Miro](../extensions/miro) - Create, search and open your Miro boards
+- [Mise Workspace](../extensions/mise-workspace) - Create tasks in Mise, see them by person or your own, and change them and their subtasks
+- [mite](../extensions/mite) - Add today's time entry to mite, or one of two entries you set up before
+- [Momently](../extensions/momently) - Make, search, open and delete countdowns of the app Momently
+- [monday.com](../extensions/monday) - Open your boards, look through items and add one
+- [Month Calendar](../extensions/calendar) - The calendar of any month
+- [n8n](../extensions/n8n) - Find your n8n workflows, turn them on and off, and see how they ran
+- [Nextcloud Talk](../extensions/nextcloud-talk) - Send messages to people and rooms in Nextcloud Talk
+- [Ninety](../extensions/ninety) - Run Ninety: to-dos, issues, rocks, headlines, scorecard and meetings
+- [Nirvana](../extensions/nirvana-focus-widget) - Your Nirvana tasks: browse, find, add and finish them
+- [Notaday](../extensions/notaday) - Open tasks and routines, new entries, tags, spaces and channels
+- [Note in Google Docs](../extensions/note-in-google-doc) - Add a quick note to the end of a Google Docs document
+- [Notify Africa SMS](../extensions/notify-africa-bulk-sms) - Send one SMS to many numbers, or a text of its own to each
+- [Notion](../extensions/notion) - Find, read and change your Notion pages and databases, and keep notes
+- [Notion Page Search](../extensions/search-notion) - Search your Notion pages with your own session cookie, without an integration
+- [Notion Researcher](../extensions/notionresearcher) - Add arXiv papers and concepts to Notion, with references and explanations
+- [ntfy](../extensions/ntfy) - Send a note to your phone through ntfy, and read what came
+- [Nyxe Mail](../extensions/nyxe) - Search and triage your Nyxe mail, copy sign-in codes and send mail
+- [Obsidian](../extensions/obsidian) - Find, read and write the notes of your vault, and tick off its tasks
+- [Obsidian Smart Capture](../extensions/obsidian-smart-capture) - A note in Obsidian from what you type, the selected text and the page in your browser
+- [Odoo](../extensions/odoo) - Search orders, invoices, contacts, products, leads, tasks and menus in Odoo
+- [omg.lol](../extensions/omg-lol) - Pastes, short addresses and statuses in your omg.lol account
+- [OmniFocus](../extensions/omnifocus) - What is due today, your inbox, projects and tags. Add tasks, finish and move them
+- [ONES](../extensions/ones) - Search tasks, projects, sprints and wiki pages in ONES, and log manhours
+- [Origami](../extensions/origami) - See, filter, create, archive and delete instances in your Origami workspace
+- [OTP Inbox](../extensions/otp-inbox) - The verification codes from your newest Gmail messages, ready to copy
+- [Outline](../extensions/outline) - Search the documents of your Outline wiki
+- [Outseta](../extensions/outseta) - Look up people, accounts and support cases in Outseta
+- [OwnDrop](../extensions/owndrop) - Send text and links to your other devices, and find what you sent
+- [Paced Email](../extensions/paced-email) - Your Paced Email accounts: aliases, people and domains, and new digests
+- [Page Clippings](../extensions/obs-clippings) - Keep a web page as a note in Obsidian, with tags and a comment
+- [Paperform](../extensions/paperform) - Find your forms and read what was sent in
+- [Parabol](../extensions/parabol) - Jump to your meetings, tasks and timeline
+- [PDSls](../extensions/pdsls) - Find Bluesky accounts, resolve handles and DIDs, read PLC logs and lexicons
+- [Personio](../extensions/personio) - Track your working hours in Personio, and see your attendances
+- [PerspecTask](../extensions/perspectask) - Your tasks by deadline, with timers, KPIs, pull requests and recent changes
+- [Pinwork](../extensions/pinwork) - Today, inbox, upcoming and projects of the Pinwork app, search and quick add
+- [Pipedrive](../extensions/pipedrive) - Search deals, people and organizations, and add new ones
+- [Plane](../extensions/plane) - Find work items in your Plane projects and add one
+- [Planning Center People](../extensions/planning-center) - Find a person and how to reach them
+- [Postey](../extensions/postey) - Write, schedule and publish posts to X and LinkedIn with Postey, and see your drafts
+- [Postiz](../extensions/postiz) - Look through your Postiz channels and posts, write drafts and delete posts
+- [Postproxy](../extensions/postproxy) - Publish to your social profiles and read their posts, comments, reviews and messages
+- [Prismical](../extensions/prismical) - Search your Prismical notes, write new ones and add to them
+- [Productboard](../extensions/productboard) - Read notes and objectives, and add an insight
+- [Productlane Insights](../extensions/productlane) - Send feedback from a customer to your Productlane workspace
+- [Project Companion](../extensions/project-companion) - Keep your projects with their status and every link to them
+- [Project Hub](../extensions/project-hub) - Group your links by project and open all of them at once
+- [PublishQ](../extensions/publishq) - Write, schedule and publish social media posts, and see your media, accounts and plan
+- [Publora](../extensions/publora) - Write posts, schedule them for several networks and look after them
+- [Pumble](../extensions/pumble) - Send a message to a channel and find people
+- [Purelymail](../extensions/purelymail) - Manage your Purelymail domains, users, routing rules and app passwords, and see the credit
+- [Pushover](../extensions/pushover) - Send a note to your phone and other devices
+- [Quick Mail](../extensions/dash-off) - A new mail with the selected text, to your usual address
+- [Reclaim](../extensions/reclaim-ai) - Your Reclaim calendar, tasks that schedule themselves and your scheduling links
+- [Redmine](../extensions/redmine) - Open issues, yours and the ones you wrote, with comments and changes
+- [Remember The Date](../extensions/remember-the-date) - Keep important dates and see how many days are left
+- [RescueTime](../extensions/rescuetime-focus-session-trigger) - Start focus sessions, see your day, and log highlights and offline time
+- [RICE Score](../extensions/rice-score) - Reach, impact, confidence and effort, as one score
+- [Roam Research](../extensions/roam-research) - Search your Roam graph, read blocks and pages, and capture notes
+- [Rocket.Chat](../extensions/rocket-chat) - Find people, channels and teams in Rocket.Chat, and set your status
+- [Salesforce Search](../extensions/salesforce-search) - Find accounts, contacts, opportunities, reports and dashboards in Salesforce
+- [Save to Mem](../extensions/mem) - Write a note into Mem from the search
+- [Save to Notion](../extensions/memo) - Save copied text and links to a Notion page or database, or to the last one used
+- [Seedsnote](../extensions/seedsnote) - Send a thought to your Seedsnote
+- [Send to flomo](../extensions/send-to-flomo) - Put a memo into flomo
+- [SendPortal](../extensions/sendportal) - See, add and delete subscribers and templates of your SendPortal
+- [Sendy](../extensions/sendy) - Look through your newsletter lists and check an address
+- [ServiceNow](../extensions/servicenow) - Search records on your instance and open its pages
+- [ShapelessAI](../extensions/shapelessai) - Write a post for your social accounts, queue it or schedule it, and see recent ones
+- [Shortcut](../extensions/shortcut) - See your stories by state, read and move them, and add new ones
+- [Shroud.email](../extensions/shroud-email) - See, make and delete your email aliases at Shroud.email
+- [Signal Chats](../extensions/signal) - Open a Signal chat by number or a saved name
+- [Silent Mention](../extensions/silent-mention) - Name someone or a link without pinging them
+- [SimpleLogin](../extensions/simplelogin) - Make and find mail aliases
+- [Slack](../extensions/slack) - Find people, channels and messages, write, and set your status
+- [Slack Status](../extensions/slack-status) - Say what you are doing and for how long, in up to three workspaces at once
+- [Slackmojis](../extensions/slackmojis) - Find custom emojis and copy their address
+- [Slashtype](../extensions/slashtype) - Search your Slashtype snippets, paste them, and add new ones
+- [Smarfle](../extensions/smarfle) - Find customers, see the next jobs and unpaid invoices, and add job requests
+- [Smultron](../extensions/smultron) - Start a Smultron document with the marked text
+- [Social Media Follower Count](../extensions/social-media-follower-count) - Followers of your Bluesky, Mastodon, GitHub and YouTube accounts
+- [Solidtime](../extensions/solidtime) - Start and stop your timer, by project, and see your clients
+- [Splix Notes](../extensions/splix) - Search your Splix notes and start new ones
+- [Standing Desk](../extensions/standing-desk-tracker) - Track how long you sit and stand, with a reminder to get up
+- [Start a Message](../extensions/start-message) - Write to a number or an address on WhatsApp, Telegram, SMS or mail
+- [Status Nerd](../extensions/status-nerd) - A funny status on Slack, GitLab and GitHub at once
+- [Super Productivity](../extensions/super-productivity) - Tasks, projects, tags and time tracking of Super Productivity
+- [Superhuman](../extensions/superhuman) - Search your mail or start a new one in Superhuman
+- [Supernotes](../extensions/supernotes) - Create and search cards, add to the daily card, send selected text to a card
+- [Tableau Navigator](../extensions/tableau-navigator) - Find your Tableau dashboards, views and workbooks and open them
+- [Tally](../extensions/tally) - Your Tally forms, their answers and your workspaces, with changes to both
+- [Tana](../extensions/tana) - Send notes to Tana with supertags and target nodes, which you keep here
+- [Tana Paste](../extensions/tana-paste) - Turn the Markdown on the clipboard into Tana Paste and paste it
+- [Taskade](../extensions/taskade) - Find and complete your open tasks, add new ones and open your projects
+- [Team Time](../extensions/team-time) - The time now where your team is, with your own labels for each group
+- [TeamGantt](../extensions/teamgantt) - Your TeamGantt tasks and a search of all tasks, with notes, comments and time punches
+- [Teamup Rooms](../extensions/teamup-rooms) - Which rooms of your Teamup calendar are free now, and one step to book one
+- [Teamwork](../extensions/teamwork) - Your Teamwork tasks, and timers to start, pause and log
+- [Telegram](../extensions/telegram) - Open chats, write in them, and read public channels without signing in
+- [Tella](../extensions/tella) - Videos, playlists, view counts and transcripts of your Tella recordings
+- [TempMail](../extensions/tempmail) - A throwaway email address to copy, with its inbox and attachments, by Mail.tm
+- [Tempo](../extensions/tempo) - Log work on Jira issues with Tempo, and see and change what was logged
+- [Temporary Mail](../extensions/guerrilla-mail) - A throwaway address and what arrives in it
+- [Text to Calendar](../extensions/ai-text-to-calendar) - Turn selected text into a Google Calendar event
+- [Things](../extensions/things) - Finish, plan, find and add your to-dos in Things
+- [Thoughts Left](../extensions/thoughts-left) - Put down a thought, then let it go, make it a task or keep it as a note
+- [Time Logger](../extensions/time-logger) - Time your work on epics and add it to Google Calendar
+- [TimeCamp](../extensions/timecamp) - Start and stop the TimeCamp timer on your tasks and write its note
+- [Timely](../extensions/timely) - Search, open and create the projects of your Timely account
+- [Timesheet](../extensions/timesheet) - Run your Timesheet timer, log work, and see projects, todos, team and absences
+- [Timeular](../extensions/timeular) - Start and stop time tracking for your activities and see today's totals
+- [Timezone Buddy](../extensions/timezone-buddy) - What time it is for your friends and colleagues in other time zones
+- [tldraw](../extensions/tldraw) - Start tldraw whiteboards and keep the ones you return to
+- [Todoist](../extensions/todoist) - See what is due, finish it, plan it and add tasks in one line
+- [Trello](../extensions/trello) - See what is due, find, change and move cards, add new ones, and look through your boards
+- [Twitch Chat](../extensions/twitch-chat) - Open the chat of a Twitch channel in its own window
+- [Typeform](../extensions/typeform-navigator) - Browse your Typeform workspaces, forms, their numbers and responses
+- [Upload-Post](../extensions/upload-post) - Publish and schedule posts, photos and videos to many networks with Upload-Post
+- [UpNote](../extensions/upnote) - Start a note or a notebook in UpNote
+- [V2EX](../extensions/v2ex-viewer) - Latest and hot V2EX topics, your nodes, replies and notifications
+- [Value Vault](../extensions/value-vault) - Keep values such as IDs and keys under labels, search them and copy them
+- [Verify Number](../extensions/verify-number) - Check a phone number and see its carrier and country
+- [Voicenotes](../extensions/voicenotes) - Search your voice notes and their transcripts
+- [Webex Messages](../extensions/space-messenger) - Find your Webex spaces, read and send messages
+- [Work Day Countdown](../extensions/work-time-countdown) - How long until the work day is over
+- [Wrike Tasks](../extensions/wrike) - Find a task in Wrike, read it and copy its link
+- [X](../extensions/twitter) - Read your timeline, post, search and send messages on X
+- [X Search](../extensions/x-search) - Search posts on X by word, account, hashtag, date or likes
+- [Yandex Telemost](../extensions/yandex-telemost) - Start or join a video meeting in Yandex Telemost
+- [Yap](../extensions/yap) - Write a post for X and send it through your Yap account
+- [Youform](../extensions/youform) - Your Youform forms, their blocks and their submissions
+- [YouTrack](../extensions/youtrack) - Find your issues, create new ones and run commands on them
+- [Zeitraum](../extensions/zeitraum) - Track time with tags on your own Zeitraum server
+- [Zendesk Admin](../extensions/zendesk-admin) - Search tickets, users, organizations, views and rules of your Zendesk
+- [Zendesk Help Center](../extensions/zendesk) - Search the articles of a Zendesk help center
+- [Zinn Hub](../extensions/zinn-hub) - Search freelance tech services, product launches and tech jobs on Zinn Hub
+- [Zoho Mail](../extensions/zoho-mail) - Read mail, mark it read or unread, and see your domains
+- [Zoom Meetings](../extensions/zoom) - What is coming up, joining, starting, scheduling in one line, and recordings
+- [Zyntra Inboxes](../extensions/zyntra) - Read the mail that came to a throwaway address of your team
+
+## Web
+
+- [AbuseIPDB](../extensions/abuseipdb) - Whether an IP address has been reported for abuse
+- [Add to Shiori](../extensions/shiori) - Bookmark an address in your own Shiori
+- [AdGuard Home](../extensions/adguard-home) - See what your AdGuard Home blocked and switch protection
+- [Advanced Google Search](../extensions/google-advanced-search) - An exact phrase, one site or one kind of file, without the operators
+- [Brave Search](../extensions/brave-search-with-results) - Search the web and pictures with Brave and see the results
+- [Bright Data](../extensions/bright-data) - Search Google or Bing and read pages through Bright Data
+- [Bug Bounty Programs](../extensions/public-bug-bounty-and-vulnerability-disclosure-programs) - Find where a company takes security reports, and whether it pays
+- [Campaign Link Builder](../extensions/utm-campaign-builder) - Add campaign tags to an address
+- [Change Detection](../extensions/changedetection-io) - The pages your changedetection.io watches, and new ones
+- [China IP Address](../extensions/china-ip-address) - The address of this computer in the local network and as China sees it
+- [Clean Web Page](../extensions/defuddle) - Read a web page as clean Markdown, and copy it
+- [Contentful](../extensions/contentful) - Find entries and files of your Contentful space
+- [Control D](../extensions/control-d) - Your DNS profiles and devices, and their filters
+- [cPanel](../extensions/cpanel) - Your mail accounts, domains and databases on cPanel
+- [Cryptgeon](../extensions/cryptgeon) - Share a text or a file that is locked and gone after it was read
+- [deSEC](../extensions/desec) - Manage your domains and DNS records at deSEC
+- [Digger](../extensions/digger) - Look into any website: tags, headers, files, colors, DNS and the web archive
+- [Direct Link](../extensions/direct-link) - Turn a Dropbox, Drive or Imgur share link into the file itself
+- [DNS Lookup](../extensions/dns-lookup) - See a domain's DNS records and compare resolvers
+- [Domain Availability](../extensions/query-domains) - See which endings of a name are still free
+- [Domain Search](../extensions/domainr) - Find free domains for a name, with Fastly’s research service
+- [Doppler Share](../extensions/doppler-share-secrets) - Turn a secret into a link that expires, and browse Doppler projects
+- [Downdetector](../extensions/downdetector) - Open regional outage charts and reports for a service in your browser
+- [DreamHost](../extensions/dreamhost) - The DNS records of your DreamHost domains
+- [Dub](../extensions/dub) - Shorten links and find your short ones
+- [Edit the Page](../extensions/web-page-design-mode) - Make the text of the open web page editable, and back
+- [Envato](../extensions/envato) - Your Envato sales and purchases, purchase codes, and the market searched
+- [Fathom Analytics](../extensions/fathom-analytics-stats) - Pages, referrers, devices, browsers, countries and who is on your site now
+- [Favicon](../extensions/favicon) - The icon of any website, to copy or open
+- [Firecrawl](../extensions/firecrawl) - Turn a web page into Markdown
+- [Fix Link Embeds](../extensions/fix-link-embeds) - Rewrite a social media link so chats show its preview
+- [Freebox](../extensions/freebox) - Connection, devices, Wi-Fi and downloads of your Freebox
+- [FreeDNS](../extensions/freedns) - See the dynamic DNS records at freedns.afraid.org and update them
+- [Gandi](../extensions/gandi) - Your domains at Gandi, their DNS records, and whether a name is free
+- [Globalping](../extensions/globalping) - Ping, traceroute, MTR, DNS and HTTP tests from probes all over the world
+- [GoodLinks](../extensions/goodlinks) - Save the link you copied to GoodLinks
+- [Google Suggestions](../extensions/google-suggestions) - Search Google with its suggestions as you type
+- [Google Trends](../extensions/google-trends) - What people search for right now
+- [Have I Been Pwned](../extensions/have-i-been-pwned) - Whether an email address or a password is in a known data breach
+- [HTTP Observatory](../extensions/http-observatory) - The grade of a site's security headers
+- [Instant Domain Search](../extensions/instant-domain-search) - See at once which domain names are still free
+- [InternetData Lookup](../extensions/internetdata) - See the country and network behind an IP address, network number or domain
+- [IP Geolocation](../extensions/ip-geolocation) - Where an IP address or domain is, and your own addresses
+- [ipapi.is](../extensions/ipapi-is) - See where an IP address is, whose it is and whether it is a VPN
+- [IPCheck](../extensions/ipcheck-ing) - Your local and public IP addresses, and where any address is
+- [Is It Down](../extensions/is-it-alive) - See whether the services you lean on are working
+- [Jetpack](../extensions/jetpack-commands) - Open WordPress dashboards, publishing tools and hosting settings by site
+- [Just Delete Me](../extensions/just-delete-me) - Find the page where an account can be deleted, and how hard it is
+- [Kagi Search](../extensions/kagi-search) - Search Kagi with suggestions, results in the list and answers from FastGPT
+- [Karakeep](../extensions/karakeep) - Find bookmarks, notes and highlights or save a new link to Karakeep
+- [Kutt](../extensions/kutt) - Shorten a link with Kutt, and find the ones you made
+- [Link Cleaner](../extensions/link-cleaner) - Remove tracking parameters from links
+- [LinkAce](../extensions/linkace) - Save a link to your LinkAce
+- [Linkding](../extensions/linkding) - Search and save the bookmarks on your Linkding server
+- [Linkinize](../extensions/linkinize) - Search your team’s Linkinize bookmarks and switch workspaces
+- [LinkPilot](../extensions/linkpilot) - Shorten the link you copied
+- [LinkShelf](../extensions/linkshelf) - Search your LinkShelf bookmarks, browse collections and save links
+- [Linkwarden](../extensions/linkwarden) - Search your Linkwarden links and add websites to your collections
+- [Linqlo](../extensions/linqlo) - Search, open and save your Linqlo bookmarks and collections
+- [Lucky Surf](../extensions/lucky-surf) - Go straight to the page you mean, without a list of results
+- [Manotori](../extensions/manotori) - Your Manotori domains, DNS zones and nameserver sets
+- [Marble](../extensions/marble) - Posts, authors, categories and tags of your Marble blog
+- [Matter](../extensions/matter) - Your saved articles in Matter, and saving new ones
+- [Mozaika](../extensions/mozaika) - Any site's colors, fonts and type scale, and a library of real product screens
+- [Multilinks](../extensions/multilinks) - Open several links at once, and keep groups of them
+- [Name.com](../extensions/name-com) - Your Name.com domains, their DNS records and the account balance
+- [Namecheap](../extensions/namecheap) - Your domains and when they run out
+- [NameCrane](../extensions/namecrane) - Your NameCrane domains, DNS records, nameservers and balance
+- [NameSilo](../extensions/namesilo) - Domains, DNS records, orders, prices and auctions of a NameSilo account
+- [Naver](../extensions/naver-search) - Search Naver: web, news, shopping and more
+- [NextDNS](../extensions/nextdns) - See what NextDNS blocked and block or allow a domain
+- [OlaCV](../extensions/olacv) - Your .CV domains, their zones and your contacts
+- [One-Time Secret](../extensions/one-time-secret) - Turn the clipboard or what you type into a link that works once
+- [Open Copied Link](../extensions/open-latest-url-from-clipboard) - Open the link you just copied
+- [OSINT Web Check](../extensions/osint-web-check) - SSL, whois, DNS, headers and ports of a site, and lookups on threat intelligence pages
+- [Otter Bookmarks](../extensions/otter) - Search and add bookmarks in your own Otter
+- [OVHcloud](../extensions/ovh) - Your domains at OVHcloud, one step from their records
+- [PageSpeed](../extensions/pagespeed) - The Lighthouse scores of any website
+- [Password Pusher](../extensions/pwpush) - A link to a password that expires after some views
+- [Pastebin](../extensions/pastebin) - Make new pastes, and find, read, copy and delete your own
+- [Pi-hole](../extensions/pihole) - Turn blocking off for a while, see what was asked, and block or allow domains
+- [Pinboard](../extensions/pinboard) - Search your recent bookmarks and add the link you copied
+- [Ping](../extensions/ping) - Send three pings to one host and see response times and packet loss
+- [Plausible Analytics](../extensions/plausible) - Visitors and pageviews of your sites in the last 30 days
+- [Porkbun](../extensions/porkbun) - Your domains, DNS records, certificates and prices at Porkbun
+- [PrivateBin](../extensions/privatebin) - Share a text that is locked, with a password and an end if you like
+- [Profiles by Name](../extensions/at-profile) - Open the profile of a username on many sites
+- [Project Name Check](../extensions/domain-name-finder) - See whether a name is free on npm, PyPI and as a domain
+- [Raindrop.io](../extensions/raindrop-io) - Search, save, edit and move your Raindrop.io bookmarks and collections
+- [Readwise](../extensions/readwise) - Your highlights, your library and the daily review
+- [Readwise Reader](../extensions/readwise-reader) - Save links to Readwise Reader and go through what you saved
+- [Safe Secret](../extensions/safe-secret) - Share a password or a note as a link that expires
+- [Sanity](../extensions/sanity) - Find your Sanity projects and their datasets
+- [Screvi](../extensions/screvi) - Search your highlights and save pages to read later
+- [Search Any Site](../extensions/any-website-search) - Search many sites from one place, with a short word for each
+- [Search Router](../extensions/search-router) - Search a site by its short name, such as gh for GitHub
+- [Shelve](../extensions/shelve) - Share a password or key as a link that runs out, and open such links
+- [Shlink](../extensions/shlink) - Shorten links on your Shlink server and see how often they were visited
+- [Shodan](../extensions/shodan) - Look up a host or a domain, search the internet and see your alerts
+- [Shopify Admin](../extensions/open-in-shopify-admin) - Open the admin of the store whose link is copied
+- [shopinfo.app](../extensions/shopinfo-app) - Find out which Shopify theme a store uses
+- [Shorten Link](../extensions/link-shortener-services) - Shorten a link and keep the short ones
+- [Sitemap](../extensions/sitemap) - Search the pages in a website's sitemap, and open or copy them
+- [smry](../extensions/smry) - Save a link to your smry Inbox or Later list
+- [Sniffer](../extensions/sniffer) - See the devices on your local network with their IP and MAC addresses
+- [Sniptt One-Time Secret](../extensions/ots) - Share a password or a key with a link that works once, by ots.sniptt.com
+- [Social Network Trends](../extensions/social-network-trends) - What is trending on ZhiHu, DouYin, BaiDu, TouTiao and BiliBili
+- [Spaceship](../extensions/spaceship) - Check whether a domain is free, and manage your domains and DNS records
+- [Spinal](../extensions/spinal) - Browse the resources of a Spinal workspace and create drafts or scheduled ones
+- [Stacks](../extensions/stacks) - Search what you saved in Stacks and add links
+- [Static Marks](../extensions/static-marks-bookmarks) - The bookmarks that you keep in YAML files, all in one search
+- [Storyblok](../extensions/storyblok) - Browse your Storyblok spaces, stories, assets, people and activity
+- [Strapi](../extensions/strapi) - Browse the content of your Strapi and search its media library
+- [Subdomains](../extensions/crt-name) - Find the subdomains of a domain in certificate logs
+- [Switch Host](../extensions/host-switch) - Open a copied address on another of your hosts
+- [Tabstack](../extensions/tabstack) - Turn a page into Markdown, summarize it, research a question or let an agent browse
+- [Translate to Reader](../extensions/translate-to-reader) - Translate the page in your browser and save it to Readwise Reader
+- [Trovu](../extensions/trovu) - Search a thousand websites by a short word, such as g or w and what to find
+- [Two-Factor Directory](../extensions/two-factor-directory) - Which sites offer two-factor login, and how, from 2fa.directory
+- [Umami](../extensions/umami) - See your Umami websites and their numbers, and manage them
+- [UniFi](../extensions/unifi) - Watch and control your UniFi network and cameras
+- [UptimeRobot](../extensions/uptime-robot) - See your monitors and account, and add or delete monitors
+- [URL Unshortener](../extensions/url-unshortener) - See where a short link leads before you open it
+- [Vanishlink](../extensions/vanishlink) - Bookmarks that disappear when you have not opened them for a while
+- [VirusTotal](../extensions/virustotal) - See what scanners say about a hash, address or domain
+- [Wayback Machine](../extensions/wayback-machine) - See how a page looked before, and save it as it is now
+- [Web Audit](../extensions/web-audit) - Check the title, description, headings and images of a page
+- [Webflow Sites](../extensions/webflow-sites) - Open your Webflow sites and their settings
+- [Webpage to Markdown](../extensions/webpage-to-markdown) - Get the text of a web page as clean Markdown
+- [Whois](../extensions/whois) - Who registered a domain or holds an address
+- [WooCommerce Stores](../extensions/woocommerce-quicker) - Look up orders, customers and products across three stores
+- [WordPress Sites](../extensions/wordpress-manager) - Posts, pages, comments, plugins, media and users of your WordPress site
+- [WP Engine](../extensions/wpengine) - Open WordPress installs, copy connection details or purge a cache
+- [WyrmRSS](../extensions/wyrmrss) - Read, save and mark the articles of your own WyrmRSS
+- [YOURLS Short Links](../extensions/yourls) - Shorten links with your own YOURLS and see their clicks
+- [Zabreuit Web Tools](../extensions/zabreuit-tools) - Read a web page as Markdown, check its search tags and find its public contacts
+- [Zenblog](../extensions/zenblog) - Read the posts of your Zenblog blog
+
+## AI
+
+- [AI Actions](../extensions/alice-ai) - Fix, shorten, translate or explain marked text with Gemini
+- [AI Limit Resets](../extensions/si-resets) - When AI tools last reset their usage limits, from SI Resets
+- [AI Model Rankings](../extensions/ai-rankings) - Compare AI models by intelligence, price and speed
+- [Ask Charming](../extensions/charming-chatgpt) - Ask a question to the Charming app and read its answer
+- [Ask ChatGPT](../extensions/query-chatgpt) - Keep your own prompts and send them to ChatGPT with what you type
+- [Ask Chatwith](../extensions/chatwith) - Ask your Chatwith chatbot a question
+- [Ask MiniMax](../extensions/minimax-ai) - Ask a question, or summarize and correct selected text, with your MiniMax key
+- [Ask OpenAI](../extensions/openai-gpt) - Ask a question, or summarize and correct selected text, with your OpenAI key
+- [Ask OpenRouter](../extensions/openrouter-quick-actions) - Ask a question, or summarize and correct selected text, with your OpenRouter key
+- [Ask Perplexity](../extensions/perplexity-api) - Ask a question, or summarize and correct selected text, with your Perplexity key
+- [BibiGPT Summaries](../extensions/bibigpt-summarize-audiovideo-with-ai) - Summarize a video or an audio file from its address with BibiGPT
+- [Botpress](../extensions/botpress) - Your Botpress chatbots, to open in the Studio or the dashboard
+- [Chatbase Agents](../extensions/chatbase) - Your Chatbase agents, their instructions and conversations
+- [ChatGPT Actions](../extensions/chatgpt-quick-actions) - Summarize, rewrite and refine selected text with OpenAI
+- [Claude](../extensions/claude) - Ask Claude a question with your own API key
+- [Code Names](../extensions/ai-code-namer) - Names for a variable, function or file from what it does
+- [CometAPI](../extensions/cometapi) - Ask, summarize, translate and proofread with your CometAPI key
+- [Cursor Usage](../extensions/cursor-costs) - What you have used of your Cursor plan
+- [Custom AI Chat](../extensions/custom-ai-chat) - Chat with your own OpenAI-compatible models and work on selected text
+- [DeepSeek](../extensions/deepseeker) - Ask DeepSeek, or summarize, translate and fix the selected text
+- [Dust](../extensions/dust-tt) - Ask your Dust agents, keep the answers at hand and let one rewrite what is selected
+- [EveryAPI](../extensions/everyapi) - Ask any model of your EveryAPI account and see usage, requests and outages
+- [Exa](../extensions/exa) - Answers from Exa with the pages they come from
+- [Exa Search](../extensions/metaphor) - Search the web with Exa, or find pages like the one at a link
+- [fal](../extensions/fal-ai) - Find an image, video or audio model on fal, type a prompt and get the result
+- [Gistly](../extensions/gistly) - Summaries, insights and transcripts of YouTube videos
+- [Hugging Face](../extensions/hugging-face) - Search Hugging Face models and datasets, read their pages and keep favorites
+- [Kimi](../extensions/kimi) - Ask Kimi, continue a conversation or keep an answer locally
+- [LiteLLM](../extensions/litellm) - Spend, tokens and requests of your LiteLLM proxy, by model
+- [LLM Stats](../extensions/llm-stats) - Arena rankings, benchmark leaders and model prices for AI models
+- [llms.txt Sites](../extensions/llms-txt) - Find sites that publish llms.txt for AI models, then view or copy the address
+- [LM Studio](../extensions/lm-studio) - Ask the models that LM Studio serves on this computer
+- [Manus](../extensions/manus-manager) - Your Manus agent tasks, and new ones
+- [MCP Servers](../extensions/pulsemcp) - Find Model Context Protocol servers and how to connect them
+- [Mem0](../extensions/mem0) - Store pieces of text as memories in Mem0 and find them again
+- [Mistral](../extensions/mistral) - Ask the models of Mistral, and go on with a conversation later
+- [Muse AI](../extensions/muse-ai) - Ask Meta's Muse Spark models and keep the conversations
+- [Notra](../extensions/notra) - AI search visibility, and content written by Notra in your brand's voice
+- [Nowledge Mem](../extensions/nowledge-mem) - Search your AI memory, add to it and read the Working Memory
+- [Ollama](../extensions/ollama-chat) - Ask your own models, rewrite selected text and manage what is installed
+- [OpenCodex Usage](../extensions/opencodex-usage) - How much of each provider's limits your opencodex proxy has used, with tokens and costs
+- [OpenRouter Manager](../extensions/openrouter-manager) - Your OpenRouter credits, and list, make, change and delete API keys
+- [OpenRouter Models](../extensions/openrouter-models) - Search the AI models on OpenRouter with price and context
+- [Perplexity](../extensions/perplexity) - Ask Perplexity and read the answer in the browser
+- [Phaseo](../extensions/phaseo) - Search and compare AI models of the Phaseo catalog by name, maker or endpoint
+- [PopNow](../extensions/popnow) - Make images and videos on popnow.ai, with the price shown before you pay
+- [PromptNote](../extensions/promptnote) - Your prompts in PromptNote: search, copy, create, tag and keep new versions
+- [Prompts.chat](../extensions/prompts-chat) - Find, fill in, copy and run the prompts of prompts.chat
+- [Quick Answers](../extensions/snapask) - A short answer from a model of your choice, with your own key
+- [Replicate](../extensions/replicate) - Find Replicate models, run them with a prompt and look at your predictions
+- [Screenpipe Pipes](../extensions/screenpipe) - Turn your Screenpipe pipes on and off, and run them
+- [SiteSpeakAI](../extensions/sitespeakai) - Ask the chatbot that knows your site
+- [Smart Reply](../extensions/smart-reply) - Write an answer to the selected message in the tone you pick
+- [Stablecog](../extensions/stablecog) - Make and upscale pictures with Stablecog, and search the gallery and your own
+- [Supermemory](../extensions/supermemory) - Add to your memories, search them, and keep projects
+- [Text Enhance](../extensions/text-enhance) - Fix, shorten or rewrite the selected text
+- [Text Rewriter](../extensions/recast-text-rewriter) - Rewrite or translate selected text with Claude on Amazon Bedrock
+- [TinyFish](../extensions/tinyfish-search) - Search the web, news and research papers, and read pages as Markdown, HTML or JSON
+- [Unblocked](../extensions/unblocked) - Ask Unblocked about the code and documents of your team
+- [Vercel AI Gateway](../extensions/ai-gateway) - Ask a model through the AI Gateway of Vercel
+- [You.com Search](../extensions/you-com-search) - Ask You.com a question in the browser, in the mode you choose
+- [ZenMux](../extensions/zenmux-manager) - Your quota windows, plan and pay-as-you-go balance at a glance
+- [Zo](../extensions/zo) - Ask your Zo a question and pick which model answers
+- [Zoo](../extensions/zoo) - Run your prompts from GitHub gists on selected text with your own AI key
+
+## Text
+
+- [Aleph Tools](../extensions/aleph) - Hebrew text tools: remove niqqud, reverse, and turn text typed on the wrong keyboard
+- [Append to Clipboard](../extensions/append-clipboard) - Add the selected text behind or before what you copied
+- [Array This](../extensions/array-this) - Turn a list of values into a quoted array, from selected or copied text
+- [Big Letters](../extensions/figlet) - Writes a text large, out of blocks, lines or signs, for a terminal, a note or code
+- [Cangjie](../extensions/cangjie) - Look up the Cangjie code of a Chinese character
+- [Chinese Amount](../extensions/chinese-converter) - Write a number as a Chinese uppercase amount, for invoices and checks
+- [Chinese Punctuation](../extensions/biaodian) - Find a Chinese punctuation mark by its English name
+- [Citation Generator](../extensions/citation-generator) - Make an MLA or APA citation for a web page
+- [Clean Text](../extensions/clean-text) - Fix broken lines, spaces, quotes and invisible characters in text
+- [Clipboard Editor](../extensions/clipboard-editor) - Change the text on the clipboard and copy it back
+- [Clipboard Formatter](../extensions/clipboard-formatter) - Paste what you copied without its formatting, on one line or in other letters
+- [Clipmark](../extensions/clipmark) - Copy links or Markdown to what is in front, and save webpages and Mail messages
+- [Comma Separator](../extensions/comma-separator) - Turn the lines you copied into a list with commas, and back
+- [CyberChef](../extensions/cyberchef) - Convert, format, sort, hash and search a text in 80 ways, one after another, on this Mac
+- [De of Het](../extensions/dutch-article) - Which article a Dutch noun takes
+- [DeepL](../extensions/deepl) - Translate and improve what you type or select, also right where it stands
+- [Diff Checker](../extensions/diff-checker) - What is different in two texts or two pieces of JSON
+- [Diki Dictionary](../extensions/diki) - Look up an English or Polish word on diki.pl
+- [Duden](../extensions/duden) - Look up German words
+- [emojis.com](../extensions/emojis-com) - Search drawn emojis and copy them
+- [Eudic](../extensions/eudic) - Look a word up in the Eudic app
+- [Fancy Text](../extensions/fancy-text) - Your text in bold, script, gothic and other Unicode styles
+- [Filler Text](../extensions/filler) - Sentences and paragraphs to fill a layout with
+- [Finnish Dictionary](../extensions/finnish-dictionary) - From Finnish to English and back
+- [Fix Thai and English Typing](../extensions/fix-language) - Text typed with the wrong keyboard, turned into Thai or English
+- [Gaffiot Latin-French Dictionary](../extensions/gaffiot) - 72,000 Latin words with their French meaning, also without the internet
+- [Georgian Dictionary](../extensions/translate-ge) - Translate words between English and Georgian, with translate.ge
+- [Invisible Text Detector](../extensions/invisible-text-detector) - Finds characters that nobody sees in a text, shows where they are and takes them out
+- [Japanese Words](../extensions/jisho) - Look up Japanese words, readings and meanings on Jisho
+- [Jotoba](../extensions/jotoba) - Japanese words and kanji, looked up on Jotoba
+- [Kaomoji](../extensions/kaomoji-search) - Find a Japanese text face by what it shows, and copy or paste it
+- [LanguageTool](../extensions/language-tool) - Correct the spelling and grammar of a text, also right where it stands
+- [LaTeX Math Symbols](../extensions/latex-math-symbols) - Find a LaTeX math command by name or meaning and copy it
+- [LaTeX to Unicode](../extensions/unitex) - Turn LaTeX math into plain text that goes anywhere
+- [Linguee](../extensions/linguee) - Translations from English into five languages, and back
+- [List Formats](../extensions/string-formatter) - Turn copied lines into a quoted list, an SQL list and more
+- [Lorem Ipsum](../extensions/lorem-ipsum) - Placeholder words, sentences and paragraphs, in Latin or Japanese
+- [Mandarin Dictionary](../extensions/mandarin-chinese-dictionary) - A Chinese word with its sound and meaning, from the Taiwan dictionary
+- [Manglish Keyboard](../extensions/manglish-keyboard) - Write Malayalam by typing it in English letters
+- [Markdown](../extensions/markdown-converter) - Read Markdown as a page, and turn it into HTML, Jira, Slack or plain text
+- [Markdown Reference](../extensions/markdown-reference) - How each thing is written in Markdown, ready to copy
+- [Markdown Table](../extensions/markdown-table-generator) - An empty Markdown table of the size you want
+- [Masked Link Generator](../extensions/masked-link-generator) - Turn an address and a title into a Markdown link
+- [NATO Alphabet](../extensions/nato-phonetic-alphabet) - Spell a word so it is understood over a bad line
+- [Nepali Typing](../extensions/nepali-typing) - Type Nepali as it sounds and get it in Devanagari
+- [Neurooo Translate](../extensions/neurooo-translate) - Translate text with Neurooo, in the tone you choose
+- [Ollama Translate](../extensions/ollama-translate) - Translate text with a model on this computer
+- [Ordbøkene](../extensions/ordbokene) - Look up Norwegian words in bokmål and nynorsk
+- [Pangu Spacing](../extensions/pangu-spacing) - Put spaces between Chinese text and English words, numbers and symbols
+- [Papago Translate](../extensions/papago) - Translate between Korean, English, Japanese and Chinese
+- [Paste from Books](../extensions/paste-from-apple-books) - Paste a passage from Apple Books without what it adds behind
+- [Paste from Kindle](../extensions/paste-from-kindle) - Paste a highlight from Kindle without the citation
+- [Paste Line by Line](../extensions/clipboard-sequential-paste) - Paste the lines of the clipboard one after another
+- [Penflow AI](../extensions/penflow-ai) - Finish words, translate Chinese mixed into English and polish what you write
+- [Phonetic Typing](../extensions/phonetic-typing) - Type with Latin letters and get Hindi, Tamil, Bengali and more
+- [Placeholder Text](../extensions/prolixo) - Filler text about business, law, medicine and more, in five languages
+- [Quick Quote](../extensions/quick-quote) - Put \> before every line of the text you marked
+- [RAE Dictionary](../extensions/rae-dictionary) - Spanish words in the Real Academia dictionary: meanings, verb forms and expressions
+- [Reading Time](../extensions/reading-time) - How long it takes to read the text you copied
+- [Remove Duplicate Lines](../extensions/deduplicator) - Keep each line once, from what is selected or copied
+- [RTL Reader](../extensions/rtl-reader) - Read Arabic or Hebrew mixed with English, each line its own way
+- [Share a Quote](../extensions/share-a-quote) - Copy marked text as a quote with the page it is from
+- [Slugify](../extensions/slugify) - Turn a title into a slug for an address
+- [Spell](../extensions/spell) - Find the right spelling of a word
+- [Swap Commas and Dots](../extensions/swap-commas-dots) - Turn 1,234.56 into 1.234,56 and back
+- [Synonyms and Opposites](../extensions/thesaurus-rex) - Synonyms, opposites and meanings of English words
+- [Table Converter](../extensions/table-converter) - Convert the table on the clipboard between Markdown, CSV, JSON, HTML and Excel
+- [Tategaki](../extensions/tategaki) - Write Japanese text vertically, in columns from right to left
+- [TeX and Typst](../extensions/tex2typst) - Turns formulas of TeX into Typst, and those of Typst into TeX
+- [Text Counter](../extensions/text-counter) - Words, characters, lines, sentences, reading time and tokens of your text
+- [Text Decorator](../extensions/text-decorator) - Write a text in bold, script and other Unicode letters
+- [Text Rewrap](../extensions/text-rewrap) - Wrap text at a line width, or unwrap it, for commits and Markdown
+- [Thesaurus](../extensions/thesaurus) - Find another word, one for a description, or one that rhymes
+- [Tidy Clipboard](../extensions/squeeze) - Clean up the spaces and line breaks of copied text
+- [Typographer](../extensions/typographer) - Tidy quotes, apostrophes, dashes and spacing in selected or typed text
+- [Typst Symbols](../extensions/typst-symbols) - Find the name of a math symbol in Typst and copy it
+- [Urban Dictionary](../extensions/urban-dictionary) - What a slang word means
+- [Vietnamese Telex](../extensions/vn-textify) - Turns tieengs Vieetj into tiếng Việt, without another keyboard
+- [Vocabula.lat](../extensions/vocabula-lat) - Latin words with their forms and meanings, and medieval abbreviations
+- [Vocabulary.com](../extensions/vocab-search) - Look up what an English word means
+- [Word Finder](../extensions/word-search) - Synonyms, opposites, rhymes and spellings of English words
+- [WordReference](../extensions/wordreference) - Translate a word, see how it is used in a sentence and keep the ones you need
+- [Wrap Text](../extensions/wrap-text) - Put brackets, quotes or your own signs around the selected text
+- [Wrong Keyboard Layout](../extensions/keyboard-layout-search) - Turn what was typed in the wrong layout into what was meant
+- [Wubi Codes](../extensions/wu-bi-bian-ma) - The Wubi code of a Chinese character, and the radicals on each key
+- [Yamli](../extensions/yamli) - Type Arabic in Latin letters and get it in Arabic script
+- [Yapkin Flashcards](../extensions/yapkin) - Save words as flashcards in Yapkin and see what is due
+- [Youdao Translate](../extensions/youdao) - Translate words and sentences with Youdao
+- [能不能好好说话](../extensions/nbnhhsh) - What a pinyin abbreviation or piece of slang stands for
+
+## Design
+
+- [Aspect Ratio](../extensions/aspect-ratio) - Give one side, get the other in the usual ratios
+- [Bing Wallpapers](../extensions/bing-wallpaper) - The pictures Bing showed on the last days
+- [Bootstrap Icons](../extensions/bootstrap-icons) - Find an icon and copy its name or code
+- [Brand Icons](../extensions/simple-icons) - Logos of brands as SVG, from Simple Icons
+- [Brandfetch](../extensions/brand-fetch) - Find a company's logos and colors
+- [Camera Gear Prices](../extensions/sharply-camera-gear) - Find cameras and lenses and what they cost used
+- [Carbon Code Images](../extensions/carbon-code-images) - Make a picture of code with Carbon
+- [Catppuccin](../extensions/catppuccin) - Colors, ports and userstyles of the Catppuccin theme
+- [Chinese Colors](../extensions/chinese-traditional-colors) - Search traditional Chinese colors and copy their codes
+- [Clean Figma Link](../extensions/figma-link-cleaner) - Copy a Figma link without its tracking parts
+- [Cloudinary](../extensions/cloudinary) - Search your media library and upload from an address
+- [Color Check](../extensions/polished) - A color in the common notations, and the contrast of two
+- [Color Hunt](../extensions/color-hunt) - Browse popular color palettes and copy their colors
+- [Color Shades](../extensions/shades) - Lighter and darker shades of a color, and colors that go with it
+- [CSS.gg Icons](../extensions/css-gg) - Search the CSS.gg icons and copy them as SVG
+- [Dashboard Icons](../extensions/dashboard-icons) - Find an app or service icon and copy its link or SVG code
+- [Eagle](../extensions/eagle) - Search your Eagle library and add to it
+- [Figma Files](../extensions/figma-files) - Find every file of your teams, and see its pages, frames, comments and versions
+- [Figma Help](../extensions/figma-learn-companion) - Search the help articles of Figma
+- [Figma Shortcuts](../extensions/figma-shortcuts) - Look up a Figma keyboard shortcut and copy it
+- [Figma Variables](../extensions/figma-variables) - The variables of a Figma file
+- [Flaticon](../extensions/flaticon) - Search icons on Flaticon and copy them
+- [Font Awesome](../extensions/fontawesome) - Search the free icons of Font Awesome and copy their class or code
+- [Google Fonts](../extensions/google-fonts) - Find a font family and copy what a page needs to load it
+- [Heroicons](../extensions/heroicons) - Search Heroicons and copy them as SVG
+- [HTML Colors](../extensions/html-colors) - Every named color of HTML, with its HEX and RGB code
+- [Iconbolt](../extensions/iconbolt) - Find free vector icons and copy or paste them as SVG
+- [Iconify](../extensions/iconify) - Search open source icons and copy them as SVG
+- [Icons8](../extensions/icons8) - Find Icons8 icons, color them and copy or paste them as SVG
+- [Image Host](../extensions/image-host) - Upload an image to imgBB and copy its address
+- [Image Search](../extensions/image-search) - Find pictures that are free to use
+- [Imgur](../extensions/imgur) - Upload images and videos to Imgur and see what you uploaded
+- [Immich](../extensions/immich) - Search the photos on your Immich server, browse albums and manage API keys
+- [LaTeX to Image](../extensions/quick-latex) - Turn a formula into a picture
+- [LobeHub Icons](../extensions/lobehub-icons) - Search AI and model brand icons and copy them as SVG or PNG
+- [Lucide Animated](../extensions/lucide-animated) - Find an animated Lucide icon and copy its React component
+- [Lucide Extended](../extensions/lucide-extended) - Search filled and duotone icons and copy their name, SVG or component
+- [Lucide Icons](../extensions/lucide-icons) - Find a Lucide icon and copy its name, SVG address or import line
+- [Material Icons](../extensions/material-design-icons) - Find one of Google's Material Symbols and copy its name, HTML or SVG address
+- [Meme Generator](../extensions/meme-generator) - Put your own words on a well known picture
+- [MynaUI Icons](../extensions/mynaui-icons) - Search MynaUI icons and copy them as SVG
+- [Napkin](../extensions/napkin) - Turn text into a diagram with Napkin, and copy or save the picture
+- [Noun Project](../extensions/noun-project) - Search millions of icons and open or copy them with their credit
+- [OKLCH Color Converter](../extensions/oklch-color-converter) - Convert colors between Hex, RGB, HSL, OKLCH, OKLab, Display P3 and Figma
+- [OpenQR](../extensions/openqr) - Make QR codes, and manage codes whose destination you can change, with OpenQR
+- [Paper Design](../extensions/paper-design) - Open recent Paper Desktop files, create files and manage their design tokens
+- [Paper Sizes](../extensions/papersize) - The measures of A, B, C and American paper
+- [Penpot](../extensions/penpot) - Find your Penpot projects and files
+- [Pexels](../extensions/pexels) - Search free photos, videos and collections to use in your work
+- [Phosphor Icons](../extensions/phosphor-icons) - Find an icon and copy its name, SVG address or code
+- [Photo Data](../extensions/exif) - What a photo says about its camera, its settings and the place where it was taken
+- [Photoroom](../extensions/photoroom-image-editing) - Remove or replace the background of images, add shadows and resize them
+- [Pixabay](../extensions/pixabay) - Search free photos and videos to use in your work
+- [Placeholder Images](../extensions/placeholder) - Pictures of any size for mock ups, from Lorem Picsum
+- [QR Codes](../extensions/qrcode-generator) - Make QR pictures of a link or a text on this Mac, as PNG or SVG
+- [Random Color](../extensions/random-color) - Ten soft colors to choose from
+- [Ray.so](../extensions/ray-so) - Make a picture of your code on ray.so, from the selection or what you paste
+- [Round to 8](../extensions/8-divide) - Round a size to the eight-point grid and paste it
+- [Selfh.st Icons](../extensions/selfh-st-icons) - Find icons of self-hosted apps and copy them as SVG, PNG or WebP
+- [SimReady Assets](../extensions/simready-assets) - Search NVIDIA's SimReady 3D assets on Hugging Face and get their files
+- [Sip](../extensions/sip) - Pick colors and check their contrast in Sip
+- [SM.MS](../extensions/sm-ms) - Upload images to SM.MS, copy their links, and find or delete them
+- [Soaring Symbols](../extensions/soaring-symbols) - Airline logos, icons and tails, their codes, hubs and alliances
+- [SVG Logos](../extensions/svgl) - Search svgl's SVG logos and copy one as SVG, a component, an address or an install command
+- [SVG Spacer](../extensions/pinch-svg) - Make an SVG rectangle or spacing guide of a given size
+- [Tabler Icons](../extensions/tabler) - Search Tabler icons and copy or save them as SVG, name or HTML character
+- [Tailwind Colors](../extensions/tailwind-colors) - Find a color of Tailwind CSS and copy its class or value
+- [TheSVG](../extensions/thesvg) - Brand logos, country flags and interface icons as SVG, JSX, CSS or a file
+- [Thingiverse](../extensions/thingiverse) - Search Thingiverse for models to print and see what each one is
+- [Tints and Shades](../extensions/tints-and-shades) - Lighter and darker steps of a color
+- [TinyPNG](../extensions/tinypng) - Compress and resize the images selected in Finder, saved in its own folder
+- [Unsplash Photos](../extensions/unsplash) - Search free photos and open or copy them
+- [Wallhaven](../extensions/wallhaven) - Search wallpapers and open them in full size
+- [Web Images](../extensions/duckduckgo-image-search) - Find pictures and copy or open them
+- [WordPress Icons](../extensions/wordpress-icon-finder) - Find Gutenberg icons and copy the original SVG
+- [Zeplin Project Search](../extensions/zeplin-project-search) - List and search your Zeplin projects, open them and leave them
+- [Zipline](../extensions/zipline) - Search, copy and delete your Zipline uploads and send new files
+
+## Media
+
+- [7TV Emotes](../extensions/seventv-search) - Find an emote and copy or paste it
+- [Anime](../extensions/anime) - Search anime, see the season and what airs, and keep a watchlist
+- [Anime and Manga](../extensions/anime-search) - Search anime and manga with score and summary
+- [Apple Books](../extensions/apple-books) - Search books and audiobooks in the Apple Books store
+- [AudioCast](../extensions/audiocast) - Play, pause and set the volume of a LinkPlay speaker
+- [Bangumi](../extensions/bangumi) - Collections and episode progress on bgm.tv, the daily calendar and search
+- [Bilibili Search](../extensions/bilibili-search) - Search videos on Bilibili with its suggestions
+- [BPM Calculator](../extensions/beat-per-minute) - How fast a song is, by pressing Return to its beat
+- [Chords and Tabs](../extensions/chords-and-tabs) - Find the chords and tabs of a song
+- [Cider](../extensions/cider) - Control the Cider music player: play, skip, volume, queue and lyrics
+- [Discogs](../extensions/discogs) - Search releases on Discogs by name, catalog number or barcode
+- [Douban](../extensions/douban) - Search Douban for films, books, music and more
+- [Downie](../extensions/downie) - Send a link to Downie, as it is, as sound only or as MP4
+- [Eurovision Song Contest](../extensions/eurovision-song-contest) - Every contest, entry, result and vote since 1956
+- [FIP Radio](../extensions/fip) - What plays on FIP and its sister stations, and play it
+- [FrankerFaceZ](../extensions/frankerfacez) - Search Twitch emotes and copy them
+- [Google Books](../extensions/google-books) - Search books and read about them
+- [Guitar Chords](../extensions/guitar-chords) - How to finger the common chords
+- [IMDb](../extensions/imdb) - Search films, series and games, with ratings if you like
+- [Internet Radio](../extensions/internet-radio) - Play radio stations by genre or location and keep a personal station list
+- [IPTV](../extensions/iptv) - Free television channels from the iptv-org list, by category
+- [Jellyfin](../extensions/jellyfin) - Movies, shows, collections, tasks and sessions of your server
+- [Kinopoisk](../extensions/kinopoisk) - Search films and series on Kinopoisk
+- [Last.fm](../extensions/lastfm) - What you are playing, your top and recent songs, artists and albums, and love and unlove
+- [Literal](../extensions/literal) - Search books on Literal, keep your reading status and write reviews
+- [Lyrics](../extensions/lyrics) - The words of the song that is playing
+- [Manifest Viewer](../extensions/manifest-viewer) - Look into HLS and DASH streaming manifests and follow their playlists
+- [Metacritic](../extensions/metacritic) - Critic scores for films, series, games and music
+- [MeTube](../extensions/metube) - Send a video link to your MeTube server
+- [Movie Database](../extensions/tmdb) - Search films and shows, with their rating and year
+- [MultiViewer](../extensions/multiviewer) - Play, pause, mute and sync the players of MultiViewer for F1
+- [Music](../extensions/music) - Play, find, rate and sort your music in Apple Music
+- [Mux](../extensions/mux) - Your Mux videos and live streams: look them up, upload and manage them
+- [Navidrome](../extensions/navidrome) - Search and browse your Navidrome music library
+- [NeoDB](../extensions/neodb) - Search books, films, shows, music and games on NeoDB, and see your collections
+- [Pianoman](../extensions/pianoman) - Piano chords: the notes, inversions and keys of any chord
+- [Pitchcast](../extensions/pitchcast) - Search Pitchfork reviews, with score and Best New Music
+- [Playback Speed](../extensions/playback-duration-calculator) - How long something takes when played faster
+- [Plex](../extensions/plex) - Search your library and see what is playing
+- [Plexamp](../extensions/plexamp) - Find music in your Plex library and play it in Plexamp
+- [Podcast Episodes](../extensions/podcast-downloader) - Find a podcast and download or copy its episodes
+- [Podcasts Control](../extensions/podcasts) - Play, pause and skip in Apple Podcasts
+- [Popcorn](../extensions/popcorn) - Films and series from Stremio's catalog, their episodes, and streams from your own addon
+- [Prowlarr](../extensions/prowlarr) - Search your torrent indexers and send a result to the download client
+- [QQ Music Controls](../extensions/qq-music-controls) - Play, skip, like and shuffle in QQ Music
+- [Radarr](../extensions/radarr) - Add movies, browse your library, see what is coming and watch the downloads
+- [RatingsDB](../extensions/ratingsdb) - IMDb, Rotten Tomatoes and Metacritic ratings, episodes, where to stream, and a watchlist
+- [Shorts to Video](../extensions/youtube-shorts) - Open a YouTube Short in the normal video player
+- [Sonarr](../extensions/sonarr) - See what airs next, find and add series, and look after the downloads
+- [Song Lyrics](../extensions/genius-lyrics) - Read the words of a song and copy them
+- [Sonos](../extensions/sonos) - Play, skip, set the volume and choose rooms, favorites and songs of Sonos speakers
+- [Spanish TV Guide](../extensions/spanish-tv-guide) - See what is on Spanish television now and later
+- [Spoqify](../extensions/spoqify) - Open a song radio that does not know who you are
+- [Spotify](../extensions/spotify-player) - Play, find and keep music and podcasts in Spotify
+- [Tails](../extensions/tails) - Download videos, audio and pictures from a link
+- [Tautulli](../extensions/tautulli) - See who is watching what on your Plex server, through Tautulli
+- [TIDAL Controller](../extensions/tidal-controller) - Play, pause, skip and set the volume of the TIDAL app
+- [Trakt](../extensions/trakt-manager) - Look up films and series and see a public watchlist
+- [Tweet Media](../extensions/twitter-video-downloader) - Get the pictures and videos of a post on X
+- [uNoGS](../extensions/unogs) - In which countries Netflix has a title
+- [VLC Remote](../extensions/vlc) - Play, pause, seek and set the volume of VLC
+- [Where to Watch](../extensions/justwatch-search) - Find where a film or series streams, rents or sells
+- [WhoSampled](../extensions/whosampled) - Samples, covers and remixes of the song that plays, or of any song
+- [Wistia](../extensions/wistia) - Find videos, copy embeds and check how often a folder was watched
+- [xkcd Comics](../extensions/xkcd) - Browse xkcd comics, keep track of what you have read and read their explanations
+- [YouTube](../extensions/youtube) - Videos, channels and live streams, and what is new from those you follow
+- [YouTube Companion](../extensions/youtube-companion) - Play a video without its playlist, search what you copied, open subscriptions
+- [YouTube Subscribers](../extensions/youtube-subscribers) - Subscribers, views and videos of a YouTube channel
+- [YouTube Thumbnail](../extensions/youtube-thumbnail) - Every thumbnail size of a YouTube video, to download or copy its address
+- [YouTube Transcript](../extensions/fetch-youtube-transcript) - Read, copy or save a video’s captions with yt-dlp
+
+## Files
+
+- [0x0](../extensions/0x0) - Upload a file to 0x0.st and share the link
+- [BetterZip](../extensions/betterzip) - Compress, extract or open the files selected in Finder with BetterZip
+- [Compress PDF](../extensions/compress-pdf) - Make a PDF smaller through CloudConvert
+- [File Details](../extensions/file-info) - Inspect a Finder selection or use ExifTool to make copies without embedded tags
+- [File Tree Generator](../extensions/file-tree-generator) - A drawing of folders and files from an indented list or from paths
+- [Litterbox](../extensions/litterbox) - Upload files that are deleted after some hours, and copy their address
+- [Nextcloud](../extensions/nextcloud) - Search your Nextcloud files, favorites, activity, notes and boards
+- [OneDrive](../extensions/microsoft-onedrive) - Search, browse, share and upload files in OneDrive and SharePoint
+- [ownCloud](../extensions/owncloud) - Search the files on your ownCloud
+- [Paperless-ngx](../extensions/paperless-ngx) - Search the documents on your own Paperless server
+- [Papra](../extensions/papra) - Your Papra archive: organizations, documents and tags
+- [pCloud](../extensions/pcloud) - Search your pCloud files and open them in pCloud Drive
+- [Pinata](../extensions/pinata) - Upload files to IPFS with Pinata, and list, open or unpin them
+- [put.io](../extensions/putio) - Browse your files, add transfers and see how they are doing
+- [qBittorrent](../extensions/qbittorrent) - Watch, pause, delete and add torrents of your qBittorrent
+- [SABnzbd](../extensions/sabnzbd) - See and steer the downloads of your SABnzbd
+- [Seafile](../extensions/seafile) - Search your Seafile libraries and download from them
+- [Smallpdf Tools](../extensions/smallpdf) - Open a PDF tool from one list
+- [Synology Download Station](../extensions/synology-download-station) - See, pause, resume, delete and add downloads on your NAS
+- [The Blue Cloud](../extensions/the-blue-cloud) - Search, browse and download your Dropbox files
+- [TorBox](../extensions/torbox) - See your TorBox downloads, copy their links, and add new ones
+- [Transmit Favorites](../extensions/transmit) - Connect to a server that you saved in Transmit
+
+## News
+
+- [Ars Technica](../extensions/ars-technica) - The latest stories from Ars Technica
+- [BBC News](../extensions/bbc-news-headlines) - The latest headlines of BBC News
+- [daily.dev](../extensions/daily-dev) - Developer news of your daily.dev feed and the popular posts
+- [DEV Community](../extensions/dev-to) - Your DEV articles and reading list, and new drafts
+- [DR News](../extensions/dr-news) - The latest Danish news from DR
+- [Feedbin](../extensions/feedbin) - Read, star and save articles, and manage your feeds
+- [Feedly](../extensions/feedly) - The newest articles of your feeds
+- [FreshRSS](../extensions/freshrss) - Read, search, star and browse the articles of your own FreshRSS
+- [Habr](../extensions/habr-media) - The newest articles on Habr
+- [Hacker News](../extensions/hacker-news) - Read what is on Hacker News now, and search all of it
+- [Hashnode](../extensions/hashnode) - Read a Hashnode blog and start a new draft
+- [Headlines](../extensions/headlines) - The top news in a line each
+- [Juejin](../extensions/juejin) - Read what Juejin recommends today, by category
+- [Kagi News](../extensions/kagi-news) - Kagi News by category, with summaries, sources and the archive
+- [Latest News](../extensions/latest-news) - The news of your country now, or about anything you type
+- [Lobsters](../extensions/lobsters) - Read the stories on Lobsters
+- [MacRumors](../extensions/macrumors) - The newest Apple news from MacRumors
+- [MacStories](../extensions/macstories) - The newest articles from MacStories
+- [Meduza](../extensions/meduza) - The latest news from Meduza, in English or Russian
+- [Miniflux](../extensions/miniflux) - Read what is new in your feeds and mark it read
+- [Music News](../extensions/music-news) - The newest music news from four magazines
+- [NetNewsWire](../extensions/netnewswire) - The feeds you follow in NetNewsWire
+- [New York Times](../extensions/new-york-times) - Read the top stories and search the New York Times
+- [NL News Headlines](../extensions/nl-news-headlines) - Headlines about the Netherlands from English and Dutch news sites
+- [Omni News](../extensions/omni-news) - The latest Swedish news from Omni, to read here
+- [Perigon](../extensions/perigon) - Search news and stories, and read your monitors and their briefings
+- [RSS Reader](../extensions/rss-reader) - Read the newest stories of up to five feeds
+- [Security News](../extensions/cyber-security-pulse) - The newest security stories from four good sources
+- [Signal 500 Sources](../extensions/signal-500) - Find good news sources and copy their feeds
+- [Substack](../extensions/substack) - Search Substack and read the newest posts of a newsletter
+- [Tagesschau](../extensions/tagesschau) - Read the latest German news from tagesschau.de by section
+- [TechCrunch](../extensions/techcrunch) - The newest articles of TechCrunch
+- [Techmeme](../extensions/techmeme) - The front page and the River of Techmeme, with related coverage
+- [The Verge](../extensions/the-verge) - The newest articles of The Verge
+- [TV 2 News](../extensions/tv2) - The news of TV 2 in Denmark
+- [United Nations](../extensions/united-nations) - UN News, press releases, new documents, photos and the site index of the United Nations
+- [VC.ru News](../extensions/vc-ru-news) - The popular stories of VC.ru
+- [Órbita](../extensions/orbita) - The newest posts on Órbita, the Brazilian technology forum
+
+## Money
+
+- [Aave Contract Search](../extensions/aave-search) - Search the official addresses of Aave's contracts on every chain, and copy one
+- [Alpaca](../extensions/alpaca) - Your positions and orders at Alpaca
+- [Average Saham Indonesia](../extensions/average-saham-indonesia) - The new average price of an Indonesian stock after buying more of it
+- [Banca d'Italia Rates](../extensions/banca-ditalia) - Convert money with the official rates of Italy's central bank
+- [Base Gas](../extensions/base-stats) - The gas price of the Base network right now
+- [BC Assessment](../extensions/bcassessment) - Find a property in British Columbia by its address
+- [Bech32 Converter](../extensions/bech32-converter) - Write a Cosmos address with the prefix of another chain
+- [Better Deal](../extensions/better-deal) - Compare the unit prices of two products
+- [Bitaxe Status](../extensions/bitaxe) - Hashrate, temperature, voltage and current of your Bitaxe miners
+- [Bitcoin Fees](../extensions/mempool) - The fees that get a Bitcoin payment through now
+- [Bitcoin Price](../extensions/bitcoin-price) - What one bitcoin costs now, in the big currencies
+- [Blockchain Explorers](../extensions/blockchain-explorer) - Look up an address or a transaction on the explorer of its chain
+- [BONK Price](../extensions/bonk-price) - What your BONK are worth, at the price of CoinGecko
+- [Brreg](../extensions/brreg) - Look up Norwegian companies, their people and their accounts
+- [Chainscout](../extensions/chainscout) - Search blockchains and open their explorers and websites
+- [CNPJ Lookup](../extensions/cnpj-lookup) - Look up a Brazilian company by its CNPJ number
+- [Coin Caster](../extensions/coin-caster) - Search coin prices and keep a watchlist
+- [Companies House](../extensions/companies-house) - Search UK companies and their officers, filings, charges and owners
+- [Crypto Explorer](../extensions/crypto-search) - Open an address or transaction in its explorer
+- [Crypto Portfolio](../extensions/crypto-portfolio-tracker) - What your Ethereum addresses are worth right now
+- [Crypto Prices](../extensions/coingecko) - Prices of the 250 largest coins, and what an amount is worth
+- [Danish Pay After Tax](../extensions/danish-tax-calculator) - What is left of a Danish salary after AM contribution and tax
+- [DeBank Balances](../extensions/debank) - See what a crypto wallet holds across chains
+- [DeFi Metrics](../extensions/defi-metrics) - What DeFi protocols and chains hold and earn, and live coin prices
+- [DropsTab](../extensions/dropstab) - Coin prices, the day's winners and losers, and wallet explorers
+- [Dólar Hoy](../extensions/dolar-hoy) - Today's dollar and euro in Argentine pesos, any day before, and both ways of converting
+- [ENS Lookup](../extensions/ens-name-lookup) - The address behind an ENS name, and the name of an address
+- [Ether Price](../extensions/ethereum-price) - What one ether costs, and how it moved in a day
+- [Ethereum Gas](../extensions/ethereum-gas-tracker) - What gas costs right now
+- [Ethereum Utilities](../extensions/ethereum-utils) - Units, addresses, chains, names, and ABI data for Ethereum
+- [EVM Toolkit](../extensions/evm-toolkit) - Addresses, transactions and contracts opened in explorers and tools
+- [Finnish Business Lookup](../extensions/finnish-business-lookup) - Find a Finnish company by name or Business ID
+- [Firefly III Expense](../extensions/firefly-iii) - Note down what you just spent
+- [FreeAgent](../extensions/freeagent) - Invoices, timeslips, tasks, expenses and bank transactions in FreeAgent
+- [Gas Prices](../extensions/blockchain-gas-tracker) - What gas costs now on Ethereum, Polygon and BNB Smart Chain
+- [Google Finance](../extensions/google-finance) - Look up stocks by company or ticker and open them
+- [India Toolkit](../extensions/india-toolkit) - Split GST, and look up bank codes and postal codes
+- [Loan Payment](../extensions/loan-calculator) - The monthly payment of a loan, its interest and what is left each year
+- [Market Prices](../extensions/pulse) - Price of a stock, index, metal, currency or coin, from Yahoo Finance
+- [Mayar](../extensions/mayar) - Your Mayar balance and recent transactions
+- [Maybe](../extensions/maybe) - Accounts and transactions of your own Maybe finance app
+- [Mercury](../extensions/mercury) - Balances, cards and transactions of your Mercury accounts
+- [Metals Prices](../extensions/metals-prices) - Gold, silver, platinum and palladium per gram by karat or purity, with averages
+- [MOEX Bonds](../extensions/moex-bonds) - Search bonds on the Moscow Exchange and see price, yield and dates
+- [Mollie](../extensions/mollie) - Payments and customers, and new payment links
+- [Moneybird](../extensions/moneybird) - Write hours in Moneybird, mark when you start, and repeat the last entry
+- [MoneyLover](../extensions/moneylover) - Your Money Lover wallets and balances, with new transactions
+- [Monse](../extensions/monse) - Your latest bank transactions and account balances from Monse
+- [Monzo](../extensions/monzo) - Your Monzo accounts, pots and transactions, and moving money between them
+- [Near Rewards](../extensions/near-rewards) - Balance, staking rewards and lockup of a NEAR account
+- [NIF Portugal](../extensions/nif) - The company behind a Portuguese tax number
+- [Open in Block Explorer](../extensions/blockchain-explorer-search) - Open an address, transaction, block or name in the right explorer
+- [PayNow.gg](../extensions/paynow) - Products, tags, orders and webhooks of your PayNow.gg stores
+- [PayPal Invoices](../extensions/paypal-invoices) - See your invoices, create one and copy the payment link
+- [Paystack](../extensions/paystack) - Payments, customers, payouts and payment links
+- [Polar](../extensions/polar) - Recent Polar orders, products and subscriptions, with the customer of each
+- [Polymarket](../extensions/polymarket) - Prediction markets and their prices, and traders with their profits and positions
+- [Portfolio Tracker](../extensions/portfolio-tracker) - Your shares, cash, property and debts in one sum, and when it is enough to live on
+- [Position Size Calculator](../extensions/position-size-calculator) - How much to buy so that a stop loss costs only what you want to risk
+- [Pyth Prices](../extensions/pyth-prices) - Live prices from Pyth, with feed search and your own watchlists
+- [Qonto](../extensions/qonto) - Balances and transactions of your Qonto accounts
+- [Ratecast](../extensions/ratecast-crypto-currency-rates) - A watchlist of crypto prices and currency rates with charts, search and your own order
+- [RevenueCat](../extensions/revenuecat) - Subscription revenue and metrics, customers and their history, products and offerings
+- [Savings Growth](../extensions/yield-calculator) - What savings grow to with a monthly payment and interest
+- [SEC Filings](../extensions/sec-filings-search) - Find a company by ticker or name and open its filings on EDGAR
+- [Securities by Name or ISIN](../extensions/security-search) - Find the ISIN of a share or fund, or the name behind one
+- [Solana Explorer](../extensions/solana-explorer) - Look up Solana accounts, transactions, tokens and blocks on mainnet, testnet and devnet
+- [Solana Nodes](../extensions/nodes) - A Solana validator's stake, returns and health from Stakewiz
+- [Splitwise](../extensions/splitwise) - See your shared expenses and add one
+- [Starling Bank](../extensions/starling) - Balances, transactions, spaces, payees, cards and Direct Debits of Starling
+- [Stock Prices](../extensions/stocks) - Prices of shares, funds, indices, currencies and coins, with their curve, news and alerts
+- [Stripe](../extensions/stripe) - Balance, payments, customers and invoices
+- [UniRate Currency](../extensions/unirate-currency) - Convert money between currencies with UniRate, today or on a past day
+- [vatlayer](../extensions/vatlayer) - Check EU VAT numbers, look up VAT rates and reckon prices with vatlayer
+- [VietQR](../extensions/vietqr) - Make the QR code for a bank transfer in Vietnam
+- [Wise Quotes](../extensions/wise-quotes) - Compare what arrives after Wise fees on a transfer from USD
+- [wlthy](../extensions/wlthy) - Review net worth, allocations and debts in US dollars
+- [Y Combinator Companies](../extensions/y-combinator) - Search the startups of Y Combinator, and count down to Demo Day
+- [YNAB](../extensions/raynab) - Your budget: accounts, categories, transactions to review, add and schedule
+- [Zacks Stock Ranking](../extensions/zacks-stock-ranking) - Look up the Zacks Rank and figures of a stock, and return to those you looked at
+- [Zefix](../extensions/zefix) - Look up a company in the Swiss commercial register
+- [Zerion](../extensions/zerion) - Crypto wallets and DeFi portfolios by address or ENS, with tokens, history and markets
+
+## Travel
+
+- [Apple Maps](../extensions/apple-maps) - Search places and get directions, also straight home
+- [Area & Country Codes](../extensions/area-code-lookup) - Where a US or Canadian area code or a country calling code is, and the time there
+- [BART Departures](../extensions/bart-departures) - When the next trains leave a station around San Francisco
+- [Belgian Trains](../extensions/nmbs-planner) - The next trains between two Belgian stations
+- [Berlin Transport](../extensions/berlin-transit) - Live departures of Berlin trains, trams and buses
+- [Boston Transit](../extensions/mbta-tracker) - Next departures and service alerts of the MBTA
+- [Brazilian Postcodes](../extensions/viacep) - Find an address by CEP, or a CEP by address
+- [Chicago Trains](../extensions/cta) - When the next trains leave an L station in Chicago
+- [Countries](../extensions/country-lookup) - Flag, capital, currency, languages and dialing code
+- [Flight Search](../extensions/skyscanner-flights) - Open Skyscanner or Google Flights with your route and date
+- [Fuel Spain](../extensions/fuel-spain) - The cheapest fuel stations of a Spanish province, from the official prices
+- [German Train Info](../extensions/bahn-info) - Speed, next stops and delays while you ride an ICE
+- [Google Maps](../extensions/google-maps-search) - Search places and get directions, home or anywhere
+- [Hotel Prices](../extensions/hotel-prices) - Compare hotel prices for your dates with a free Apify token
+- [Irish Rail](../extensions/irish-rail) - The next trains from a station in Ireland
+- [London Transport](../extensions/tfl) - Live arrivals at London stations and how the lines run
+- [Meteoblue](../extensions/meteoblue) - The forecast of Meteoblue for seven days
+- [Norwegian Departures](../extensions/norwegian-public-transport) - Departures from any stop in Norway, and trips between two
+- [Norwegian Directory](../extensions/search-gule-sider) - Look up a number or a person in Norway
+- [NS Trains](../extensions/ns-nl-search) - Train trips in the Netherlands, with platforms, delays and how busy they are
+- [OpenWeatherMap](../extensions/openweathermap) - The weather now, by hours and days, the air and warnings, for any place
+- [Places Nearby](../extensions/findnearby) - Find cafés, shops and more around you on a map
+- [Public Holidays](../extensions/upcoming-holidays) - The next public holidays of your country and of all others
+- [Snow Report](../extensions/snow-report) - Snow forecasts at the base and summit of ski resorts worldwide
+- [Surf Check](../extensions/surf-check) - See the Surfline rating, waves, wind and water for the spots around yours
+- [Swedish Weather](../extensions/smhi) - The forecast and the warnings of SMHI for a place
+- [Swiss Connections](../extensions/swiss-ov) - Find the next trains and buses from one Swiss stop to another
+- [Swiss Departures](../extensions/swiss-train-times) - See the next departures from a Swiss stop, with platform and delay
+- [Tallinn Transport](../extensions/tallinn-transport) - Next buses and trams from any stop in Tallinn, lines with their stops, and notices
+- [Track Flight](../extensions/trackflight) - Look up a flight and see its times, terminals, gates and status
+- [Transit Departures](../extensions/catenary) - Live bus and train departures near a stop or where you are, from Catenary
+- [Trenit](../extensions/trenit) - See what leaves and arrives at Italian railway stations
+- [Trip Emissions](../extensions/emissions-calculator) - Roughly how much CO₂ a trip makes, by way of travel
+- [Weather](../extensions/weather) - The weather now, hour by hour and for ten days, for any place
+- [Yr Forecast](../extensions/yr-weather) - Nine days of weather from MET Norway, hour by hour, for any place
+- [Zemtu](../extensions/zemtu) - Find and book carsharing vehicles of your Zemtu provider and see your reservations
+- [Zipcodebase](../extensions/zipcodebase) - Postal code places, distances, and codes by radius, city or state
+
+## Everyday
+
+- [Acqua](../extensions/acqua) - A water reminder: log each glass and be told when the next one is due
+- [Agile Prices](../extensions/octopus-energy) - What electricity costs each half hour on Octopus Agile
+- [Air Quality](../extensions/air-quality) - The air quality index of your city or any station in the world
+- [Airsy](../extensions/airsy) - Air quality at the measuring stations across Poland, from the GIOŚ
+- [Amazon Search](../extensions/amazon-search) - Search Amazon with its own suggestions, in your country's shop
+- [Bar Assistant](../extensions/barassistant) - Search the cocktails of your Bar Assistant
+- [Bed Time](../extensions/bedtime) - When to go to sleep or wake up, in whole sleep cycles
+- [Bolt Patterns](../extensions/bolt-pattern-finder) - Bolt pattern, center bore and lug nut size of 12,000 vehicles
+- [Bring Shopping Lists](../extensions/bring) - Put things on your Bring lists and tick them off
+- [Cocktails](../extensions/cocktail-db) - Find a cocktail by its name or an ingredient
+- [Delivery Tracker](../extensions/delivery-tracker) - Follow UPS, FedEx and USPS parcels
+- [Dexcom Readings](../extensions/dexcom-reader) - Your latest glucose readings from Dexcom Share
+- [Drug Search](../extensions/drug-search) - Search the drugs approved by the FDA
+- [eBay](../extensions/ebay-search) - Search eBay listings, on sale or sold
+- [EcoFlow Energy](../extensions/energy-console) - Battery, power flow and controls of your EcoFlow power stations and home batteries
+- [Fronius Inverter](../extensions/fronius-inverter) - Power, energy, battery and state of your Fronius solar inverter, over your own network
+- [Hevy](../extensions/hevy) - Your workouts and routines from Hevy, with every set
+- [Homey](../extensions/homey) - Your Homey devices and flows
+- [ICD-10 Codes](../extensions/icd10-lookup) - Find the diagnosis code for a condition
+- [Is It Toxic To](../extensions/is-it-toxic-to) - Check whether a plant is toxic to cats, dogs or horses
+- [Key Light](../extensions/elgato-key-light) - Turn your Elgato light on and off and set how bright and warm
+- [Lift Calculator](../extensions/lift-calculator) - One rep max, warmup sets and training volume for lifting
+- [LIFX](../extensions/lifx) - Switch your LIFX lights, set brightness, color, scenes and effects
+- [Mealie](../extensions/mealie) - Search your recipes and keep the shopping list
+- [Nanoleaf](../extensions/leafcast) - Switch a Nanoleaf light panel on your network, set its effect, color and brightness
+- [Nature Remo](../extensions/nature-remo) - Control your appliances through Nature Remo
+- [Nightscout](../extensions/nightscout) - Glucose readings, treatments and profiles of your Nightscout
+- [Noteboxd](../extensions/noteboxd) - Search fragrances, keep your cabinet and log what you wear
+- [OctoPrint](../extensions/octoprint) - See what your 3D printer is doing, browse its files and set temperatures
+- [Oura](../extensions/oura) - Sleep, readiness, activity, stress and workouts from your Oura Ring
+- [OzBargain Deals](../extensions/ozbargain-deals) - The newest deals on OzBargain with their votes
+- [Parcel Deliveries](../extensions/parcel-app) - See your deliveries in Parcel and add one
+- [Parcel Tracking](../extensions/package-tracker) - Follow parcels of any carrier through 17TRACK
+- [Pollen Count](../extensions/pollen-count) - Pollen in your part of Germany, today and the next two days
+- [Printer Status](../extensions/printer-status) - Toner levels, page counts and messages of a printer on your network
+- [Prusa Printer](../extensions/prusa) - Watch and steer your Prusa printer over PrusaLink: state, temperatures and print files
+- [PurpleAir](../extensions/purpleair) - The air quality that your PurpleAir sensors and the nearest one measure
+- [Recipes](../extensions/foodle-recipes) - Find something to cook by name
+- [Ship24 Parcel Tracking](../extensions/ship24) - Follow a parcel of almost any carrier by its number
+- [SmartThings](../extensions/smartthings) - Switch devices, run scenes and change the mode of your home
+- [Strava Workouts](../extensions/workouts) - Your Strava workouts, routes, totals and club weeks, and a pace calculator
+- [Terminal Shop](../extensions/terminaldotshop) - Order coffee from terminal.shop: your cart, addresses, cards and subscriptions
+- [Tesla](../extensions/tesla) - Your car through Tessie: climate, sentry, charging, drives and tires
+- [Thermostats](../extensions/thermostats) - Set your smart thermostats to heat, cool or off through Seam
+- [Vegan Check](../extensions/veganify-application) - Check whether ingredients are vegan
+- [Wemo](../extensions/wemo) - Turn a Wemo switch or dimmer on and off
+- [WHOOP](../extensions/whoop) - Your recovery, strain, sleep and workouts from WHOOP
+- [WiZ Lights](../extensions/wiz-controller) - Switch a WiZ light or set its color, warmth and brightness
+- [Yandex Smart Home](../extensions/yandex-smart-home) - Turn devices on and off, set light and color, and run your scenarios
+- [Yazio](../extensions/yazio-tracker) - See your calories, macros and foods of a day in Yazio, and log what you ate
+
+## Fun
+
+- [8 Ball](../extensions/8ball) - Ask the Magic 8 Ball a question and get a yes, a no or a maybe
+- [Advice Slip](../extensions/advice-slip) - A piece of advice from adviceslip.com
+- [BetterDiscord](../extensions/betterdiscord-search) - Search plugins and themes in the BetterDiscord store
+- [BoardGameGeek](../extensions/board-game-geek) - Search board games with their players, time and rating
+- [Brasileirão Série A](../extensions/brasileirao-serie-a) - Fixtures, results and the table of Brazil's first division
+- [Brawl Stars](../extensions/brawlstars) - Look up brawlers, players and clubs
+- [Bundesliga](../extensions/bundesliga) - Tables, matches and clubs of German football
+- [Cat Images](../extensions/get-cat-images) - Random cat pictures by breed, with the ones you keep
+- [Champions League](../extensions/champions-league) - Standings, matches, clubs, players and leaders of the UEFA Champions League
+- [Chess Games](../extensions/chess-com) - Start a game on Chess.com with the time control of your choice
+- [Chess Openings](../extensions/chess-openings) - Search chess openings by name, ECO code or moves
+- [Climbing Grades](../extensions/climbing-grades) - Convert between bouldering and rope climbing grades
+- [Cricket Scores](../extensions/cricketcast) - Matches being played and finished, and the news
+- [Dota 2](../extensions/dota-2) - Heroes and items with their numbers
+- [DPM League Lookup](../extensions/dpm-lol) - Open a League of Legends player or champion on DPM
+- [Dungeons & Dragons](../extensions/dungeons-and-dragons) - Monsters, spells, rules and dice for fifth edition
+- [ESPN News](../extensions/espn-news) - The newest sports headlines from ESPN
+- [Esports Matches](../extensions/esports-pass) - Matches running and coming up, from PandaScore
+- [Fantasy Premier League](../extensions/fantasy-premier-league) - Players with price, points and form, and your own team
+- [Footy Report](../extensions/footy-report) - Football teams, fixtures, squads, players and league tables from SportMonks
+- [Formula 1](../extensions/f1-standings) - Driver and team standings and the race calendar
+- [Free to Play Games](../extensions/freetogame) - Find a free game by name or genre
+- [Game Deals](../extensions/game-scout) - What games cost in the stores, and what is free now
+- [Golf](../extensions/sir-golf) - Live leaderboards, the season's tournaments and player rankings
+- [Horoscope](../extensions/horoscope) - Your sign's day, week or month
+- [Ice and Fire](../extensions/asoiaf) - Books, characters and houses of A Song of Ice and Fire
+- [Icy Veins](../extensions/icy-veins-quicklinks) - World of Warcraft guides for every class and spec, with gear, stats and talents
+- [itch.io](../extensions/itch-io) - Find top-rated games by category and see the numbers of your own games
+- [LabyNet](../extensions/laby-net) - Minecraft names, skins, capes and server player counts, with data from laby.net
+- [LEGO Bricks](../extensions/lego-bricks) - Colors, minifigures, sets and parts from Rebrickable
+- [Ligue 1](../extensions/ligue-1) - Table, fixtures, results and clubs of French football
+- [Liquipedia Matches](../extensions/liquipedia-matches) - Which Counter-Strike matches run, come next and how the last ones went
+- [LoL Esports](../extensions/lol-esports) - League of Legends match times, results and standings, and matches for your calendar
+- [Luna Games](../extensions/luna-search) - Search Amazon Luna games, see details and launch them
+- [Lunaris](../extensions/lunaris) - Genshin Impact characters, weapons, artifact sets and banners from Lunaris
+- [Magic Cards](../extensions/scrycast) - Search Magic: The Gathering cards with text and price
+- [Magic Cards and Sets](../extensions/lotus-mtg-companion) - Search Magic: The Gathering cards and sets, with prices and rulings
+- [Minecraft Color Codes](../extensions/minecraft-color-codes) - Copy the codes that color and style Minecraft chat
+- [Minecraft Crafting Recipes](../extensions/minecraft-crafting-recipes) - How to craft, smelt and brew every item of Minecraft
+- [Minecraft Server Status](../extensions/minecast) - See whether Java and Bedrock servers are up, who plays, and keep a list of your own
+- [Minecraft Stacks](../extensions/number-to-stacks) - How many stacks and boxes a count of items is
+- [MLB Scores](../extensions/mlb-scores) - Today's baseball games and the standings
+- [Modrinth](../extensions/modrinth) - Search mods, plugins, shaders and resource packs for Minecraft
+- [Monkeytype](../extensions/monkeytype) - Start a typing test, or open your stats and the leaderboards
+- [NBA Scores](../extensions/nba) - Games, standings and news of the NBA and WNBA
+- [NFL Scores](../extensions/nfl) - Games, news and teams of the NFL
+- [NHL Scores](../extensions/nhl) - Games, standings and news of the NHL
+- [OSRS Wiki](../extensions/osrs-wiki) - Search the Old School RuneScape Wiki
+- [Playtester](../extensions/playtester) - Find games that look for playtesters, on playtester.io
+- [Pokédex](../extensions/pokedex) - Pokémon profiles, regional Pokédexes, type chart, moves, abilities, items, natures
+- [Portuguese Primeira Liga](../extensions/portuguese-primeira-liga) - Standings, top scorers and the sports front pages of Portugal
+- [Potter DB](../extensions/potter-db) - Look up the books, people, films, potions and spells of Harry Potter
+- [Premier League](../extensions/premier-league) - Matches, fixtures, table, scorers and news of the Premier League
+- [ProtonDB](../extensions/protondb) - How well a Steam game runs with Proton
+- [Roblox](../extensions/roblox) - Find Roblox players and games, see player counts and keep favorite games
+- [Scapecast](../extensions/scapecast) - Old School RuneScape: Grand Exchange prices, player stats and the wiki
+- [Serie A](../extensions/lega-serie-a) - Table, fixtures, results and clubs of the Italian league and cup
+- [Speedcubing](../extensions/speedcubing) - Look up the last-layer algorithms of the 3x3 cube, with a drawing of each case
+- [Splatoon Schedules](../extensions/splatoon) - See the Splatoon 3 and Splatoon 2 battle and Salmon Run rotations
+- [SportsSync](../extensions/sportssync) - Scores of all sports at once, standings, news, injuries and your own teams
+- [Steam](../extensions/steam) - Games with price, reviews and players, your library and your friends
+- [SteamGridDB](../extensions/steamgriddb) - Find artwork for your games: grids, heroes, logos and icons
+- [Süper Lig](../extensions/super-lig) - The table, the fixtures with their match pages and the squads of Turkey's Süper Lig
+- [Tennis Standings](../extensions/tennis-standings) - Live and race rankings of the ATP and WTA, with each player's points and tournament
+- [Tibia Helper](../extensions/tibia-helper) - Which NPC pays most for an item, where Rashid is today, and what imbuements take
+- [Valheim Wiki](../extensions/valheim-wiki) - Look things up in the Valheim wiki
+- [Valorant Esports](../extensions/valorant-esports) - Valorant match schedules and standings by league, and matches saved to your calendar
+- [World Cup](../extensions/world-cup) - Results, groups and fixtures of the FIFA World Cup
+- [Xbox Friends](../extensions/xbox-friends) - See which Xbox friends are online or away and what they play, through OpenXBL
+- [Yu-Gi-Oh! Card Lookup](../extensions/yu-gi-oh-card-lookup) - Search Yu-Gi-Oh! cards and see their text, numbers and prices
+
+## Knowledge
+
+- [Anki](../extensions/anki) - Study your cards, add new ones in one step, find and change them, while Anki is open
+- [arXiv](../extensions/arxiv) - Search papers, read their abstract, cite them and follow what is new
+- [Bhagavad Gita](../extensions/bhagavad-gita) - Read verses of the Gita in Sanskrit and English
+- [Bible](../extensions/bible) - Look up a passage by its reference
+- [CCF Rankings](../extensions/ccf-what) - The rank that the China Computer Federation gives a conference or journal
+- [Chinese Lunar Calendar](../extensions/lunar-calendar) - The Chinese lunar date, solar terms, festivals and holidays, a month at a time
+- [CourtListener](../extensions/courtlistener) - Search the case law of United States courts
+- [eBird Species](../extensions/ebird) - Look up a bird in the eBird list of species
+- [ESV Bible](../extensions/esv-bible) - Look up passages and search the English Standard Version
+- [FBI Wanted](../extensions/fbi) - The people the FBI is looking for
+- [Google Scholar](../extensions/google-scholar) - Search papers, and newer ones only if you like
+- [Grokipedia](../extensions/grokipedia) - Search the articles of Grokipedia
+- [Hebrew Date and Zmanim](../extensions/hebrew-date-zmanim) - Hebrew and Gregorian dates, and the daily zmanim
+- [Hijri Converter](../extensions/hijri-converter) - Hijri and Gregorian dates, today's date and the Islamic days
+- [Inspire HEP Search](../extensions/inspire-search) - Papers in high-energy physics, with BibTeX, citations and references
+- [Integer Sequences](../extensions/search-oeis) - Look up a row of numbers in the encyclopedia of sequences
+- [Jalali Date Converter](../extensions/jalali-date-convertor) - Dates between the Persian and the Gregorian calendar
+- [Life Progress](../extensions/life-progress) - How much of the day, week, month, year and life has passed
+- [Mochi Cards](../extensions/mochi) - Make a flashcard in any of your Mochi decks, with the fields that the deck wants
+- [N-Term Grades](../extensions/nterm-calculator) - Grades for Dutch exams from points and the N-term
+- [Namuwiki](../extensions/namuwiki) - Open a subject on Namuwiki
+- [NASA](../extensions/nasa) - The astronomy picture of the day, NASA news, who is in space and the next launches
+- [Nepali Calendar](../extensions/nepali-calendar) - Bikram Sambat a month at a time, and any date in both calendars
+- [NUSMods](../extensions/nusmods) - Courses of the National University of Singapore, with timetables and exams
+- [On This Day](../extensions/what-happened-today) - What happened on this date in history, from Wikipedia
+- [Pantheon World](../extensions/pantheon-world) - Famous people, places and occupations on Pantheon
+- [Periodic Table](../extensions/element) - The elements with weight, state and melting point
+- [Persian Calendar](../extensions/persian-calendar) - The Jalali calendar a month at a time, and today’s date in Iran
+- [Prayer Times](../extensions/adhan-time) - The five daily Islamic prayer times of any city
+- [Prayer Timetable](../extensions/prayer-timetable) - The next prayer, today’s times, the month and the Qibla
+- [Protein Data Bank](../extensions/pdb-explorer) - Find a structure, with its chains and ligands
+- [QRZ Callsign Lookup](../extensions/qrz-lookup) - Who is behind an amateur radio callsign, from QRZ.com
+- [Sefaria](../extensions/sefaria) - Search Jewish texts and read any reference in Hebrew and English
+- [Semantic Scholar](../extensions/semantic-scholar) - Search research papers and copy a citation
+- [St Andrews Library](../extensions/st-andrews-main-library-occupancy) - See how full the main library is and where a computer is free
+- [The Nobel Prize](../extensions/the-nobel-prize) - Look up laureates and browse every Nobel Prize by year and category
+- [The Noble Quran](../extensions/the-noble-quran) - Read the Quran by surah and ayah, copy ayahs and links, and keep favorites
+- [Udemy Coupons](../extensions/udemy-coupons) - Free Udemy courses with a coupon code, fresh every hour
+- [Universities](../extensions/universities) - Find a university and its website
+- [Vade Mecum](../extensions/vade-mecum) - Brazilian laws and codes, their articles searched, copied and pasted
+- [Venue Rankings](../extensions/venue-rank) - Look up the CORE rank of a computer science conference
+- [Waktu Solat](../extensions/waktu-solat) - Today's prayer times for your zone in Malaysia
+- [Wikipedia](../extensions/wikipedia) - Search and read articles in 41 languages, with today's news, facts and pictures
+- [WikiVectors](../extensions/wikivectors) - Ask Wikipedia a question, or search its paragraphs by meaning
+- [Wolfram Alpha](../extensions/wolfram-alpha) - Ask a question and get the short answer
+- [Year in Dots](../extensions/year-in-dots) - Your year as a calendar of dots, with the day, week, month and quarter
+- [Year Progress](../extensions/year-in-progress) - See how much of the year, month, week, day or your own span has passed
+- [YouVersion Bible Suggest](../extensions/youversion-suggest) - Look up Bible verses and chapters or search them by phrase, on YouVersion
+
+## Tools
+
+- [Bit Inspector](../extensions/bit-parser) - The bits of a number, one by one
+- [Core Data Time](../extensions/cocoa-timestamp) - Turn a Core Data timestamp into a date, and a Unix time back
+- [CPF and CNPJ](../extensions/cpf-cnpj-generator) - Made-up Brazilian tax numbers that pass the check, for testing
+- [CSS Units and Colors](../extensions/convert) - Turn rem, px and pt into each other, and colors into CSS notations
+- [Date Formats](../extensions/datetime-format-converter) - A date or timestamp in ISO, Unix and everyday formats
+- [DigiKey Parts](../extensions/digikey) - Look up electronic parts with stock, price and data sheet
+- [Discord Timestamps](../extensions/discord-timestamps) - Make the code that shows a time to each reader in their own zone
+- [Electronic Parts Prices](../extensions/mobius-materials) - Search Mobius Materials for a part and see its price and stock
+- [Encoding Tools](../extensions/encoding-tools) - Hash text or a selected file, convert Base64 and make bcrypt hashes locally
+- [Excel Formula Beautifier](../extensions/excel-formula-beautifier) - Long Excel formulas laid out so they can be read
+- [Fake People](../extensions/fake-people) - Made up names, addresses and mail for test data
+- [Korean Date Converter](../extensions/korean-date-converter) - Turns words such as 다음주 화요일 into a date
+- [MAC Vendor](../extensions/mac-vendor) - Which maker a MAC address or OUI belongs to
+- [Number Bases](../extensions/bintools) - See a number in decimal, hex, binary and octal
+- [Number Formats](../extensions/number-formatter) - One number, written in the ways people write it
+- [Password Strength](../extensions/password-strength) - How long a password would hold out, and whether it was ever stolen
+- [Percentage Change](../extensions/fluctuation) - How much a number went up or down, in percent
+- [Portuguese Tax Number](../extensions/nif-fresquinho) - A made-up NIF that passes the check, for testing
+- [Round to the Nearest](../extensions/round-number) - Round a number to a step of your choice
+- [Rule of Three](../extensions/rule-of-three) - A is to B as C is to what
+- [SerialCast](../extensions/serialcast) - Start and stop monitoring in SerialPlotter
+- [South African ID](../extensions/south-african-id) - Made-up South African ID numbers for testing
+- [Sum Numbers](../extensions/summation) - Add up the numbers in the marked or copied text
+- [SuperGenPass Passwords](../extensions/superpassgen) - One master password, and from it a different password for every website
+- [Swedish Test Personal Numbers](../extensions/fake-swedish-personal-number) - Made-up personal identity numbers that pass the check, for testing
+- [Swiss Test Numbers](../extensions/swiss-test-numbers) - Made-up AHV numbers with a right check digit, for testing
+- [Time Calculator](../extensions/time-calculator) - Add up hours, written as 1:30 or 1.5
+- [Turkish Test Numbers](../extensions/turkish-test-numbers) - Made-up identification numbers with right check digits, for testing
+- [Unix Timestamp](../extensions/unix-timestamp) - Get the time now as a timestamp, and turn dates and timestamps into each other
+- [Unsure Calculator](../extensions/unsure-calc) - Calculates with ranges: 7 ~ 10 is anything from 7 to 10
+- [Week Number](../extensions/week-number) - The number of this week, or of any date, with its days
+- [Word Password](../extensions/xkcd-password-generator) - A password of random words that can be remembered
+
+## Code
+
+- [.NET API Browser](../extensions/dotnet-api-browser) - Search the types and members of .NET on Microsoft Learn
+- [1 LOC](../extensions/1loc) - One-line JavaScript snippets from 1loc.dev, ready to copy
+- [Aiven](../extensions/aiven) - Your Aiven projects and services, with their logs and backups
+- [Apify](../extensions/apify) - Your Apify Actors and their runs
+- [Apple Developer Docs](../extensions/apple-developer-docs) - Search the documentation, videos and sample code for Apple's platforms
+- [Astro Documentation](../extensions/astro-docs) - Search the Astro documentation in your language
+- [Auth0 Management](../extensions/auth0-management) - Auth0 users, organizations, logs, apps, APIs and databases of three tenants
+- [Axios Docs](../extensions/axios-docs) - Open a page of the Axios documentation
+- [Azure DevOps](../extensions/azure-devops) - Open pull requests and pipeline runs of your project
+- [Azure DevOps Work Items](../extensions/ado-search) - Work items, sprints, repositories, pipelines and pull requests
+- [Backstage](../extensions/backstage) - Find a component in your Backstage catalog
+- [Badges](../extensions/badges) - Make a README badge with shields.io
+- [Bamboo](../extensions/bamboo-search-self-hosted) - Search projects, build plans and deployments on your Bamboo server
+- [Base UI Docs](../extensions/base-ui-docs) - Look up Base UI components, their examples and props
+- [Bash Commands](../extensions/bash-commands) - A cheat sheet of everyday commands, ready to copy
+- [Bazinga Tools](../extensions/bazinga-tools) - Open the developer tools on Bazinga.tools
+- [Beszel](../extensions/beszel-extension) - The servers that Beszel watches, with their load, to pause and resume
+- [Big-O Cheat Sheet](../extensions/big-o) - The common time complexities, from constant to factorial
+- [Biome](../extensions/biome) - Look up the lint rules and releases of Biome
+- [Bitbucket](../extensions/bitbucket) - See which pull requests wait for you, review and merge them, and find any repository
+- [Bitbucket Server](../extensions/bitbucket-server) - Find repositories and your pull requests on your own Bitbucket
+- [Bitrise](../extensions/bitrise) - See builds on Bitrise and start new ones
+- [Braid Design System](../extensions/braid) - Search the Braid Design System docs, components and icons
+- [Buddy](../extensions/buddy) - Your projects and how their pipelines last ran
+- [Buildkite](../extensions/buildkite) - Search pipelines, see your builds and their steps, and unblock them
+- [Cache-Control Builder](../extensions/cache-control-builder) - Ready Cache-Control headers for the common cases
+- [Cacher Snippets](../extensions/cacher) - Find your code snippets and save new ones
+- [Can I PHP](../extensions/can-i-php) - Which PHP versions have a feature, and how long each version is looked after
+- [Can I Use](../extensions/can-i-use) - Browser support for HTML, CSS and JavaScript features
+- [cdnjs](../extensions/cdnjs) - Find a front end library and copy its address on the CDN
+- [Chakra UI Docs](../extensions/chakra-ui-docs) - Find a page of the Chakra UI documentation
+- [Chmod Lookup](../extensions/chmod-lookup) - Turn 755 into rwxr-xr-x and back
+- [Choose a License](../extensions/choose-a-license) - Read the common open source licenses and copy one
+- [CIDR Converter](../extensions/cidr) - The range of a block, or the block that holds a range
+- [CircleCI](../extensions/circle-ci) - Your projects with their pipelines, workflows and jobs
+- [Clerk](../extensions/clerk) - Manage users, organizations, invitations and access lists of Clerk apps
+- [ClojureDocs](../extensions/clojuredocs) - Look up a Clojure function with its description
+- [Cloudflare](../extensions/cloudflare) - Your sites, their DNS records and Workers
+- [Code Block](../extensions/markdown-codeblock) - Wrap the copied code in a fenced block
+- [Codeforces](../extensions/codeforces-extension) - Look up handles, contests and problems of Codeforces
+- [Codemagic](../extensions/codemagic) - Start and cancel builds and see their state and files
+- [CodePen](../extensions/codepen) - Your Pens, their source files, versions and deployments, collections and hosted assets
+- [Commit Form](../extensions/commitlint) - Fill in a Conventional Commits message, type by type
+- [Commit Message Writer](../extensions/commit-message-formatter) - Turn your notes into a clean commit message with OpenAI
+- [Commit Prefixes](../extensions/conventional-commits) - Paste a commit prefix such as feat or fix, with or without its sign
+- [Commit Streak](../extensions/commit-streak) - How many days in a row you have committed
+- [Common Regular Expressions](../extensions/common-regex) - Copy a tested pattern for mail addresses, dates, numbers and more
+- [Context7](../extensions/context7) - Find up-to-date documentation and code examples of a library
+- [Convex](../extensions/convex) - Run functions, read tables and logs, and watch a Convex deployment
+- [Cookie Parser](../extensions/cookie-string-parser) - The pairs inside a cookie string
+- [Coolify](../extensions/coolify) - See the applications and servers of your Coolify and deploy
+- [Craft CMS Docs](../extensions/craft-cms-docs) - Search the documentation and plugins of Craft CMS
+- [Cron Explainer](../extensions/cron-description) - What a cron expression means, and when it runs next
+- [CSS Clamp](../extensions/css-calculations) - A fluid size between two window widths, in clamp()
+- [CSS Units](../extensions/css-units) - Convert pixels to rem and Tailwind classes, and back
+- [Cuid2 Generator](../extensions/cuid2-generator) - New cuid2 IDs, ready to copy
+- [Cursor Agents](../extensions/cursor-agents) - Start background agents of Cursor and follow them
+- [Cypress Docs](../extensions/cypress-docs) - Find a page of the Cypress testing documentation
+- [Dagster](../extensions/dagster) - See the runs and jobs of your Dagster
+- [daisyUI](../extensions/daisyui) - Find daisyUI components and colors and copy them
+- [Datadog](../extensions/datadog) - Open your dashboards and see which monitors alert
+- [Daytona](../extensions/daytona) - Start, stop and open your Daytona sandboxes
+- [dbt Cloud](../extensions/dbtcloud) - Search models and sources, see jobs and runs, and start them
+- [dbt Documentation](../extensions/dbt-documentation) - Search the dbt documentation and copy links to its pages
+- [DeepWiki](../extensions/deepwiki) - Open the AI written documentation of a GitHub repository
+- [DefinitelyTyped](../extensions/definitelytyped) - Find the TypeScript types of a package and copy the install line
+- [DeployHQ Projects](../extensions/deployhq) - Find a project, see when it was last deployed and open it
+- [Dev Container Features](../extensions/devcontainer-features) - Find a feature for your dev container and copy its reference
+- [Dev Essentials](../extensions/dev-essentials) - UUIDs, Unix time and dates, and JWT, JWS and JWE tokens read, checked, signed and locked
+- [DevDocs](../extensions/devdocs) - Search the documentation of 800 languages and frameworks on DevDocs
+- [Devin](../extensions/devin) - See your Devin sessions, start one and send it a message
+- [DevUtils](../extensions/devutils) - Open the DevUtils tool you need with what you copied
+- [DigitalOcean](../extensions/digitalocean) - Your droplets, databases, apps and domains
+- [discord.js Documentation](../extensions/discordjs-documentation) - Search the classes, members and types of discord.js
+- [Django Docs](../extensions/django-docs) - Search and read the Django documentation
+- [Django Packages](../extensions/djangopackages) - Find a Django package and open its docs, code or PyPI page
+- [Docker](../extensions/docker) - See containers, images and projects, read their logs, start, stop and clean up
+- [Docker Hub](../extensions/dockerhub) - Search images, their tags, extensions and plugins
+- [Docker Run to Compose](../extensions/composerize) - Turn a docker run command into a Compose file
+- [DocSearch](../extensions/docsearch) - Search the documentation of 30 tools and libraries, one picker for all
+- [Drupal.org](../extensions/drupal-org) - Change records, modules and the API of Drupal
+- [Easy Variable](../extensions/easyvariable) - Turn words in any language into English names for code
+- [Effect Docs](../extensions/effect-docs) - Find a guide of Effect, the TypeScript library
+- [Elixir Docs](../extensions/elixir) - Find a module or function of the Elixir standard library
+- [Elm Packages](../extensions/elm-search) - Search the packages of Elm
+- [Ember API](../extensions/ember-api-documentation) - Search the classes and methods of Ember.js
+- [Emmet Everywhere](../extensions/emmet-everywhere) - Turns ul\>li\*3 into HTML in any app
+- [End of Life](../extensions/end-of-life) - End-of-life dates for software, languages and frameworks
+- [Envoyer](../extensions/envoyer) - The projects of your Envoyer account, and a deployment with a key press
+- [Escape for Regex](../extensions/escape-regexp-characters) - Put a backslash before what a regular expression reads as a sign
+- [Explain Command](../extensions/explain-command) - What a shell command does, in plain words
+- [explainshell](../extensions/explainshell) - See what each part of a command means, from its manual
+- [Expo](../extensions/expo) - Builds, submissions, updates, Apple devices and variables of your Expo projects
+- [Fastly](../extensions/fastly) - Services, purging, stores, security and AI keys of your Fastly account
+- [Fluid Font Size](../extensions/dynamic-font-size) - A CSS size that grows with the window
+- [Fly.io](../extensions/fly-io) - See your Fly.io apps, open their pages and restart them
+- [Forgejo](../extensions/forgejo) - Repositories and notifications on your Forgejo
+- [Framer Motion](../extensions/framer-motion) - Open the Motion documentation and copy props and values
+- [Gatus Status](../extensions/gatus-status) - The health of what your Gatus server watches
+- [Gem Documentation](../extensions/open-gem-documentation) - Find a Ruby gem and open its documentation
+- [Gerrit Code Review](../extensions/gerrit-code-review) - Changes and projects of your Gerrit servers
+- [Git Commands](../extensions/git-commands) - Everyday Git commands with their short aliases
+- [Gitea](../extensions/gitea) - Issues, pull requests, repositories and notifications of your Gitea
+- [Gitee](../extensions/gitee) - Your issues, repositories and notifications on Gitee, and its search
+- [GitHub](../extensions/github) - Pull requests, issues, notifications, repositories and runs on GitHub
+- [GitHub CLI Manual](../extensions/github-cli-manual) - Open the manual page of any gh command
+- [GitHub Codespaces](../extensions/github-codespaces) - Open, start, stop, rename, resize and delete your codespaces
+- [GitHub Enterprise](../extensions/github-for-enterprise) - Issues, pull requests, repositories and notifications of your GitHub Enterprise
+- [GitHub Gist](../extensions/github-gist) - Find your gists, read and copy them, and make new ones from copied text
+- [GitHub Repository Search](../extensions/github-repository-search) - Search repositories, go to their issues and releases, and clone them
+- [GitHub Search](../extensions/github-search) - Search GitHub for code, issues or people, with its filters
+- [GitHub Stars](../extensions/github-stars) - The repositories you starred
+- [GitHub Status](../extensions/github-status) - Whether GitHub is up, part by part
+- [GitHub Trending](../extensions/github-trending) - The repositories that rise today, this week or this month
+- [GitLab](../extensions/gitlab) - Follow merge requests, issues and pipelines, and change them without leaving the keyboard
+- [GitLab Docs](../extensions/gitlab-docs) - Search GitLab’s documentation, handbook, design system and icons
+- [Gitmoji](../extensions/gitmoji) - Find the emoji that fits a commit
+- [Go Packages](../extensions/go-packages) - Find a Go package and copy its import path
+- [Google Cloud](../extensions/google-cloud-platform-search) - Find your Google Cloud projects, products and API docs
+- [Google Jules](../extensions/jules-agents) - Start coding sessions, read plans and review changes from Jules
+- [Gradle Plugins](../extensions/gradle-plugins) - Search the Gradle Plugin Portal
+- [GraphQL Formatter](../extensions/format-graphql) - Lays out queries and schemas in GraphQL so that you can read them
+- [Helm Charts](../extensions/helm-chart) - Search charts on Artifact Hub
+- [Helm Docs](../extensions/helm-docs) - Search the documentation of Helm
+- [Heroku](../extensions/heroku) - Your Heroku apps with their builds, logs and config vars
+- [Hetzner Cloud](../extensions/hetzner) - Your Hetzner Cloud servers, with their power actions
+- [Hex Packages](../extensions/hex-packages) - Search packages for Elixir and Erlang and copy the line for mix.exs
+- [HTTP Status Codes](../extensions/http-status-codes) - What an answer of a web server means
+- [Image to HTML](../extensions/markdown-image-to-html) - Turn a Markdown image into HTML with a width
+- [incident.io](../extensions/incident-io) - See your incidents, the active ones and who is on call
+- [Inertia.js Documentation](../extensions/inertiajs-documentation) - Search the Inertia.js documentation and copy links to its pages
+- [Infisical](../extensions/infisical) - Browse your Infisical projects and copy, add and edit secrets
+- [IP Address Tools](../extensions/ip-tools) - Convert and check IP addresses and ranges, and see where one is
+- [Issue to Commit](../extensions/commit-issue-parser) - Make a commit message from the link of an issue
+- [Jenkins](../extensions/jenkins) - See your Jenkins jobs, open them and start builds
+- [JSON Editor](../extensions/json-editor) - Format, look through, repair and convert JSON
+- [JSON Schema Store](../extensions/schemastore) - Find a JSON schema and copy its address
+- [JSR](../extensions/jsr) - Search the packages of the JavaScript Registry
+- [Koyeb](../extensions/koyeb) - Your Koyeb apps, activity, secrets and domains
+- [Kubernetes](../extensions/kubernetes) - See what is wrong in your cluster, read logs, restart, scale and look at everything in it
+- [Kubernetes Documentation](../extensions/kubernetes-docs) - Search the pages of the Kubernetes documentation
+- [Laracasts](../extensions/laracasts) - Find a course about Laravel, PHP and all around them, and its episodes
+- [Laravel Artisan](../extensions/laravel-artisan) - Look up the commands of Artisan and their options
+- [Laravel Documentation](../extensions/laravel-docs) - Search the documentation of Laravel, for every version
+- [Laravel Vapor](../extensions/laravel-vapor) - Your Vapor projects, databases, networks, domains and caches, and team switching
+- [LaunchDarkly](../extensions/launchdarkly) - Find feature flags, compare environments and read recent changes
+- [LeetCode](../extensions/leetcode) - Today's challenge and search through the problems
+- [Libraries.io](../extensions/libraries-io) - Packages on every package manager, with versions and dependencies
+- [Linux Commands](../extensions/linux-commands) - Read about Linux commands in Chinese
+- [Liveblocks](../extensions/liveblocks) - Search your Liveblocks rooms, see who is in one and work with its storage
+- [Livewire Documentation](../extensions/livewire-docs) - Search the documentation of Laravel Livewire
+- [Lodash](../extensions/lodash-docs) - Every Lodash function with its arguments, one Return from its documentation
+- [LogSnag](../extensions/logsnag) - Publish events and insights to LogSnag and keep a list of what you sent
+- [Logtail Logs](../extensions/logtail) - Search your Better Stack logs, save queries and tag metadata
+- [Lume](../extensions/lume) - The virtual machines of Lume, to start and stop
+- [Mach Triage](../extensions/mach-triage) - Search Jira, Linear and GitHub tickets and your Today board in the Mach Triage app
+- [MailerSend](../extensions/mailersend) - Domains, activity, templates, tokens, users and quota of MailerSend
+- [Mailtrap](../extensions/mailtrap) - Read the test emails in your Mailtrap inboxes and copy from their subjects
+- [massCode](../extensions/masscode) - Search your massCode snippets and copy them
+- [Maven Central](../extensions/maven) - Find Java libraries and copy how to depend on them
+- [MDN](../extensions/search-mdn) - The web's reference to search and to read, with what browsers can do
+- [Memberstack Members](../extensions/memberstack) - Find a member by email, see when they joined and delete one
+- [Microsoft Tenant ID](../extensions/microsoft-tenant-id) - Find the Entra tenant ID behind a domain or address, and the organization behind an ID
+- [mikr.us Servers](../extensions/mikrus) - List your mikr.us servers with their logs and ports, restart them or give amphetamine
+- [MIME Types](../extensions/http-mime) - The type of a file ending, and the ending of a type
+- [MiniSim Devices](../extensions/minisim) - Start an iOS simulator or an Android emulator through MiniSim
+- [mittwald](../extensions/mittwald) - Search your mStudio projects, domains, organizations, apps and the API reference
+- [Mixpanel Users](../extensions/mixpanel) - Find a user by name or email and open their profile
+- [MongoDB ObjectId](../extensions/mongodb-objectid) - Read the time in an ObjectId, or make one for a time
+- [MUI Documentation](../extensions/mui-docs) - Search the components and guides of Material UI
+- [Nano ID Generator](../extensions/nanoid) - New Nano IDs of the length you type
+- [Neon](../extensions/neon) - Open your Neon Postgres projects
+- [Netlify](../extensions/netlify) - Your sites and their deploys
+- [New Relic](../extensions/new-relic) - Find applications, hosts and dashboards in New Relic
+- [Next.js Documentation](../extensions/nextjs-docs) - Search the documentation of Next.js
+- [Nix Packages](../extensions/nix-packages) - Search the packages of nixpkgs and copy the install line
+- [Node Release Notes](../extensions/node-release-notes) - Node.js versions with their release dates, release notes and documentation
+- [Notion URL to ID](../extensions/notion-url-to-id) - The ID of the Notion page in your browser or on the clipboard, and what you copied before
+- [npm](../extensions/search-npm) - Packages with their readme, size, versions and known holes
+- [NuGet](../extensions/nuget) - Search packages for .NET and copy the line that adds them
+- [NumPy Documentation](../extensions/numpy-docs) - Look up a function or class in the NumPy reference
+- [Oh Dear](../extensions/ohdear) - Your Oh Dear monitors, what is failing and how fast they answer
+- [Oh My Zsh Plugins](../extensions/ohmyzsh-plugins) - Find a plugin and read what it does
+- [OK JSON](../extensions/ok-json) - View JSON in the OK JSON app and run your scripts there
+- [Okta Manager](../extensions/okta) - Find apps, users and groups in Okta and change them
+- [Open in JSON Hero](../extensions/open-in-json-hero) - Open the copied JSON in JSON Hero
+- [OpenHands](../extensions/openhands) - Your OpenHands conversations, and which agents wait for your approval
+- [OpenSearch](../extensions/opensearch) - See the indices of a cluster and search in them
+- [OpenStatus](../extensions/openstatus) - Your OpenStatus monitors, incidents, status pages and status reports
+- [Opsgenie](../extensions/opsgenie) - Your Opsgenie alerts and incidents, and acknowledge, snooze or close them
+- [Osquery](../extensions/osquery) - Search osquery tables and columns, build queries and check them against the schema
+- [Package Manager Swap](../extensions/pkg-swap) - Turn the npm command that is copied into one for pnpm, Yarn or Bun
+- [Package Search](../extensions/packages) - Packages for JavaScript, from the npm registry
+- [Package Size](../extensions/bundlephobia-search) - How big an npm package is, before you add it
+- [Packagist](../extensions/packagist) - Search packages for PHP and copy the line for Composer
+- [Page Outlines](../extensions/outline-page) - Toggle colored outlines around elements in a Mac browser to check the layout
+- [PagerDuty](../extensions/pagerduty) - See open incidents and who is on call
+- [pandas Documentation](../extensions/pandas-documentation-search) - Find a function, method or class of pandas
+- [Paperspace](../extensions/paperspace) - Your Paperspace machines: start, stop and restart them
+- [Path Slashes](../extensions/unify-path-separator) - Turn the backslashes of a copied path into slashes and back
+- [Pest Documentation](../extensions/pest-docs) - Search the documentation of the Pest testing framework
+- [Phare Uptime](../extensions/phare) - See your uptime monitors, pause and resume them
+- [PHP Date Formats](../extensions/php-toolbox) - The letters of date() in PHP, and what a timestamp means
+- [PHP Documentation](../extensions/php-docs) - Find a function, class or method of PHP and open its page in the manual
+- [PHP Monitor](../extensions/phpmon) - Switch PHP versions and manage Laravel Valet in PHP Monitor for Mac
+- [phpIPAM](../extensions/phpipam) - Search addresses, subnets, VLANs and VRFs, and copy the first free address
+- [Pinia Documentation](../extensions/pinia-docs) - Search the guide and the reference of Pinia, the store for Vue
+- [PlanetScale](../extensions/planetscale) - Your PlanetScale databases, branches and deploy requests
+- [Planning Center API Docs](../extensions/planning-center-api-docs) - Search the Planning Center API documentation and copy a page as Markdown
+- [Playwright Documentation](../extensions/playwright-docs) - Search the Playwright documentation for your language
+- [Ploi](../extensions/ploi) - Your servers and sites, with deploying and restarting
+- [PocketBase](../extensions/pocketbase) - Look into collections and records of your PocketBase, and make backups
+- [Polars Documentation](../extensions/polars-documentation-search) - Find a function, method or class of Polars
+- [Port](../extensions/port) - Find dashboards, self-service actions and entities in Port, and ask its AI
+- [Port from Project Name](../extensions/port-from-project-name) - A development port that stays the same for a project name
+- [PostHog](../extensions/posthog) - Find feature flags, dashboards, cohorts, people and projects
+- [Postman](../extensions/postman) - Browse your Postman collections and copy a request
+- [PR Tracker](../extensions/gh-pr-tracker) - Open pull requests of your repositories with activity you have not seen
+- [Prettier](../extensions/prettier) - Format the code that is copied with Prettier
+- [Pretty PR Link](../extensions/pretty-pr-link) - Turn a copied public pull request address into a titled link
+- [Primer](../extensions/primer) - Search the components of GitHub's Primer design system and their React props
+- [Prisma Commands](../extensions/prisma-cli-commands) - The commands of the Prisma CLI, ready to copy
+- [Prisma Documentation](../extensions/prisma-docs) - Search the documentation of Prisma, the newest version first
+- [Prisma Postgres](../extensions/prisma-postgres) - Make a temporary Postgres database and copy its address
+- [Private npm Packages](../extensions/search-private-npm-packages) - Search the private npm packages of the accounts you follow
+- [Private Subnets](../extensions/private-subnet-generator) - Draw a random private network that stays clear of the usual ones
+- [Protobuf to TypeScript](../extensions/protobuf2typescript) - Turn Protocol Buffer messages and enums into TypeScript declarations locally
+- [Proxmox](../extensions/proxmox) - Start, stop and watch the machines and storage of your Proxmox server
+- [pub.dev](../extensions/flutter-pub-dev-search) - Search Dart and Flutter packages
+- [Qovery](../extensions/qovery) - Find your services and open them in the console
+- [Quick References](../extensions/quick-references) - Cheat sheets for developers, from Fechin/reference, with favorites and recent ones
+- [Quicktype](../extensions/quicktype) - Make types for your language from the JSON that is copied
+- [R Package Search](../extensions/r-pkg-search) - Search R packages on CRAN, read about them and copy the install line
+- [Radix](../extensions/radix) - Components, themes and colors of Radix
+- [Rails Routes](../extensions/rails-routes) - The routes of the Rails app that runs on your Mac
+- [Railway](../extensions/railway) - Projects, services, deploys, logs, variables, templates and usage on Railway
+- [Ramda Documentation](../extensions/ramda-docs) - Find a function of Ramda
+- [React Documentation](../extensions/react-docs) - Search the guides and the reference of React
+- [React Native Directory](../extensions/react-native-directory) - Find React Native libraries, compare them and copy the install command
+- [RegEx REPL](../extensions/regex-repl) - Try a regular expression on a text and see at once what it finds
+- [Reka UI](../extensions/reka-ui) - Find Reka UI's Vue components and read what they do
+- [Render](../extensions/render) - Your Render services, deploys, environment variables and custom domains, with pins
+- [Repology](../extensions/repology) - Which systems package a program, and in which version
+- [Resend](../extensions/resend) - Resend email: sent, received and inboxes, send, contacts, domains and API keys
+- [Retool Documentation](../extensions/retool-docs) - Search the pages of the Retool documentation
+- [Review Comments](../extensions/conventional-comments) - Start a code review comment with a clear label
+- [Roblox Creator Docs](../extensions/roblox-creator-docs) - Search the Engine API and the guides of Roblox, and read a page
+- [Roblox Developer](../extensions/roblox-developer-tools) - Your Roblox game: players, Robux earned, Studio, game page and server restarts
+- [RubyGems](../extensions/rubygems) - Search gems and copy the line for the Gemfile
+- [Run JavaScript](../extensions/node-js-evaluate) - Run a line of JavaScript with Node and see what it gives
+- [RunCloud](../extensions/runcloud) - Find your RunCloud servers and web apps, and open them
+- [Rust Crates](../extensions/crates) - Search crates.io and copy the line for Cargo.toml
+- [Rust Standard Library](../extensions/rust-docs) - Search the types, traits, functions and macros of std
+- [Scaleway](../extensions/scaleway) - Your Scaleway resources: servers, containers, databases, domains, secrets and more
+- [Sentry](../extensions/sentry) - See which errors get worse, read where they broke, and resolve them
+- [Sequel Ace](../extensions/sequel-ace) - The databases you keep in Sequel Ace, to connect to one at once
+- [Serverless Framework Documentation](../extensions/serverless-docs) - Search the documentation of the Serverless Framework
+- [shadcn-svelte](../extensions/shadcn-svelte) - Find a component of shadcn-svelte and copy the line that adds it
+- [shadcn-vue](../extensions/shadcn-vue) - Find a component of shadcn-vue and copy the line that adds it
+- [shadcn/ui](../extensions/shadcn-ui) - Find a component and copy the line that adds it
+- [ShareMyCode](../extensions/share-my-code) - Share a piece of code or text as a short link, and read what others shared
+- [ShellBuddy](../extensions/shell-buddy) - Say what you want to do and get the shell command for it
+- [Shopify Developer Changelog](../extensions/shopify-developer-changelog) - What changed lately on Shopify's platform
+- [Shopify Documentation](../extensions/shopify-docs) - Search the developer documentation of Shopify and its APIs
+- [Shopify Liquid](../extensions/shopify-liquid) - Look up the tags, filters and objects of Liquid
+- [Shopify Polaris](../extensions/shopify-polaris-docs) - Find web components for Shopify admin apps and read the current reference
+- [Shopify Shop](../extensions/shopify-shop) - Search the products, collections and articles of a Shopify store
+- [SimpleBackups](../extensions/simplebackups) - See your backups, run, pause and resume them, and copy the restore command
+- [SolidPing](../extensions/solidping) - Checks, incidents and their status from SolidPing, and new checks
+- [SolusVM 1 Client](../extensions/solusvm-1-client) - See your virtual server at a SolusVM 1 host, and reboot, start or stop it
+- [SolusVM 2](../extensions/solusvm-2) - SolusVM 2 projects, servers, snapshots, members, account tokens and ISO images
+- [Sourcegraph](../extensions/sourcegraph) - Search code on sourcegraph.com or your own instance
+- [Spring Initializr](../extensions/spring-initializr) - Download a new Spring Boot project as a zip
+- [Spryker Docs](../extensions/spryker-docs) - Find a page of the Spryker documentation
+- [SQL Formatter](../extensions/sql-format) - Lays out SQL so that you can read it
+- [SQL Reference](../extensions/sql-reference) - The statements and clauses of SQL with an example, offline
+- [Stack Exchange](../extensions/stackoverflow) - Questions and their answers on Stack Overflow and its sister sites
+- [Statamic Docs](../extensions/statamic-docs) - Search the Statamic documentation
+- [Storybook](../extensions/storybook) - Search the stories of a published Storybook
+- [strftime Codes](../extensions/strftime-cheatsheet) - Date and time format codes for strftime
+- [Subnet Calculator](../extensions/subnets) - Network, mask, range and neighbours of an IPv4 block
+- [Supabase](../extensions/supabase) - Your projects and their branches, with links and references
+- [Supabase Cron Monitor](../extensions/supabase-cron-monitor) - pg\_cron jobs of a Supabase project, their runs, and a note when one fails
+- [Supabase Docs](../extensions/supabase-docs) - Find a page of the Supabase documentation
+- [Svelte Documentation](../extensions/svelte-docs) - Search the documentation of Svelte and SvelteKit
+- [Swift Evolution](../extensions/swift-evolution) - Search Swift Evolution proposals and see where each one stands
+- [Swift Package Index](../extensions/swift-package-index) - Search Swift packages
+- [SwitchHosts](../extensions/switchhosts) - Turn your SwitchHosts entries on and off
+- [T3 Code](../extensions/t3-code) - Start coding sessions, and find the threads that wait for you
+- [TableStudio](../extensions/tablestudio) - Search your TableStudio connections and tables, and start or stop its local databases
+- [Tailwind CSS](../extensions/tailwindcss) - Classes and what they set, colors, and the documentation
+- [Tasklink](../extensions/tasklink) - Turn issue numbers such as ABC-123 or #123 in the selected text into links
+- [Tembo](../extensions/tembo) - Give Tembo's AI agents a coding task and follow the tasks of your organization
+- [Terraform Doc](../extensions/terraform-doc) - Search the docs of Terraform providers: resources and data sources, by version
+- [tldr Pages](../extensions/tldr) - Short examples for command line tools, ready to copy
+- [Turso](../extensions/turso) - List Turso databases, look into their tables, and make tokens
+- [TypeScript Documentation](../extensions/typescript-docs) - Search the handbook and the reference of TypeScript
+- [TypeScript to JavaScript](../extensions/convert-typescript-to-javascript) - Takes the types out of code, and leaves the rest as it was written
+- [Typst Universe](../extensions/typst-universe) - Find packages and templates for Typst
+- [UI Component Search](../extensions/ui-component-search) - Find a component across seven libraries and open its page
+- [ULID](../extensions/ulid) - Make a sortable unique ID, or read the time out of one
+- [Unkey](../extensions/unkey) - Verify API keys, and list, create, change and delete the keys of your APIs
+- [Unleash](../extensions/unleash-feature-toggle) - Search Unleash projects, turn feature flags on and off, and make new ones
+- [Upstash](../extensions/upstash) - Manage Upstash Redis databases and their keys, and vector indexes
+- [User Agent](../extensions/user-agent) - Which browser, system and device a user agent stands for
+- [Valkey Commands](../extensions/valkey-commands-search) - Find a Valkey command and what it does
+- [Vant Documentation](../extensions/vant-documentation) - Search the documentation of the Vant components for Vue, in English or Chinese
+- [Vercel](../extensions/vercel) - Your projects, deployments and domains, AI Gateway models and the status of Vercel
+- [VirtFusion](../extensions/virtfusion) - Your VirtFusion servers, their drives, addresses and tasks, and your SSH keys
+- [Vue Documentation](../extensions/vue-docs) - Search the guide and the reference of Vue
+- [Vue Router Documentation](../extensions/vue-router-docs) - Search the guide and reference of Vue Router
+- [Vuetify Documentation](../extensions/vuetify-docs) - Find a component or a page of the Vuetify documentation
+- [VueUse Functions](../extensions/vueuse-functions) - Find a VueUse function and its documentation
+- [WakaTime](../extensions/wakatime) - Your coding time by day, project and language, your goals and the leaderboards
+- [Web Glossary](../extensions/webglossary-search) - Look up a word of web development
+- [Webhook Sender](../extensions/webhook-sender) - Send a webhook or API request, and keep the ones you use
+- [WebKit Documentation](../extensions/webkit-developer-docs) - Search and read the documentation on docs.webkit.org
+- [Windows Path to Linux](../extensions/windows-to-linux-path) - A Windows path as Git Bash and WSL write it
+- [Woo Marketplace](../extensions/woo-marketplace-search) - Find WooCommerce extensions, themes and guides
+- [WordPress Code Reference](../extensions/wordpress-docs) - Find a hook, function or class of WordPress
+- [WordPress Plugins](../extensions/wordpress-plugins) - Search plugins for WordPress with their rating and age
+- [WP Bones](../extensions/wp-bones) - Read plugin guides, try starter projects and check new releases
+- [WP-CLI](../extensions/wp-cli-command-explorer) - Browse WordPress commands offline and copy syntax or examples
+- [xid Generator](../extensions/xid) - New short IDs that sort by time, ready to copy
+- [Zabbix](../extensions/zabbix) - Zabbix problems and hosts: acknowledge, comment, latest data, triggers and graphs
+- [Zeabur](../extensions/zeabur) - Projects, services, servers, templates, AI Hub usage, email and docs of Zeabur
+- [ZeroSSL](../extensions/zerossl) - See your certificates and check a signing request
+- [Zinn Deploy and Hosting](../extensions/zinn) - Your Zinn apps and sites: open them, read live logs and roll an app back
+- [Zod Documentation](../extensions/zod-docs) - Search the documentation of Zod 4 and Zod 3

@@ -1,0 +1,180 @@
+[databases]
+fetch https://api.turso.tech/v1/organizations/{set.org}/databases
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+failed 401 Turso did not take this token
+failed * {refusal.error}
+each databases
+  match {Name} {group}
+  row {Name}
+  beside {group}
+  note {primaryRegion} · {regions|list} · {type} {version} · {sleeping|map:true=sleeping,*=}
+  go tables {Name}
+  label Open Database
+  go usage {Name}
+  label Show Usage
+  copy libsql://{Hostname}
+  label Copy Connection URL
+  ask token {Name}
+  label Create New Token
+  ask delete {Name}
+  label Delete Database
+  copy {DbId}
+  label Copy ID
+end
+nothing No database is called that
+
+[databases usage]
+fetch https://api.turso.tech/v1/organizations/{set.org}/databases/{value}/usage
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+failed 401 Turso did not take this token
+failed * {refusal.error}
+row Rows Read
+  beside {database.usage.rows_read|thousands}
+row Rows Written
+  beside {database.usage.rows_written|thousands}
+row Storage
+  beside {database.usage.storage_bytes|size}
+
+[databases tables]
+let db {value}
+fetch https://api.turso.tech/v1/organizations/{set.org}/databases/{db}/auth/tokens?expiration=1h&authorization=read-only
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+failed 401 Turso did not take this token
+failed * {refusal.error}
+let jwt {jwt}
+fetch https://api.turso.tech/v1/organizations/{set.org}/databases/{db}
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+failed 401 Turso did not take this token
+failed * {refusal.error}
+let host {database.Hostname}
+fetch https://{host|raw}/v2/pipeline
+method POST
+header Authorization: Bearer {jwt}
+header Content-Type: application/json
+body {"requests":[{"type":"execute","stmt":{"sql":"SELECT name, sql FROM sqlite_schema WHERE type='table' ORDER BY name"}},{"type":"close"}]}
+failed * The database did not answer
+each results.0.response.result.rows
+  match {0.value}
+  row {0.value}
+  note {1.value|line}
+  go rows {db} {0.value}
+  label Open Table
+  copy {1.value}
+  label Copy SQL to Clipboard
+end
+nothing This database has no tables
+
+[databases rows]
+let db {value|word:1}
+let table {value|word:2}
+fetch https://api.turso.tech/v1/organizations/{set.org}/databases/{db}/auth/tokens?expiration=1h&authorization=read-only
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+failed 401 Turso did not take this token
+failed * {refusal.error}
+let jwt {jwt}
+fetch https://api.turso.tech/v1/organizations/{set.org}/databases/{db}
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+failed 401 Turso did not take this token
+failed * {refusal.error}
+let host {database.Hostname}
+fetch https://{host|raw}/v2/pipeline
+method POST
+header Authorization: Bearer {jwt}
+header Content-Type: application/json
+body {"requests":[{"type":"execute","stmt":{"sql":"SELECT * FROM \"{table}\" LIMIT 100"}},{"type":"close"}]}
+failed * The database did not answer
+each results.0.response.result.rows
+  row {0.value}
+  note {1.value} · {2.value} · {3.value} · {4.value} · {5.value}
+  copy {.|json}
+  label Copy Object to Clipboard
+end
+nothing This table is empty
+
+[do databases token]
+fetch https://api.turso.tech/v1/organizations/{set.org}/databases/{value}/auth/tokens
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+failed 401 Turso did not take this token
+failed * {refusal.error}
+copy {jwt}
+
+[do databases delete]
+fetch https://api.turso.tech/v1/organizations/{set.org}/databases/{value}
+method DELETE
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+failed 401 Turso did not take this token
+failed * {refusal.error}
+say Database deleted
+
+[create]
+fetch https://api.turso.tech/v1/organizations/{set.org}/groups
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+failed 401 Turso did not take this token
+failed * {refusal.error}
+each groups
+  row Create in {name}
+  beside {primary}
+  ask new {name}
+  label Create
+  question name Database Name
+end
+nothing Make a group in Turso first
+
+[do create new]
+fetch https://api.turso.tech/v1/organizations/{set.org}/databases
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+failed 401 Turso did not take this token
+failed * {refusal.error}
+body {"name":"{answer.name}","group":"{value}"}
+say Database created
+
+[tokens]
+fetch https://api.turso.tech/v1/auth/api-tokens
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+failed 401 Turso did not take this token
+failed * {refusal.error}
+each tokens
+  match {name}
+  row {name}
+  copy {name}
+  label Copy Key Name
+  ask revoke {name}
+  label Delete API Key
+end
+row Create API Token
+  ask mint
+  label Create
+  question name Name
+
+[do tokens mint]
+fetch https://api.turso.tech/v1/auth/api-tokens/{answer.name}
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+failed 401 Turso did not take this token
+failed * {refusal.error}
+copy-secret {token}
+
+[do tokens revoke]
+fetch https://api.turso.tech/v1/auth/api-tokens/{value}
+method DELETE
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+failed 401 Turso did not take this token
+failed * {refusal.error}
+say API token deleted

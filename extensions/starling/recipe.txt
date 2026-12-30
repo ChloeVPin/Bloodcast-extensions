@@ -1,0 +1,1105 @@
+[part money]
+let m
+when mu || mu = 0
+  let cur {cur|or:GBP}
+  let sym {cur|map:GBP=£,EUR=€,USD=$,JPY=¥,*=}
+  when !sym
+    set sym {cur} 
+  end
+  let neg
+  let abs {mu}
+  when mu < 0
+    set neg -
+    set abs {=0 - mu}
+  end
+  let val {=abs / 100|fixed:2}
+  when cur = JPY
+    set val {abs}
+  end
+  set m {neg}{sym}{val}
+end
+
+[part balances]
+let cur {currency|or:GBP}
+let avail
+let cleared
+let pending {bal.pendingTransactions.minorUnits}
+let avail2 {bal.effectiveBalance.minorUnits, bal.totalEffectiveBalance.minorUnits, bal.clearedBalance.minorUnits, bal.amount.minorUnits}
+let clear2 {bal.clearedBalance.minorUnits, bal.totalClearedBalance.minorUnits, bal.effectiveBalance.minorUnits, bal.amount.minorUnits}
+when accountType = SAVINGS
+  set avail2 {bal.totalEffectiveBalance.minorUnits, bal.effectiveBalance.minorUnits, bal.totalClearedBalance.minorUnits, bal.clearedBalance.minorUnits, bal.amount.minorUnits}
+  set clear2 {bal.totalClearedBalance.minorUnits, bal.clearedBalance.minorUnits, bal.totalEffectiveBalance.minorUnits, bal.amount.minorUnits}
+end
+let mu {avail2}
+use money
+set avail {m}
+let mu {clear2}
+use money
+set cleared {m}
+let mu {pending}
+use money
+set pending {m}
+
+[dashboard]
+fetch https://api.starlingbank.com/api/v2/accounts
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+header Content-Type: application/json
+failed 401 The token was refused
+failed 403 This token may not do that. It may lack a scope
+failed 429 Rate limit reached. Try again shortly
+failed * {refusal.error_description, refusal.message, refusal.error|or:Starling could not be reached}
+nothing No accounts found. Check the token and its scopes
+section Accounts · {accounts|count}
+each accounts
+  fetch https://api.starlingbank.com/api/v2/accounts/{accountUid|raw}/balance
+  header Authorization: Bearer {secret:token}
+  header Accept: application/json
+  header Content-Type: application/json
+  failed * go on
+  as bal
+  use balances
+  row {name, accountType|replace:_= |lower|capital}
+  beside {accountType|replace:_= |lower|capital|or:Account}
+  note {avail}
+  when avail2 > 0
+    icon dot #30a46c
+  end
+  when avail2 < 0
+    icon dot #e5484d
+  end
+  when !avail2 || avail2 = 0
+    icon dot #8b8d98
+  end
+  go account {accountUid}
+  label View Details
+  open https://developer.starlingbank.com
+  label Open Starling Website
+  when avail
+    copy {avail}
+    label Copy Balance
+  end
+end
+
+[dashboard account]
+fetch https://api.starlingbank.com/api/v2/accounts
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+header Content-Type: application/json
+failed 401 The token was refused
+failed 403 This token may not do that. It may lack a scope
+failed 429 Rate limit reached. Try again shortly
+failed * {refusal.error_description, refusal.message, refusal.error|or:Starling could not be reached}
+fetch https://api.starlingbank.com/api/v2/accounts/{value|raw}/balance
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+header Content-Type: application/json
+failed 401 The token was refused
+failed 403 This token may not do that. It may lack a scope
+failed 429 Rate limit reached. Try again shortly
+failed * {refusal.error_description, refusal.message, refusal.error|or:Starling could not be reached}
+as bal
+nothing This account is not there
+each accounts
+  when accountUid = {value}
+    use balances
+    page # {name, accountType|replace:_= |lower|capital}
+    page
+    page **Available now:** {avail|or:-}
+    page
+    page **Cleared balance:** {cleared|or:-}
+    page
+    page **Pending:** {pending|or:-}
+    page
+    page **Account type:** {accountType|replace:_= |lower|capital|or:Personal}
+    page
+    page **Currency:** {currency|or:GBP}
+    page
+    let opened {createdAt|date}
+    page **Opened:** {opened}
+    open https://developer.starlingbank.com
+    label Open Starling Website
+  end
+end
+
+[transactions]
+fetch https://api.starlingbank.com/api/v2/accounts
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+header Content-Type: application/json
+failed 401 The token was refused
+failed 403 This token may not do that. It may lack a scope
+failed 429 Rate limit reached. Try again shortly
+failed * {refusal.error_description, refusal.message, refusal.error|or:Starling could not be reached}
+nothing No transactions in these 30 days
+let n {more|or:0}
+let top {=now - n * 2592000|iso}
+let bottom {=now - (n + 1) * 2592000|iso}
+let many {accounts|count}
+each accounts
+  when defaultCategory, defaultCategoryUid
+    fetch https://api.starlingbank.com/api/v2/feed/account/{accountUid|raw}/category/{defaultCategory, defaultCategoryUid|raw}/transactions-between?minTransactionTimestamp={bottom}&maxTransactionTimestamp={top}
+  header Authorization: Bearer {secret:token}
+  header Accept: application/json
+  header Content-Type: application/json
+  failed * go on
+  as feed
+    let acc {accountUid}
+    let catu {defaultCategory, defaultCategoryUid}
+    let accname {name, accountType|replace:_= |lower|capital}
+    let cur {currency|or:GBP}
+    when many > 1
+      section {accname}
+    end
+    each feed.feedItems
+    sort transactionTime down
+    take 80
+      use txname
+      let mu {amount.minorUnits, sourceAmount.minorUnits}
+      let cur {amount.currency, sourceAmount.currency, cur}
+      use money
+      let way {direction|upper}
+      let sg +
+      when way = OUT
+        set sg -
+      end
+      row {title}
+      beside {transactionTime, settlementTime, updatedAt|ago}
+      note {sg}{m}
+      words {reference}
+      words {counterPartyName}
+      words {spendingCategory}
+      words {accname}
+      when way = OUT
+        icon upload #e5484d
+      else
+        icon download #30a46c
+      end
+      go tx {acc}¤{catu}¤{feedItemUid}¤{n}
+      label View Details
+      do note {acc}¤{catu}¤{feedItemUid}
+      label Edit Note
+      question note Note
+      about A note on this payment
+      kind long
+      start {userNote}
+      copy {sg}{m}
+      label Copy Amount
+    end
+  end
+end
+when n < 23
+  more {=n + 1}
+end
+
+[part txname]
+let title {counterPartyName, reference, counterPartySubEntityName|or:Transaction}
+
+[transactions tx]
+let acc {value|before:¤}
+let rest {value|after:¤}
+let catu {rest|before:¤}
+let rest2 {rest|after:¤}
+let item {rest2|before:¤}
+let n {value|last:¤}
+let top {=now - n * 2592000|iso}
+let bottom {=now - (n + 1) * 2592000|iso}
+fetch https://api.starlingbank.com/api/v2/accounts
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+header Content-Type: application/json
+failed 401 The token was refused
+failed 403 This token may not do that. It may lack a scope
+failed 429 Rate limit reached. Try again shortly
+failed * {refusal.error_description, refusal.message, refusal.error|or:Starling could not be reached}
+fetch https://api.starlingbank.com/api/v2/feed/account/{acc|raw}/category/{catu|raw}/transactions-between?minTransactionTimestamp={bottom}&maxTransactionTimestamp={top}
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+header Content-Type: application/json
+failed 401 The token was refused
+failed 403 This token may not do that. It may lack a scope
+failed 429 Rate limit reached. Try again shortly
+failed * {refusal.error_description, refusal.message, refusal.error|or:Starling could not be reached}
+as feed
+nothing This transaction is not there
+each accounts
+  when accountUid = {acc}
+    let accname {name, accountType|replace:_= |lower|capital}
+    each feed.feedItems
+      when feedItemUid = {item}
+        use txname
+        let mu {amount.minorUnits, sourceAmount.minorUnits}
+        let cur {amount.currency, sourceAmount.currency}
+        use money
+        let way {direction|upper|map:IN=Money in,OUT=Money out,*=}
+        when !way
+          set way {direction|or:Unknown}
+        end
+        let when_ {transactionTime, settlementTime, updatedAt|date}
+        let clock_ {transactionTime, settlementTime, updatedAt|clock}
+        page # {title}
+        page
+        page **Amount:** {m}
+        page
+        page **Date:** {when_} {clock_}
+        page
+        page **Status:** {status|replace:_= |lower|capital}
+        page
+        page **Direction:** {way}
+        page
+        page **Account:** {accname}
+        page
+        page **Reference:** {reference|or:No reference}
+        page
+        page **Merchant:** {counterPartyName, counterPartySubEntityName|or:Unknown}
+        page
+        page **Category:** {spendingCategory|replace:_= |lower|capital|or:-}
+        page
+        page **Source:** {source|replace:_= |lower|capital|or:-}
+        when userNote
+          page
+          page **Note:** {userNote}
+        end
+        do note {acc}¤{catu}¤{item}
+        label Edit Note
+        question note Note
+        kind long
+        start {userNote}
+        copy {m}
+        label Copy Amount
+      end
+    end
+  end
+end
+
+[do transactions note]
+let acc {value|before:¤}
+let rest {value|after:¤}
+let catu {rest|before:¤}
+let item {value|last:¤}
+fetch https://api.starlingbank.com/api/v2/feed/account/{acc|raw}/category/{catu|raw}/{item|raw}/user-note
+method PUT
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+header Content-Type: application/json
+body {"userNote":"{answer.note}"}
+failed 401 The token was refused
+failed 403 This token may not do that. It may lack a scope
+failed 429 Rate limit reached. Try again shortly
+failed * {refusal.error_description, refusal.message, refusal.error|or:Starling could not be reached}
+say Note updated
+
+[part spaces]
+let acc {accountUid}
+let accname {name, accountType|replace:_= |lower|capital}
+fetch https://api.starlingbank.com/api/v2/account/{accountUid|raw}/spaces
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+header Content-Type: application/json
+failed * go on
+as spaces
+each spaces.spendingSpaces
+  let uid {spaceUid, categoryUid}
+  let mu {balance.minorUnits}
+  let cur {balance.currency}
+  use money
+  let m2 {m}
+  set shown {=shown + 1}
+  row {name|or:Space}
+  beside {accname}
+  note {m2}
+  words {spendingSpaceType}
+  words {state}
+  when state = ACTIVE
+    icon dot #30a46c
+  else
+    icon box
+  end
+  go space {acc}¤{uid}
+  label View Details
+  go only {acc}
+  label Only This Account
+  when m2
+    copy {m2}
+    label Copy Balance
+  end
+end
+each spaces.savingsGoals
+  let uid {savingsGoalUid}
+  let mu {totalSaved.minorUnits}
+  let cur {totalSaved.currency}
+  use money
+  let m2 {m}
+  set shown {=shown + 1}
+  row {name|or:Space}
+  beside {accname}
+  note {m2}
+  words {state}
+  words {state}
+  when state = ACTIVE
+    icon dot #30a46c
+  else
+    icon box
+  end
+  go space {acc}¤{uid}
+  label View Details
+  go only {acc}
+  label Only This Account
+  when m2
+    copy {m2}
+    label Copy Balance
+  end
+end
+each spaces.savingsGoalList
+  let uid {savingsGoalUid}
+  let mu {totalSaved.minorUnits}
+  let cur {totalSaved.currency}
+  use money
+  let m2 {m}
+  set shown {=shown + 1}
+  row {name|or:Space}
+  beside {accname}
+  note {m2}
+  words {state}
+  words {state}
+  when state = ACTIVE
+    icon dot #30a46c
+  else
+    icon box
+  end
+  go space {acc}¤{uid}
+  label View Details
+  go only {acc}
+  label Only This Account
+  when m2
+    copy {m2}
+    label Copy Balance
+  end
+end
+when !spaces.savingsGoals.0 && !spaces.savingsGoalList.0 && !spaces.spendingSpaces.0
+  fetch https://api.starlingbank.com/api/v2/account/{accountUid|raw}/savings-goals
+  header Authorization: Bearer {secret:token}
+  header Accept: application/json
+  header Content-Type: application/json
+  failed * go on
+  as goals
+  each goals.savingsGoalList
+    let uid {savingsGoalUid}
+    let mu {totalSaved.minorUnits}
+    let cur {totalSaved.currency}
+    use money
+    let m2 {m}
+    set shown {=shown + 1}
+    row {name|or:Space}
+    beside {accname}
+    note {m2}
+    words {state}
+    words {state}
+    when state = ACTIVE
+      icon dot #30a46c
+    else
+      icon box
+    end
+    go space {acc}¤{uid}
+    label View Details
+    go only {acc}
+    label Only This Account
+    when m2
+      copy {m2}
+      label Copy Balance
+    end
+  end
+  each goals.savingsGoals
+    let uid {savingsGoalUid}
+    let mu {totalSaved.minorUnits}
+    let cur {totalSaved.currency}
+    use money
+    let m2 {m}
+    set shown {=shown + 1}
+    row {name|or:Space}
+    beside {accname}
+    note {m2}
+    words {state}
+    words {state}
+    when state = ACTIVE
+      icon dot #30a46c
+    else
+      icon box
+    end
+    go space {acc}¤{uid}
+    label View Details
+    go only {acc}
+    label Only This Account
+    when m2
+      copy {m2}
+      label Copy Balance
+    end
+  end
+end
+
+[spaces]
+fetch https://api.starlingbank.com/api/v2/accounts
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+header Content-Type: application/json
+failed 401 The token was refused
+failed 403 This token may not do that. It may lack a scope
+failed 429 Rate limit reached. Try again shortly
+failed * {refusal.error_description, refusal.message, refusal.error|or:Starling could not be reached}
+nothing No spaces are available
+let shown 0
+each accounts
+  use spaces
+end
+
+[spaces only]
+fetch https://api.starlingbank.com/api/v2/accounts
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+header Content-Type: application/json
+failed 401 The token was refused
+failed 403 This token may not do that. It may lack a scope
+failed 429 Rate limit reached. Try again shortly
+failed * {refusal.error_description, refusal.message, refusal.error|or:Starling could not be reached}
+nothing This account has no spaces
+let shown 0
+each accounts
+  when accountUid = {value}
+    use spaces
+  end
+end
+
+[spaces space]
+let acc {value|before:¤}
+let want {value|after:¤}
+fetch https://api.starlingbank.com/api/v2/accounts
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+header Content-Type: application/json
+failed 401 The token was refused
+failed 403 This token may not do that. It may lack a scope
+failed 429 Rate limit reached. Try again shortly
+failed * {refusal.error_description, refusal.message, refusal.error|or:Starling could not be reached}
+fetch https://api.starlingbank.com/api/v2/account/{acc|raw}/spaces
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+header Content-Type: application/json
+failed 401 The token was refused
+failed 403 This token may not do that. It may lack a scope
+failed 429 Rate limit reached. Try again shortly
+failed * {refusal.error_description, refusal.message, refusal.error|or:Starling could not be reached}
+as sp
+fetch https://api.starlingbank.com/api/v2/account/{acc|raw}/savings-goals
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+header Content-Type: application/json
+failed * go on
+as gl
+nothing This space is not there
+let accname
+each accounts
+  when accountUid = {acc}
+    set accname {name, accountType|replace:_= |lower|capital}
+  end
+end
+each sp.spendingSpaces
+  when spaceUid = {want} || categoryUid = {want}
+    let mu {balance.minorUnits}
+    let cur {balance.currency}
+    use money
+    let m2 {m}
+    use spacepage
+  end
+end
+each sp.savingsGoals
+  when savingsGoalUid = {want}
+    let mu {totalSaved.minorUnits}
+    let cur {totalSaved.currency}
+    use money
+    let m2 {m}
+    use spacepage
+  end
+end
+each sp.savingsGoalList
+  when savingsGoalUid = {want}
+    let mu {totalSaved.minorUnits}
+    let cur {totalSaved.currency}
+    use money
+    let m2 {m}
+    use spacepage
+  end
+end
+when !sp.savingsGoals.0 && !sp.savingsGoalList.0
+  each gl.savingsGoalList
+    when savingsGoalUid = {want}
+      let mu {totalSaved.minorUnits}
+      let cur {totalSaved.currency}
+      use money
+      let m2 {m}
+      use spacepage
+    end
+  end
+end
+
+[part spacepage]
+page # {name|or:Space}
+page
+page **Balance:** {m2|or:-}
+page
+page **Status:** {state|replace:_= |lower|capital|or:Unknown}
+page
+page **Account:** {accname}
+when target.minorUnits
+  let mu {target.minorUnits}
+  let cur {target.currency}
+  use money
+  page
+  page **Target:** {m}
+end
+when m2
+  copy {m2}
+  label Copy Balance
+end
+
+[part payee]
+let pname {payeeName, name, businessName}
+when !pname
+  let fn {firstName}
+  let mn {middleName}
+  let ln {lastName}
+  set pname {fn} {mn} {ln}
+  set pname {pname|trim|or:Payee}
+end
+let type {payeeType|map:INDIVIDUAL=Individual,BUSINESS=Business,*=}
+when !type
+  set type {payeeType}
+end
+
+[payees]
+fetch https://api.starlingbank.com/api/v2/payees
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+header Content-Type: application/json
+failed 401 The token was refused
+failed 403 This token may not do that. It may lack a scope
+failed 429 Rate limit reached. Try again shortly
+failed * {refusal.error_description, refusal.message, refusal.error|or:Starling could not be reached}
+nothing No saved payees
+section Payees · {payees|count}
+each payees
+  use payee
+  let label {accounts.0.description, accounts.0.name}
+  let number {accounts.0.accountIdentifier.iban, accounts.0.accountIdentifier.accountNumber, accounts.0.accountIdentifier}
+  let sort {accounts.0.bankIdentifier.sortCode, accounts.0.bankIdentifier}
+  row {pname}
+  beside {label, phoneNumber|or:Details available}
+  note {type|replace:_= |lower|capital} · {number}
+  words {firstName}
+  words {lastName}
+  words {phoneNumber}
+  each accounts
+    words {accountIdentifier.iban, accountIdentifier.accountNumber, accountIdentifier}
+  end
+  icon users
+  go payee {payeeUid}
+  label View Details
+  when number
+    copy {number}
+    label Copy Account Number
+  end
+  when sort
+    copy {sort}
+    label Copy Sort Code
+  end
+end
+
+[payees payee]
+fetch https://api.starlingbank.com/api/v2/payees
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+header Content-Type: application/json
+failed 401 The token was refused
+failed 403 This token may not do that. It may lack a scope
+failed 429 Rate limit reached. Try again shortly
+failed * {refusal.error_description, refusal.message, refusal.error|or:Starling could not be reached}
+nothing This payee is not there
+each payees
+  when payeeUid = {value}
+    use payee
+    page # {pname}
+    page
+    when type
+      page **Type:** {type|replace:_= |lower|capital}
+      page
+    end
+    when phoneNumber
+      page **Phone:** {phoneNumber}
+      page
+    end
+    when dateOfBirth
+      page **Date of Birth:** {dateOfBirth}
+      page
+    end
+    page **Linked Accounts:** {accounts|count|or:0}
+    page
+    let nn 0
+    each accounts
+      set nn {=nn + 1}
+      page ### Account {nn}
+      page
+      let label {description, name}
+      when label
+        page - Label: {label}
+      end
+      let number {accountIdentifier.iban, accountIdentifier.accountNumber, accountIdentifier}
+      when number
+        page - Account Number: {number}
+      end
+      when countryCode
+        page - Country: {countryCode}
+      end
+      let sort {bankIdentifier.sortCode, bankIdentifier}
+      when sort
+        page - Sort Code: {sort}
+      end
+      when defaultAccount = true
+        page - Primary Account
+      end
+      when !label && !number
+        page - Details unavailable
+      end
+      page
+    end
+    let refs
+    let rsep
+    each accounts
+      each lastReferences
+        set refs {refs}{rsep} {.}
+        set rsep ,
+      end
+    end
+    when refs
+      page **Recent References:** {refs|trim}
+    end
+  end
+end
+
+[part card]
+let id {cardUid, uid}
+let digits {endOfCardNumber, last4, lastFour, lastFourDigits}
+let kind {cardType, type|replace:_= |lower|capital:words}
+let assoc {cardAssociation, network, brand|replace:_= |lower|capital:words}
+let profile {kind}
+when assoc && assoc != {kind}
+  set profile {kind} {assoc}
+  set profile {profile|trim}
+end
+let last
+when digits
+  set last •••• {digits}
+end
+let cname {name, cardName, friendlyName|trim}
+when !cname
+  set cname {profile}
+  when !cname
+    set cname Card
+  end
+  when last
+    set cname {cname} {last}
+  end
+end
+let status {cardStatus, status}
+when !status && enabled = true
+  set status ENABLED
+end
+when !status && enabled = false
+  set status DISABLED
+end
+let activation Unknown
+when activationRequested = true
+  set activation Pending
+end
+when activated = true
+  set activation Active
+end
+when cancelled = true
+  set activation Canceled
+end
+
+[part cardacts]
+when enabled = true
+  do lock {id}
+  label Lock Card
+else
+  do unlock {id}
+  label Unlock Card
+end
+do control {id}
+label Manage Card Settings
+question control Setting
+kind choice
+choice enabled Card payments
+choice atm-enabled ATM withdrawals
+choice online-enabled Online payments
+choice pos-enabled In-store card payments
+choice mobile-wallet-enabled Mobile wallet
+choice gambling-enabled Gambling payments
+choice mag-stripe-enabled Magnetic stripe
+choice currency-switch Currency switch
+start enabled
+question to Set To
+kind choice
+choice true On
+choice false Off
+start true
+
+[cards]
+fetch https://api.starlingbank.com/api/v2/cards
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+header Content-Type: application/json
+failed 401 The token was refused
+failed 403 This token may not do that. It may lack a scope
+failed 429 Rate limit reached. Try again shortly
+failed * {refusal.error_description, refusal.message, refusal.error|or:Starling could not be reached}
+nothing No cards are available for this account
+let first yes
+each cards
+  use card
+  when cancelled != true && status != CANCELLED && status != CANCELED && activated = true
+    when first
+      section Active Cards
+      set first
+    end
+    row {cname}
+    beside {profile}
+    note {activation} · {last}
+    words {status}
+    words {digits}
+    when activated = true
+      icon dot #30a46c
+    else
+      icon dot #f76b15
+    end
+    go card {id}
+    label View Details
+    use cardacts
+  end
+end
+let first yes
+each cards
+  use card
+  when cancelled != true && status != CANCELLED && status != CANCELED && activated != true
+    when first
+      section Inactive Cards
+      set first
+    end
+    row {cname}
+    beside {profile}
+    note {activation} · {last}
+    words {status}
+    words {digits}
+    when activated = true
+      icon dot #30a46c
+    else
+      icon dot #f76b15
+    end
+    go card {id}
+    label View Details
+    use cardacts
+  end
+end
+
+[cards card]
+fetch https://api.starlingbank.com/api/v2/cards
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+header Content-Type: application/json
+failed 401 The token was refused
+failed 403 This token may not do that. It may lack a scope
+failed 429 Rate limit reached. Try again shortly
+failed * {refusal.error_description, refusal.message, refusal.error|or:Starling could not be reached}
+nothing This card is not there
+each cards
+  use card
+  when id = {value}
+    page # {cname}
+    page
+    page _{profile}_
+    page
+    page **Status:** {status|replace:_= |lower|capital|or:Unknown}
+    page
+    page **Activation:** {activation}
+    page
+    page ### Controls
+    page
+    when enabled = true
+      page - Card payments: **On**
+    end
+    when enabled = false
+      page - Card payments: **Off**
+    end
+    when onlineEnabled = true
+      page - Online: **On**
+    end
+    when onlineEnabled = false
+      page - Online: **Off**
+    end
+    when posEnabled = true
+      page - In-store: **On**
+    end
+    when posEnabled = false
+      page - In-store: **Off**
+    end
+    when atmEnabled = true
+      page - ATM: **On**
+    end
+    when atmEnabled = false
+      page - ATM: **Off**
+    end
+    when mobileWalletEnabled = true
+      page - Wallet: **On**
+    end
+    when mobileWalletEnabled = false
+      page - Wallet: **Off**
+    end
+    when gamblingEnabled = true
+      page - Gambling: **On**
+    end
+    when gamblingEnabled = false
+      page - Gambling: **Off**
+    end
+    when magStripeEnabled = true
+      page - Magnetic stripe: **On**
+    end
+    when magStripeEnabled = false
+      page - Magnetic stripe: **Off**
+    end
+    let curs
+    let csep
+    each currencyFlags
+      when enabled = true
+        set curs {curs}{csep}{currency}
+        set csep , 
+      end
+    end
+    page
+    page **Enabled currencies:** {curs|or:-}
+    use cardacts
+  end
+end
+
+[do cards lock]
+fetch https://api.starlingbank.com/api/v2/cards/{value|raw}/controls/enabled
+method PUT
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+header Content-Type: application/json
+body {"enabled":false}
+failed 401 The token was refused
+failed 403 This token may not do that. It may lack a scope
+failed 429 Rate limit reached. Try again shortly
+failed * {refusal.error_description, refusal.message, refusal.error|or:Starling could not be reached}
+say Card locked
+
+[do cards unlock]
+fetch https://api.starlingbank.com/api/v2/cards/{value|raw}/controls/enabled
+method PUT
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+header Content-Type: application/json
+body {"enabled":true}
+failed 401 The token was refused
+failed 403 This token may not do that. It may lack a scope
+failed 429 Rate limit reached. Try again shortly
+failed * {refusal.error_description, refusal.message, refusal.error|or:Starling could not be reached}
+say Card unlocked
+
+[do cards control]
+let control {answer.control|or:enabled}
+let on {answer.to|or:true}
+fetch https://api.starlingbank.com/api/v2/cards/{value|raw}/controls/{control|raw}
+method PUT
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+header Content-Type: application/json
+body {"enabled":{on}}
+failed 401 The token was refused
+failed 403 This token may not do that. It may lack a scope
+failed 429 Rate limit reached. Try again shortly
+failed * {refusal.error_description, refusal.message, refusal.error|or:Starling could not be reached}
+say Card settings updated
+
+[mandates]
+fetch https://api.starlingbank.com/api/v2/direct-debit/mandates
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+header Content-Type: application/json
+failed 401 The token was refused
+failed 403 This token may not do that. It may lack a scope
+failed 429 Rate limit reached. Try again shortly
+failed * {refusal.error_description, refusal.message, refusal.error|or:Starling could not be reached}
+nothing No Direct Debits found
+let first yes
+each mandates
+  let st {status|upper}
+  when st = LIVE || st = ACTIVE
+    when first
+      section Live Direct Debits
+      set first
+    end
+    let who {originatorName, reference|or:Direct Debit}
+    let word {st|replace:_= |lower|capital}
+    when st = CANCELLED
+      set word Canceled
+    end
+    row {who}
+    beside {reference|or:No reference}
+    note {word|or:Unknown}
+    words {source}
+    when st = LIVE || st = ACTIVE
+      icon dot #30a46c
+    end
+    when st = CANCELLED
+      icon dot #e5484d
+    end
+    when st != LIVE && st != ACTIVE && st != CANCELLED
+      icon dot #8b8d98
+    end
+    go mandate {mandateUid, uid}
+    label View Details
+    when st = LIVE || st = ACTIVE
+      ask cancel {mandateUid, uid}
+      label Cancel Direct Debit
+    end
+    when reference
+      copy {reference}
+      label Copy Reference
+    end
+  end
+end
+let first yes
+each mandates
+  let st {status|upper}
+  when st = CANCELLED
+    when first
+      section Canceled Direct Debits
+      set first
+    end
+    let who {originatorName, reference|or:Direct Debit}
+    let word {st|replace:_= |lower|capital}
+    when st = CANCELLED
+      set word Canceled
+    end
+    row {who}
+    beside {reference|or:No reference}
+    note {word|or:Unknown}
+    words {source}
+    when st = LIVE || st = ACTIVE
+      icon dot #30a46c
+    end
+    when st = CANCELLED
+      icon dot #e5484d
+    end
+    when st != LIVE && st != ACTIVE && st != CANCELLED
+      icon dot #8b8d98
+    end
+    go mandate {mandateUid, uid}
+    label View Details
+    when st = LIVE || st = ACTIVE
+      ask cancel {mandateUid, uid}
+      label Cancel Direct Debit
+    end
+    when reference
+      copy {reference}
+      label Copy Reference
+    end
+  end
+end
+let first yes
+each mandates
+  let st {status|upper}
+  when st != LIVE && st != ACTIVE && st != CANCELLED
+    when first
+      section Other Direct Debits
+      set first
+    end
+    let who {originatorName, reference|or:Direct Debit}
+    let word {st|replace:_= |lower|capital}
+    when st = CANCELLED
+      set word Canceled
+    end
+    row {who}
+    beside {reference|or:No reference}
+    note {word|or:Unknown}
+    words {source}
+    when st = LIVE || st = ACTIVE
+      icon dot #30a46c
+    end
+    when st = CANCELLED
+      icon dot #e5484d
+    end
+    when st != LIVE && st != ACTIVE && st != CANCELLED
+      icon dot #8b8d98
+    end
+    go mandate {mandateUid, uid}
+    label View Details
+    when st = LIVE || st = ACTIVE
+      ask cancel {mandateUid, uid}
+      label Cancel Direct Debit
+    end
+    when reference
+      copy {reference}
+      label Copy Reference
+    end
+  end
+end
+
+[mandates mandate]
+fetch https://api.starlingbank.com/api/v2/direct-debit/mandates
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+header Content-Type: application/json
+failed 401 The token was refused
+failed 403 This token may not do that. It may lack a scope
+failed 429 Rate limit reached. Try again shortly
+failed * {refusal.error_description, refusal.message, refusal.error|or:Starling could not be reached}
+nothing This mandate is not there
+each mandates
+  when mandateUid = {value} || uid = {value}
+    let st {status|upper}
+    let word {st|replace:_= |lower|capital}
+    when st = CANCELLED
+      set word Canceled
+    end
+    let who {originatorName, reference|or:Direct Debit}
+    page # {who}
+    page
+    page **Reference:** {reference|or:No reference}
+    page
+    page **Status:** {word|or:Unknown}
+    page
+    page **Source:** {source|replace:_= |lower|capital|or:-}
+    when created
+      let c {created|date}
+      page
+      page **Created:** {c}
+    end
+    when st = LIVE || st = ACTIVE
+      ask cancel {value}
+      label Cancel Direct Debit
+    end
+  end
+end
+
+[do mandates cancel]
+fetch https://api.starlingbank.com/api/v2/direct-debit/mandates/{value|raw}
+method DELETE
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+header Content-Type: application/json
+failed 401 The token was refused
+failed 403 This token may not do that. It may lack a scope
+failed 429 Rate limit reached. Try again shortly
+failed * {refusal.error_description, refusal.message, refusal.error|or:Starling could not be reached}
+say Direct Debit canceled

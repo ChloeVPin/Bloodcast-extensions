@@ -1,0 +1,80 @@
+namespace tailwindcss
+
+priv fn css(name: str) -> str { if meaning(classes(), name) is .Some(k) { k.css } else { "none" } }
+priv fn names(found: Vec<Class>) -> str { std.text.join([k.name.clone() for k in found], " ") }
+priv fn asking(command: str, typed: str) -> kit.Ask { kit.Ask { command: command.clone(), typed: typed.clone() } }
+
+test "every class of the documentation is unfolded" {
+    let all = classes()
+    assert all.len() == 1980u64
+    assert css("px-px") == "padding-inline: 1px;"
+    assert css("max-w-7xl") == "max-width: var(--container-7xl); /* 80rem (1280px) */"
+    assert css("size-full") == "width: 100%; height: 100%;"
+    assert css("truncate") == "overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"
+}
+
+test "a class with a number, a fraction, a value or a color is understood" {
+    assert css("p-4") == "padding: calc(var(--spacing) * 4); /* 1rem (16px) */"
+    assert css("mt-1.5") == "margin-top: calc(var(--spacing) * 1.5); /* 0.375rem (6px) */"
+    assert css("gap-4") == "gap: calc(var(--spacing) * 4); /* 1rem (16px) */"
+    assert css("w-1/2") == "width: calc(1/2 * 100%);"
+    assert css("w-[13px]") == "width: 13px;"
+    assert css("w-(--side)") == "width: var(--side);"
+    assert css("text-[14px]") == "font-size: 14px;" && css("text-[#fff]") == "color: #fff;"
+    assert css("bg-red-500") == "background-color: var(--color-red-500); /* #fb2c36 */"
+    assert css("bg-red-500/50") == "background-color: color-mix(in oklab, var(--color-red-500) 50%, transparent); /* #fb2c36 */"
+    assert css("[mask-type:luminance]") == "mask-type: luminance;"
+    assert css("p-x") == "none" && css("nothing") == "none" && css("") == "none"
+}
+
+test "variants stand around the class" {
+    assert css("md:p-px") == "@media (width >= 48rem) { padding: 1px; }"
+    assert css("md:hover:p-px") == "@media (width >= 48rem) { @media (hover: hover) { &:hover { padding: 1px; } } }"
+    assert css("group-focus:p-px!") == "&:is(:where(.group):focus *) { padding: 1px !important; }"
+    assert css("min-[900px]:p-px") == "@media (width >= 900px) { padding: 1px; }"
+    assert css("strange:p-px") == "none"
+    assert pretty("@media (width >= 48rem) { &:hover { padding: 1px; margin: 2px; /* x */ } }") == "@media (width >= 48rem) {\n  &:hover {\n    padding: 1px;\n    margin: 2px; /* x */\n  }\n}"
+    assert selector("md:w-1/2") == ".md\\:w-1\\/2"
+}
+
+test "CSS finds its class" {
+    let all = classes()
+    assert names(setting(all, "padding", "12px")) == "p-3 p-[12px]"
+    assert names(setting(all, "padding", "1rem")) == "p-4 p-[1rem]"
+    assert names(setting(all, "display", "none")) == "hidden"
+    assert names(setting(all, "font-size", "18px")) == "text-lg text-[18px]"
+    assert searched(all, "flex")[0u64].name == "flex"
+    assert searched(all, "ellipsis").any(|k| k.name == "truncate")
+}
+
+test "a list of classes is told together and one by one" {
+    assert listed("<div class=\"flex p-4\">") == ["flex", "p-4"]
+    let got = class_rows(asking("classes", "flex items-center p-4 my-own")).text
+    assert got.starts_with("section All Together\nrow 3 Classes\nbeside display: flex; align-items: center; padding")
+    assert got.contains("section Not from Tailwind\nrow my-own\n")
+    assert class_rows(asking("classes", "align center")).text.starts_with("section Classes\n")
+    assert class_rows(asking("classes", "")).text.starts_with("row Flex\nbeside flex-<number>  flex-<fraction>  flex-auto")
+}
+
+test "the nearest color to any value is found" {
+    assert color_of("#fff") is .Some(w) && w == (255, 255, 255)
+    assert color_of("rgb(1, 2, 3)") is .Some(w) && w == (1, 2, 3)
+    assert color_of("500") is .None && color_of("orange") is .None
+    assert hsl((255, 0, 0)) == "hsl(0 100% 50%)" && hsl((0, 0, 0)) == "hsl(0 0% 0%)"
+    assert color_rows(asking("colors", "#fb2c37")).text.starts_with("section The Nearest Colors\nrow red-500\nbeside #fb2c36\nicon #fb2c36\n")
+    assert color_rows(asking("colors", "bg-sky-500")).text.starts_with("section Sky\nrow sky-500\n")
+    assert color_rows(asking("colors", "")).text.split("\nrow ").len() == colors().len() + 1u64
+}
+
+test "the documentation is listed for both versions" {
+    assert pages().len() == 198u64
+    let got = doc_rows(asking("search", "")).text
+    assert got.starts_with("section Often Needed\nrow Flex\nbeside flex\n")
+    assert got.contains("open https://v3.tailwindcss.com/docs/flex\nlabel Open for Version 3\n")
+    assert block_rows().text.contains("section Application UI, Forms\n") && block_rows().text.contains("/plus/ui-blocks/marketing/sections/heroes\n")
+}
+
+test "a page is read without what only its site can show" {
+    let text = "import { A } from \"a\";\n\nexport const title = \"flex\";\nexport const description = \"How it grows.\";\n\n<ApiTable\n  rows={[\n    [\"a\", \"b\"],\n  ]}\n/>\n\n## Examples\n\nUse `a_b` _now_, see [this](/docs/x):\n\n<Figure>\n\n<Example>\n  {\n    <div/>\n  }\n</Example>\n\n```html\n<!-- [!code classes:p-4] -->\n<b>x</b> <!-- [!code highlight] -->\n```\n\n</Figure>\n\n<TipGood>Always</TipGood>\n"
+    assert readable_page(text, "flex", "") == "# flex\n\nHow it grows.\n\n## Examples\n\nUse `a_b` now, see [this](https://tailwindcss.com/docs/x):\n\n```html\n<b>x</b>\n```\n\n**Always**"
+}

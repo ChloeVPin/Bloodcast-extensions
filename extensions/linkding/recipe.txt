@@ -1,0 +1,188 @@
+[part post]
+let title {answer.title|or:}
+let about {answer.about|or:}
+let notes {answer.notes|or:}
+let unread {answer.unread|map:yes=true,*=false}
+let shared {set.shared|map:yes=true,*=false}
+let list
+each words {answer.tags}
+  set list {list}{list|then:,}{.|json}
+end
+fetch {set.server|site}/api/bookmarks/
+  method POST
+  header Authorization: Token {secret:key}
+  header Content-Type: application/json
+  body {"url":{url|json},"title":{title|json},"description":{about|json},"notes":{notes|json},"tag_names":[{list|raw}],"unread":{unread},"shared":{shared}}
+  failed * Linkding did not take it: {refusal}
+say Saved in Linkding
+
+[part bookmark]
+let tags
+each tag_names
+  set tags {tags}{tags|then: }#{.}
+end
+let desc
+when set.description != no
+  set desc {description, website_description|line}
+end
+when set.tags = no
+  set tags
+end
+row {title, website_title, url}
+beside {desc|or:}
+note {tags|or:} · {date_added|ago}
+icon bookmark
+do visit {id}\t{url}
+label Open
+open {set.server|site}/bookmarks/{id}/edit
+label Edit in Linkding
+do archive {id}
+label Archive
+ask delete {id}
+label Delete
+copy {url}
+label Copy Address
+when id in visits
+  do reset {id}
+  label Reset Ranking
+end
+
+[search]
+let path bookmarks
+when filter = archived
+  set path bookmarks/archived
+end
+let q {typed|or:}
+when filter = unread
+  set q {typed} !unread
+end
+fetch {set.server|site}/api/{path}/?q={q|or:}&limit=60
+  header Authorization: Token {secret:key}
+  as got
+when set.frequent != no
+  kept visits
+  each lines
+    sort 2 down
+    let seen {1}
+    each got.results
+      when id = {seen}
+        use bookmark
+      end
+    end
+  end
+end
+each got.results
+  when set.frequent = no || !id in visits
+    use bookmark
+  end
+end
+nothing No bookmark found
+
+[create]
+let more {typed|word:2}
+when typed has :// && !more
+  row Save {typed}
+  beside with tags, title and notes
+  icon plus
+  do save {typed}
+  label Save Bookmark
+  question title Title
+  start
+  about Left empty, Linkding takes the one of the page
+  question tags Tags
+  start
+  about Any number, with spaces between
+  question about Description
+  start
+  question notes Notes
+  kind long
+  start
+  question unread Mark as Unread
+  kind switch
+  start {set.unread|or:no}
+else
+  nothing Paste or type a whole address, such as https://example.com
+end
+
+[do create save]
+let url {value}
+use post
+
+[tab]
+row Save the Page Open in Safari
+beside asks Safari for its address
+icon globe
+do fetch safari
+label Save Bookmark
+question title Title
+start
+about Left empty, Linkding takes the one of the page
+question tags Tags
+start
+about Any number, with spaces between
+question about Description
+start
+question notes Notes
+kind long
+start
+question unread Mark as Unread
+kind switch
+start {set.unread|or:no}
+row Save the Page Open in Chrome
+beside asks Google Chrome for its address
+icon globe
+do fetch chrome
+label Save Bookmark
+question title Title
+start
+about Left empty, Linkding takes the one of the page
+question tags Tags
+start
+about Any number, with spaces between
+question about Description
+start
+question notes Notes
+kind long
+start
+question unread Mark as Unread
+kind switch
+start {set.unread|or:no}
+
+[do tab fetch]
+when value = chrome
+  script tell application "Google Chrome" to return URL of active tab of front window
+    failed * Chrome has no page open, or Bloodcast may not ask it
+else
+  script tell application "Safari" to return URL of front document
+    failed * Safari has no page open, or Bloodcast may not ask it
+end
+let url {.|trim}
+use post
+
+[do search visit]
+let id {value.1}
+let times 1
+kept visits
+each lines
+  when 1 = {id}
+    set times {=1 + {2}}
+  end
+end
+keep visits {id}\t{times}
+open {value.2|raw}
+
+[do search reset]
+forget visits {value}
+say Ranking reset
+
+[do search archive]
+fetch {set.server|site}/api/bookmarks/{value}/archive/
+  method POST
+  header Authorization: Token {secret:key}
+say Archived
+
+[do search delete]
+fetch {set.server|site}/api/bookmarks/{value}/
+  method DELETE
+  header Authorization: Token {secret:key}
+say Deleted

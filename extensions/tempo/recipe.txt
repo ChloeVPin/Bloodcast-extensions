@@ -1,0 +1,781 @@
+[add]
+nothing No issues found
+let q {typed|trim|replace:"=}
+let zero 00:00
+let midnight {zero|unix}
+let t0 {=midnight + 43200 - 0}
+let d0 {t0|iso|cut:0,10}
+let t1 {=midnight + 43200 - 86400}
+let d1 {t1|iso|cut:0,10}
+let t2 {=midnight + 43200 - 172800}
+let d2 {t2|iso|cut:0,10}
+let t3 {=midnight + 43200 - 259200}
+let d3 {t3|iso|cut:0,10}
+let t4 {=midnight + 43200 - 345600}
+let d4 {t4|iso|cut:0,10}
+let t5 {=midnight + 43200 - 432000}
+let d5 {t5|iso|cut:0,10}
+let t6 {=midnight + 43200 - 518400}
+let d6 {t6|iso|cut:0,10}
+fetch https://api.tempo.io/4/globalconfiguration
+header Authorization: Bearer {secret:tempo}
+failed * go on
+as cfg
+when q
+  fetch {set.url}/rest/api/3/search/jql
+  method POST
+  header Authorization: Basic {base64:{set.email}:{secret:jira}}
+  header Accept: application/json
+  header Content-Type: application/json
+  body {"jql":"(key ~ \"{q}*\" OR summary ~ \"{q}*\") ORDER BY updated DESC","maxResults":20,"fields":["summary","status","issuetype","project","timetracking"]}
+  failed 401 Jira refused the token
+  failed 403 Jira does not allow this
+  failed * {errorMessages.0, errors.0.message, refusal.errors.0.message|or:Jira did not answer}
+  as found
+  kept fav
+  section Search Results
+  each found.issues
+    let ik {key}
+    let iid {id}
+    let is {fields.summary}
+    let st {fields.status.name}
+    let re {fields.timetracking.remainingEstimateSeconds}
+    row {ik}
+    beside {is}
+    note {st}
+    icon dot #0a84ff
+    let rem
+    when re > 0
+      let h_ {=floor(re / 3600)}
+      let m_ {=floor(re % 3600 / 60)}
+      set rem {m_}m
+      when h_ > 0
+        set rem {h_}h {m_}m
+        when m_ = 0
+          set rem {h_}h
+        end
+      end
+    end
+    do log {ik}¤{iid}
+    label Log Work
+    question time Time Spent
+    about Such as 1h, 1h30m or 45m. Ignored when start and end are given
+    kind text
+    start 1h
+    question start Start Time
+    about Such as 8:00, for a time range
+    kind text
+    question end End Time
+    kind text
+    question date Date
+    kind choice
+    choice {d0} Today
+    choice {d1} Yesterday
+    choice {d2} {d2|date}
+    choice {d3} {d3|date}
+    choice {d4} {d4|date}
+    choice {d5} {d5|date}
+    choice {d6} {d6|date}
+    choice custom Custom date
+    question custom Custom Date
+    about YYYY-MM-DD, when Custom date is chosen
+    kind text
+    question description Description
+    kind long
+    when cfg.remainingEstimateOptional = false
+      question remaining Remaining Estimate
+      about Your Tempo workspace asks for it
+      kind text
+      start {rem}
+    end
+    copy {ik}
+    label Copy Issue Key
+    copy {is}
+    label Copy Issue Title
+    open {set.url}/browse/{ik}
+    label Open in Jira
+    when ik in fav
+      do unfav {ik}
+      label Remove from Favorites
+    else
+      do fav {ik}
+      label Add to Favorites
+    end
+  end
+else
+  fetch {set.url}/rest/api/3/search/jql
+  method POST
+  header Authorization: Basic {base64:{set.email}:{secret:jira}}
+  header Accept: application/json
+  header Content-Type: application/json
+  body {"jql":"assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC","maxResults":50,"fields":["summary","status","issuetype","project","timetracking"]}
+  failed 401 Jira refused the token
+  failed 403 Jira does not allow this
+  failed * {errorMessages.0, errors.0.message, refusal.errors.0.message|or:Jira did not answer}
+  as mine
+  also {set.url}/rest/api/3/search/jql
+  method POST
+  header Authorization: Basic {base64:{set.email}:{secret:jira}}
+  header Accept: application/json
+  header Content-Type: application/json
+  body {"jql":"assignee = currentUser() OR reporter = currentUser() OR watcher = currentUser() ORDER BY updated DESC","maxResults":10,"fields":["summary","status","issuetype","project","timetracking"]}
+  failed * go on
+  as recent
+  when set.project
+    fetch {set.url}/rest/api/3/search/jql
+    method POST
+    header Authorization: Basic {base64:{set.email}:{secret:jira}}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"jql":"project = {set.project|json} AND statusCategory != Done ORDER BY updated DESC","maxResults":50,"fields":["summary","status","issuetype","project","timetracking"]}
+    failed * go on
+    as proj
+  end
+  kept fav
+  section Favorites
+  each lines
+    let ik {1}
+    let iid {2}
+    let is {3}
+    let st
+    let re
+    row {ik}
+    beside {is}
+    note {st}
+    icon check #f5a623
+    let rem
+    when re > 0
+      let h_ {=floor(re / 3600)}
+      let m_ {=floor(re % 3600 / 60)}
+      set rem {m_}m
+      when h_ > 0
+        set rem {h_}h {m_}m
+        when m_ = 0
+          set rem {h_}h
+        end
+      end
+    end
+    do log {ik}¤{iid}
+    label Log Work
+    question time Time Spent
+    about Such as 1h, 1h30m or 45m. Ignored when start and end are given
+    kind text
+    start 1h
+    question start Start Time
+    about Such as 8:00, for a time range
+    kind text
+    question end End Time
+    kind text
+    question date Date
+    kind choice
+    choice {d0} Today
+    choice {d1} Yesterday
+    choice {d2} {d2|date}
+    choice {d3} {d3|date}
+    choice {d4} {d4|date}
+    choice {d5} {d5|date}
+    choice {d6} {d6|date}
+    choice custom Custom date
+    question custom Custom Date
+    about YYYY-MM-DD, when Custom date is chosen
+    kind text
+    question description Description
+    kind long
+    when cfg.remainingEstimateOptional = false
+      question remaining Remaining Estimate
+      about Your Tempo workspace asks for it
+      kind text
+      start {rem}
+    end
+    copy {ik}
+    label Copy Issue Key
+    copy {is}
+    label Copy Issue Title
+    open {set.url}/browse/{ik}
+    label Open in Jira
+    do unfav {ik}
+    label Remove from Favorites
+  end
+  section Recent Activity
+  each recent.issues
+    let ik {key}
+    let iid {id}
+    let is {fields.summary}
+    let st {fields.status.name}
+    let re {fields.timetracking.remainingEstimateSeconds}
+    row {ik}
+    beside {is}
+    note {st}
+    icon dot #0a84ff
+    let rem
+    when re > 0
+      let h_ {=floor(re / 3600)}
+      let m_ {=floor(re % 3600 / 60)}
+      set rem {m_}m
+      when h_ > 0
+        set rem {h_}h {m_}m
+        when m_ = 0
+          set rem {h_}h
+        end
+      end
+    end
+    do log {ik}¤{iid}
+    label Log Work
+    question time Time Spent
+    about Such as 1h, 1h30m or 45m. Ignored when start and end are given
+    kind text
+    start 1h
+    question start Start Time
+    about Such as 8:00, for a time range
+    kind text
+    question end End Time
+    kind text
+    question date Date
+    kind choice
+    choice {d0} Today
+    choice {d1} Yesterday
+    choice {d2} {d2|date}
+    choice {d3} {d3|date}
+    choice {d4} {d4|date}
+    choice {d5} {d5|date}
+    choice {d6} {d6|date}
+    choice custom Custom date
+    question custom Custom Date
+    about YYYY-MM-DD, when Custom date is chosen
+    kind text
+    question description Description
+    kind long
+    when cfg.remainingEstimateOptional = false
+      question remaining Remaining Estimate
+      about Your Tempo workspace asks for it
+      kind text
+      start {rem}
+    end
+    copy {ik}
+    label Copy Issue Key
+    copy {is}
+    label Copy Issue Title
+    open {set.url}/browse/{ik}
+    label Open in Jira
+    when ik in fav
+      do unfav {ik}
+      label Remove from Favorites
+    else
+      do fav {ik}
+      label Add to Favorites
+    end
+  end
+  section Assigned to Me
+  each mine.issues
+    let ik {key}
+    let iid {id}
+    let is {fields.summary}
+    let st {fields.status.name}
+    let re {fields.timetracking.remainingEstimateSeconds}
+    row {ik}
+    beside {is}
+    note {st}
+    icon dot #0a84ff
+    let rem
+    when re > 0
+      let h_ {=floor(re / 3600)}
+      let m_ {=floor(re % 3600 / 60)}
+      set rem {m_}m
+      when h_ > 0
+        set rem {h_}h {m_}m
+        when m_ = 0
+          set rem {h_}h
+        end
+      end
+    end
+    do log {ik}¤{iid}
+    label Log Work
+    question time Time Spent
+    about Such as 1h, 1h30m or 45m. Ignored when start and end are given
+    kind text
+    start 1h
+    question start Start Time
+    about Such as 8:00, for a time range
+    kind text
+    question end End Time
+    kind text
+    question date Date
+    kind choice
+    choice {d0} Today
+    choice {d1} Yesterday
+    choice {d2} {d2|date}
+    choice {d3} {d3|date}
+    choice {d4} {d4|date}
+    choice {d5} {d5|date}
+    choice {d6} {d6|date}
+    choice custom Custom date
+    question custom Custom Date
+    about YYYY-MM-DD, when Custom date is chosen
+    kind text
+    question description Description
+    kind long
+    when cfg.remainingEstimateOptional = false
+      question remaining Remaining Estimate
+      about Your Tempo workspace asks for it
+      kind text
+      start {rem}
+    end
+    copy {ik}
+    label Copy Issue Key
+    copy {is}
+    label Copy Issue Title
+    open {set.url}/browse/{ik}
+    label Open in Jira
+    when ik in fav
+      do unfav {ik}
+      label Remove from Favorites
+    else
+      do fav {ik}
+      label Add to Favorites
+    end
+  end
+  when set.project
+    section Project {set.project}
+    each proj.issues
+      let ik {key}
+      let iid {id}
+      let is {fields.summary}
+      let st {fields.status.name}
+      let re {fields.timetracking.remainingEstimateSeconds}
+      row {ik}
+      beside {is}
+      note {st}
+      icon dot #0a84ff
+      let rem
+      when re > 0
+        let h_ {=floor(re / 3600)}
+        let m_ {=floor(re % 3600 / 60)}
+        set rem {m_}m
+        when h_ > 0
+          set rem {h_}h {m_}m
+          when m_ = 0
+            set rem {h_}h
+          end
+        end
+      end
+      do log {ik}¤{iid}
+      label Log Work
+      question time Time Spent
+      about Such as 1h, 1h30m or 45m. Ignored when start and end are given
+      kind text
+      start 1h
+      question start Start Time
+      about Such as 8:00, for a time range
+      kind text
+      question end End Time
+      kind text
+      question date Date
+      kind choice
+      choice {d0} Today
+      choice {d1} Yesterday
+      choice {d2} {d2|date}
+      choice {d3} {d3|date}
+      choice {d4} {d4|date}
+      choice {d5} {d5|date}
+      choice {d6} {d6|date}
+      choice custom Custom date
+      question custom Custom Date
+      about YYYY-MM-DD, when Custom date is chosen
+      kind text
+      question description Description
+      kind long
+      when cfg.remainingEstimateOptional = false
+        question remaining Remaining Estimate
+        about Your Tempo workspace asks for it
+        kind text
+        start {rem}
+      end
+      copy {ik}
+      label Copy Issue Key
+      copy {is}
+      label Copy Issue Title
+      open {set.url}/browse/{ik}
+      label Open in Jira
+      when ik in fav
+        do unfav {ik}
+        label Remove from Favorites
+      else
+        do fav {ik}
+        label Add to Favorites
+      end
+    end
+  end
+end
+
+[do add fav]
+fetch {set.url}/rest/api/3/issue/{value}?fields=summary
+header Authorization: Basic {base64:{set.email}:{secret:jira}}
+header Accept: application/json
+failed 401 Jira refused the token
+failed 403 Jira does not allow this
+failed * {errorMessages.0, errors.0.message, refusal.errors.0.message|or:Jira did not answer}
+as iss
+keep fav {value}\t{iss.id}\t{iss.fields.summary}
+say Added to the favorites
+
+[do add unfav]
+forget fav {value}
+say Removed from the favorites
+
+[do list fav]
+fetch {set.url}/rest/api/3/issue/{value}?fields=summary
+header Authorization: Basic {base64:{set.email}:{secret:jira}}
+header Accept: application/json
+failed 401 Jira refused the token
+failed 403 Jira does not allow this
+failed * {errorMessages.0, errors.0.message, refusal.errors.0.message|or:Jira did not answer}
+as iss
+keep fav {value}\t{iss.id}\t{iss.fields.summary}
+say Added to the favorites
+
+[do list unfav]
+forget fav {value}
+say Removed from the favorites
+
+[do add log]
+let ik {value|before:¤}
+let iid {value|after:¤}
+let day {answer.date}
+when day = custom
+  set day {answer.custom|trim}
+end
+let ok
+let check {day|unix}
+when check && day has -
+  set ok yes
+end
+let start
+let spent
+when answer.start || answer.end
+  let c_ {answer.start|lower|replace: =|replace:h=:}
+  let from
+  when c_ has :
+    let ch {c_|before::}
+    let cm {c_|after::|or:0}
+    when =(ch <= 23) && (cm <= 59)
+      set from {=ch * 60 + cm}
+    end
+  end
+  let c_ {answer.end|lower|replace: =|replace:h=:}
+  let to
+  when c_ has :
+    let ch {c_|before::}
+    let cm {c_|after::|or:0}
+    when =(ch <= 23) && (cm <= 59)
+      set to {=ch * 60 + cm}
+    end
+  end
+  when from >= 0 && to > {from}
+    set spent {=(to - from) * 60}
+    set start {=floor(from / 60)|pad:2}:{=from % 60|pad:2}:00
+  end
+else
+  let t_ {answer.time|lower|replace: =}
+  let got
+  let hr 0
+  let mn 0
+  when t_ has h
+    set hr {t_|before:h}
+    let after_ {t_|after:h}
+    when after_
+      set mn {after_|replace:m=}
+    end
+  else
+    when t_ has m
+      set mn {t_|replace:m=}
+    else
+      set hr {t_}
+    end
+  end
+  set got {=floor(hr * 3600 + mn * 60)}
+  set spent {got}
+  let zero 00:00
+  let midnight {zero|unix}
+  let day_ {=now - midnight}
+  set start {=floor(day_ / 3600)|pad:2}:{=floor(day_ % 3600 / 60)|pad:2}:{=floor(day_ % 60)|pad:2}
+end
+let left
+let badleft
+when answer.remaining
+  let t_ {answer.remaining|lower|replace: =}
+  let rs
+  let hr 0
+  let mn 0
+  when t_ has h
+    set hr {t_|before:h}
+    let after_ {t_|after:h}
+    when after_
+      set mn {after_|replace:m=}
+    end
+  else
+    when t_ has m
+      set mn {t_|replace:m=}
+    else
+      set hr {t_}
+    end
+  end
+  set rs {=floor(hr * 3600 + mn * 60)}
+  when rs > 0
+    set left ,"remainingEstimateSeconds":{rs}
+  else
+    set badleft yes
+  end
+end
+fetch https://api.tempo.io/4/globalconfiguration
+header Authorization: Bearer {secret:tempo}
+failed * go on
+as cfg
+when !ok
+  say Give the date as YYYY-MM-DD
+else
+  when !spent || spent <= 0
+    say Give a duration such as 1h30m, or a start and an end after it
+  else
+    when badleft || cfg.remainingEstimateOptional = false && !left
+      say Your Tempo workspace asks for a remaining estimate such as 2h
+    else
+      fetch {set.url}/rest/api/3/myself
+      header Authorization: Basic {base64:{set.email}:{secret:jira}}
+      header Accept: application/json
+      failed 401 Jira refused the token
+      failed 403 Jira does not allow this
+      failed * {errorMessages.0, errors.0.message, refusal.errors.0.message|or:Jira did not answer}
+      as me
+      fetch https://api.tempo.io/4/worklogs
+      method POST
+      header Authorization: Bearer {secret:tempo}
+      header Content-Type: application/json
+      body {"issueId":{iid|raw},"authorAccountId":{me.accountId|json},"timeSpentSeconds":{spent|raw},"startDate":"{day}","startTime":"{start}","description":{answer.description|json}{left|raw}}
+      failed 401 Tempo refused the token
+      failed 403 Tempo does not allow this
+      failed * {errorMessages.0, errors.0.message, refusal.errors.0.message|or:Tempo did not answer}
+      as made
+      fetch https://api.tempo.io/4/worklogs/user/{me.accountId}?from={day}&to={day}&limit=1000
+      header Authorization: Bearer {secret:tempo}
+      failed * go on
+      as all
+      let sum 0
+      each all.results
+        set sum {=sum + timeSpentSeconds}
+      end
+      let a
+      let b
+      let h_ {=floor(spent / 3600)}
+      let m_ {=floor(spent % 3600 / 60)}
+      set a {m_}m
+      when h_ > 0
+        set a {h_}h {m_}m
+        when m_ = 0
+          set a {h_}h
+        end
+      end
+      let h_ {=floor(sum / 3600)}
+      let m_ {=floor(sum % 3600 / 60)}
+      set b {m_}m
+      when h_ > 0
+        set b {h_}h {m_}m
+        when m_ = 0
+          set b {h_}h
+        end
+      end
+      when sum > 0
+        say {a} logged on {ik}. {day|date}: {b}
+      else
+        say {a} logged on {ik}
+      end
+    end
+  end
+end
+
+[list]
+nothing No worklogs in this week. Show More looks further back
+let week {more|or:1}
+let zero 00:00
+let midnight {zero|unix}
+let to {=midnight + 43200 + 86400 - 604800 * (week - 1)}
+let from {=midnight + 43200 - 604800 * week}
+let fd {from|iso|cut:0,10}
+let td {to|iso|cut:0,10}
+fetch {set.url}/rest/api/3/myself
+header Authorization: Basic {base64:{set.email}:{secret:jira}}
+header Accept: application/json
+failed 401 Jira refused the token
+failed 403 Jira does not allow this
+failed * {errorMessages.0, errors.0.message, refusal.errors.0.message|or:Jira did not answer}
+as me
+fetch https://api.tempo.io/4/worklogs/user/{me.accountId}?from={fd}&to={td}&limit=1000
+header Authorization: Bearer {secret:tempo}
+failed 401 Tempo refused the token
+failed 403 Tempo does not allow this
+failed * {errorMessages.0, errors.0.message, refusal.errors.0.message|or:Tempo did not answer}
+as w
+let ids
+each w.results
+  once {issue.id}
+  set ids {ids},{issue.id}
+end
+when ids
+  let list {ids|cut:1,100000}
+  fetch {set.url}/rest/api/3/search/jql
+  method POST
+  header Authorization: Basic {base64:{set.email}:{secret:jira}}
+  header Accept: application/json
+  header Content-Type: application/json
+  body {"jql":"id in ({list})","maxResults":100,"fields":["summary","status","issuetype","project","timetracking"]}
+  failed * go on
+  as found
+end
+kept fav
+let today {=midnight + 43200|iso|cut:0,10}
+let yest {=midnight - 43200|iso|cut:0,10}
+each w.results
+  sort startDate down
+  once {startDate}
+  let d {startDate}
+  let sum 0
+  each w.results
+    when startDate = {d}
+      set sum {=sum + timeSpentSeconds}
+    end
+  end
+  let total
+  let h_ {=floor(sum / 3600)}
+  let m_ {=floor(sum % 3600 / 60)}
+  set total {m_}m
+  when h_ > 0
+    set total {h_}h {m_}m
+    when m_ = 0
+      set total {h_}h
+    end
+  end
+  let dt {d|unix}
+  let wd {=(floor((dt + 43200) / 86400) + 4) % 7}
+  let label {wd|map:0=Sunday,1=Monday,2=Tuesday,3=Wednesday,4=Thursday,5=Friday,6=Saturday,*=}, {d|date}
+  when d = {today}
+    set label Today
+  end
+  when d = {yest}
+    set label Yesterday
+  end
+  section {label} · {total}
+  each w.results
+    sort startTime
+    when startDate = {d}
+      let wid {tempoWorklogId}
+      let iid {issue.id}
+      let desc {description}
+      let ik Issue-{iid}
+      let is
+      let spent {timeSpentSeconds}
+      each found.issues
+        when id = {iid}
+          set ik {key}
+          set is {fields.summary}
+        end
+      end
+      let len
+      let h_ {=floor(spent / 3600)}
+      let m_ {=floor(spent % 3600 / 60)}
+      set len {m_}m
+      when h_ > 0
+        set len {h_}h {m_}m
+        when m_ = 0
+          set len {h_}h
+        end
+      end
+      row {ik}
+      beside {is|or:{desc}}
+      note {len}
+      when ik in fav
+        icon check #f5a623
+      else
+        icon clock
+      end
+      do edit {wid}
+      label Edit Duration
+      question duration Duration
+      about Such as 1h30m, 2h or 45m
+      kind text
+      start {len}
+      ask delete {wid}
+      label Delete Worklog
+      when ik in fav
+        do unfav {ik}
+        label Remove from Favorites
+      else
+        do fav {ik}
+        label Add Issue to Favorites
+      end
+      copy {ik}
+      label Copy Issue Key
+      copy {is}
+      label Copy Issue Title
+      open {set.url}/browse/{ik}
+      label Open in Jira
+    end
+  end
+end
+when week < 52
+  more {=week + 1}
+end
+
+[do list edit]
+let t_ {answer.duration|lower|replace: =}
+let sec
+let hr 0
+let mn 0
+when t_ has h
+  set hr {t_|before:h}
+  let after_ {t_|after:h}
+  when after_
+    set mn {after_|replace:m=}
+  end
+else
+  when t_ has m
+    set mn {t_|replace:m=}
+  else
+    set hr {t_}
+  end
+end
+set sec {=floor(hr * 3600 + mn * 60)}
+when sec > 0
+  fetch https://api.tempo.io/4/worklogs/{value}
+  header Authorization: Bearer {secret:tempo}
+  failed 401 Tempo refused the token
+  failed 403 Tempo does not allow this
+  failed * {errorMessages.0, errors.0.message, refusal.errors.0.message|or:Tempo did not answer}
+  as old
+  fetch {set.url}/rest/api/3/myself
+  header Authorization: Basic {base64:{set.email}:{secret:jira}}
+  header Accept: application/json
+  failed 401 Jira refused the token
+  failed 403 Jira does not allow this
+  failed * {errorMessages.0, errors.0.message, refusal.errors.0.message|or:Jira did not answer}
+  as me
+  fetch https://api.tempo.io/4/worklogs/{value}
+  method PUT
+  header Authorization: Bearer {secret:tempo}
+  header Content-Type: application/json
+  body {"authorAccountId":{me.accountId|json},"issueId":{old.issue.id},"timeSpentSeconds":{sec|raw},"startDate":"{old.startDate}","startTime":"{old.startTime|or:09:00:00}","description":{old.description|json}}
+  failed 401 Tempo refused the token
+  failed 403 Tempo does not allow this
+  failed * {errorMessages.0, errors.0.message, refusal.errors.0.message|or:Tempo did not answer}
+  as new
+  say Worklog updated
+else
+  say Give a duration such as 1h30m, 2h or 45m
+end
+
+[do list delete]
+fetch https://api.tempo.io/4/worklogs/{value}
+method DELETE
+header Authorization: Bearer {secret:tempo}
+failed 401 Tempo refused the token
+failed 403 Tempo does not allow this
+failed * {errorMessages.0, errors.0.message, refusal.errors.0.message|or:Tempo did not answer}
+say Worklog deleted

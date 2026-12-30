@@ -1,0 +1,163 @@
+[extract]
+when typed
+  row {typed}
+  beside Extract to Markdown
+  go extract {typed}
+  label Extract
+end
+nothing Type the address of a page
+
+[analyze]
+when typed
+  row {typed|word:1}
+  note {typed|after: |or:Summary and key points}
+  go analyze {typed}
+  label Analyze
+end
+nothing Type an address, then what to look for
+
+[research]
+when typed
+  row {typed}
+  beside Research
+  go research {typed}
+  label Research
+end
+nothing Type a question
+
+[automate]
+let task {typed|after: }
+when task
+  row {task}
+  note {typed|word:1}
+  go automate {typed}
+  label Run the Agent
+end
+nothing Type an address, then what the agent should do
+
+[extract page]
+fetch https://api.tabstack.ai/v1/extract/markdown
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"url":"{value}"}
+failed 422 That address could not be read; is it public?
+page {content}
+copy {content}
+label Copy Markdown
+open {value}
+label Open in Browser
+
+[analyze page]
+let url {value|word:1}
+let ask {value|after: }
+fetch https://api.tabstack.ai/v1/generate/json
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"url":"{url}","instructions":"{ask|or:Summarize this page}","json_schema":{"type":"object","properties":{"title":{"type":"string"},"summary":{"type":"string"},"key_points":{"type":"array","items":{"type":"string"}},"takeaways":{"type":"array","items":{"type":"string"}}},"required":["title","summary","key_points"]}}
+failed 422 That address could not be read; is it public?
+let text # {title|or:Analysis}¶¶{summary}
+let points
+each key_points
+  set points {points}¶- {.}
+end
+let takes
+each takeaways
+  set takes {takes}¶- {.}
+end
+when points
+  set text {text}¶¶## Key Points¶{points}
+end
+when takes
+  set text {text}¶¶## Takeaways¶{takes}
+end
+let done {text|replace:¶=\n}
+page {done}
+copy {done}
+label Copy Analysis
+open {url}
+label Open in Browser
+
+[research page]
+fetch https://api.tabstack.ai/v1/research
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+header Accept: text/event-stream
+body {"query":"{value}","mode":"{set.mode|or:fast}"}
+let stream {.|replace:data: =}
+let sources
+let wrong
+let got
+each lines stream
+  when error.message
+    set wrong {error.message}
+  end
+  each metadata.citedPages
+    set sources {sources}¶- [{title|or:{url}}]({url})
+  end
+end
+each lines stream
+  when report
+    set got yes
+    let whole {report}
+    when sources
+      let all {whole}\n\n## Sources{sources|replace:¶=\n}
+      page {all}
+      copy {all}
+      label Copy Report
+    else
+      page {whole}
+      copy {whole}
+      label Copy Report
+    end
+  end
+end
+when wrong
+  page Research failed: {wrong}
+else
+  when !got
+    page
+    page No answer came back
+  end
+end
+
+[automate page]
+let url {value|word:1}
+let task {value|after: }
+fetch https://api.tabstack.ai/v1/automate
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+header Accept: text/event-stream
+body {"url":"{url}","task":"{task}","guardrails":"browse and extract only"}
+let raw {.|replace:data: =}
+let stream {raw|replace:"value"="detail"}
+let log
+let answer
+let wrong
+each lines stream
+  when finalAnswer
+    set answer {finalAnswer}
+  end
+  when message
+    set log {log}¶- {message}
+  end
+  when extractedData
+    set log {log}¶- Extracted: {extractedData}
+  end
+  when action
+    set log {log}¶- {action} {detail}
+  end
+  when error.message
+    set wrong {error.message}
+  end
+end
+let head {answer|or:{wrong|or:No answer came back}}
+let steps {log|replace:¶=\n}
+page # {head}\n{steps}
+copy {head}
+label Copy Result
+open {url}
+label Open in Browser

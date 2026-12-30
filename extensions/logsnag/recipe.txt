@@ -1,0 +1,182 @@
+[events]
+row Publish New Event
+words log send
+do publish
+label Write an Event
+question project Project
+when set.project
+  start {set.project}
+end
+question channel Channel
+when set.channel
+  start {set.channel}
+end
+question event Event
+question description Description
+kind long
+question icon Icon, one emoji
+question notify Send a push notification
+kind switch
+start off
+question parser Read the description as
+kind choice
+choice text Text
+choice markdown Markdown
+start text
+question when Earlier time, such as 2027-01-05 18:30 (empty for now)
+question tags Tags, such as plan=pro, user-id=19
+open https://docs.logsnag.com/endpoints/log
+label View API Reference
+section Published From Here
+kept events
+each lines
+  match {2} {3} {4} {8}
+  row {5|or:🔔} {4}
+  beside {2} #{3}
+  note {10|ago}
+  page **{4}**
+  page
+  page {8}
+  page
+  page - Project: {2}
+  page - Channel: {3}
+  page - Event: {4}
+  page - Parser: {7}
+  page - Notify: {6}
+  page {9|then:- Tags: {9}}
+  copy {4}
+  label Copy Event
+  do publish
+  label Publish New Event
+  question project Project
+  when set.project
+    start {set.project}
+  end
+  question channel Channel
+  when set.channel
+    start {set.channel}
+  end
+  question event Event
+  question description Description
+  kind long
+  question icon Icon, one emoji
+  question notify Send a push notification
+  kind switch
+  start off
+  question parser Read the description as
+  kind choice
+  choice text Text
+  choice markdown Markdown
+  start text
+  question when Earlier time, such as 2027-01-05 18:30 (empty for now)
+  question tags Tags, such as plan=pro, user-id=19
+  ask drop {1}
+  label Remove From This List
+  open https://docs.logsnag.com/endpoints/log
+  label View API Reference
+end
+
+[insights]
+row Publish New Insight
+words metric value
+do insight
+label Write an Insight
+question project Project
+when set.project
+  start {set.project}
+end
+question title Title
+question value Value
+question icon Icon, one emoji
+open https://docs.logsnag.com/endpoints/insight
+label View API Reference
+section Published From Here
+kept insights
+each lines
+  match {2} {3}
+  row {5|or:📈} {3}: {4}
+  beside {2}
+  note {6|ago}
+  copy {4}
+  label Copy Value
+  do insight
+  label Publish New Insight
+  question project Project
+  when set.project
+    start {set.project}
+  end
+  question title Title
+  question value Value
+  question icon Icon, one emoji
+  ask unpin {1}
+  label Remove From This List
+end
+
+[do * publish]
+when answer.event
+  let time {answer.when|unix|or:{now}}
+  let notify false
+  when answer.notify
+    set notify true
+  end
+  let tags
+  let told
+  let comma
+  let tagcomma
+  each words {answer.tags|replace: =¦|replace:,= }
+    let pair {.|replace:¦= |trim}
+    let key {pair|before:=|trim|lower|replace: =-}
+    let val {pair|after:=|trim}
+    when val
+      set tags {tags}{tagcomma}{key|json}:{val|json}
+      set told {told}{tagcomma}{key}: {val}
+      set tagcomma ,
+    end
+  end
+  let extra
+  when answer.description
+    set extra {extra},"description":{answer.description|json}
+  end
+  when answer.icon
+    set extra {extra},"icon":{answer.icon|json}
+  end
+  when tags
+    set extra {extra},"tags":{{tags}}
+  end
+  let sent {"project":{answer.project|json},"channel":{answer.channel|json},"event":{answer.event|json},"notify":{notify},"parser":"{answer.parser|or:text}","timestamp":{time}{extra}}
+  fetch https://api.logsnag.com/v1/log
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Content-Type: application/json
+    body {sent|raw}
+    failed 401 LogSnag did not take that token
+    failed * LogSnag did not take that. Does the project exist, and the channel?
+  keep events {new.uuid}\t{answer.project}\t{answer.channel}\t{answer.event}\t{answer.icon|or:🔔}\t{notify|map:true=yes,*=no}\t{answer.parser|or:text}\t{answer.description|replace:\n= }\t{told}\t{time}
+  say Published {answer.event}
+end
+
+[do * insight]
+when answer.value
+  let extra
+  when answer.icon
+    set extra ,"icon":{answer.icon|json}
+  end
+  let sent {"project":{answer.project|json},"title":{answer.title|json},"value":{answer.value|json}{extra}}
+  fetch https://api.logsnag.com/v1/insight
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Content-Type: application/json
+    body {sent|raw}
+    failed 401 LogSnag did not take that token
+    failed * LogSnag did not take that. Does the project exist, and the channel?
+  keep insights {answer.project}#{answer.title}\t{answer.project}\t{answer.title}\t{answer.value}\t{answer.icon}\t{now}
+  say Published {answer.title}
+end
+
+[do * drop]
+forget events {value}
+say Removed here. LogSnag still has it
+
+[do * unpin]
+forget insights {value}
+say Removed here. LogSnag still has it

@@ -1,0 +1,433 @@
+[search]
+fetch https://api.put.io/v2/files/list?parent_id=0&per_page=1000
+header Authorization: Bearer {secret:token}
+failed 401 put.io did not take this password
+each files
+  use file
+end
+nothing Your put.io is empty
+
+[* folder]
+fetch https://api.put.io/v2/files/list?parent_id={value}&per_page=1000
+header Authorization: Bearer {secret:token}
+failed 401 put.io did not take this password
+section {parent.name}
+each files
+  use file
+end
+nothing This folder is empty
+
+[part file]
+row {name}
+beside {sender_name}
+note {size|size}
+icon M4 2h5l3 3v9H4zM9 2v3h3
+when file_type = FOLDER
+  icon folder
+end
+when file_type = VIDEO
+  icon M2.500 3.500h11v9h-11zM6.500 6v4L10 8z
+end
+when file_type = AUDIO
+  icon M6 12V3.500l6-1V11M6 12A1.500 1.500 0 1 1 3 12A1.500 1.500 0 0 1 6 12M12 11A1.500 1.500 0 1 1 9 11A1.500 1.500 0 0 1 12 11
+end
+when file_type = IMAGE
+  icon image
+end
+when file_type = FOLDER
+  go folder {id}
+  label Open
+end
+open https://app.put.io/files/{id}
+label Open in Browser
+when file_type != FOLDER
+  do download {id}
+  label Download in Browser
+  do copydownload {id}
+  label Copy Download URL
+end
+when file_type = VIDEO
+  do stream {id}
+  label Open Stream in VLC
+  do copystream {id}
+  label Copy Stream URL
+  do mp4 {id}
+  label Open MP4 in VLC
+  do copymp4 {id}
+  label Copy MP4 Stream URL
+end
+copy https://app.put.io/files/{id}
+label Copy URL
+when !is_shared
+  do rename {id}
+  label Rename
+  question name New Name
+  start {name}
+  ask delete {id}
+  label Delete
+end
+
+[find]
+when typed
+  fetch https://api.put.io/v2/files/search?query={typed}&per_page=100
+  header Authorization: Bearer {secret:token}
+  failed 401 put.io did not take this password
+  each files
+    use file
+  end
+end
+nothing Type a file name
+
+[add]
+when typed
+  row Add Transfer
+  beside {typed}
+  icon plus
+  do start {typed}
+  label Add Transfer
+end
+nothing Paste magnet links or web addresses, with spaces between them
+
+[do add start]
+let list
+each words {value}
+  when !list
+    set list {"url":"{.}"}
+  else
+    set list {list},{"url":"{.}"}
+  end
+end
+fetch https://api.put.io/v2/transfers/add-multi
+method POST
+header Authorization: Bearer {secret:token}
+failed 401 put.io did not take this password
+part urls [{list|raw}]
+when errors.0.error_type
+  say Not all were added: {errors.0.error_type}
+else
+  say Added
+end
+
+[transfers]
+fetch https://api.put.io/v2/transfers/list
+header Authorization: Bearer {secret:token}
+failed 401 put.io did not take this password
+each transfers
+  row {name}
+  beside {status|lower}
+  note {percent_done}% · {size|size}
+  icon download
+  when status = COMPLETED
+    icon check #30a46c
+    note {finished_at|ago} · {size|size}
+  end
+  when status = ERROR
+    icon dot #e5484d
+    beside {error_message|or:error}
+  end
+  when file_id
+    go file {file_id}
+    label Show the File
+    open https://app.put.io/files/{file_id}
+    label Open in Browser
+  end
+  copy {name}
+  label Copy Name
+  again 5
+end
+nothing No transfers
+
+[transfers file]
+fetch https://api.put.io/v2/files/{value}
+header Authorization: Bearer {secret:token}
+failed 401 put.io did not take this password
+each pairs .
+  when key = parent
+    read one [{is|json}]
+    each one
+      use file
+    end
+  end
+  when key = file
+    read one [{is|json}]
+    each one
+      use file
+    end
+  end
+end
+nothing The file is gone
+
+[history file]
+fetch https://api.put.io/v2/files/{value}
+header Authorization: Bearer {secret:token}
+failed 401 put.io did not take this password
+each pairs .
+  when key = file
+    read one [{is|json}]
+    each one
+      use file
+    end
+  end
+end
+nothing The file is gone
+
+[history]
+fetch https://api.put.io/v2/events/list
+header Authorization: Bearer {secret:token}
+failed 401 put.io did not take this password
+each events
+  when type = transfer_completed
+    row {transfer_name}
+    note {created_at|ago} · {transfer_size|size}
+    icon check #30a46c
+    go file {file_id}
+    label Show the File
+    open https://app.put.io/files/{file_id}
+    label Open in Browser
+    copy {transfer_name}
+    label Copy Name
+  end
+  when type = file_shared
+    row {file_name}
+    beside from {sharing_user_name}
+    note {created_at|ago}
+    icon users
+    open https://app.put.io/files/{file_id}
+    label Open in Browser
+    copy {file_name}
+    label Copy Name
+  end
+end
+nothing No history, or it is switched off in your put.io settings
+
+[do search download]
+fetch https://api.put.io/v2/files/{value}/url
+header Authorization: Bearer {secret:token}
+failed 401 put.io did not take this password
+open {url}
+
+[do search copydownload]
+fetch https://api.put.io/v2/files/{value}/url
+header Authorization: Bearer {secret:token}
+failed 401 put.io did not take this password
+copy {url}
+say Copied
+
+[do search stream]
+fetch https://api.put.io/v2/files/{value}?stream_url=1
+header Authorization: Bearer {secret:token}
+failed 401 put.io did not take this password
+open {file.stream_url}
+with VLC
+
+[do search copystream]
+fetch https://api.put.io/v2/files/{value}?stream_url=1
+header Authorization: Bearer {secret:token}
+failed 401 put.io did not take this password
+copy {file.stream_url}
+say Copied
+
+[do search mp4]
+fetch https://api.put.io/v2/files/{value}?mp4_stream_url=1
+header Authorization: Bearer {secret:token}
+failed 401 put.io did not take this password
+open {file.mp4_stream_url}
+with VLC
+
+[do search copymp4]
+fetch https://api.put.io/v2/files/{value}?mp4_stream_url=1
+header Authorization: Bearer {secret:token}
+failed 401 put.io did not take this password
+copy {file.mp4_stream_url}
+say Copied
+
+[do search rename]
+fetch https://api.put.io/v2/files/rename
+method POST
+header Authorization: Bearer {secret:token}
+failed 401 put.io did not take this password
+part file_id {value}
+part name {answer.name}
+say Renamed
+
+[do search delete]
+fetch https://api.put.io/v2/files/delete
+method POST
+header Authorization: Bearer {secret:token}
+failed 401 put.io did not take this password
+part file_ids {value}
+say Deleted
+
+[do find download]
+fetch https://api.put.io/v2/files/{value}/url
+header Authorization: Bearer {secret:token}
+failed 401 put.io did not take this password
+open {url}
+
+[do find copydownload]
+fetch https://api.put.io/v2/files/{value}/url
+header Authorization: Bearer {secret:token}
+failed 401 put.io did not take this password
+copy {url}
+say Copied
+
+[do find stream]
+fetch https://api.put.io/v2/files/{value}?stream_url=1
+header Authorization: Bearer {secret:token}
+failed 401 put.io did not take this password
+open {file.stream_url}
+with VLC
+
+[do find copystream]
+fetch https://api.put.io/v2/files/{value}?stream_url=1
+header Authorization: Bearer {secret:token}
+failed 401 put.io did not take this password
+copy {file.stream_url}
+say Copied
+
+[do find mp4]
+fetch https://api.put.io/v2/files/{value}?mp4_stream_url=1
+header Authorization: Bearer {secret:token}
+failed 401 put.io did not take this password
+open {file.mp4_stream_url}
+with VLC
+
+[do find copymp4]
+fetch https://api.put.io/v2/files/{value}?mp4_stream_url=1
+header Authorization: Bearer {secret:token}
+failed 401 put.io did not take this password
+copy {file.mp4_stream_url}
+say Copied
+
+[do find rename]
+fetch https://api.put.io/v2/files/rename
+method POST
+header Authorization: Bearer {secret:token}
+failed 401 put.io did not take this password
+part file_id {value}
+part name {answer.name}
+say Renamed
+
+[do find delete]
+fetch https://api.put.io/v2/files/delete
+method POST
+header Authorization: Bearer {secret:token}
+failed 401 put.io did not take this password
+part file_ids {value}
+say Deleted
+
+[do transfers download]
+fetch https://api.put.io/v2/files/{value}/url
+header Authorization: Bearer {secret:token}
+failed 401 put.io did not take this password
+open {url}
+
+[do transfers copydownload]
+fetch https://api.put.io/v2/files/{value}/url
+header Authorization: Bearer {secret:token}
+failed 401 put.io did not take this password
+copy {url}
+say Copied
+
+[do transfers stream]
+fetch https://api.put.io/v2/files/{value}?stream_url=1
+header Authorization: Bearer {secret:token}
+failed 401 put.io did not take this password
+open {file.stream_url}
+with VLC
+
+[do transfers copystream]
+fetch https://api.put.io/v2/files/{value}?stream_url=1
+header Authorization: Bearer {secret:token}
+failed 401 put.io did not take this password
+copy {file.stream_url}
+say Copied
+
+[do transfers mp4]
+fetch https://api.put.io/v2/files/{value}?mp4_stream_url=1
+header Authorization: Bearer {secret:token}
+failed 401 put.io did not take this password
+open {file.mp4_stream_url}
+with VLC
+
+[do transfers copymp4]
+fetch https://api.put.io/v2/files/{value}?mp4_stream_url=1
+header Authorization: Bearer {secret:token}
+failed 401 put.io did not take this password
+copy {file.mp4_stream_url}
+say Copied
+
+[do transfers rename]
+fetch https://api.put.io/v2/files/rename
+method POST
+header Authorization: Bearer {secret:token}
+failed 401 put.io did not take this password
+part file_id {value}
+part name {answer.name}
+say Renamed
+
+[do transfers delete]
+fetch https://api.put.io/v2/files/delete
+method POST
+header Authorization: Bearer {secret:token}
+failed 401 put.io did not take this password
+part file_ids {value}
+say Deleted
+
+[do history download]
+fetch https://api.put.io/v2/files/{value}/url
+header Authorization: Bearer {secret:token}
+failed 401 put.io did not take this password
+open {url}
+
+[do history copydownload]
+fetch https://api.put.io/v2/files/{value}/url
+header Authorization: Bearer {secret:token}
+failed 401 put.io did not take this password
+copy {url}
+say Copied
+
+[do history stream]
+fetch https://api.put.io/v2/files/{value}?stream_url=1
+header Authorization: Bearer {secret:token}
+failed 401 put.io did not take this password
+open {file.stream_url}
+with VLC
+
+[do history copystream]
+fetch https://api.put.io/v2/files/{value}?stream_url=1
+header Authorization: Bearer {secret:token}
+failed 401 put.io did not take this password
+copy {file.stream_url}
+say Copied
+
+[do history mp4]
+fetch https://api.put.io/v2/files/{value}?mp4_stream_url=1
+header Authorization: Bearer {secret:token}
+failed 401 put.io did not take this password
+open {file.mp4_stream_url}
+with VLC
+
+[do history copymp4]
+fetch https://api.put.io/v2/files/{value}?mp4_stream_url=1
+header Authorization: Bearer {secret:token}
+failed 401 put.io did not take this password
+copy {file.mp4_stream_url}
+say Copied
+
+[do history rename]
+fetch https://api.put.io/v2/files/rename
+method POST
+header Authorization: Bearer {secret:token}
+failed 401 put.io did not take this password
+part file_id {value}
+part name {answer.name}
+say Renamed
+
+[do history delete]
+fetch https://api.put.io/v2/files/delete
+method POST
+header Authorization: Bearer {secret:token}
+failed 401 put.io did not take this password
+part file_ids {value}
+say Deleted

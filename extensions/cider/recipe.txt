@@ -1,0 +1,233 @@
+[search]
+fetch http://localhost:10767/api/v1/playback/now-playing
+header apptoken: {secret:token}
+failed * Cider does not answer. Is it running, with the right token?
+let level
+when typed has :
+  let m {typed|before::}
+  let s {typed|after::}
+  let at {=m * 60 + s}
+  when at
+    row Jump to {typed}
+    icon clock
+    do seek {at}
+    label Seek
+  end
+else
+  when typed
+    when =typed >= 0 && typed <= 100
+      row Volume {typed}%
+      icon volume
+      do volume {typed}
+      label Set
+    end
+  end
+end
+when !typed
+  when info.name
+    row {info.name}
+    beside {info.artistName} · {info.albumName}
+    note {=floor(info.currentPlaybackTime / 60)}:{=floor(info.currentPlaybackTime % 60)|pad:2} of {=floor(info.durationInMillis / 60000)}:{=floor(info.durationInMillis / 1000) % 60|pad:2}
+    let tail {info.artwork.url|last:/}
+    let art {info.artwork.url|replace:{tail}=200x200bb.jpg}
+    picture {art}
+    do playpause
+    label Play or Pause
+    do next
+    label Next Track
+  end
+  row Play or Pause
+  icon play
+  do playpause
+  label Play or Pause
+  row Next Track
+  icon next
+  do next
+  label Skip
+  row Previous Track
+  icon previous
+  do previous
+  label Go Back
+  row Stop
+  icon close
+  do stop
+  label Stop
+  row Add to Library
+  icon plus
+  do library
+  label Add
+  row Favorite
+  icon heart
+  do favorite
+  label Favorite
+  row Autoplay
+  icon refresh
+  do autoplay
+  label Switch
+  row Queue
+  icon list
+  go queue now
+  row Lyrics
+  icon music
+  go lyrics now
+end
+nothing Type a volume such as 40, or a time such as 1:30
+
+[search queue]
+fetch http://localhost:10767/api/v1/playback/queue
+header apptoken: {secret:token}
+failed * Cider does not answer. Is it running, with the right token?
+each .
+  match {attributes.name} {attributes.artistName}
+  let at {=nr - 1}
+  row {attributes.name}
+  beside {attributes.artistName}
+  note {=floor(attributes.durationInMillis / 60000)}:{=floor(attributes.durationInMillis / 1000) % 60|pad:2}
+  icon music
+  do jump {at}
+  label Play
+  do remove {at}
+  label Remove
+  when =at > 0
+    do up {at}
+    label Move Up
+  end
+  do down {at}
+  label Move Down
+  do clear all
+  label Clear Queue
+end
+nothing The queue is empty
+
+[search lyrics]
+fetch http://localhost:10767/api/v1/playback/now-playing
+header apptoken: {secret:token}
+failed * Cider does not answer. Is it running, with the right token?
+let song {info.playParams.catalogId, info.playParams.id}
+fetch http://localhost:10767/api/v1/lyrics/{song}
+header apptoken: {secret:token}
+failed * This song has no lyrics
+each .
+  match {text}
+  when text
+    row {text}
+    note {=floor(start / 60)}:{=floor(start % 60)|pad:2}
+    do seek {start}
+    label Jump Here
+    copy {text}
+    label Copy Line
+  end
+end
+nothing This song has no lyrics
+
+[do search playpause]
+fetch http://localhost:10767/api/v1/playback/playpause
+method POST
+header apptoken: {secret:token}
+failed * Cider does not answer. Is it running, with the right token?
+say Played or paused
+
+[do search next]
+fetch http://localhost:10767/api/v1/playback/next
+method POST
+header apptoken: {secret:token}
+failed * Cider does not answer. Is it running, with the right token?
+say Skipped
+
+[do search previous]
+fetch http://localhost:10767/api/v1/playback/previous
+method POST
+header apptoken: {secret:token}
+failed * Cider does not answer. Is it running, with the right token?
+say Went back
+
+[do search stop]
+fetch http://localhost:10767/api/v1/playback/stop
+method POST
+header apptoken: {secret:token}
+failed * Cider does not answer. Is it running, with the right token?
+say Stopped
+
+[do search library]
+fetch http://localhost:10767/api/v1/playback/add-to-library
+method POST
+header apptoken: {secret:token}
+failed * Cider does not answer. Is it running, with the right token?
+say Added to the library
+
+[do search favorite]
+fetch http://localhost:10767/api/v1/playback/set-rating
+method POST
+header apptoken: {secret:token}
+header Content-Type: application/json
+body { "rating":1 }
+failed * Cider does not answer. Is it running, with the right token?
+say Marked as a favorite
+
+[do search autoplay]
+fetch http://localhost:10767/api/v1/playback/toggle-autoplay
+method POST
+header apptoken: {secret:token}
+failed * Cider does not answer. Is it running, with the right token?
+say Autoplay switched
+
+[do search volume]
+fetch http://localhost:10767/api/v1/playback/volume
+method POST
+header apptoken: {secret:token}
+header Content-Type: application/json
+body { "volume":{=value / 100} }
+failed * Cider does not answer. Is it running, with the right token?
+say Volume set
+
+[do search seek]
+fetch http://localhost:10767/api/v1/playback/seek
+method POST
+header apptoken: {secret:token}
+header Content-Type: application/json
+body { "position":{value} }
+failed * Cider does not answer. Is it running, with the right token?
+say Jumped
+
+[do search jump]
+fetch http://localhost:10767/api/v1/playback/queue/change-to-index
+method POST
+header apptoken: {secret:token}
+header Content-Type: application/json
+body { "index":{value} }
+failed * Cider does not answer. Is it running, with the right token?
+say Playing it
+
+[do search remove]
+fetch http://localhost:10767/api/v1/playback/queue/remove-by-index
+method POST
+header apptoken: {secret:token}
+header Content-Type: application/json
+body { "index":{value} }
+failed * Cider does not answer. Is it running, with the right token?
+say Removed
+
+[do search up]
+fetch http://localhost:10767/api/v1/playback/queue/move-to-position
+method POST
+header apptoken: {secret:token}
+header Content-Type: application/json
+body { "startIndex":{value}, "destinationIndex":{=value - 1} }
+failed * Cider does not answer. Is it running, with the right token?
+say Moved up
+
+[do search down]
+fetch http://localhost:10767/api/v1/playback/queue/move-to-position
+method POST
+header apptoken: {secret:token}
+header Content-Type: application/json
+body { "startIndex":{value}, "destinationIndex":{=value + 1} }
+failed * Cider does not answer. Is it running, with the right token?
+say Moved down
+
+[do search clear]
+fetch http://localhost:10767/api/v1/playback/queue/clear-queue
+method POST
+header apptoken: {secret:token}
+failed * Cider does not answer. Is it running, with the right token?
+say Queue cleared

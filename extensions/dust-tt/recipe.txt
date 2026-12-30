@@ -1,0 +1,229 @@
+[ask]
+let question {typed|or:{selection}|trim}
+let wanted -
+when question has @
+  let head {question|word:1}
+  when head has @
+    set wanted {head|replace:@=|lower}
+    set question {question|after: }
+  end
+end
+when question
+  fetch https://{set.region|or:dust.tt}/api/v1/w/{set.workspace}/assistant/agent_configurations
+  header Authorization: Bearer {secret:key}
+  section Ask
+  each agentConfigurations
+  take 100
+    let low {name|lower}
+    let fits no
+    when wanted = - || low has {wanted}
+      set fits yes
+    end
+    when fits = yes && sId in favorites
+      row @{name}
+      beside Favorite
+      note {typed|then:Ask}
+      icon dot #f5a524
+      do ask {sId} {question}
+      label Ask
+      do unstar {sId}
+      label Remove from Favorites
+    end
+  end
+  each agentConfigurations
+  take 100
+    let low {name|lower}
+    let fits no
+    when wanted = - || low has {wanted}
+      set fits yes
+    end
+    when fits = yes && !sId in favorites
+      row @{name}
+      beside {description|line}
+      note {typed|then:Ask}
+      icon dot
+      do ask {sId} {question}
+      label Ask
+      do star {sId}
+      label Add to Favorites
+    end
+  end
+end
+let id -
+let said -
+kept asked
+each lines
+take 1
+  set id {1}
+  set said {2}
+end
+when !question && id != -
+  fetch https://{set.region|or:dust.tt}/api/v1/w/{set.workspace}/assistant/conversations/{id}
+  header Authorization: Bearer {secret:key}
+  failed * go on
+  as talk
+  section {said}
+  each talk.conversation.content
+    each .
+      when type = agent_message
+        when status = succeeded
+          row {content|line}
+          note {configuration.name|then:@{configuration.name}}
+          go answer {id}
+          label Read
+          paste {content}
+          label Paste
+          copy {content}
+          label Copy Answer
+          open https://{set.region|or:dust.tt}/w/{set.workspace}/assistant/{id}
+          label Continue on Dust
+        end
+        when status = created
+          row Thinking
+          note @{configuration.name}
+          icon clock
+          again 3
+        end
+        when status = failed
+          row The agent could not answer
+          note {error.message}
+          icon warning-triangle
+        end
+      end
+    end
+  end
+end
+nothing Type a question
+
+[ask answer]
+fetch https://{set.region|or:dust.tt}/api/v1/w/{set.workspace}/assistant/conversations/{value}
+header Authorization: Bearer {secret:key}
+each conversation.content
+  each .
+    when type = agent_message
+      page {content}
+      paste {content}
+      label Paste
+      copy {content}
+      label Copy Answer
+      open https://{set.region|or:dust.tt}/w/{set.workspace}/assistant/{value}
+      label Continue on Dust
+    end
+  end
+end
+
+[do ask ask]
+let agent {value|word:1}
+let question {value|after: }
+fetch https://{set.region|or:dust.tt}/api/v1/w/{set.workspace}/assistant/conversations
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"message":{"content":"{question}","mentions":[{"configurationId":"{agent}"}],"context":{"timezone":"Etc/UTC","username":"bloodcast","fullName":null,"email":null,"profilePictureUrl":null,"origin":"api"}},"blocking":false,"title":null,"visibility":"unlisted"}
+keep asked {conversation.sId}\t{question}
+
+[do ask star]
+keep favorites {value}
+
+[do ask unstar]
+forget favorites {value}
+
+[history]
+kept asked
+each lines
+  match {2}
+  row {2}
+  icon clock
+  go answer {1}
+  label Read
+  open https://{set.region|or:dust.tt}/w/{set.workspace}/assistant/{1}
+  label Continue on Dust
+  copy {2}
+  label Copy Question
+  do forget {1}
+  label Remove
+  ask forget-all -
+  label Clear All History
+end
+nothing No question yet
+
+[history answer]
+fetch https://{set.region|or:dust.tt}/api/v1/w/{set.workspace}/assistant/conversations/{value}
+header Authorization: Bearer {secret:key}
+each conversation.content
+  each .
+    when type = agent_message
+      page {content}
+      copy {content}
+      label Copy Answer
+      paste {content}
+      label Paste
+    end
+  end
+end
+
+[do history forget]
+forget asked {value}
+
+[do history forget-all]
+forget asked
+say History cleared
+
+[replace]
+let agent -
+let name -
+let job -
+kept replacer
+each lines
+take 1
+  set agent {1}
+  set name {2}
+  set job {3}
+end
+when agent = -
+  nothing Choose the agent first, in Set up Replace Selection
+else
+  when !selection
+    nothing Select some text first
+  else
+    row Rewrite with @{name}
+    note {selection|line}
+    icon note
+    do replace {agent}
+    label Replace
+  end
+end
+
+[do replace replace]
+let job -
+kept replacer
+each lines
+take 1
+  set job {3}
+end
+fetch https://{set.region|or:dust.tt}/api/v1/w/{set.workspace}/assistant/conversations
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"message":{"content":"{job}\n\n{selection}","mentions":[{"configurationId":"{value}"}],"context":{"timezone":"Etc/UTC","username":"bloodcast","fullName":null,"email":null,"profilePictureUrl":null,"origin":"api"}},"blocking":true,"title":null,"visibility":"unlisted"}
+paste {agentMessages.0.content}
+
+[setup]
+let job {typed|or:Improve this text and answer with the new text only}
+fetch https://{set.region|or:dust.tt}/api/v1/w/{set.workspace}/assistant/agent_configurations
+header Authorization: Bearer {secret:key}
+section Agent for: {job}
+each agentConfigurations
+take 60
+  row @{name}
+  beside {description|line}
+  do choose {sId} {name|replace: =_} {job}
+  label Select
+end
+
+[do setup choose]
+let agent {value|word:1}
+let name {value|word:2}
+let job {value|after: |after: }
+keep replacer {agent}\t{name}\t{job}
+say Saved

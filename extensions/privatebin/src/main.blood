@@ -1,0 +1,128 @@
+/// Pastes on a server of PrivateBin: made, and taken back.
+namespace privatebin
+
+priv const FILE: str = "pastes.txt"
+priv const MOST: u64 = 5000000
+priv const TIMES: [(str, str, i64); 8] = [("5min", "5 Minutes", 300), ("10min", "10 Minutes", 600), ("1hour", "1 Hour", 3600), ("1day", "1 Day", 86400), ("1week", "1 Week", 604800), ("1month", "1 Month", 2592000), ("1year", "1 Year", 31536000), ("never", "Always", 0)]
+
+/// One that was made here: when, how long it stays, where, and what takes it back. Neither its text nor its key is kept.
+pub struct Made { pub at: i64, pub ends: i64, pub burn: bool, pub server: str, pub id: str, pub token: str, pub size: str }
+
+priv fn time_of(id: str) -> (str, str, i64) { for t in TIMES { if t.0 == id { return t.clone() } }; TIMES[3].clone() }
+
+priv fn server(a: kit.Ask) -> str {
+    let s = kit.setting(a, "url").trim().clone()
+    if s.len() == 0u64 { s = "https://privatebin.net" }
+    if !s.contains("://") { s = "https://$s" }
+    while s.ends_with("/") { s = s[0u64..s.len() - 1u64].clone() }
+    s
+}
+
+pub fn read_made(text: str, now: i64) -> Vec<Made> {
+    let out: Vec<Made> = []
+    for l in text.lines() {
+        let p = [x.clone() for x in l.split("\t")]
+        if p.len() != 7u64 { continue }
+        let ends = std.num.parse_i64(p[1]) ?? 0
+        if ends == 0 || ends > now { out.push(Made { at: std.num.parse_i64(p[0]) ?? 0, ends, burn: p[2] == "yes", server: p[3].clone(), id: p[4].clone(), token: p[5].clone(), size: p[6].clone() }) }
+    }
+    out
+}
+priv fn made(a: kit.Ask) -> Vec<Made> needs { std.sys.Fs } { read_made(std.text.from_utf8_lossy((std.sys.Fs.read(FILE) catch { _ => [] }).view_of()), kit.now(a)) }
+pub fn written(all: Vec<Made>) -> str { std.text.join(["${m.at}\t${m.ends}\t${if m.burn { "yes" } else { "no" }}\t${m.server}\t${m.id}\t${m.token}\t${m.size}\n" for m in all], "") }
+priv fn keep(all: Vec<Made>) needs { std.sys.Fs } { let _ = try std.sys.Fs.write_atomic(FILE, std.bytes.of_str(written(all))) }
+
+priv fn post(mut r: kit.Rows, to: str, body: str) {
+    kit.fetch(mut r, "$to/")
+    kit.method(mut r, "POST")
+    kit.header(mut r, "X-Requested-With", "JSONHttpRequest")
+    kit.header(mut r, "Content-Type", "application/json")
+    kit.body(mut r, body)
+}
+
+/// What the server says went wrong, or `""`.
+priv fn trouble(a: kit.Ask) -> str {
+    if kit.came(a, 0u64) is .Some(t) { let j = kit.json(t); if j.say("status") == "0" { "" } else { if j.say("message").len() > 0u64 { j.say("message") } else { "This is no server of PrivateBin" } } } else { kit.trouble(kit.failed(a, 0u64), "PrivateBin") }
+}
+
+priv fn create(mut r: kit.Rows, a: kit.Ask, chance: [u8]) needs { std.sys.Fs } {
+    if a.came.len() > 0u64 {
+        let p = [x.clone() for x in kit.held_text().split("\t")]
+        let why = trouble(a)
+        if why.len() > 0u64 || p.len() != 5u64 { kit.say(mut r, "${if why.len() > 0u64 { why } else { "The key is lost" }}. Nothing was copied"); return }
+        let j = kit.json(kit.came(a, 0u64) ?? "")
+        // The password can have any letter in it, so it stands there in Base64.
+        let password = std.text.from_utf8_lossy((std.enc.base64_decode_vec(std.bytes.of_str(p[1]), .Standard) catch { _ => [] }).view_of())
+        let link = "${server(a)}/?${j.say("id")}#${p[0]}"
+        kit.copy_secret(mut r, if password.len() > 0u64 && kit.setting(a, "with-password") == "yes" { "$link\nPassword: $password" } else { link }, "")
+        kit.say(mut r, if password.len() > 0u64 && kit.setting(a, "with-password") != "yes" { "Link copied. The password is $password" } else { "Paste created, and its link copied" })
+        let all: Vec<Made> = [Made { at: kit.now(a), ends: if time_of(p[2]).2 > 0 { kit.now(a) + time_of(p[2]).2 } else { 0 }, burn: p[3] == "yes", server: server(a), id: j.say("id"), token: j.say("deletetoken"), size: p[4].clone() }]
+        for m in made(a) { all.push(m.clone()) }
+        keep(all)
+        return
+    }
+    let quick = a.command == "copied"
+    let p = Paste { text: if quick { kit.fact(a, "clipboard") } else { kit.answered(a, "text") }, password: if quick { "" } else { kit.answered(a, "password") }, expire: time_of(if quick { kit.setting(a, "expire") } else { kit.answered(a, "expire") }).0, burn: kit.answered(a, "burn") == "yes" }
+    let format = kit.answered(a, "format")
+    p.format = if format is "plaintext" | "syntaxhighlighting" | "markdown" { format } else if is_markdown(p.text) { "markdown" } else { "plaintext" }
+    let path = kit.answered(a, "file")
+    if path.len() > 0u64 {
+        p.file = if kit.last_halves(path, "/") is .Some((_, n)) { n.clone() } else { path.clone() }
+        let all = std.sys.Fs.read(path) catch { _ => { kit.say(mut r, "${p.file} can’t be read. Choose its folder in the settings first"); return } }
+        if all.len() > MOST { kit.say(mut r, "${p.file} is too large: ${kit.size(all.len().to_i64())}, and ${kit.size(MOST.to_i64())} at most"); return }
+        p.data = "data:${kit.kind_of_file(p.file)};base64,${kit.base64(all.view_of())}"
+    }
+    if p.text.trim().len() == 0u64 && p.file.len() == 0u64 { kit.say(mut r, if quick { "Copy a text first" } else { "There is no text to share" }); return }
+    let body = paste_body(p, chance)
+    let size = if p.file.len() > 0u64 { "A file" } else { kit.plural(std.text.char_count(p.text.trim()).to_i64(), "letter", "letters") }
+    if body.len() == 0u64 || !kit.hold_text("${base58(chance[0u64..32u64])}\t${kit.base64(std.bytes.of_str(p.password))}\t${p.expire}\t${if p.burn { "yes" } else { "no" }}\t$size") { kit.say(mut r, "The key can’t be kept, so nothing was sent"); return }
+    post(mut r, server(a), body)
+}
+
+priv fn delete(mut r: kit.Rows, a: kit.Ask, id: str) needs { std.sys.Fs } {
+    let all = made(a)
+    let some = [m.clone() for m in all if m.id == id]
+    if some.len() == 0u64 { kit.say(mut r, "It is no longer there"); return }
+    if a.came.len() == 0u64 { post(mut r, some[0].server, "{\"pasteid\":${kit.in_json(id)},\"deletetoken\":${kit.in_json(some[0].token)}}"); return }
+    let why = trouble(a)
+    // One that was read or has ended is gone there already.
+    let gone = why.lower().contains("does not exist") || why.lower().contains("expired")
+    if why.len() > 0u64 && !gone { kit.say(mut r, why); return }
+    keep([m.clone() for m in all if m.id != id])
+    kit.say(mut r, if gone { "It was gone already" } else { "Paste deleted" })
+}
+
+priv fn form(mut r: kit.Rows, a: kit.Ask, password: str) {
+    kit.question(mut r, "text", "Text", "long", "")
+    kit.question(mut r, "password", "Password", "text", password)
+    kit.write(mut r, "about", "Needed besides the link. Empty for none")
+    kit.question(mut r, "expire", "Stays For", "choice", time_of(kit.setting(a, "expire")).0)
+    for (id, name, _) in TIMES { kit.choice(mut r, id, name) }
+    kit.question(mut r, "burn", "Gone After It Was Read Once", "switch", "no")
+    kit.question(mut r, "format", "Shown As", "choice", "auto")
+    for (id, name) in [("auto", "What It Looks Like"), ("plaintext", "Plain Text"), ("syntaxhighlighting", "Source Code"), ("markdown", "Markdown")] { kit.choice(mut r, id, name) }
+    if kit.setting(a, "folder").len() > 0u64 { kit.question(mut r, "file", "File", "file", ""); kit.write(mut r, "about", "From the folder in the settings, or none") }
+}
+
+pub fn rows_for(a: kit.Ask, chance: [u8]) -> kit.Rows needs { std.sys.Fs } {
+    let r = kit.Rows {}
+    if a.does { if a.value.starts_with("delete ") { delete(mut r, a, a.value[7u64..]) } else { create(mut r, a, chance) }; return r }
+    let host = std.text.strip_prefix(server(a), "https://") ?? server(a)
+    kit.row(mut r, "New Paste"); kit.beside(mut r, "On $host"); kit.icon(mut r, "plus"); kit.do_it(mut r, "new", "Write It"); form(mut r, a, "")
+    kit.row(mut r, "New Paste With a Password"); kit.beside(mut r, "One is made up for you"); kit.icon(mut r, "key"); kit.do_it(mut r, "new", "Write It"); form(mut r, a, new_password(chance[52u64..chance.len()]))
+    let all = made(a)
+    if all.len() > 0u64 { kit.section(mut r, "Shared From Here") }
+    for m in all {
+        kit.row(mut r, "${kit.date(m.at, kit.zone(a))} ${kit.clock(m.at, kit.zone(a))}")
+        kit.beside(mut r, "${m.size}${if m.burn { ", until it is read" } else { "" }}")
+        kit.note(mut r, if m.ends > 0 { "Until ${kit.date(m.ends, kit.zone(a))} ${kit.clock(m.ends, kit.zone(a))}" } else { "Stays" })
+        kit.icon(mut r, "file-text")
+        kit.ask_and_do(mut r, "delete ${m.id}", "Take It Back")
+    }
+    r
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Random } {
+    let chance = std.sys.Random.bytes(80u64) catch { _ => return 1u8 }
+    kit.answer(rows_for(kit.asked(), chance.view_of()))
+}

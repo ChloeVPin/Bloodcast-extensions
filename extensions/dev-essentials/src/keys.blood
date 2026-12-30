@@ -1,0 +1,143 @@
+/// Keys as they are handed around: a secret, PEM, a certificate, a JWK or a set of them.
+namespace dev_essentials
+
+pub enum Key {
+    Secret { bytes: Vec<u8> }
+    Rsa { n: Vec<u8>, e: Vec<u8> }
+    Curve { name: str, x: Vec<u8>, y: Vec<u8> }
+    /// `seed` is empty in a public one.
+    Edwards { public: Vec<u8>, seed: Vec<u8> }
+}
+
+pub fn from64(t: str) -> Option<Vec<u8>> {
+    let s = t.replace("-", "+").replace("_", "/")
+    let bare = s[0u64..std.text.rskip_bytes(s, s.len(), |b| b == 61u8)].clone()
+    if bare.len() % 4u64 == 1u64 { return .None }
+    let full = "$bare${["", "", "==", "="][bare.len() % 4u64]}"
+    let out = std.enc.base64_decode_vec(full, .Standard) ?? return .None
+    .Some(out)
+}
+
+pub fn to64(b: [u8]) -> str { std.enc.base64_str(b, .Standard).replace("+", "-").replace("/", "_").replace("=", "") }
+
+pub fn text_of(b: [u8]) -> str { std.text.from_utf8_slice(b) ?? "" }
+
+/// Without any space: a key or a token loses its lines when it is pasted into one line.
+pub fn flat(t: str) -> str { std.text.join(std.text.split_whitespace(t), "") }
+
+/// One thing in DER: what it is, and where its inside begins and ends.
+priv struct Der { tag: u8, from: u64, to: u64 }
+
+priv fn der(b: Vec<u8>, at: u64, most: u64) -> Option<Der> {
+    if at + 2u64 > most { return .None }
+    let size = b[at + 1u64].to_u64()
+    let from = at + 2u64
+    if size > 128u64 {
+        let count = size - 128u64
+        if count > 4u64 || from + count > most { return .None }
+        size = 0u64
+        for i in 0u64..count { size = size * 256u64 + b[from + i].to_u64() }
+        from += count
+    }
+    if from + size > most { .None } else { .Some(Der { tag: b[at], from: from, to: from + size }) }
+}
+
+priv fn inside(b: Vec<u8>, d: Der) -> Vec<Der> {
+    let out: Vec<Der> = []
+    let at = d.from
+    while der(b, at, d.to) is .Some(x) { at = x.to; out.push(x); if at >= d.to || out.len() > 60u64 { break } }
+    out
+}
+
+priv fn cut(b: Vec<u8>, from: u64, to: u64) -> Vec<u8> { [b[i] for i in from..to] }
+
+/// The key in a certificate, a public key or a private one of Ed25519, wherever it stands in it.
+priv fn key_in(b: Vec<u8>, d: Der, deep: u64) -> Option<Key> {
+    if deep > 6u64 || !(d.tag is 48u8 | 160u8) { return .None }
+    let all = inside(b, d)
+    if all.len() >= 2u64 && all[0u64].tag == 48u8 && all[1u64].tag == 3u8 {
+        let kind = inside(b, all[0u64])
+        if kind.len() > 0u64 && kind[0u64].tag == 6u8 {
+            let id = std.enc.hex_str(b[kind[0u64].from..kind[0u64].to])
+            let from = all[1u64].from + 1u64
+            let to = all[1u64].to
+            if id == "2a864886f70d010101" { return rsa_in(b, der(b, from, to)?) }
+            if id == "2b6570" && to - from == 32u64 { return .Some(Key.Edwards { public: cut(b, from, to), seed: [] }) }
+            if id == "2a8648ce3d0201" && kind.len() > 1u64 && b[from] == 4u8 {
+                let name = match std.enc.hex_str(b[kind[1u64].from..kind[1u64].to]) { "2a8648ce3d030107" => "P-256", "2b81040022" => "P-384", "2b81040023" => "P-521", _ => return .None }
+                let half = (to - from - 1u64) / 2u64
+                return .Some(Key.Curve { name: name.clone(), x: cut(b, from + 1u64, from + 1u64 + half), y: cut(b, from + 1u64 + half, to) })
+            }
+        }
+    }
+    // A private key of Ed25519 has its seed in a box in a box.
+    if all.len() >= 3u64 && all[0u64].tag == 2u8 && all[1u64].tag == 48u8 && all[2u64].tag == 4u8 {
+        let kind = inside(b, all[1u64])
+        if kind.len() > 0u64 && std.enc.hex_str(b[kind[0u64].from..kind[0u64].to]) == "2b6570" && all[2u64].to - all[2u64].from == 34u64 { return .Some(of_seed(cut(b, all[2u64].from + 2u64, all[2u64].to))) }
+    }
+    for x in all { if key_in(b, x, deep + 1u64) is .Some(k) { return .Some(k) } }
+    .None
+}
+
+priv fn rsa_in(b: Vec<u8>, d: Der) -> Option<Key> {
+    let all = inside(b, d)
+    if all.len() != 2u64 || all[0u64].tag != 2u8 || all[1u64].tag != 2u8 { return .None }
+    .Some(Key.Rsa { n: cut(b, all[0u64].from, all[0u64].to), e: cut(b, all[1u64].from, all[1u64].to) })
+}
+
+pub fn of_seed(seed: Vec<u8>) -> Key {
+    if seed.len() != 32u64 { return Key.Secret { bytes: seed.clone() } }
+    let public = std.crypto.ed25519_public_slice(seed.view_of())
+    Key.Edwards { public: [public[i] for i in 0u64..32u64], seed: seed.clone() }
+}
+
+priv fn of_jwk(j: kit.Json) -> Option<Key> {
+    match j.say("kty") {
+        "oct" => .Some(Key.Secret { bytes: from64(j.say("k"))? })
+        "RSA" => .Some(Key.Rsa { n: from64(j.say("n"))?, e: from64(j.say("e"))? })
+        "EC" => .Some(Key.Curve { name: j.say("crv"), x: from64(j.say("x"))?, y: from64(j.say("y"))? })
+        "OKP" => if j.say("crv") != "Ed25519" { .None } else if j.say("d").len() > 0u64 { .Some(of_seed(from64(j.say("d"))?)) } else { .Some(Key.Edwards { public: from64(j.say("x"))?, seed: [] }) }
+        _ => .None
+    }
+}
+
+/// What was typed as a key. `how` says how a secret is written, and `id` is the `kid` of the token, for a set of keys.
+pub fn read_key(said: str, how: str, id: str) -> Result<Key, str> {
+    let t = said.trim()
+    if t.len() == 0u64 { return .Err("A key or secret is needed") }
+    if t.starts_with("http://") || t.starts_with("https://") { return .Err("Open that address and copy the keys from there. This extension reaches no site") }
+    if t.starts_with("{") {
+        if !kit.is_json(t) { return .Err("The key begins like JSON, but isn't") }
+        let j = kit.json(t)
+        let all = j.list("keys")
+        if all.len() == 0u64 { return if of_jwk(j) is .Some(k) { .Ok(k) } else { .Err("This JWK can't be used here") } }
+        for k in all { if (id.len() == 0u64 || k.say("kid") == id) && of_jwk(k) is .Some(x) { return .Ok(x) } }
+        return .Err(if id.len() > 0u64 { "No key in the set is called ${kit.clipped(id, 30)}" } else { "No key in the set can be used here" })
+    }
+    if t.contains("-----BEGIN") {
+        let first = std.text.find(t, "-----BEGIN") ?? 0u64
+        let from = std.text.find_from(t, "-----", first + 10u64) ?? return .Err("The key has no end")
+        let to = std.text.find_from(t, "-----END", from) ?? return .Err("The key has no end")
+        let b = from64(flat(t[from + 5u64..to].clone())) ?? return .Err("The key is damaged")
+        let .Some(d) = der(b, 0u64, b.len()) else { return .Err("The key is damaged") }
+        if key_in(b, d, 0u64) is .Some(k) { return .Ok(k) }
+        if rsa_in(b, d) is .Some(k) { return .Ok(k) }
+        return .Err(if t.contains("PRIVATE") { "Of private keys only those of Ed25519 can be used here" } else { "This kind of key can't be used here" })
+    }
+    match how {
+        "base64" => if from64(flat(t)) is .Some(b) { .Ok(Key.Secret { bytes: b }) } else { .Err("The secret is no Base64") }
+        "hex" => { let b = std.enc.hex_decode_vec(flat(t)) ?? return .Err("The secret is no hex"); .Ok(Key.Secret { bytes: b }) }
+        _ => .Ok(Key.Secret { bytes: std.bytes.of_str(said) })
+    }
+}
+
+priv fn pem(name: str, head: str, b: Vec<u8>) -> str {
+    let all = std.enc.hex_decode_vec(head) ?? []
+    for x in b { all.push(x) }
+    "-----BEGIN $name-----\n${std.enc.base64_str(all.view_of(), .Standard)}\n-----END $name-----"
+}
+
+/// A pair for EdDSA, private and public.
+pub fn pair_of(seed: Vec<u8>) -> (str, str) {
+    match of_seed(seed.clone()) { .Edwards { public, .. } => (pem("PRIVATE KEY", "302e020100300506032b657004220420", seed.clone()), pem("PUBLIC KEY", "302a300506032b6570032100", public.clone())), _ => ("", "") }
+}

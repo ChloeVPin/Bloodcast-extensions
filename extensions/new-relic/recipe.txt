@@ -1,0 +1,37 @@
+[search]
+let kind x
+when filter = apps
+  let kind domain = 'APM' AND type = 'APPLICATION'
+end
+when filter = dashboards
+  let kind type = 'DASHBOARD'
+end
+when filter = hosts
+  let kind type = 'HOST'
+end
+let ask name LIKE '{typed|replace:'=}'
+when kind != x
+  let ask {kind} AND name LIKE '{typed|replace:'=}'
+end
+let go {typed}
+when kind != x
+  let go yes
+end
+when go
+  fetch https://{set.region|or:api}.newrelic.com/graphql
+  method POST
+  header API-Key: {secret:key}
+  header Content-Type: application/json
+  body {"query":"query($q: String!) { actor { entitySearch(query: $q) { results { entities { name entityType alertSeverity permalink accountId } } } } }","variables":{"q":"{ask}"}}
+  each data.actor.entitySearch.results.entities
+    row {name}
+    note {entityType|replace:_ENTITY=|replace:_= |lower}
+    icon {alertSeverity|map:NOT_ALERTING=dot #30a46c,WARNING=dot #f5a524,CRITICAL=dot #e5484d,*=dot #8b8d98}
+    open {permalink}
+    copy {permalink}
+    label Copy Link
+  end
+  nothing Nothing is called that
+else
+  nothing Type the name of an application or dashboard
+end

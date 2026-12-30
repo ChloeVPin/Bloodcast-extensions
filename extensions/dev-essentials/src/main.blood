@@ -1,0 +1,248 @@
+/// UUIDs, moments and tokens for people who write programs. All of it is reckoned here: no token and no key goes anywhere.
+namespace dev_essentials
+
+priv fn forms(id: str) -> Vec<(str, str)> { [("Large Letters", id.upper()), ("Without Dashes", id.replace("-", "")), ("In Braces", "{$id}"), ("URN", "urn:uuid:$id")] }
+
+pub fn uuid(ms: i64, chance: [u8], seven: bool) -> str {
+    let h = std.enc.hex_str(chance[0u64..16u64])
+    let k = (chance[8u64] % 4u8).to_u64()
+    let y = "89ab"[k..k + 1u64].clone()
+    let first = if seven { std.text.fmt_hex_u64(ms.to_u64(), 12u64) } else { h[0u64..12u64].clone() }
+    "${first[0u64..8u64]}-${first[8u64..12u64]}-${if seven { "7" } else { "4" }}${h[13u64..16u64]}-$y${h[17u64..20u64]}-${h[20u64..32u64]}"
+}
+
+priv fn as_uuid(said: str) -> Option<str> {
+    let t = said.trim().lower().replace("urn:uuid:", "").replace("-", "").replace("{", "").replace("}", "")
+    if t.len() != 32u64 || std.text.skip_bytes(t, 0u64, |b| std.text.is_ascii_hexdigit(b)) != 32u64 { return .None }
+    .Some("${t[0u64..8u64]}-${t[8u64..12u64]}-${t[12u64..16u64]}-${t[16u64..20u64]}-${t[20u64..32u64]}")
+}
+
+priv fn uuids(mut r: kit.Rows, a: kit.Ask, chance: Vec<u8>, ms: i64) {
+    let t = a.typed.trim().lower()
+    if as_uuid(t) is .Some(id) {
+        let version = id[14u64..15u64].clone()
+        kit.section(mut r, "Version $version")
+        kit.row(mut r, id); kit.icon(mut r, "hash")
+        if version == "7" { let at = (std.num.parse_u64_radix(id.replace("-", "")[0u64..12u64].clone(), 16u8) ?? 0u64).to_i64(); kit.beside(mut r, "Made ${kit.moment_as(floor(at, 1000), at % 1000, kit.zone(a), "D MMM YYYY HH:mm:ss.SSS")}"); kit.note(mut r, away(at, ms)) }
+        kit.copy(mut r, id, "Copy UUID"); kit.paste(mut r, id, "Paste UUID")
+        kit.section(mut r, "Formats")
+        for (name, text) in forms(id) { kit.row(mut r, text); kit.note(mut r, name); kit.copy(mut r, text, "Copy"); kit.paste(mut r, text, "Paste") }
+        return
+    }
+    let words = std.text.split_whitespace(t)
+    let seven = words.contains("v7") || (kit.fact(a, "filter") == "v7" && !words.contains("v4"))
+    let many = 1u64
+    for w in words { if !(w is "v4" | "v7") { many = std.num.parse_u64(w) ?? 0u64 } }
+    if many == 0u64 || many > 60u64 { kit.nothing(mut r, "Type v4 or v7, how many up to 60, or a UUID to read"); return }
+    let all: Vec<str> = [uuid(ms + i.to_i64(), chance[i * 16u64..i * 16u64 + 16u64], seven) for i in 0u64..many]
+    kit.section(mut r, if many > 1u64 { "$many UUIDs, Version ${if seven { "7" } else { "4" }}" } else { "UUID, Version ${if seven { "7" } else { "4" }}" })
+    let whole = std.text.join(all, "\n")
+    for id in all { kit.row(mut r, id); kit.icon(mut r, "hash"); kit.copy(mut r, id, "Copy UUID"); kit.paste(mut r, id, "Paste UUID"); if many > 1u64 { kit.copy(mut r, whole, "Copy All $many") } }
+    if many > 1u64 { return }
+    kit.section(mut r, "Formats")
+    for (name, text) in forms(all[0u64]) { kit.row(mut r, text); kit.note(mut r, name); kit.copy(mut r, text, "Copy"); kit.paste(mut r, text, "Paste") }
+    let other = uuid(ms, chance[1000u64..1016u64], !seven)
+    kit.section(mut r, if seven { "Version 4" } else { "Version 7" })
+    kit.row(mut r, other); kit.note(mut r, if seven { "Random" } else { "In the order of time" }); kit.icon(mut r, "hash")
+    kit.copy(mut r, other, "Copy UUID"); kit.paste(mut r, other, "Paste UUID")
+}
+
+priv fn times(mut r: kit.Rows, a: kit.Ask, now: i64) {
+    let zone = kit.zone(a)
+    match moment_of(a.typed, kit.fact(a, "filter"), now, zone) {
+        .Err(why) => kit.nothing(mut r, why)
+        .Ok((ms, name)) => {
+            let (s, part) = (floor(ms, 1000), ms - floor(ms, 1000) * 1000)
+            let all = kit.moment_forms(s, part, zone)
+            all.push(("From Now", away(ms, now)))
+            let whole = std.text.join(["${p.0}: ${p.1}" for p in all], "\n")
+            kit.section(mut r, name)
+            for (what, text) in all { kit.row(mut r, text); kit.note(mut r, what); kit.icon(mut r, "clock"); kit.copy(mut r, text, "Copy"); kit.paste(mut r, text, "Paste"); kit.copy(mut r, whole, "Copy All Formats") }
+            if a.typed.trim().len() == 0u64 { kit.again(mut r, 1u64) }
+        }
+    }
+}
+
+priv const WRITTEN: [(str, str); 4] = [("text", "Plain Text"), ("base64", "Base64 or Base64URL"), ("hex", "Hex"), ("text", "")]
+
+priv fn ask_secret(mut r: kit.Rows) {
+    kit.question(mut r, "key", "Secret", "hidden", "")
+    kit.question(mut r, "how", "The Secret Is Written As", "choice", "text")
+    for (id, name) in WRITTEN { if name.len() > 0u64 { kit.choice(mut r, id, name) } }
+}
+
+priv fn ask_sign(mut r: kit.Rows, alg: str, head: str, body: str, label: str) {
+    kit.do_it(mut r, "sign $alg", label)
+    kit.question(mut r, "body", "Payload", "long", body)
+    kit.question(mut r, "lasts", "Expires In, Such as 1h or 30 Days. Empty Leaves It as It Is", "text", "")
+    kit.question(mut r, "head", "More for the Header, as JSON", "text", head)
+    if is_symmetric(alg) { ask_secret(mut r) } else { kit.question(mut r, "key", "Private Key of Ed25519, as PEM or JWK", "hidden", "") }
+}
+
+priv fn claim(name: str) -> str { match name { "iss" => "Issuer", "sub" => "Subject", "aud" => "Audience", "exp" => "Expires", "nbf" => "Not before", "iat" => "Issued", "jti" => "Token ID", _ => "" } }
+
+/// How the times in a token stand: `Expired 2 days ago`, or `""` when it has none.
+pub fn standing(body: str, now: i64) -> (str, bool) {
+    let j = kit.json(body)
+    let (exp, nbf) = (std.num.parse_f64(j.say("exp")) ?? 0.0, std.num.parse_f64(j.say("nbf")) ?? 0.0)
+    if exp > 0.0 && exp < 100000000000.0 && exp.to_i64() * 1000 <= now { return ("Expired ${away(exp.to_i64() * 1000, now)}", false) }
+    if nbf > 0.0 && nbf < 100000000000.0 && nbf.to_i64() * 1000 > now { return ("Valid ${away(nbf.to_i64() * 1000, now)}", false) }
+    if exp > 0.0 && exp < 100000000000.0 { ("Expires ${away(exp.to_i64() * 1000, now)}", true) } else { ("", true) }
+}
+
+priv fn fields(mut r: kit.Rows, json: str, zone: i64, now: i64) {
+    for (k, v) in kit.json(json).pairs("") {
+        let text = if v.text().len() > 0u64 { v.text() } else { v.written() }
+        let at = if k is "exp" | "nbf" | "iat" | "auth_time" { (std.num.parse_f64(text) ?? 0.0).to_i64() } else { 0 }
+        kit.row(mut r, if at > 0 && at < 100000000000 { kit.moment_as(at, 0, zone, "D MMM YYYY, HH:mm:ss") } else { kit.clipped(text, 120) })
+        kit.beside(mut r, if at > 0 && at < 100000000000 { away(at * 1000, now) } else { claim(k) })
+        kit.note(mut r, k)
+        kit.copy(mut r, text, "Copy Value"); kit.paste(mut r, text, "Paste Value")
+    }
+}
+
+priv fn as_page(mut r: kit.Rows, t: Token) {
+    let out = "## Header\n```json\n${kit.readable(t.head)}\n```\n"
+    if !t.locked() { out.push("## Payload\n```${if t.is_jwt() { "json" } else { "" }}\n${(if t.is_jwt() { kit.readable(t.body.trim()) } else { t.body.clone() }).replace("```", "'''")}\n```\n") }
+    kit.page(mut r, out)
+    if !t.locked() { kit.copy(mut r, t.body, "Copy Payload") }
+    kit.copy(mut r, t.head, "Copy Header")
+}
+
+priv fn token_rows(mut r: kit.Rows, a: kit.Ask, t: Token, now: i64) {
+    let j = kit.json(t.head)
+    let alg = j.say("alg")
+    if t.locked() {
+        let shut = why_shut(t)
+        kit.section(mut r, "Locked Token, JWE")
+        kit.row(mut r, if shut.len() > 0u64 { shut } else { "Decrypt" })
+        kit.icon(mut r, "lock")
+        kit.beside(mut r, "$alg · ${j.say("enc")}")
+        if shut.len() == 0u64 { kit.do_it(mut r, "open ${t.text}", "Decrypt"); ask_secret(mut r) }
+        kit.go(mut r, "=${t.text}", "Read as a Page")
+        kit.copy(mut r, t.head, "Copy Header"); kit.copy(mut r, t.text, "Copy Token")
+    } else {
+        let (stands, good) = if t.is_jwt() { standing(t.body, now) } else { ("", true) }
+        kit.section(mut r, if t.is_jwt() { "JWT" } else { "Signed Token, JWS" })
+        kit.row(mut r, if stands.len() > 0u64 { stands } else { "Verify Signature" })
+        kit.icon(mut r, if good { "lock" } else { "warning-triangle #f5a524" })
+        kit.beside(mut r, "$alg, not verified yet")
+        if alg.lower() != "none" {
+            kit.do_it(mut r, "check ${t.text}", "Verify Signature")
+            if is_symmetric(alg) { ask_secret(mut r) } else { kit.question(mut r, "key", "Public Key: PEM, Certificate, JWK or JWKS", "long", "") }
+        }
+        kit.copy(mut r, t.body, "Copy Payload")
+        kit.go(mut r, "=${t.text}", "Read as a Page")
+        kit.copy(mut r, t.head, "Copy Header"); kit.copy(mut r, t.text, "Copy Token")
+        let more = head_with(t.head, []) ?? ""
+        ask_sign(mut r, if alg is "HS256" | "HS384" | "HS512" | "EdDSA" { alg } else { "HS256" }, more, t.body, "Edit and Sign Again")
+        if t.is_jwt() { kit.section(mut r, "Payload"); fields(mut r, t.body.trim(), kit.zone(a), now) }
+        else { kit.section(mut r, "Payload"); kit.row(mut r, kit.clipped(t.body, 160)); kit.copy(mut r, t.body, "Copy Payload") }
+    }
+    kit.section(mut r, "Header")
+    fields(mut r, t.head, kit.zone(a), now)
+}
+
+priv fn tokens(mut r: kit.Rows, a: kit.Ask, now: i64) {
+    let from = if a.value.starts_with("=") { a.value[1u64..].clone() } else { a.typed.clone() }
+    if from.trim().len() > 0u64 {
+        if read_token(from) is .Some(t) { if a.value.starts_with("=") { as_page(mut r, t) } else { token_rows(mut r, a, t, now) } } else { kit.nothing(mut r, "This is no token. One has three or five parts with dots between them") }
+        return
+    }
+    for word in ["selection", "clipboard"] { if read_token(kit.fact(a, word)) is .Some(t) { token_rows(mut r, a, t, now); return } }
+    kit.nothing(mut r, "Copy a JWT, JWS or JWE first, or paste it here")
+}
+
+/// The payload with `exp` and, if it has none, `iat`.
+pub fn lasting(body: str, lasts: str, now: i64) -> Result<str, str> {
+    if lasts.trim().len() == 0u64 { return .Ok(body.clone()) }
+    if !body.trim().starts_with("{") || !kit.is_json(body.trim()) { return .Err("Only a payload in JSON can expire") }
+    let words = lasts.trim()
+    let .Some(at) = spoken(if words.starts_with("in ") || words.starts_with("+") || words.starts_with("-") || words.ends_with(" ago") { words } else { "in $words" }, now) else { return .Err("“${kit.clipped(words, 20)}” is no span of time, such as 1h") }
+    let out: Vec<str> = []
+    let issued = false
+    for (k, v) in kit.json(body.trim()).pairs("") { if k == "iat" { issued = true }; if k != "exp" { out.push("${kit.in_json(k)}:${v.written()}") } }
+    if !issued { out.push("\"iat\":${floor(now, 1000)}") }
+    out.push("\"exp\":${floor(at, 1000)}")
+    .Ok("{${std.text.join(out, ",")}}")
+}
+
+priv fn act(mut r: kit.Rows, a: kit.Ask, chance: Vec<u8>, now: i64) {
+    let gap = std.text.find(a.value, " ") ?? return
+    let (what, with) = (a.value[0u64..gap].clone(), a.value[gap + 1u64..].clone())
+    let said = kit.answered(a, "key")
+    if said.contains("{secret:") { kit.say(mut r, "This needs a newer Bloodcast"); return }
+    let how = kit.answered(a, "how")
+    if what is "check" | "open" {
+        let .Some(t) = read_token(with) else { kit.say(mut r, "This is no token"); return }
+        match read_key(said, how, kit.json(t.head).say("kid")) {
+            .Err(why) => kit.say(mut r, why)
+            .Ok(key) => if what == "open" { match opened(t, key) {
+                .Err(why) => kit.say(mut r, why)
+                .Ok(text) => { kit.copy_secret(mut r, text, ""); kit.say(mut r, if read_token(text) is .Some(_) { "Decrypted and copied. There is another token in it" } else { "Decrypted and copied: ${kit.clipped(text, 60)}" }) }
+            } } else { match checked(t, key) {
+                .Err(why) => kit.say(mut r, why)
+                .Ok(good) => {
+                    let (stands, fine) = if t.is_jwt() { standing(t.body, now) } else { ("", true) }
+                    kit.say(mut r, if !good { "The signature is wrong, or this is not its key" } else if fine { "The signature is right" } else { "The signature is right, but: $stands" })
+                }
+            } }
+        }
+        return
+    }
+    let more = kit.answered(a, "head")
+    let made: Result<str, str> = if what == "sign" {
+        let first: Vec<(str, str)> = if more.contains("\"typ\"") || !kit.answered(a, "body").trim().starts_with("{") { [("alg", with.clone())] } else { [("alg", with.clone()), ("typ", "JWT".clone())] }
+        match (head_with(more, first)) {
+            .None => .Err("The header is no JSON")
+            .Some(head) => match lasting(kit.answered(a, "body"), kit.answered(a, "lasts"), now) { .Err(why) => .Err(why.clone()), .Ok(body) => match read_key(said, how, "") { .Err(why) => .Err(why.clone()), .Ok(key) => signed(with, head, body, key) } }
+        }
+    } else {
+        let gap = std.text.find(with, " ") ?? return
+        let body = kit.answered(a, "body")
+        let type = kit.answered(a, "type").trim().clone()
+        let type = if type.len() == 0u64 && read_token(body) is .Some(_) { "JWT" } else { type }
+        match read_key(said, how, "") { .Err(why) => .Err(why.clone()), .Ok(key) => locked_up(with[0u64..gap].clone(), with[gap + 1u64..].clone(), if type.len() > 0u64 { "{\"cty\":${kit.in_json(type)}}" } else { "" }, body, key, chance) }
+    }
+    match made { .Err(why) => kit.say(mut r, why), .Ok(token) => { kit.copy(mut r, token, ""); kit.say(mut r, "Token copied") } }
+}
+
+priv fn makers(mut r: kit.Rows, a: kit.Ask, chance: Vec<u8>, now: i64) {
+    let copied = kit.fact(a, "clipboard").trim().clone()
+    let start = if copied.len() < 4000u64 && copied.starts_with("{") && kit.is_json(copied) { copied } else { "{\n  \"sub\": \"1234567890\",\n  \"iat\": ${floor(now, 1000)}\n}" }
+    kit.section(mut r, "Sign")
+    for (alg, about) in [("HS256", "HMAC with SHA-256 and a secret"), ("HS384", "HMAC with SHA-384 and a secret"), ("HS512", "HMAC with SHA-512 and a secret"), ("EdDSA", "Ed25519 and a private key")] {
+        kit.row(mut r, "Sign with $alg"); kit.beside(mut r, about); kit.icon(mut r, "note")
+        ask_sign(mut r, alg, "", start, "Sign and Copy")
+    }
+    kit.section(mut r, "Encrypt")
+    for (alg, enc, about) in [("dir", "A256GCM", "The secret of 32 bytes locks it"), ("dir", "A128GCM", "The secret of 16 bytes locks it"), ("A256GCMKW", "A256GCM", "A new key each time, locked with 32 bytes"), ("A128GCMKW", "A128GCM", "A new key each time, locked with 16 bytes")] {
+        kit.row(mut r, "Encrypt with ${if alg == "dir" { enc } else { alg }}"); kit.beside(mut r, about); kit.icon(mut r, "lock")
+        kit.do_it(mut r, "lock $alg $enc", "Encrypt and Copy")
+        kit.question(mut r, "body", "Text", "long", if read_token(copied) is .Some(_) { copied } else { "" })
+        kit.question(mut r, "type", "Content Type (cty). Empty Is Fine", "text", "")
+        ask_secret(mut r)
+    }
+    kit.section(mut r, "Keys")
+    for (name, size, about) in [("Secret for HS256 or A256GCM", 32u64, "32 random bytes"), ("Secret for HS384", 48u64, "48 random bytes"), ("Secret for HS512", 64u64, "64 random bytes"), ("Secret for A128GCM", 16u64, "16 random bytes")] {
+        let text = to64([chance[i] for i in 100u64..100u64 + size].view_of())
+        kit.row(mut r, name); kit.beside(mut r, about); kit.icon(mut r, "key")
+        kit.copy_secret(mut r, text, "Generate and Copy, as Base64URL"); kit.copy_secret(mut r, std.enc.hex_str([chance[i] for i in 100u64..100u64 + size].view_of()), "Generate and Copy, as Hex")
+    }
+    let (private, public) = pair_of([chance[i] for i in 200u64..232u64])
+    kit.row(mut r, "Pair for EdDSA"); kit.beside(mut r, "Ed25519, as PEM"); kit.icon(mut r, "key")
+    kit.copy_secret(mut r, "$private\n$public\n", "Generate and Copy Both")
+}
+
+pub fn rows_for(a: kit.Ask, chance: Vec<u8>) -> kit.Rows {
+    let r = kit.Rows {}
+    let now = if kit.instant(a) > 0 { kit.instant(a) } else { kit.now(a) * 1000 }
+    if a.does { act(mut r, a, chance, now); return r }
+    match a.command.clone() { "uuid" => uuids(mut r, a, chance, now), "ts" => times(mut r, a, now), "make" => makers(mut r, a, chance, now), _ => tokens(mut r, a, now) }
+    r
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Random } {
+    let chance = std.sys.Random.bytes(1024u64) catch { _ => return 1u8 }
+    kit.answer(rows_for(kit.asked(), chance))
+}

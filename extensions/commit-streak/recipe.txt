@@ -1,0 +1,51 @@
+[search]
+when set.user
+  fetch https://api.github.com/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body { "query":"query($name: String!) { viewer: user(login: $name) { login contributionsCollection { contributionCalendar { totalContributions weeks { contributionDays { date contributionCount } } } } } }", "variables":{ "name":"{set.user}" } }
+else
+  fetch https://api.github.com/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body { "query":"query { viewer { login contributionsCollection { contributionCalendar { totalContributions weeks { contributionDays { date contributionCount } } } } } }" }
+end
+let streak 0
+let best 0
+let before 0
+let today 0
+each data.viewer.contributionsCollection.contributionCalendar.weeks
+  each contributionDays
+    set before {streak}
+    set today {contributionCount}
+    set streak {=contributionCount > 0 ? streak + 1 : 0}
+    set best {=max(best, streak)}
+  end
+end
+when today = 0
+  set streak {before}
+end
+when data.viewer.login
+  row {streak|plural:Day/Days} in a Row
+  note {today} Today
+  icon dot #f5a524
+  when today > 0
+    icon dot #30a46c
+  end
+  copy {streak}
+  label Copy
+  open https://github.com/{data.viewer.login}
+  label Open Profile
+  row {best|plural:Day/Days}
+  beside Longest in the Last Year
+  copy {best}
+  label Copy
+  row {data.viewer.contributionsCollection.contributionCalendar.totalContributions|thousands}
+  beside Contributions in the Last Year
+  copy {data.viewer.contributionsCollection.contributionCalendar.totalContributions}
+  label Copy
+else
+  nothing There is no user of that name
+end

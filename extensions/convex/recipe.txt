@@ -1,0 +1,729 @@
+[functions]
+let dash {set.url|after://|before:.|then:https://dashboard.convex.dev/d/}{set.url|after://|before:.}
+let fn -
+let kind -
+let how -
+let takes -
+let show -
+let last -
+when !set.url || !set.key
+  row Add the Deployment and Its Deploy Key
+  beside In the Convex dashboard, under Settings
+  icon key
+  settings {set.url|then:key|or:url}
+  label Fill In
+else
+fetch {set.url|site}/api/query
+  method POST
+  header Authorization: Convex {secret:key}
+  header Content-Type: application/json
+  header Convex-Client: bloodcast-0.1.0
+  body {"path":"_system/cli/modules:apiSpec","args":{},"format":"json"}
+  failed 401 The deploy key was refused.
+  failed 403 The deploy key was refused.
+  as spec
+when !typed
+  kept last
+  each lines
+  take 1
+    section Last Run
+    row {2}
+    beside {1}
+    copy {2}
+    label Copy Result
+    open {dash}/logs
+    label Open Logs in Dashboard
+  end
+  section Functions
+end
+each spec.value
+match {identifier}
+sort identifier
+  set kind {functionType|lower}
+  set show public
+  when visibility.kind != public
+    set show internal
+  end
+  set how -
+  when kind != httpaction && filter = internal && show = internal
+    set how yes
+  end
+  when kind != httpaction && filter = all
+    set how yes
+  end
+  when kind != httpaction && filter = kind
+    set how -
+  end
+  when !filter && show = public && kind != httpaction
+    set how yes
+  end
+  when filter = public && show = public && kind != httpaction
+    set how yes
+  end
+  when filter = {kind}
+    set how yes
+  end
+  when how = yes
+    set fn {identifier|replace:.js:=:}
+    set takes -
+    read spec_args {args|or:{}}
+    each pairs spec_args.value
+      set takes {takes} {key}
+    end
+    set takes {takes|after:- |or:nothing}
+    row {fn}
+    beside {kind|capital} · {show}
+    note Takes {takes}
+    icon code
+    when kind = query
+      go query {fn}
+      label Run
+    else
+      do run {fn} {kind}
+      label Run
+      question args Arguments as JSON
+      start {}
+      about Takes {takes}
+    end
+    copy {fn}
+    label Copy Function Path
+    open {dash}/functions
+    label Open in Dashboard
+  end
+end
+nothing No function is called that
+end
+
+[functions query]
+let dash {set.url|after://|before:.|then:https://dashboard.convex.dev/d/}{set.url|after://|before:.}
+let args {typed|trim|or:{}}
+when !args has {
+  row Type the arguments as JSON, such as {"limit": 5}
+  beside Or leave the field empty to run without any
+  icon warning-triangle
+else
+  fetch {set.url|site}/api/query
+  method POST
+  header Authorization: Convex {secret:key}
+  header Content-Type: application/json
+  header Convex-Client: bloodcast-0.1.0
+  body {"path":"{value}","args":{args|raw},"format":"json"}
+  failed 400 go on
+  as ran
+  when ran.status = success
+    row {ran.value|json|replace:\n= |or:null}
+    beside Result of {value}
+    icon check
+    copy {ran.value|json}
+    label Copy Result
+    copy {ran.value|json|replace:\n= }
+    label Copy as One Line
+    open {dash}/functions
+    label Open in Dashboard
+    page {ran.value|json|or:null}
+    section Result
+    each pairs ran.value
+      row {key}
+      beside {is|json|replace:\n= }
+      copy {is|json}
+    end
+    section Log
+    each ran.logLines
+      row {.}
+      copy {.}
+    end
+  else
+    row {ran.errorMessage|line|or:The function failed}
+    beside {value}
+    icon close
+    copy {ran.errorMessage}
+    label Copy Error Message
+  end
+end
+
+[do functions run]
+let fn {value|word:1}
+let kind {value|word:2}
+let args {answer.args|trim|or:{}}
+fetch {set.url|site}/api/{kind}
+  method POST
+  header Authorization: Convex {secret:key}
+  header Content-Type: application/json
+  header Convex-Client: bloodcast-0.1.0
+  body {"path":"{fn}","args":{args|raw},"format":"json"}
+  failed 400 The arguments were refused. {refusal.message}
+  as ran
+when ran.status = success
+  keep last {fn}\t{ran.value|json|replace:\n= |or:null}
+  copy {ran.value|json|or:null}
+  say {fn} ran, and its result is copied
+else
+  keep last {fn}\t{ran.errorMessage|line}
+  say {ran.errorMessage|line|or:The function failed}
+end
+
+[tables]
+let dash {set.url|after://|before:.|then:https://dashboard.convex.dev/d/}{set.url|after://|before:.}
+when !set.url || !set.key
+  row Add the Deployment and Its Deploy Key
+  beside In the Convex dashboard, under Settings
+  icon key
+  settings {set.url|then:key|or:url}
+  label Fill In
+else
+fetch {set.url|site}/api/shapes2
+  header Authorization: Convex {secret:key}
+  header Convex-Client: bloodcast-0.1.0
+  failed 401 The deploy key was refused.
+  failed 403 The deploy key was refused.
+  as shapes
+each pairs shapes
+match {key}
+sort key
+  when !key has _ || key|cut:0,1 != _
+    row {key}
+    icon folder
+    go table {key}
+    label Browse Documents
+    copy {key}
+    label Copy Table Name
+    open {dash}/data?table={key}
+    label Open in Dashboard
+  end
+end
+nothing No table is called that
+end
+
+[tables table]
+let dash {set.url|after://|before:.|then:https://dashboard.convex.dev/d/}{set.url|after://|before:.}
+let cursor {more|or:null}
+when more
+  set cursor "{more}"
+end
+fetch {set.url|site}/api/query
+  method POST
+  header Authorization: Convex {secret:key}
+  header Content-Type: application/json
+  header Convex-Client: bloodcast-0.1.0
+  body {"path":"_system/frontend/paginatedTableDocuments:default","args":{"paginationOpts":{"cursor":{cursor|raw},"numItems":25,"id":{now}},"table":"{value}","filters":null,"componentId":null},"format":"json"}
+  as got
+each got.value.page
+match {.|json}
+  row {name, title, text, body, subject, email, _id|line}
+  beside {_creationTime|over:1000|ago}
+  note {_id}
+  icon file-text
+  go doc {value} {_id} {more|or:-}
+  label Show Fields
+  copy {.|json}
+  label Copy Document JSON
+  copy {_id}
+  label Copy Document ID
+  open {dash}/data?table={value}
+  label Open in Dashboard
+end
+when !got.value.isDone
+  more {got.value.continueCursor}
+end
+nothing This table has no documents
+
+[tables doc]
+let table {value|word:1}
+let want {value|word:2}
+let at {value|word:3}
+let cursor null
+when at != -
+  set cursor "{at}"
+end
+fetch {set.url|site}/api/query
+  method POST
+  header Authorization: Convex {secret:key}
+  header Content-Type: application/json
+  header Convex-Client: bloodcast-0.1.0
+  body {"path":"_system/frontend/paginatedTableDocuments:default","args":{"paginationOpts":{"cursor":{cursor|raw},"numItems":25,"id":{now}},"table":"{table}","filters":null,"componentId":null},"format":"json"}
+  as got
+each got.value.page
+  when _id = {want}
+    row Copy the Whole Document
+    beside {want}
+    icon copy
+    copy {.|json}
+    label Copy Document JSON
+    copy {want}
+    label Copy Document ID
+    section Fields
+    each pairs .
+    match {key} {is|json}
+      row {key}
+      beside {is|json|replace:\n= }
+      copy {is|json}
+      label Copy Value
+    end
+  end
+end
+nothing That document is not there any more
+
+[logs]
+let dash {set.url|after://|before:.|then:https://dashboard.convex.dev/d/}{set.url|after://|before:.}
+let bad -
+let one -
+when typed has req:
+  set one {typed|after:req:|word:1}
+end
+when !set.url || !set.key
+  row Add the Deployment and Its Deploy Key
+  beside In the Convex dashboard, under Settings
+  icon key
+  settings {set.url|then:key|or:url}
+  label Fill In
+else
+fetch {set.url|site}/api/stream_udf_execution?cursor=0
+  header Authorization: Convex {secret:key}
+  header Convex-Client: bloodcast-0.1.0
+  failed 401 The deploy key was refused.
+  failed 403 The deploy key was refused.
+  as logs
+each logs.entries
+reverse
+take 200
+  set bad -
+  when error || error_message || success = false
+    set bad yes
+  end
+  when !filter || filter = all || filter = errors && bad = yes || filter = {udf_type|lower}
+    when one = - && !typed || one = - && identifier has {typed} || one = {request_id}
+      row {identifier|replace:.js:=:}
+      beside {timestamp|ago} · {=execution_time * 1000|decimal:0} ms
+      note {udf_type|lower} · {error, error_message|line}
+      when bad = yes
+        icon close
+      else
+        icon check
+      end
+      go entry {request_id} {identifier}
+      label Show Details
+      go find req:{request_id}
+      label Only This Request
+      copy {request_id}
+      label Copy Request ID
+      copy {execution_id}
+      label Copy Execution ID
+      copy {.|json}
+      label Copy Full Log JSON
+      open {dash}/logs
+      label Open Logs in Dashboard
+    end
+  end
+end
+nothing No log entries here yet
+end
+
+[logs find]
+let dash {set.url|after://|before:.|then:https://dashboard.convex.dev/d/}{set.url|after://|before:.}
+fetch {set.url|site}/api/stream_udf_execution?cursor=0
+  header Authorization: Convex {secret:key}
+  header Convex-Client: bloodcast-0.1.0
+  failed 401 The deploy key was refused.
+  failed 403 The deploy key was refused.
+  as logs
+section Request {value|after:req:}
+each logs.entries
+  when request_id = {value|after:req:}
+    row {identifier|replace:.js:=:}
+    beside {=execution_time * 1000|decimal:0} ms
+    note {udf_type|lower} · {error, error_message|line}
+    go entry {request_id} {identifier}
+    label Show Details
+    copy {request_id}
+    label Copy Request ID
+  end
+end
+
+[logs entry]
+let dash {set.url|after://|before:.|then:https://dashboard.convex.dev/d/}{set.url|after://|before:.}
+fetch {set.url|site}/api/stream_udf_execution?cursor=0
+  header Authorization: Convex {secret:key}
+  header Convex-Client: bloodcast-0.1.0
+  failed 401 The deploy key was refused.
+  failed 403 The deploy key was refused.
+  as logs
+each logs.entries
+  when request_id = {value|word:1} && identifier = {value|word:2}
+    page # {identifier|replace:.js:=:}
+    page
+    page - {udf_type|lower}, {=execution_time * 1000|decimal:0} ms, {=floor(timestamp)|date}
+    page - Cached: {cached_result|map:true=yes,false=no}
+    page - Caller: {caller}
+    page - Environment: {environment}
+    page - Identity: {identity_type}
+    page - Database read: {usage_stats.database_read_bytes|size}
+    page - Database written: {usage_stats.database_write_bytes|size}
+    page - Memory: {usage_stats.memory_used_mb} MB
+    page - Request: `{request_id}`
+    page - Execution: `{execution_id}`
+    page
+    page {error, error_message}
+    page
+    page ## Console Output
+    each log_lines
+      page - {messages|list|or:{.}}
+    end
+    copy {.|json}
+    label Copy Full Log JSON
+    copy {request_id}
+    label Copy Request ID
+    copy {error, error_message}
+    label Copy Error Message
+    open {dash}/logs?request={request_id}
+    label Open in Dashboard
+  end
+end
+nothing That entry is no longer in the log
+
+[health]
+let dash {set.url|after://|before:.|then:https://dashboard.convex.dev/d/}{set.url|after://|before:.}
+let from {=now - 3600}
+let peak 0
+let calls 0
+let lag -
+let top 0
+let name -
+let cache -
+let t 0
+when !set.url || !set.key
+  row Add the Deployment and Its Deploy Key
+  beside In the Convex dashboard, under Settings
+  icon key
+  settings {set.url|then:key|or:url}
+  label Fill In
+else
+fetch {set.url|site}/api/query
+  method POST
+  header Authorization: Convex {secret:key}
+  header Content-Type: application/json
+  header Convex-Client: bloodcast-0.1.0
+  body {"path":"_system/frontend/deploymentState:deploymentState","args":{},"format":"json"}
+  failed 401 The deploy key was refused.
+  failed 403 The deploy key was refused.
+  as state
+also {set.url|site}/api/app_metrics/function_call_count_top_k?k=3&window=%7B%22start%22%3A%7B%22secs_since_epoch%22%3A{from}%2C%22nanos_since_epoch%22%3A0%7D%2C%22end%22%3A%7B%22secs_since_epoch%22%3A{now}%2C%22nanos_since_epoch%22%3A0%7D%2C%22num_buckets%22%3A60%7D
+  header Authorization: Convex {secret:key}
+  header Convex-Client: bloodcast-0.1.0
+  failed * go on
+  as count
+also {set.url|site}/api/app_metrics/failure_percentage_top_k?k=3&window=%7B%22start%22%3A%7B%22secs_since_epoch%22%3A{from}%2C%22nanos_since_epoch%22%3A0%7D%2C%22end%22%3A%7B%22secs_since_epoch%22%3A{now}%2C%22nanos_since_epoch%22%3A0%7D%2C%22num_buckets%22%3A60%7D
+  header Authorization: Convex {secret:key}
+  header Convex-Client: bloodcast-0.1.0
+  failed * go on
+  as fails
+also {set.url|site}/api/app_metrics/cache_hit_percentage_top_k?k=3&window=%7B%22start%22%3A%7B%22secs_since_epoch%22%3A{from}%2C%22nanos_since_epoch%22%3A0%7D%2C%22end%22%3A%7B%22secs_since_epoch%22%3A{now}%2C%22nanos_since_epoch%22%3A0%7D%2C%22num_buckets%22%3A60%7D
+  header Authorization: Convex {secret:key}
+  header Convex-Client: bloodcast-0.1.0
+  failed * go on
+  as hits
+also {set.url|site}/api/app_metrics/scheduled_job_lag?window=%7B%22start%22%3A%7B%22secs_since_epoch%22%3A{from}%2C%22nanos_since_epoch%22%3A0%7D%2C%22end%22%3A%7B%22secs_since_epoch%22%3A{now}%2C%22nanos_since_epoch%22%3A0%7D%2C%22num_buckets%22%3A60%7D
+  header Authorization: Convex {secret:key}
+  header Convex-Client: bloodcast-0.1.0
+  failed * go on
+  as behind
+also {set.url|site}/api/query
+  method POST
+  header Authorization: Convex {secret:key}
+  header Content-Type: application/json
+  header Convex-Client: bloodcast-0.1.0
+  body {"path":"_system/frontend/listCronJobs:default","args":{"componentId":null},"format":"json"}
+  failed * go on
+  as crons
+fetch {set.url|site}/api/query
+  method POST
+  header Authorization: Convex {secret:key}
+  header Content-Type: application/json
+  header Convex-Client: bloodcast-0.1.0
+  body {"path":"_system/frontend/paginatedScheduledJobs:default","args":{"componentId":null,"paginationOpts":{"numItems":25,"cursor":null}},"format":"json"}
+  failed * go on
+  as jobs
+also {set.url|site}/api/query
+  method POST
+  header Authorization: Convex {secret:key}
+  header Content-Type: application/json
+  header Convex-Client: bloodcast-0.1.0
+  body {"path":"_system/frontend/tableSize:sizeOfAllTables","args":{"componentId":null},"format":"json"}
+  failed * go on
+  as size
+each count
+  set calls {=calls + 0}
+  set calls {=calls + {1|sum:1}}
+end
+each fails
+  each 1
+    when 1 && =1 > peak
+      set peak {1}
+    end
+  end
+end
+each behind
+  when 1
+    set lag {1}
+  end
+end
+when state.value.state != running && state.value.state
+  row Deployment {state.value.state}
+  icon warning-triangle
+  open {dash}
+  label Open in Dashboard
+end
+when !fails.0.0 && !count.0.0
+  row Call and failure figures are not available
+  icon warning-triangle
+else
+  when peak > 0
+    row Failing: up to {peak|decimal:1}% of calls
+    icon close
+  else
+    row No failures in the last hour
+    icon check
+  end
+  beside {calls|thousands} calls
+  open {dash}
+  label Open in Dashboard
+end
+when lag != -
+  row Scheduler lag {lag|decimal:0} s
+  icon clock
+  open {dash}/schedules
+  label Open in Dashboard
+end
+row {size.value|thousands} documents
+icon folder
+open {dash}/data
+label Open in Dashboard
+section Calls, Last Hour
+each count
+  row {0|replace:.js:=:}
+  beside {1|sum:1|thousands} calls
+  copy {0|replace:.js:=:}
+  open {dash}/functions
+  label Open in Dashboard
+end
+section Failure Rate, Peak
+each fails
+  set top 0
+  each 1
+    when 1 && =1 > top
+      set top {1}
+    end
+  end
+  when top > 0
+    row {0|replace:.js:=:}
+    beside {top|decimal:1}%
+    copy {0|replace:.js:=:}
+    open {dash}/logs
+    label Open Logs in Dashboard
+  end
+end
+section Cache Hit Rate, Latest
+each hits
+  set cache -
+  each 1
+    when 1
+      set cache {1}
+    end
+  end
+  when cache != -
+    row {0|replace:.js:=:}
+    beside {cache|decimal:0}%
+    copy {0|replace:.js:=:}
+  end
+end
+section Cron Jobs
+each crons.value
+  set t {=nextRun.nextTs > 1e15 ? nextRun.nextTs / 1000000000 : nextRun.nextTs > 1e12 ? nextRun.nextTs / 1000 : nextRun.nextTs}
+  row {name}
+  beside {cronSpec.cronSchedule.type} · {lastRun.status.type|map:success=last run fine,*=last run failed}
+  note Next {t|ago}
+  icon clock
+  copy {name}
+  open {dash}/schedules/cron
+  label Open in Dashboard
+end
+section Scheduled
+each jobs.value.page
+take 10
+  set t {=nextTs > 1e15 ? nextTs / 1000000000 : nextTs > 1e12 ? nextTs / 1000 : nextTs}
+  row {udfPath, name|replace:.js:=:}
+  beside {state.kind}
+  note {t|ago}
+  icon calendar
+  copy {udfPath, name}
+  open {dash}/schedules/functions
+  label Open in Dashboard
+end
+end
+
+[do alert]
+let from {=now - 3600}
+let peak 0
+let was ok
+let now_ ok
+when set.url && set.key
+  kept alert
+  each lines
+  take 1
+    set was {2}
+  end
+fetch {set.url|site}/api/query
+  method POST
+  header Authorization: Convex {secret:key}
+  header Content-Type: application/json
+  header Convex-Client: bloodcast-0.1.0
+  body {"path":"_system/frontend/deploymentState:deploymentState","args":{},"format":"json"}
+  as state
+also {set.url|site}/api/app_metrics/failure_percentage_top_k?k=3&window=%7B%22start%22%3A%7B%22secs_since_epoch%22%3A{from}%2C%22nanos_since_epoch%22%3A0%7D%2C%22end%22%3A%7B%22secs_since_epoch%22%3A{now}%2C%22nanos_since_epoch%22%3A0%7D%2C%22num_buckets%22%3A60%7D
+  header Authorization: Convex {secret:key}
+  header Convex-Client: bloodcast-0.1.0
+  failed * go on
+  as fails
+  each fails
+    each 1
+      when 1 && =1 > peak
+        set peak {1}
+      end
+    end
+  end
+  when peak > 0
+    set now_ failing
+  end
+  when state.value.state != running && state.value.state
+    set now_ {state.value.state}
+  end
+  when now_ != {was}
+    keep alert now\t{now_}
+    when now_ = failing
+      say Functions are failing: up to {peak|decimal:1}% of calls in the last hour
+    else
+      when now_ = ok
+        say The deployment is well again
+      else
+        say The deployment is {now_}
+      end
+    end
+  end
+end
+
+[components]
+data components
+each lines
+match {1} {2} {3}
+  when !filter || filter = all || filter = {4}
+    row {1}
+    beside {4}
+    note {3}
+    icon box
+    open {5}
+    label Open in Browser
+    copy npm install {2}
+    label Copy Install Line
+    copy {5}
+    label Copy URL
+  end
+end
+nothing No component is called that
+
+
+
+[docs]
+data docs
+each lines
+match {1} {2}
+  row {1}
+  beside {2}
+  icon book
+  open {3}
+  label Open in Browser
+  copy {3}
+  label Copy URL
+end
+nothing No page is called that
+
+[data docs]
+Home	Docs	https://docs.convex.dev/home
+Tutorial	Docs	https://docs.convex.dev/tutorial/
+Quickstarts	Docs	https://docs.convex.dev/quickstarts
+Understand Convex	Docs	https://docs.convex.dev/understanding/
+Functions	Features	https://docs.convex.dev/functions
+Database	Features	https://docs.convex.dev/database
+Realtime	Features	https://docs.convex.dev/realtime
+Authentication	Features	https://docs.convex.dev/auth
+Scheduling	Features	https://docs.convex.dev/scheduling
+File Storage	Features	https://docs.convex.dev/file-storage
+Search	Features	https://docs.convex.dev/search
+Components	Features	https://docs.convex.dev/components
+AI Code Gen	AI	https://docs.convex.dev/ai
+Agents	AI	https://docs.convex.dev/agents
+Chef	AI	https://docs.convex.dev/chef
+CLI	Guides	https://docs.convex.dev/cli
+Testing	Guides	https://docs.convex.dev/testing
+Production	Guides	https://docs.convex.dev/production
+Self Hosting	Guides	https://docs.convex.dev/self-hosting
+Dashboard	Guides	https://docs.convex.dev/dashboard
+React	Client Libraries	https://docs.convex.dev/client/react
+Next.js	Client Libraries	https://docs.convex.dev/client/nextjs/app-router/
+TanStack	Client Libraries	https://docs.convex.dev/client/tanstack/tanstack-query/
+React Native	Client Libraries	https://docs.convex.dev/client/react-native
+JavaScript	Client Libraries	https://docs.convex.dev/client/javascript
+Vue	Client Libraries	https://docs.convex.dev/client/vue
+Svelte	Client Libraries	https://docs.convex.dev/client/svelte
+Python	Client Libraries	https://docs.convex.dev/client/python
+Swift	Client Libraries	https://docs.convex.dev/client/swift
+Android Kotlin	Client Libraries	https://docs.convex.dev/client/android
+Rust	Client Libraries	https://docs.convex.dev/client/rust
+React	Quickstarts	https://docs.convex.dev/quickstart/react
+Next.js	Quickstarts	https://docs.convex.dev/quickstart/nextjs
+Remix	Quickstarts	https://docs.convex.dev/quickstart/remix
+TanStack Start	Quickstarts	https://docs.convex.dev/quickstart/tanstack-start
+React Native	Quickstarts	https://docs.convex.dev/quickstart/react-native
+Vue	Quickstarts	https://docs.convex.dev/quickstart/vue
+Nuxt	Quickstarts	https://docs.convex.dev/quickstart/nuxt
+Svelte	Quickstarts	https://docs.convex.dev/quickstart/svelte
+Node.js	Quickstarts	https://docs.convex.dev/quickstart/nodejs
+Bun	Quickstarts	https://docs.convex.dev/quickstart/bun
+Python	Quickstarts	https://docs.convex.dev/quickstart/python
+Convex API	API Reference	https://docs.convex.dev/api/
+Generated Code	API Reference	https://docs.convex.dev/generated-api/
+Deployment API	API Reference	https://docs.convex.dev/deployment-api
+Management API	API Reference	https://docs.convex.dev/management-api
+Platform APIs	API Reference	https://docs.convex.dev/platform-apis
+Errors	Support	https://docs.convex.dev/error
+ESLint	Support	https://docs.convex.dev/eslint
+Status Page	Support	https://status.convex.dev
+Discord Community	Support	https://discord.gg/convex
+
+[data components]
+AI Agent	@convex-dev/agent	Agents organize your AI workflows into units, with message history and vector search built in.	AI	https://www.convex.dev/components/agent
+RAG	@convex-dev/rag	Retrieval-Augmented Generation (RAG) for use with your AI products and Agents	AI	https://www.convex.dev/components/rag
+Persistent Text Streaming	@convex-dev/persistent-text-streaming	Stream text like AI chat to the browser in real-time while also efficiently storing it to the database.	AI	https://www.convex.dev/components/persistent-text-streaming
+Neutral Cost	@neutralbase/neutralcost	Organizes all of your costs into one place. Seamlessly track your AI usage and Tool costs and charge accordingly.	AI	https://www.convex.dev/components/neutralcost
+Rate Limiter	@convex-dev/rate-limiter	Define and use application-layer rate limits. Type-safe, transactional, fair, safe, and configurable sharding to scale.	Backend	https://www.convex.dev/components/rate-limiter
+Presence	@convex-dev/presence	Track user presence in real-time.	Backend	https://www.convex.dev/components/presence
+Action Cache	@convex-dev/action-cache	Cache action results, like expensive AI calls, with optional expiration times.	Backend	https://www.convex.dev/components/action-cache
+Migrations	@convex-dev/migrations	Framework for long running data migrations of live data.	Database	https://www.convex.dev/components/migrations
+Aggregate	@convex-dev/aggregate	Keep track of sums and counts in a denormalized and scalable way.	Database	https://www.convex.dev/components/aggregate
+Sharded Counter	@convex-dev/sharded-counter	Scalable counter that can increment and decrement with high throughput.	Database	https://www.convex.dev/components/sharded-counter
+Geospatial	@convex-dev/geospatial	Efficiently query points on a map within a selected region of the globe.	Database	https://www.convex.dev/components/geospatial
+Workpool	@convex-dev/workpool	Workpools give critical tasks priority by organizing async operations into separate, customizable queues.	Durable Functions	https://www.convex.dev/components/workpool
+Workflow	@convex-dev/workflow	Simplify programming long running code flows. Workflows execute durably with configurable retries and delays.	Durable Functions	https://www.convex.dev/components/workflow
+Action Retrier	@convex-dev/retrier	Add reliability to an unreliable external service. Retry idempotent calls a set number of times.	Durable Functions	https://www.convex.dev/components/retrier
+Crons	@convex-dev/crons	Use cronspec to run functions on a repeated schedule.	Durable Functions	https://www.convex.dev/components/crons
+Resend	@convex-dev/resend	Send reliable transactional emails to your users with Resend.	Integrations	https://www.convex.dev/components/resend
+Cloudflare R2	@convex-dev/cloudflare-r2	Store and serve files from Cloudflare R2.	Integrations	https://www.convex.dev/components/cloudflare-r2
+Collaborative Text Editor Sync	@convex-dev/prosemirror-sync	Add a collaborative editor sync engine for the popular ProseMirror-based Tiptap and BlockNote rich text editors.	Integrations	https://www.convex.dev/components/prosemirror-sync
+Expo Push Notifications	@convex-dev/push-notifications	Send push notifications with Expo. Manage retries and batching.	Integrations	https://www.convex.dev/components/push-notifications
+WorkOS AuthKit	@convex-dev/workos-authkit	Integrate with AuthKit events and actions, and keep auth data synced in your Convex database.	Integrations	https://www.convex.dev/components/workos-authkit
+Twilio SMS	@convex-dev/twilio	Easily send and receive SMS via Twilio. Easily query message status from your query function.	Integrations	https://www.convex.dev/components/twilio
+LaunchDarkly Feature Flags	@convex-dev/launchdarkly	Sync your LaunchDarkly feature flags with your Convex backend for use in your Convex functions.	Integrations	https://www.convex.dev/components/launchdarkly
+OSS Stats	@erquhart/oss-stats	Keep GitHub and npm data for your open source projects synced to your Convex database.	Integrations	https://www.convex.dev/components/oss-stats
+Better Auth	@convex-dev/better-auth	Provides an integration layer for using Better Auth with Convex.	Integrations	https://www.convex.dev/components/better-auth
+Stripe	@convex-dev/stripe	A Convex component for integrating Stripe payments, subscriptions, and billing into your Convex application.	Payments	https://www.convex.dev/components/stripe
+Autumn	@useautumn/autumn	Autumn is your application's pricing and billing database.	Payments	https://www.convex.dev/components/autumn
+Polar	@convex-dev/polar	Add subscriptions and billing to your Convex app with Polar.	Payments	https://www.convex.dev/components/polar
+Dodo Payments	@dodopayments/dodopayments	Dodo Payments is your complete solution for billing and payments, purpose-built for AI and SaaS applications.	Payments	https://www.convex.dev/components/dodopayments

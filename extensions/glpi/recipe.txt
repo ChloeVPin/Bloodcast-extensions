@@ -1,0 +1,346 @@
+# A login is made for each question, as the server asks for it with the OAuth 2 password grant.
+[part login]
+let base {set.server|site}
+fetch {base}/api.php/token
+  method POST
+  header Content-Type: application/x-www-form-urlencoded
+  body grant_type=password&client_id={set.client|trim|encode}&client_secret={encode:{secret:secret}}&username={set.user|trim|encode}&password={encode:{secret:password}}&scope=api
+  failed 400 GLPI does not take this login: check the client, the user and the password
+  failed 401 GLPI does not take this login: check the client, the user and the password
+  as login
+
+[part status]
+when status.id = 1
+  icon dot #30a46c
+end
+when status.id = 2 || status.id = 3
+  icon dot #3b82f6
+end
+when status.id = 4
+  icon dot #f5a524
+end
+when status.id = 5
+  icon check #30a46c
+end
+when status.id = 6
+  icon check #8b8d98
+end
+when status.id = 10
+  icon dot #a855f7
+end
+
+[part ticket]
+row {name|line}
+use status
+let requester
+let assigned
+each team
+  when role = requester
+    set requester {requester}{requester|then:, }{name}
+  end
+  when role = assigned
+    set assigned {assigned}{assigned|then:, }{name}
+  end
+end
+beside {status.name}
+note #{id} · {date_mod|ago}
+words {id} {category.name} {requester} {assigned}
+go content {id}
+label Show Content
+open {base}/front/ticket.form.php?id={id}
+label Open in Browser
+go followups {id}
+label Show Followups
+when status.id < 5
+  go answer {id}
+  label Add Followup
+  do status {id}
+  label Change Status
+  question status Status
+  kind choice
+  choice 1 New
+  choice 2 Processing (assigned)
+  choice 3 Processing (planned)
+  choice 4 Pending
+  choice 5 Solved
+  choice 6 Closed
+  choice 10 Approval
+  start {status.id}
+  do assign {id}
+  label Assign to Me
+end
+copy {base}/front/ticket.form.php?id={id}
+label Copy Link
+
+[tickets]
+when !set.server || !set.client || !set.secret || !set.user || !set.password
+  nothing Add your GLPI server, OAuth client and login
+  settings
+else
+  use login
+  let q
+  when filter = new
+    set q status.id==1
+  end
+  when filter = processing
+    set q status.id=in=(2,3)
+  end
+  when filter = open
+    set q status.id=le=4
+  end
+  when filter = closed
+    set q status.id=ge=5
+  end
+  when filter = approval
+    set q status.id==10
+  end
+  let from {more|or:0}
+  fetch {base}/api.php/Assistance/Ticket?start={from}&limit=50&sort=date_mod:desc&filter={q}
+    header Authorization: Bearer {login.access_token}
+    header Accept: application/json
+    as t
+  nothing No tickets
+  section Tickets
+  each t
+    match {name} {id} {category.name} {team|list:name}
+    use ticket
+  end
+  let count {t|count}
+  when count = 50
+    more {=from + 50}
+  end
+end
+
+[tickets content]
+use login
+fetch {base}/api.php/Assistance/Ticket/{value}
+  header Authorization: Bearer {login.access_token}
+  header Accept: application/json
+  as d
+let requester
+let assigned
+let observer
+each d.team
+  when role = requester
+    set requester {requester}{requester|then:, }{name}
+  end
+  when role = assigned
+    set assigned {assigned}{assigned|then:, }{name}
+  end
+  when role = observer
+    set observer {observer}{observer|then:, }{name}
+  end
+end
+page # {d.name}
+page - **ID** {d.id}
+page - **Status** {d.status.name}
+when d.category.name
+  page - **Category** {d.category.name}
+end
+when requester
+  page - **Requester** {requester}
+end
+when assigned
+  page - **Assigned** {assigned}
+end
+when observer
+  page - **Observer** {observer}
+end
+page - **Created** {d.date_creation|date}
+page - **Modified** {d.date_mod|date}
+when d.date_solve
+  page - **Solved** {d.date_solve|date}
+end
+when d.date_close
+  page - **Closed** {d.date_close|date}
+end
+page
+page {d.content|markdown}
+open {base}/front/ticket.form.php?id={value}
+label Open in Browser
+go followups {value}
+label Show Followups
+when d.status.id < 5
+  go answer {value}
+  label Add Followup
+end
+copy {base}/front/ticket.form.php?id={value}
+label Copy Link
+
+[tickets followups]
+use login
+fetch {base}/api.php/Assistance/Ticket/{value}/Timeline/Followup
+  header Authorization: Bearer {login.access_token}
+  header Accept: application/json
+  as f
+fetch {base}/api.php/Assistance/Ticket/{value}
+  header Authorization: Bearer {login.access_token}
+  header Accept: application/json
+  as d
+nothing No followups yet
+section Followups of #{value} · {d.name}
+each f
+  match {item.content} {item.user.name}
+  let text {item.content|plain|replace:\n= }
+  row {text|line}
+  beside {item.user.name}
+  note {item.date|ago}
+  when item.is_private = true
+    note private · {item.date|ago}
+    icon lock
+  else
+    icon message-circle
+  end
+  copy {text}
+  label Copy Text
+  large {text}
+  label Read It
+  go content {value}
+  label Show Ticket
+end
+when d.status.id < 5
+  section Add
+  row Add Followup
+  icon plus
+  go answer {value}
+end
+
+[tickets answer]
+use login
+fetch {base}/api.php/Dropdowns/FollowupTemplate?limit=50
+  header Authorization: Bearer {login.access_token}
+  header Accept: application/json
+  as p
+section Answer #{value}
+row Write a Followup
+icon note
+use form
+section Templates
+each p
+  match {name} {content}
+  row {name}
+  let text {content|plain|replace:\n= }
+  beside {text|line}
+  icon file-text
+  do followup {value}
+  label Answer With It
+  question content Message
+  kind long
+  start {text}
+  question status Status
+  kind choice
+  choice keep Leave as It Is
+  choice 1 New
+  choice 2 Processing (assigned)
+  choice 3 Processing (planned)
+  choice 4 Pending
+  choice 5 Solved
+  choice 6 Closed
+  choice 10 Approval
+  question private Private
+  kind choice
+  choice no No
+  choice yes Yes
+  question mine Assign to Me
+  kind choice
+  choice no No
+  choice yes Yes
+end
+
+[part form]
+do followup {value}
+label Answer
+question content Message
+kind long
+question status Status
+kind choice
+choice keep Leave as It Is
+choice 1 New
+choice 2 Processing (assigned)
+choice 3 Processing (planned)
+choice 4 Pending
+choice 5 Solved
+choice 6 Closed
+choice 10 Approval
+question private Private
+kind choice
+choice no No
+choice yes Yes
+question mine Assign to Me
+kind choice
+choice no No
+choice yes Yes
+
+[do tickets followup]
+let text {answer.content|trim}
+when !text
+  say Write a message first
+else
+  use login
+  let private false
+  when answer.private = yes
+    set private true
+  end
+  let json {text|replace:\=\\|replace:"=\"|replace:\n=\n|replace:\t= }
+  fetch {base}/api.php/Assistance/Ticket/{value}/Timeline/Followup
+    method POST
+    header Authorization: Bearer {login.access_token}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"itemtype":"Ticket","items_id":{value},"content":"{json|raw}","is_private":{private}}
+    as done
+  when answer.status && answer.status != keep
+    fetch {base}/api.php/Assistance/Ticket/{value}
+      method PATCH
+      header Authorization: Bearer {login.access_token}
+      header Accept: application/json
+      header Content-Type: application/json
+      body {"status":{"id":{answer.status}}}
+      as done
+  end
+  when answer.mine = yes
+    use mine
+  end
+  say Followup added
+end
+
+[part mine]
+fetch {base}/api.php/session
+  header Authorization: Bearer {login.access_token}
+  header Accept: application/json
+  as me
+fetch {base}/api.php/Assistance/Ticket/{value}
+  header Authorization: Bearer {login.access_token}
+  header Accept: application/json
+  as d
+let mine
+each d.team
+  when role = assigned && id = {me.user_id}
+    set mine yes
+  end
+end
+when !mine
+  fetch {base}/api.php/Assistance/Ticket/{value}/TeamMember
+    method POST
+    header Authorization: Bearer {login.access_token}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"type":"User","role":"assigned","id":{me.user_id}}
+    as done
+end
+
+[do tickets status]
+use login
+fetch {base}/api.php/Assistance/Ticket/{value}
+  method PATCH
+  header Authorization: Bearer {login.access_token}
+  header Accept: application/json
+  header Content-Type: application/json
+  body {"status":{"id":{answer.status}}}
+  as done
+say Status changed
+
+[do tickets assign]
+use login
+use mine
+say Assigned to you

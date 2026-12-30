@@ -1,0 +1,167 @@
+/// Markdown as a page to read: what is selected, copied or written here, the files of a folder, and what was kept.
+namespace markdown_converter
+
+priv const KEPT: str = "kept.json"
+priv const ENDS: [str; 5] = [".md", ".markdown", ".mdown", ".mkd", ".mdx"]
+priv const LARGEST: u64 = 2000000
+
+/// How long it is, in words.
+pub fn measured(text: str) -> str {
+    let (words, heads, code) = (0i64, 0i64, false)
+    for l in text.lines() {
+        if l.trim_start().starts_with("```") { code = !code }
+        if !code && l.starts_with("#") && std.text.contains(l, "# ") { heads += 1 }
+        for w in l.split(" ") { if std.bytes.of_str(w).any(|b| b >= 128u8 || std.text.is_ascii_alpha(b) || std.text.is_ascii_digit(b)) { words += 1 } }
+    }
+    let letters = 0i64
+    for _ in text.chars() { letters += 1 }
+    let minutes = std.num.max((words + 199) / 200, 1)
+    "${kit.plural(words, "word", "")}, ${kit.plural(letters, "character", "")}, ${kit.plural(text.lines().len().to_i64(), "line", "")}${if heads > 0 { ", ${kit.plural(heads, "heading", "")}" } else { "" }}, ${kit.plural(minutes, "minute", "")} to read"
+}
+
+/// What is a list, a table or a web page in another app, as Markdown.
+pub fn as_markdown(text: str) -> str {
+    let low = text.lower()
+    if ["</p>", "</div>", "</li>", "</h1>", "</h2>", "</a>", "</td>", "<br"].any(|t| low.contains(t)) { return kit.markdown_of(text) }
+    let out: Vec<str> = []
+    let lines = text.replace("\r\n", "\n").lines()
+    let i = 0u64
+    while i < lines.len() {
+        // Rows with a tab between their cells, as a spreadsheet copies them.
+        let wide = lines[i].split("\t").len()
+        let to = i
+        while wide > 1u64 && to < lines.len() && lines[to].split("\t").len() == wide { to += 1u64 }
+        if to > i + 1u64 {
+            for k in i..to {
+                out.push("| ${std.text.join([c.trim().replace("|", "\\|") for c in lines[k].split("\t")], " | ")} |")
+                if k == i { out.push("|${" --- |".repeat(wide)}") }
+            }
+            i = to
+            continue
+        }
+        let l = lines[i].clone()
+        i += 1u64
+        let body = l.trim_start().clone()
+        let deep = "  ".repeat(std.num.min((l.len() - body.len()) / 2u64, 6u64))
+        let done = false
+        for sign in ["• ", "◦ ", "▪ ", "‣ ", "· ", "– ", "•\t", "◦\t", "•"] { if !done && body.starts_with(sign) { out.push("$deep- ${body[sign.len()..].trim()}"); done = true } }
+        for (sign, box) in [("☐ ", "[ ]"), ("☑ ", "[x]"), ("✓ ", "[x]"), ("✔ ", "[x]")] { if !done && body.starts_with(sign) { out.push("$deep- $box ${body[sign.len()..].trim()}"); done = true } }
+        if !done && kit.halves(body, ") ") is .Some((n, rest)) { if n.len() < 4u64 && n.len() > 0u64 && std.bytes.of_str(n).all(|b| std.text.is_ascii_digit(b)) { out.push("$deep$n. ${rest.trim()}"); done = true } }
+        if !done { out.push(l.trim_end().clone()) }
+    }
+    std.text.join(out, "\n")
+}
+
+priv fn kept() -> Vec<(str, i64, str)> needs { std.sys.Fs } { [(j.say("name"), j.count("at"), j.say("text")) for j in kit.json(std.text.from_utf8_lossy((std.sys.Fs.read(KEPT) catch { _ => [] }).view_of())).list("")] }
+priv fn put_kept(all: Vec<(str, i64, str)>) -> bool needs { std.sys.Fs } { (try std.sys.Fs.write_atomic(KEPT, std.bytes.of_str("[${std.text.join(["{\"name\":${kit.in_json(k.0)},\"at\":${k.1},\"text\":${kit.in_json(k.2)}}" for k in all], ",\n")}]"))) is .Ok(_) }
+
+priv fn name_of(text: str) -> str {
+    for l in text.lines() { let t = kit.plain(l).replace("#", "").replace("*", "").replace("`", "").trim().clone(); if t.len() > 0u64 { return kit.clipped(t, 60) } }
+    "Without a Title"
+}
+
+/// A text as it is read, with everything that can be done with it.
+priv fn looked_at(mut r: kit.Rows, a: kit.Ask, text: str) {
+    kit.page(mut r, "$text\n\n---\n\n${measured(text)}")
+    let doc = read(text)
+    let html = written(doc, Form.Html, kit.setting(a, "breaks") != "no")
+    kit.copy(mut r, text, "Copy Markdown")
+    kit.copy(mut r, html, "Copy HTML")
+    kit.copy(mut r, page(html, first_line(doc)), "Copy HTML Page")
+    kit.paste(mut r, text, "Paste Markdown")
+}
+
+priv fn file_of(folder: str, name: str) -> Option<str> needs { std.sys.Fs } {
+    if name.contains("..") || name.starts_with("/") { return .None }
+    let path = "$folder/$name"
+    let size = std.sys.Fs.stat(path) catch { _ => return .None }
+    if size.len > LARGEST { return .None }
+    .Some(std.text.from_utf8_lossy((std.sys.Fs.read(path) catch { _ => return .None }).view_of()))
+}
+
+/// Files in the folder and one below, the last changed first.
+priv fn files_in(folder: str) -> Vec<(str, i64)> needs { std.sys.Fs } {
+    let out: Vec<(str, i64)> = []
+    let below: Vec<str> = [""]
+    let i = 0u64
+    while i < below.len() && i < 200u64 && out.len() < 2000u64 {
+        let at = below[i].clone()
+        i += 1u64
+        for e in std.sys.Fs.list("$folder/$at") catch { _ => [] } {
+            if e.hidden || e.name.starts_with(".") || e.name == "node_modules" { continue }
+            if e.kind is .Dir { if !at.contains("/") { below.push("$at${e.name}/") } } else if ENDS.any(|x| e.name.lower().ends_with(x)) {
+                let changed = if (try std.sys.Fs.stat("$folder/$at${e.name}")) is .Ok(s) { s.modified.ns / 1000000000 } else { 0 }
+                out.push(("$at${e.name}", changed))
+            }
+        }
+    }
+    out.sort_by { x, y => y.1.cmp(x.1) }
+    out
+}
+
+priv fn files(mut r: kit.Rows, a: kit.Ask) needs { std.sys.Fs } {
+    let set_ = kit.setting(a, "folder").trim().clone()
+    let folder = std.text.strip_suffix(set_, "/") ?? set_
+    if folder.len() == 0u64 { kit.row(mut r, "Choose a Folder With Markdown Files"); kit.icon(mut r, "folder"); kit.beside(mut r, "This extension reads no other"); kit.settings(mut r, "folder"); return }
+    let name = a.value.clone()
+    // One that is selected in Finder comes first.
+    if name.len() == 0u64 { for f in kit.files(a) { if kit.rest(f, "$folder/") is .Some(rest) { if ENDS.any(|x| rest.lower().ends_with(x)) { name = rest.clone(); break } } } }
+    if name.len() > 0u64 {
+        let .Some(text) = file_of(folder, name) else { kit.nothing(mut r, "This file can’t be read, or it is larger than 2 MB"); return }
+        looked_at(mut r, a, text)
+        kit.show(mut r, "$folder/$name", "Show in Finder")
+        return
+    }
+    let all = files_in(folder)
+    if all.len() == 0u64 { kit.nothing(mut r, "There is no Markdown in this folder"); kit.settings(mut r, "folder"); return }
+    for (path, at) in all {
+        let (under, last) = kit.last_halves(path, "/") ?? ("", path.clone())
+        kit.row(mut r, last); kit.beside(mut r, under); kit.note(mut r, kit.ago(a, at)); kit.icon(mut r, "file-text")
+        kit.go(mut r, path, "Read"); kit.show(mut r, "$folder/$path", "Show in Finder"); kit.settings(mut r, "folder")
+    }
+}
+
+/// Whether the command was one of these.
+pub fn previews(mut r: kit.Rows, a: kit.Ask) -> bool needs { std.sys.Fs } {
+    match a.command.clone() {
+        "preview" => {
+            if kit.text_given(a) { return true }
+            if a.does {
+                let g = kit.given(a)
+                if g.text.trim().len() == 0u64 { kit.say(mut r, "There is nothing to keep"); return true }
+                let all: Vec<(str, i64, str)> = [(name_of(g.text), kit.instant(a), g.text.clone())]
+                for k in kept() { if k.2 != g.text && all.len() < 100u64 { all.push((k.0.clone(), k.1, k.2.clone())) } }
+                kit.say(mut r, if put_kept(all) { "Kept under Kept Previews" } else { "It can’t be written to the disk" })
+                return true
+            }
+            let g = kit.given(a)
+            if g.text.trim().len() == 0u64 { kit.row(mut r, "Write Some Markdown"); kit.beside(mut r, "Or select it in another app, or copy it"); kit.icon(mut r, "plus"); kit.offer_text(mut r, g, "Markdown"); return true }
+            looked_at(mut r, a, g.text)
+            kit.do_it(mut r, "keep", "Keep This Preview")
+            kit.offer_text(mut r, g, "Markdown")
+        }
+        "files" => files(mut r, a)
+        "kept" => {
+            let all = kept()
+            if a.does {
+                let left = if a.value == "all" { [] } else { [k.clone() for k in all if "${k.1}" != a.value] }
+                kit.say(mut r, if !put_kept(left) { "It can’t be written to the disk" } else if a.value == "all" { "All previews deleted" } else { "Preview deleted" })
+                return true
+            }
+            for (name, at, text) in all {
+                if a.value.len() > 0u64 && a.value != "$at" { continue }
+                if a.value.len() > 0u64 { looked_at(mut r, a, text); return true }
+                kit.row(mut r, name); kit.note(mut r, kit.ago(a, at / 1000)); kit.icon(mut r, "file-text")
+                kit.go(mut r, "$at", "Read"); kit.copy(mut r, text, "Copy Markdown"); kit.do_it(mut r, "$at", "Delete"); kit.ask_and_do(mut r, "all", "Delete All")
+            }
+            if all.len() == 0u64 { kit.nothing(mut r, "Nothing is kept yet. Keep a preview from its menu") }
+        }
+        "to-markdown" => {
+            let g = kit.given_outside(a)
+            if g.text.trim().len() == 0u64 { kit.nothing(mut r, "Select or copy a text or HTML first"); return true }
+            looked_at(mut r, a, as_markdown(g.text))
+        }
+        _ => return false
+    }
+    true
+}

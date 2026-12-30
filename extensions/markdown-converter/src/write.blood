@@ -1,0 +1,296 @@
+/// Writes what was read in another form: HTML, Jira, Slack, plain text, or the tables alone.
+namespace markdown_converter
+
+pub enum Form { Html, Jira, Slack, Plain }
+
+/// What a text becomes. `keep` leaves its line breaks.
+pub fn written(doc: Doc, form: Form, keep: bool) -> str {
+    let w = Writer { names: doc.names.clone(), keep }
+    match form { .Html => html(w, doc.blocks), .Jira => jira(w, doc.blocks, ""), .Slack => slack(w, doc.blocks), .Plain => plain(w, doc.blocks) }
+}
+
+priv struct Writer { names: Vec<(str, str)>, keep: bool }
+
+priv fn safe(t: str) -> str { t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;") }
+
+// --- HTML
+
+priv fn html_line(all: Vec<Span>) -> str {
+    let out = ""
+    for s in all {
+        out.push(match s {
+            .Text(t) => safe(t)
+            .Code(t) => "<code>${safe(t)}</code>"
+            .Strong(x) => "<strong>${html_line(x)}</strong>"
+            .Em(x) => "<em>${html_line(x)}</em>"
+            .Gone(x) => "<del>${html_line(x)}</del>"
+            .Link { to, of } => "<a href=\"${safe(to)}\">${html_line(of)}</a>"
+            .Image { from, about } => "<img src=\"${safe(from)}\" alt=\"${safe(about)}\">"
+            .Raw(t) => t.clone()
+            .Break => "<br>\n"
+        })
+    }
+    out
+}
+
+priv fn html_of(w: Writer, t: str) -> str { html_line(spans(t, w.names, w.keep)) }
+
+priv fn html(w: Writer, all: Vec<Block>) -> str {
+    std.text.join([match b {
+        .Heading { deep, text } => "<h$deep>${html_of(w, text)}</h$deep>"
+        .Para(t) => "<p>${html_of(w, t)}</p>"
+        .Code { lang, text } => "<pre><code${if lang.len() > 0u64 { " class=\"language-${safe(lang)}\"" } else { "" }}>${colored(lang, text)}\n</code></pre>"
+        .Quote(x) => "<blockquote>\n${html(w, x)}\n</blockquote>"
+        .List { first, items } => {
+            let tag = if first >= 0 { "ol" } else { "ul" }
+            let out = "<$tag${if first > 1 { " start=\"$first\"" } else { "" }}>"
+            for it in items {
+                let box = match it.check { 0u8 => "", 1u8 => "<input type=\"checkbox\" disabled> ", _ => "<input type=\"checkbox\" checked disabled> " }
+                // The text of an entry stands without a paragraph, unless there are more of them.
+                let alone = it.blocks.filter(|x| x is .Para(_)).len() < 2u64
+                let inner = ""
+                for x in it.blocks { let one = if alone && x is .Para(t) { html_of(w, t) } else { html(w, [x.clone()]) }; if inner.len() > 0u64 { inner.push("\n") }; inner.push(one) }
+                out.push("\n<li>$box$inner</li>")
+            }
+            "$out\n</$tag>"
+        }
+        .Table { sides, rows } => {
+            let out = "<table>\n<thead>"
+            for r in 0u64..rows.len() {
+                if r == 1u64 { out.push("\n</thead>\n<tbody>") }
+                out.push("\n<tr>")
+                for c in 0u64..rows[r].len() {
+                    let tag = if r == 0u64 { "th" } else { "td" }
+                    let side = match sides[c] { 1u8 => " style=\"text-align: left\"", 2u8 => " style=\"text-align: center\"", 3u8 => " style=\"text-align: right\"", _ => "" }
+                    out.push("<$tag$side>${html_of(w, rows[r][c])}</$tag>")
+                }
+                out.push("</tr>")
+            }
+            "$out\n${if rows.len() > 1u64 { "</tbody>" } else { "</thead>" }}\n</table>"
+        }
+        .Rule => "<hr>"
+        .Html(t) => t.clone()
+    } for b in all], "\n")
+}
+
+priv const WORDS: str = " abstract and as async await break case catch class const continue def default defer delete do elif else end enum except export extends false finally fn for from func function go if impl implements import in instanceof interface is lambda let loop match module mut namespace new nil none not null or package pass private protected pub public raise return select self static struct super switch then this throw throws trait true try type typeof undefined union use var void while with yield "
+
+/// Code with its words, texts, numbers and notes in a color each. What it does not know stays as it is.
+pub fn colored(lang: str, text: str) -> str {
+    let l = lang.lower()
+    if l.len() == 0u64 || l is "text" | "txt" | "plain" | "plaintext" | "md" | "markdown" | "diff" { return safe(text) }
+    let sharp = l is "py" | "python" | "sh" | "bash" | "zsh" | "shell" | "ruby" | "rb" | "yaml" | "yml" | "toml" | "perl" | "r" | "makefile" | "dockerfile" | "elixir" | "nix"
+    let dashes = l is "sql" | "lua" | "haskell" | "hs" | "elm" | "ada"
+    let markup = l is "html" | "xml" | "svg" | "vue"
+    let out = ""
+    let (from, i): (u64, u64) = (0, 0)
+    while i < text.len() {
+        let b = text.byte(i)
+        let (kind, end) = ("", i)
+        if b is 34u8 | 39u8 | 96u8 && !(b == 39u8 && i > 0u64 && is_word(text, i - 1u64)) {
+            let j = i + 1u64
+            while j < text.len() && text.byte(j) != b && (b == 96u8 || text.byte(j) != 10u8) { j += if text.byte(j) == 92u8 { 2u64 } else { 1u64 } }
+            if j < text.len() && text.byte(j) == b { kind = "s"; end = j + 1u64 }
+        } else if (sharp && b == 35u8 && (i == 0u64 || is_space(text, i - 1u64))) || (dashes && std.text.matches_at(text, i, "--")) || (!sharp && !markup && std.text.matches_at(text, i, "//")) {
+            kind = "c"
+            end = std.text.skip_bytes(text, i, |x| x != 10u8)
+        } else if std.text.matches_at(text, i, "/*") || (markup && std.text.matches_at(text, i, "<!--")) {
+            kind = "c"
+            let close = if b == 47u8 { "*/" } else { "-->" }
+            end = (std.text.find_from(text, close, i + 2u64) ?? text.len() - close.len()) + close.len()
+        } else if is_word(text, i) || b == 95u8 {
+            let stop = std.text.skip_bytes(text, i, |x| x > 127u8 || x == 95u8 || std.text.is_ascii_alnum(x))
+            if std.text.is_ascii_digit(b) { kind = "n"; end = std.text.skip_bytes(text, i, |x| x == 46u8 || x == 95u8 || std.text.is_ascii_alnum(x)) } else {
+                let word = text[i..stop].clone()
+                if !markup && WORDS.contains(" ${if l == "sql" { "" } else { word }} ") || (l == "sql" && word == word.upper() && word.len() > 1u64) || (markup && i > 0u64 && text.byte(i - 1u64) is 60u8 | 47u8) { kind = "k"; end = stop } else { i = stop; continue }
+            }
+        }
+        if kind.len() == 0u64 { i += 1u64; continue }
+        out.push(safe(text[from..i].clone()))
+        if end > i { out.push("<span class=\"$kind\">${safe(text[i..end].clone())}</span>") }
+        i = end
+        from = end
+    }
+    out.push(safe(text[from..].clone()))
+    out
+}
+
+/// A whole page with styles of its own, light and dark. It needs nothing from the web.
+pub fn page(body: str, title: str) -> str {
+    "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>${safe(title)}</title>\n<style>\n$STYLE\n</style>\n</head>\n<body>\n$body\n</body>\n</html>\n"
+}
+
+priv const STYLE: str = ":root { color-scheme: light dark; --line: #d8dbe0; --soft: #f4f5f7; --dim: #5d6570; --word: #a626a4; --said: #2b7a2f; --count: #a35200 }\n@media (prefers-color-scheme: dark) { :root { --line: #3b3f46; --soft: #25282d; --dim: #a0a7b1; --word: #d38cf0; --said: #8fce8f; --count: #f0b070 } }\nbody { font: 16px/1.6 system-ui, sans-serif; max-width: 46rem; margin: 2rem auto; padding: 0 1rem }\npre { background: var(--soft); padding: 1rem; border-radius: 8px; overflow: auto }\ncode { font: .9em ui-monospace, Menlo, Consolas, monospace; background: var(--soft); padding: .15em .35em; border-radius: 4px }\npre code { background: none; padding: 0 }\nblockquote { margin: 1em 0; padding-left: 1em; border-left: 3px solid var(--line); color: var(--dim) }\ntable { border-collapse: collapse }\nth, td { border: 1px solid var(--line); padding: .4em .8em; text-align: left }\nth { background: var(--soft) }\nimg { max-width: 100% }\nhr { border: 0; border-top: 1px solid var(--line) }\n.k { color: var(--word) }\n.s { color: var(--said) }\n.n { color: var(--count) }\n.c { color: var(--dim); font-style: italic }"
+
+// --- Jira
+
+priv fn jira_line(all: Vec<Span>) -> str {
+    let out = ""
+    for s in all {
+        out.push(match s {
+            .Text(t) => t.replace("{", "\\{").replace("[", "\\[")
+            .Code(t) => "{{$t}}"
+            .Strong(x) => "*${jira_line(x)}*"
+            .Em(x) => "_${jira_line(x)}_"
+            .Gone(x) => "-${jira_line(x)}-"
+            .Link { to, of } => { let name = jira_line(of); if name == to { "[$to]" } else { "[$name|$to]" } }
+            .Image { from, .. } => "!$from!"
+            .Raw(_) => ""
+            .Break => "\n"
+        })
+    }
+    out
+}
+
+priv fn jira_of(w: Writer, t: str) -> str { jira_line(spans(t, w.names, w.keep)) }
+
+priv fn jira(w: Writer, all: Vec<Block>, list: str) -> str {
+    std.text.join([match b {
+        .Heading { deep, text } => "h$deep. ${jira_of(w, text)}"
+        .Para(t) => jira_of(w, t)
+        .Code { lang, text } => "{code${if lang.len() > 0u64 { ":$lang" } else { "" }}}\n$text\n{code}"
+        .Quote(x) => "{quote}\n${jira(w, x, "")}\n{quote}"
+        .List { first, items } => {
+            let signs = "$list${if first >= 0 { "#" } else { "*" }}"
+            std.text.join([{
+                let box = match it.check { 0u8 => "", 1u8 => "☐ ", _ => "☑ " }
+                let parts = [match x { .List { .. } => jira(w, [x.clone()], signs), _ => jira(w, [x.clone()], "") } for x in it.blocks]
+                "$signs $box${std.text.join(parts, "\n")}"
+            } for it in items], "\n")
+        }
+        .Table { rows, .. } => std.text.join([{
+            let bar = if r == 0u64 { "||" } else { "|" }
+            "$bar${std.text.join([{ let t = jira_of(w, c); if t.len() == 0u64 { " " } else { t.replace("|", "\\|") } } for c in rows[r]], bar)}$bar"
+        } for r in 0u64..rows.len()], "\n")
+        .Rule => "----"
+        .Html(t) => kit.plain(t)
+    } for b in all], if list.len() > 0u64 { "\n" } else { "\n\n" })
+}
+
+// --- Slack
+
+priv fn slack_line(all: Vec<Span>) -> str {
+    let out = ""
+    for s in all {
+        out.push(match s {
+            .Text(t) => t.clone()
+            .Code(t) => "`$t`"
+            .Strong(x) => "*${slack_line(x)}*"
+            .Em(x) => "_${slack_line(x)}_"
+            .Gone(x) => "~${slack_line(x)}~"
+            .Link { to, of } => { let name = slack_line(of); if name == to { to.clone() } else { "$name (${to.replace("mailto:", "")})" } }
+            .Image { from, .. } => from.clone()
+            .Raw(_) => ""
+            .Break => "\n"
+        })
+    }
+    out
+}
+
+/// The entries of a list, each with its text in the first line and all that is below moved in.
+priv fn entries(first: i64, items: Vec<Item>, dot: str, said: Vec<str>) -> str {
+    let out: Vec<str> = []
+    let n = first
+    for i in 0u64..items.len() {
+        let lead = "${if first >= 0 { "$n. " } else { "$dot " }}${match items[i].check { 0u8 => "", 1u8 => "☐ ", _ => "☑ " }}"
+        n += 1
+        out.push("$lead${said[i].replace("\n", if first >= 0 { "\n   " } else { "\n  " })}")
+    }
+    std.text.join(out, "\n")
+}
+
+priv fn slack_of(w: Writer, t: str) -> str { slack_line(spans(t, w.names, w.keep)) }
+
+priv fn slack(w: Writer, all: Vec<Block>) -> str {
+    std.text.join([match b {
+        .Heading { text, .. } => "*${slack_of(w, text).replace("*", "")}*"
+        .Para(t) => slack_of(w, t)
+        .Code { text, .. } => "```\n$text\n```"
+        .Quote(x) => "> ${slack(w, x).replace("\n", "\n> ")}"
+        .List { first, items } => entries(first, items, "•", [std.text.join([slack(w, [x.clone()]) for x in it.blocks], "\n") for it in items])
+        .Table { rows, .. } => "```\n${even(rows, w)}\n```"
+        .Rule => "———"
+        .Html(t) => kit.plain(t)
+    } for b in all], "\n\n")
+}
+
+// --- Plain text
+
+priv fn plain_line(all: Vec<Span>) -> str {
+    let out = ""
+    for s in all {
+        out.push(match s {
+            .Text(t) | .Code(t) => t.clone()
+            .Strong(x) | .Em(x) | .Gone(x) => plain_line(x)
+            .Link { of, .. } => plain_line(of)
+            .Image { about, .. } => about.clone()
+            .Raw(_) => ""
+            .Break => "\n"
+        })
+    }
+    out
+}
+
+priv fn plain(w: Writer, all: Vec<Block>) -> str {
+    std.text.join([match b {
+        .Heading { text, .. } => plain_line(spans(text, w.names, w.keep))
+        .Para(t) => plain_line(spans(t, w.names, w.keep))
+        .Code { text, .. } => text.clone()
+        .Quote(x) => plain(w, x)
+        .List { first, items } => entries(first, items, "-", [std.text.join([plain(w, [x.clone()]) for x in it.blocks], "\n") for it in items])
+        .Table { rows, .. } => even(rows, w)
+        .Rule => ""
+        .Html(t) => kit.plain(t)
+    } for b in all].filter(|t| t.len() > 0u64), "\n\n")
+}
+
+priv fn letters(t: str) -> u64 { let n: u64 = 0; for _ in t.chars() { n += 1u64 }; n }
+
+/// A table whose columns stand below each other.
+priv fn even(rows: Vec<Vec<str>>, w: Writer) -> str {
+    let said = [[plain_line(spans(c, w.names, false)).replace("\n", " ") for c in r] for r in rows]
+    let wide: Vec<u64> = []
+    for r in said { for i in 0u64..r.len() { if i == wide.len() { wide.push(0) }; wide[i] = std.num.max(wide[i], letters(r[i])) } }
+    std.text.join([{
+        let line = ""
+        for i in 0u64..r.len() { line.push(r[i]); line.push(" ".repeat(wide[i] - letters(r[i]) + 2u64)) }
+        line.trim_end()
+    } for r in said], "\n")
+}
+
+// --- Tables
+
+/// All tables of a text with tabs between their columns, as a spreadsheet takes them, how many rows that are and how many columns.
+/// Lines with `|` that lack the line below the head count too.
+pub fn for_sheet(doc: Doc, text: str) -> (str, u64, u64) {
+    let tables: Vec<Vec<Vec<str>>> = []
+    gather(doc.blocks, mut tables)
+    if tables.len() == 0u64 {
+        let loose = [cells(l) for l in text.lines() if l.trim().starts_with("|") && std.text.count(l, "|") > 1u64]
+        if loose.len() > 0u64 { tables.push([[c.clone() for c in r] for r in loose]) }
+    }
+    let out: Vec<str> = []
+    let (rows, columns): (u64, u64) = (0, 0)
+    for t in tables {
+        if out.len() > 0u64 { out.push("") }
+        for r in t {
+            columns = std.num.max(columns, r.len())
+            rows += 1u64
+            out.push(std.text.join([cell(plain_line(spans(c, doc.names, false))) for c in r], "\t"))
+        }
+    }
+    (std.text.join(out, "\n"), rows, columns)
+}
+
+priv fn cell(t: str) -> str { let s = t.replace("\t", " "); if s.contains("\n") || s.starts_with("\"") { "\"${s.replace("\"", "\"\"")}\"" } else { s } }
+
+priv fn gather(all: Vec<Block>, mut out: Vec<Vec<Vec<str>>>) {
+    for b in all {
+        match b {
+            .Table { rows, .. } => out.push(rows.clone())
+            .Quote(x) => gather(x, mut out)
+            .List { items, .. } => { for it in items { gather(it.blocks, mut out) } }
+            _ => {}
+        }
+    }
+}

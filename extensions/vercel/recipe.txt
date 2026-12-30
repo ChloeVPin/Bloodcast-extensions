@@ -1,0 +1,189 @@
+[projects]
+let scope {set.team|then:&teamId=}{set.team}
+fetch https://api.vercel.com/v9/projects?limit=40&search={typed}{scope|raw}
+header Authorization: Bearer {secret:token}
+each projects
+  row {name}
+  beside {link.org|then:}{link.org}{link.org|then:/}{link.repo}
+  note {framework} · {updatedAt|ago}
+  when targets.production.alias.0
+    open https://{targets.production.alias.0}
+    label Open Site
+  end
+  go deployments {id}
+  label Show Deployments
+  go crons {id}
+  label Show Cron Jobs
+  when link.repo
+    open https://github.com/{link.org}/{link.repo}
+    label Open Repository
+  end
+  copy {id}
+  label Copy Project ID
+end
+nothing No project is called that
+
+[projects deployments]
+let scope {set.team|then:&teamId=}{set.team}
+fetch https://api.vercel.com/v6/deployments?limit=40&projectId={value}{scope|raw}
+header Authorization: Bearer {secret:token}
+each deployments
+  row {meta.githubCommitMessage|line|or:No commit message}
+  beside {name} · {meta.githubCommitRef}
+  note {target|map:production=Production,*=Preview} · {created|ago}
+  icon {state|map:READY=dot #30a46c,ERROR=dot #e5484d,BUILDING=dot #f5a524,QUEUED=dot #f5a524,*=dot #8b8d98}
+  open https://{url}
+  label Open Deployment
+  open {inspectorUrl}
+  label Show Build Logs
+  copy https://{url}
+  label Copy Address
+end
+nothing No deployments yet
+
+[projects crons]
+let scope {set.team|then:?teamId=}{set.team}
+fetch https://api.vercel.com/v9/projects/{value}{scope|raw}
+header Authorization: Bearer {secret:token}
+each crons.definitions
+  row {path}
+  note {schedule}
+  icon M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2zM8 5v3l2 2
+  open https://{host}{path}
+  label Open in Browser
+  copy https://{host}{path}
+  label Copy Address
+  copy {schedule}
+  label Copy Schedule
+end
+nothing This project has no cron jobs
+
+[deployments]
+let scope {set.team|then:&teamId=}{set.team}
+fetch https://api.vercel.com/v6/deployments?limit=60{scope|raw}
+header Authorization: Bearer {secret:token}
+each deployments
+  match {name} {meta.githubCommitMessage} {meta.githubCommitRef}
+  row {meta.githubCommitMessage|line|or:No commit message}
+  beside {name} · {meta.githubCommitRef}
+  note {target|map:production=Production,*=Preview} · {created|ago}
+  icon {state|map:READY=dot #30a46c,ERROR=dot #e5484d,BUILDING=dot #f5a524,QUEUED=dot #f5a524,*=dot #8b8d98}
+  open https://{url}
+  label Open Deployment
+  open {inspectorUrl}
+  label Show Build Logs
+  copy https://{url}
+  label Copy Address
+end
+nothing No deployment says that
+
+[domains]
+let scope {set.team|then:?teamId=}{set.team}
+when typed has .
+  let name {typed|trim|lower}
+  fetch https://api.vercel.com/v1/registrar/domains/{name}/availability{scope|raw}
+  header Authorization: Bearer {secret:token}
+  also https://api.vercel.com/v1/registrar/domains/{name}/price{scope|raw}
+  header Authorization: Bearer {secret:token}
+  failed * go on
+  as price
+  when available = true
+    row {name} is free
+    note ${price.purchasePrice} a year
+    icon check #30a46c
+    open https://vercel.com/domains/search?q={name}
+    label Buy on Vercel
+    copy {name}
+  else
+    row {name} is taken
+    icon close #e5484d
+    open https://{name}
+    label Open Site
+    copy {name}
+  end
+else
+  fetch https://api.vercel.com/v5/domains?limit=50{scope|raw}
+  header Authorization: Bearer {secret:token}
+  each domains
+    match {name}
+    section Your Domains
+    row {name}
+    beside {serviceType|map:external=Bought elsewhere,zeit.world=Vercel DNS,na=}
+    note {verified|map:true=,*=Not verified} · {expiresAt|then:expires }{expiresAt|date}
+    icon {verified|map:true=dot #30a46c,*=dot #f5a524}
+    open https://{name}
+    label Open Site
+    open https://vercel.com/domains/{name}
+    label Open in Vercel
+    copy {name}
+  end
+  nothing Type a whole domain, such as example.dev
+end
+
+[models]
+fetch https://ai-gateway.vercel.sh/v1/models
+each data
+  sort created down
+  match {id} {name} {owned_by} {type}
+  take 60
+  row {name}
+  beside {owned_by} · {type}
+  words {id}
+  when context_window > 0
+    note {context_window|short} context · {pricing.input|times:1000000|then:$}{pricing.input|times:1000000}{pricing.input|then: per 1M in}
+  end
+  copy {id}
+  label Copy Model ID
+  open https://vercel.com/ai-gateway/models/{id|after:/}
+  label Show on Vercel
+  page # {name}
+  page {description}
+  page
+  page - Model ID: `{id}`
+  page - Context: {context_window|thousands} tokens
+  page - Longest answer: {max_tokens|thousands} tokens
+  page - Input: ${pricing.input|times:1000000} per million tokens
+  page - Output: ${pricing.output|times:1000000} per million tokens
+end
+nothing No model is called that
+
+[status]
+fetch https://www.vercel-status.com/api/v2/summary.json
+row {status.description}
+icon {status.indicator|map:none=dot #30a46c,minor=dot #f5a524,*=dot #e5484d}
+open https://www.vercel-status.com
+label Open Status Page
+each incidents
+  section Open Incidents
+  row {name}
+  note {status|capital} · {updated_at|ago}
+  icon dot #e5484d
+  open {shortlink}
+end
+each scheduled_maintenances
+  section Maintenance
+  row {name}
+  note {scheduled_for|date}
+  icon dot #f5a524
+  open {shortlink}
+end
+each components
+  when group_id
+    when status != operational
+      section Affected
+      row {name}
+      note {status|replace:_= |capital}
+      icon {status|map:under_maintenance=dot #8b8d98,degraded_performance=dot #f5a524,*=dot #e5484d}
+      open https://www.vercel-status.com
+    end
+  end
+end
+each components
+  when group_id = 
+    section Services
+    row {name}
+    note {status|replace:_= |capital}
+    icon {status|map:operational=dot #30a46c,under_maintenance=dot #8b8d98,degraded_performance=dot #f5a524,*=dot #e5484d}
+    open https://www.vercel-status.com
+  end
+end

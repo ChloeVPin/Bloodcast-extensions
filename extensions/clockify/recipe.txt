@@ -1,0 +1,1152 @@
+[part me]
+let host_ https://{set.region|or:api.clockify.me/api}
+let ws_ {none}
+let me_ {none}
+let monday_ 0
+let known_ {none}
+kept who
+each lines
+  let region_ {1}
+  when region_ = {host_}
+    set ws_ {2}
+    set me_ {3}
+    set monday_ {4}
+    set known_ yes
+  end
+end
+when !known_
+  fetch {host_}/v1/user
+    header X-Api-Key: {secret:token}
+    as who_
+    failed 429 Clockify answers only 30 questions an hour on its free plan. Wait a little
+    failed 403 Clockify does not allow this. Is the right region chosen in the settings?
+    failed * Clockify says: {refusal.message, refusal}
+  set ws_ {who_.activeWorkspace, who_.defaultWorkspace}
+  set me_ {who_.id}
+  set monday_ {who_.settings.weekStart|map:TUESDAY=1,WEDNESDAY=2,THURSDAY=3,FRIDAY=4,SATURDAY=5,SUNDAY=6,*=0}
+end
+
+[part ready]
+use me
+keep who {host_}\t{ws_}\t{me_}\t{monday_}
+let fresh_ {none}
+kept loaded
+each lines
+  take 1
+  let space_ {1}
+  let when_ {2}
+  when space_ = {ws_} && =now - when_ < 86400
+    set fresh_ yes
+  end
+end
+when !fresh_
+  fetch {host_}/v1/workspaces/{ws_}/projects?archived=false&hydrated=true&page-size=200&sort-column=NAME
+    header X-Api-Key: {secret:token}
+    as projects_
+    failed * go on
+  also {host_}/v1/workspaces/{ws_}/tags?archived=false&page-size=100
+    header X-Api-Key: {secret:token}
+    as tags_
+    failed * go on
+  forget projects
+  each projects_
+    reverse
+    keep projects {.id}\t{name}\t{clientName}\t{color|lower}\t{billable}
+  end
+  forget tags
+  each tags_
+    reverse
+    keep tags {.id}\t{name}
+  end
+  keep loaded {ws_}\t{now}
+end
+
+[part days]
+# Today where the user is, as the number of a day since 1970.
+let first_ 1970-01-02
+let zone_ {=86400 - {first_|unix}}
+let today_ {=floor((now + zone_) / 86400)}
+
+[part stamp]
+# {at_} as Clockify wants it. `iso` alone knows no seconds
+let rest_ {=floor(at_) % 60|pad:2}
+let stamp_ {at_|iso|cut:0,16}:{rest_}Z
+
+[part length]
+# {long_} seconds as a text
+let hours_ {=floor(long_ / 3600)}
+let mins_ {=floor((long_ % 3600) / 60)}
+let time_ {mins_} min
+when hours_ > 0
+  set time_ {hours_} h {mins_} min
+  when mins_ = 0
+    set time_ {hours_} h
+  end
+end
+
+[part entry]
+# One entry, with {long_} seconds and {begun_}. Its project is in it, for they are asked with all that belongs to them.
+use length
+let eid_ {.id}
+let text_ {description}
+let job_ {taskId, task.id}
+let tags_ {tags|list:id}
+let bill_ {billable}
+let free_ yes
+let name_ {project.name}
+let id_ {projectId, project.id}
+let color_ {project.color|lower|or:#8b8d98}
+let labels_ {tags|list:name}
+let kind_ {.type|map:HOLIDAY=Holiday,TIME_OFF=Time Off,BREAK=Break,*=}
+when isLocked || kind_ = Holiday || kind_ = Time Off
+  set free_ {none}
+end
+row {description, kind_|or:No Description}
+words {name_} {project.clientName} {task.name} {labels_}
+
+[search]
+use me
+use days
+fetch {host_}/v1/workspaces/{ws_}/user/{me_}/time-entries?hydrated=true&page-size=40&page={more|or:1}
+  header X-Api-Key: {secret:token}
+  as all_
+  failed 429 Clockify answers only 30 questions an hour on its free plan. Wait a little
+  failed 403 Clockify does not allow this. Is the right region chosen in the settings?
+  failed * Clockify says: {refusal.message, refusal}
+let on_ {none}
+let count_ 0
+# How long each day was. The last one may go on on the next page, so nothing is said of it.
+let sums_ {none}
+let day_ 0
+let sum_ 0
+each all_
+  set count_ {=count_ + 1}
+  let begun_ {timeInterval.start|unix}
+  let ends_ {timeInterval.end|unix}
+  let that_ {=floor((begun_ + zone_) / 86400)}
+  when that_ != {day_}
+    when day_ > 0
+      set sums_ {sums_}{sums_|then:,}{"day":{day_},"sum":{sum_}}
+    end
+    set day_ {that_}
+    set sum_ 0
+  end
+  when ends_
+    set sum_ {=sum_ + ends_ - begun_}
+  else
+    set on_ yes
+    set sum_ {=sum_ + now - begun_}
+  end
+end
+when count_ < 40
+  set sums_ {sums_}{sums_|then:,}{"day":{day_},"sum":{sum_}}
+else
+  set sums_ {sums_}{sums_|then:,}{"day":{day_},"sum":0}
+end
+when !more
+  each all_
+    when !timeInterval.end
+      section Running
+      let begun_ {timeInterval.start|unix}
+      let ends_ {timeInterval.end|unix}
+      let long_ {=now - begun_}
+      use entry
+      let from_ {=begun_ + zone_|iso|cut:0,16|replace:T= }
+      beside {name_}{task.name|then: · }{task.name}
+      note {time_} · since {begun_|clock}
+      icon dot #30a46c
+      do stop
+      label Stop Timer
+      do stop
+      label Stop at Another Time
+        question at When did you stop?
+        about A time such as 17:30
+        start {now|clock}
+      when free_
+        do change {eid_}
+        label Change
+        question what What do you work on?
+        start {text_}
+        question project Project
+        kind choice
+        start {id_|or:none}
+        choice none No Project
+        kept used
+        each lines
+          take 8
+          choice {1} {2}{3|then: (}{3}{3|then:)}
+        end
+        kept projects
+        each lines
+          when !1 in used
+            choice {1} {2}{3|then: (}{3}{3|then:)}
+          end
+        end
+        question from From
+        start {from_}
+        do bill {eid_}\t{bill_|map:true=false,*=true}
+        label {bill_|map:true=Do Not Bill It,*=Bill It}
+        do begin {id_}\t{job_}\t{tags_}\t{text_}
+        label Start It Afresh
+        ask delete {eid_}
+        label Discard This Timer
+      end
+      copy {text_, name_}
+      label Copy What It Says
+      copy {time_}
+      label Copy the Time
+      open https://app.clockify.me/tracker
+      label Open Clockify
+    end
+  end
+  section {on_|then:Something Else|or:New}
+  let any_ {none}
+  kept loaded
+  each lines
+    let space_ {1}
+    when space_ = {ws_}
+      set any_ yes
+    end
+  end
+  when any_
+    row Start a Timer
+    icon play
+    beside With a project, a tag or an earlier start
+    do form
+    label Start a Timer
+      question what What do you work on?
+      question project Project
+      kind choice
+      choice none No Project
+      kept used
+      each lines
+        take 8
+        choice {1} {2}{3|then: (}{3}{3|then:)}
+      end
+      kept projects
+      each lines
+        when !1 in used
+          choice {1} {2}{3|then: (}{3}{3|then:)}
+        end
+      end
+      let many_ 0
+      kept tags
+      each lines
+        set many_ {=many_ + 1}
+      end
+      when many_ > 0
+        question tag Tag
+        kind choice
+        choice none None
+        kept tags
+        each lines
+          choice {1} {2}
+        end
+      end
+      when many_ > 1
+        question tag2 Another Tag
+        kind choice
+        choice none None
+        kept tags
+        each lines
+          choice {1} {2}
+        end
+      end
+      question from Started At
+      about Empty for now, or a time such as 9:30
+    row Add Time
+    icon plus
+    beside For something that is done
+    do form add
+    label Add Time
+      question what What did you do?
+      question project Project
+      kind choice
+      choice none No Project
+      kept used
+      each lines
+        take 8
+        choice {1} {2}{3|then: (}{3}{3|then:)}
+      end
+      kept projects
+      each lines
+        when !1 in used
+          choice {1} {2}{3|then: (}{3}{3|then:)}
+        end
+      end
+      let many_ 0
+      kept tags
+      each lines
+        set many_ {=many_ + 1}
+      end
+      when many_ > 0
+        question tag Tag
+        kind choice
+        choice none None
+        kept tags
+        each lines
+          choice {1} {2}
+        end
+      end
+      when many_ > 1
+        question tag2 Another Tag
+        kind choice
+        choice none None
+        kept tags
+        each lines
+          choice {1} {2}
+        end
+      end
+      question from From
+      about Such as 9:30 or 2026-12-29 14:00
+      question to To
+      about Such as 11:00
+      start {now|clock}
+  else
+    row Start a Timer
+    icon play
+    do form
+    label Start a Timer
+      question what What do you work on?
+    row Load Projects and Tags
+    icon refresh
+    beside So that they can be chosen here
+    do load
+    label Load Them
+  end
+end
+when count_ > 0
+  read spans_ [{sums_|raw}]
+  each spans_
+    let that_ {day}
+    let long_ {sum}
+    use length
+    let head_ {=that_ * 86400|iso|cut:0,10|date}
+    when =that_ == today_
+      set head_ Today
+    end
+    when =that_ == today_ - 1
+      set head_ Yesterday
+    end
+    when long_ > 0
+      set head_ {head_} · {time_}
+    end
+    each all_
+      let of_ {timeInterval.start|unix}
+      let of_ {=floor((of_ + zone_) / 86400)}
+      when timeInterval.end && of_ = {that_}
+        section {head_}
+        let begun_ {timeInterval.start|unix}
+        let ends_ {timeInterval.end|unix}
+        let long_ {=ends_ - begun_}
+        use entry
+        let from_ {=begun_ + zone_|iso|cut:0,16|replace:T= }
+        beside {name_}{task.name|then: · }{task.name}
+        note {begun_|clock} to {ends_|clock} · {time_}
+        icon dot {color_}
+        when kind_ != Holiday && kind_ != Time Off
+          do begin {id_}\t{job_}\t{tags_}\t{text_}
+          label Start Again
+        end
+        when free_
+          do change {eid_}
+          label Change
+          question what What do you work on?
+          start {text_}
+          question project Project
+          kind choice
+          start {id_|or:none}
+          choice none No Project
+          kept used
+          each lines
+            take 8
+            choice {1} {2}{3|then: (}{3}{3|then:)}
+          end
+          kept projects
+          each lines
+            when !1 in used
+              choice {1} {2}{3|then: (}{3}{3|then:)}
+            end
+          end
+          question from From
+          start {from_}
+          question to To
+          start {=ends_ + zone_|iso|cut:0,16|replace:T= }
+          do bill {eid_}\t{bill_|map:true=false,*=true}
+          label {bill_|map:true=Do Not Bill It,*=Bill It}
+          ask delete {eid_}
+          label Delete This Entry
+        end
+        copy {text_, name_}
+        label Copy What It Says
+        copy {time_}
+        label Copy the Time
+        open https://app.clockify.me/tracker
+        label Open Clockify
+      end
+    end
+  end
+end
+when count_ = 40
+  let page_ {more|or:1}
+  more {=page_ + 1}
+end
+
+[start]
+let ws_ {none}
+kept who
+each lines
+  take 1
+  set ws_ {2}
+end
+let any_ {none}
+kept loaded
+each lines
+  let space_ {1}
+  when space_ = {ws_}
+    set any_ yes
+  end
+end
+when typed
+  section Now
+  row Start “{typed}”
+  icon play
+  beside Without a project
+  do begin \t\t\t{typed}
+  label Start Timer
+  kept used
+  each lines
+    take 8
+    section In a Project You Used Lately
+    row {2}
+    beside {3}
+    icon dot {4|or:#8b8d98}
+    do begin {1}\t\t\t{typed}
+    label Start Timer in It
+    go tasks {1}\t{2}\t{typed}
+    label Choose a Task
+  end
+  kept projects
+  each lines
+    when !1 in used
+      section In Another Project
+      row {2}
+      beside {3}
+      icon dot {4|or:#8b8d98}
+      do begin {1}\t\t\t{typed}
+      label Start Timer in It
+      go tasks {1}\t{2}\t{typed}
+      label Choose a Task
+    end
+  end
+  section For What Is Done
+  each words 15 30 45 60 90 120
+    let long_ {.|times:60}
+    use length
+    row The Last {time_}
+    beside Add “{typed}”
+    icon plus
+    do just {.}\t{typed}
+    label Add Time
+  end
+else
+  when any_
+    row Start a Timer
+    icon play
+    beside With a project, a tag or an earlier start
+    do form
+    label Start a Timer
+      question what What do you work on?
+      question project Project
+      kind choice
+      choice none No Project
+      kept used
+      each lines
+        take 8
+        choice {1} {2}{3|then: (}{3}{3|then:)}
+      end
+      kept projects
+      each lines
+        when !1 in used
+          choice {1} {2}{3|then: (}{3}{3|then:)}
+        end
+      end
+      let many_ 0
+      kept tags
+      each lines
+        set many_ {=many_ + 1}
+      end
+      when many_ > 0
+        question tag Tag
+        kind choice
+        choice none None
+        kept tags
+        each lines
+          choice {1} {2}
+        end
+      end
+      when many_ > 1
+        question tag2 Another Tag
+        kind choice
+        choice none None
+        kept tags
+        each lines
+          choice {1} {2}
+        end
+      end
+      question from Started At
+      about Empty for now, or a time such as 9:30
+    row Add Time
+    icon plus
+    beside For something that is done
+    do form add
+    label Add Time
+      question what What did you do?
+      question project Project
+      kind choice
+      choice none No Project
+      kept used
+      each lines
+        take 8
+        choice {1} {2}{3|then: (}{3}{3|then:)}
+      end
+      kept projects
+      each lines
+        when !1 in used
+          choice {1} {2}{3|then: (}{3}{3|then:)}
+        end
+      end
+      let many_ 0
+      kept tags
+      each lines
+        set many_ {=many_ + 1}
+      end
+      when many_ > 0
+        question tag Tag
+        kind choice
+        choice none None
+        kept tags
+        each lines
+          choice {1} {2}
+        end
+      end
+      when many_ > 1
+        question tag2 Another Tag
+        kind choice
+        choice none None
+        kept tags
+        each lines
+          choice {1} {2}
+        end
+      end
+      question from From
+      about Such as 9:30 or 2026-12-29 14:00
+      question to To
+      about Such as 11:00
+      start {now|clock}
+    kept lately
+    each lines
+      take 20
+      section Started Lately
+      row {5|or:No Description}
+      beside {6}
+      icon history
+      do begin {2}\t{3}\t{4}\t{5}
+      label Start Again
+    end
+  end
+end
+when !any_
+  section Projects
+  row Load Projects and Tags
+  icon refresh
+  beside So that they can be chosen here
+  do load
+  label Load Them
+end
+nothing Type what you work on
+
+[part send]
+# Begins or adds: {text_} {project_} {task_} {tags_} (IDs with commas) {from_} {to_}, both in seconds
+let name_ {none}
+let more_ {none}
+when project_ && project_ != none
+  kept projects
+  each lines
+    let p_ {1}
+    when p_ = {project_}
+      set name_ {2}
+      set more_ ,"billable":{5|or:false}
+      keep used {1}\t{2}\t{3}\t{4}\t{5}
+    end
+  end
+  set more_ {more_},"projectId":"{project_}"
+end
+when task_
+  set more_ {more_},"taskId":"{task_}"
+end
+let ids_ {none}
+each words {tags_|replace:,= }
+  when . != none
+    set ids_ {ids_}{ids_|then:,}"{.}"
+  end
+end
+when ids_
+  set more_ {more_},"tagIds":[{ids_}]
+end
+let at_ {from_}
+use stamp
+let begin_ {stamp_}
+when to_
+  set at_ {to_}
+  use stamp
+  set more_ {more_},"end":"{stamp_}"
+end
+fetch {host_}/v1/workspaces/{ws_}/time-entries
+  method POST
+  header X-Api-Key: {secret:token}
+  header Content-Type: application/json
+  body {"start":"{begin_}","description":"{text_}"{more_|raw}}
+  as new_
+  failed 429 Clockify answers only 30 questions an hour on its free plan. Wait a little
+  failed 403 Clockify does not allow this. Is the right region chosen in the settings?
+  failed * Clockify says: {refusal.message, refusal}
+
+keep lately {text_}/{project_}/{task_}\t{project_}\t{task_}\t{tags_}\t{text_}\t{name_}
+let said_ Timer started
+when name_
+  set said_ Timer started in {name_}
+end
+when to_
+  let long_ {=to_ - from_}
+  use length
+  set said_ {time_} added
+  when name_
+    set said_ {time_} added to {name_}
+  end
+end
+
+[do * begin]
+use ready
+let project_ {value.1}
+let task_ {value.2}
+let tags_ {value.3}
+let text_ {value.4}
+let from_ {now}
+let to_ {none}
+use send
+say {said_}
+
+[do * just]
+use ready
+let project_ {none}
+let task_ {none}
+let tags_ {none}
+let text_ {value.2}
+let long_ {value.1|times:60}
+let from_ {=now - long_}
+let to_ {now}
+use send
+say {said_}
+
+[do * form]
+let from_ {answer.from|unix}
+let to_ {none}
+let bad_ {none}
+when value = add
+  set to_ {answer.to|unix}
+  when !to_ || !from_
+    set bad_ Say both times, such as 9:30
+  end
+  when =to_ <= from_
+    set bad_ The end has to come after the start
+  end
+else
+  when answer.from && !from_
+    set bad_ Say the time as in 9:30
+  end
+  when !from_
+    set from_ {now}
+  end
+  when =from_ > now
+    set bad_ This start is still to come
+  end
+end
+when bad_
+  say {bad_}
+else
+  use ready
+  let project_ {answer.project}
+  when project_ = none
+    set project_ {none}
+  end
+  let task_ {none}
+  let tags_ {answer.tag|or:none},{answer.tag2|or:none}
+  let text_ {answer.what}
+  use send
+  say {said_}
+end
+
+[do * stop]
+let at_ {now}
+when answer.at
+  set at_ {answer.at|unix}
+end
+when !at_
+  say Say the time as in 17:30
+else
+  use me
+  use stamp
+  fetch {host_}/v1/workspaces/{ws_}/user/{me_}/time-entries
+    method PATCH
+    header X-Api-Key: {secret:token}
+    header Content-Type: application/json
+    body {"end":"{stamp_}"}
+    as it_
+    failed 429 Clockify answers only 30 questions an hour on its free plan. Wait a little
+    failed 404 No timer is running
+    failed 403 Clockify does not allow this. Is the right region chosen in the settings?
+    failed * Clockify says: {refusal.message, refusal}
+  keep who {host_}\t{ws_}\t{me_}\t{monday_}
+  let since_ {it_.timeInterval.start|unix}
+  let long_ {=at_ - since_}
+  use length
+  when it_.description
+    say Stopped after {time_}: {it_.description}
+  else
+    say Stopped after {time_}
+  end
+end
+
+[do stop]
+let at_ {now}
+when answer.at
+  set at_ {answer.at|unix}
+end
+when !at_
+  say Say the time as in 17:30
+else
+  use me
+  use stamp
+  fetch {host_}/v1/workspaces/{ws_}/user/{me_}/time-entries
+    method PATCH
+    header X-Api-Key: {secret:token}
+    header Content-Type: application/json
+    body {"end":"{stamp_}"}
+    as it_
+    failed 429 Clockify answers only 30 questions an hour on its free plan. Wait a little
+    failed 404 No timer is running
+    failed 403 Clockify does not allow this. Is the right region chosen in the settings?
+    failed * Clockify says: {refusal.message, refusal}
+  keep who {host_}\t{ws_}\t{me_}\t{monday_}
+  let since_ {it_.timeInterval.start|unix}
+  let long_ {=at_ - since_}
+  use length
+  when it_.description
+    say Stopped after {time_}: {it_.description}
+  else
+    say Stopped after {time_}
+  end
+end
+
+[part put]
+# Sends the entry {e_} again with what is new in it, for Clockify forgets what is left out
+let more_ {none}
+when project_
+  set more_ {more_},"projectId":"{project_}"
+end
+when task_
+  set more_ {more_},"taskId":"{task_}"
+end
+when to_
+  set more_ {more_},"end":"{to_}"
+end
+let ids_ {none}
+each e_.tagIds
+  set ids_ {ids_}{ids_|then:,}"{.}"
+end
+let own_ {none}
+each e_.customFieldValues
+  set own_ {own_}{own_|then:,}{"customFieldId":"{customFieldId}","value":{.value|json}}
+end
+when own_
+  set more_ {more_},"customFields":[{own_}]
+end
+fetch {host_}/v1/workspaces/{ws_}/time-entries/{e_.id}
+  method PUT
+  header X-Api-Key: {secret:token}
+  header Content-Type: application/json
+  body {"start":"{from_}","description":"{text_}","billable":{bill_|or:false},"tagIds":[{ids_|raw}]{more_|raw}}
+  as put_
+  failed 429 Clockify answers only 30 questions an hour on its free plan. Wait a little
+  failed 403 Clockify does not allow this. Is the right region chosen in the settings?
+  failed * Clockify says: {refusal.message, refusal}
+
+[do * change]
+let new_ {answer.from|unix}
+let till_ {answer.to|unix}
+when !new_
+  say Say the times as in 9:30 or 2026-12-29 14:00
+else
+  when answer.to && !till_
+    say Say the times as in 9:30 or 2026-12-29 14:00
+  else
+    when till_ && =till_ <= new_
+      say The end has to come after the start
+    else
+      use me
+      fetch {host_}/v1/workspaces/{ws_}/time-entries/{value.1}
+        header X-Api-Key: {secret:token}
+        as e_
+        failed 429 Clockify answers only 30 questions an hour on its free plan. Wait a little
+        failed 403 Clockify does not allow this. Is the right region chosen in the settings?
+        failed * Clockify says: {refusal.message, refusal}
+      let project_ {e_.projectId}
+      let task_ {e_.taskId}
+      let bill_ {e_.billable}
+      let text_ {e_.description}
+      let from_ {e_.timeInterval.start}
+      let to_ {e_.timeInterval.end}
+      let old_ {project_|or:none}
+      when old_ != {answer.project}
+        set task_ {none}
+        set project_ {answer.project}
+        kept projects
+        each lines
+          let p_ {1}
+          when p_ = {project_}
+            set bill_ {5}
+          end
+        end
+        when project_ = none
+          set project_ {none}
+          set bill_ false
+        end
+      end
+      set text_ {answer.what}
+      # Only what was changed: the form knows no seconds
+      let was_ {from_|unix}
+      when =floor(was_ / 60) != floor(new_ / 60)
+        let at_ {new_}
+        use stamp
+        set from_ {stamp_}
+      end
+      set was_ {to_|unix}
+      when till_ && =floor(was_ / 60) != floor(till_ / 60)
+        let at_ {till_}
+        use stamp
+        set to_ {stamp_}
+      end
+      use put
+      say Changed
+    end
+  end
+end
+
+[do * bill]
+use me
+fetch {host_}/v1/workspaces/{ws_}/time-entries/{value.1}
+  header X-Api-Key: {secret:token}
+  as e_
+  failed 429 Clockify answers only 30 questions an hour on its free plan. Wait a little
+  failed 403 Clockify does not allow this. Is the right region chosen in the settings?
+  failed * Clockify says: {refusal.message, refusal}
+let project_ {e_.projectId}
+let task_ {e_.taskId}
+let bill_ {e_.billable}
+let text_ {e_.description}
+let from_ {e_.timeInterval.start}
+let to_ {e_.timeInterval.end}
+set bill_ {value.2}
+use put
+say {value.2|map:true=It will be billed,*=It will not be billed}
+
+[do * delete]
+use me
+fetch {host_}/v1/workspaces/{ws_}/time-entries/{value}
+  method DELETE
+  header X-Api-Key: {secret:token}
+  failed 429 Clockify answers only 30 questions an hour on its free plan. Wait a little
+  failed 403 Clockify does not allow this. Is the right region chosen in the settings?
+  failed * Clockify says: {refusal.message, refusal}
+say Deleted
+
+[do * load]
+use me
+keep who {host_}\t{ws_}\t{me_}\t{monday_}
+fetch {host_}/v1/workspaces/{ws_}/projects?archived=false&hydrated=true&page-size=200&sort-column=NAME
+  header X-Api-Key: {secret:token}
+  as projects_
+  failed * go on
+also {host_}/v1/workspaces/{ws_}/tags?archived=false&page-size=100
+  header X-Api-Key: {secret:token}
+  as tags_
+  failed * go on
+forget projects
+each projects_
+  reverse
+  keep projects {.id}\t{name}\t{clientName}\t{color|lower}\t{billable}
+end
+forget tags
+each tags_
+  reverse
+  keep tags {.id}\t{name}
+end
+keep loaded {ws_}\t{now}
+say {projects_|count|plural:project/projects} and {tags_|count|plural:tag/tags} loaded
+
+[report]
+use me
+use days
+let range_ {filter|or:week}
+let back_ {=(today_ + 3 - monday_) % 7}
+let start_ {=(today_ - back_) * 86400|iso|cut:0,10}
+let stop_ {=(today_ + 1) * 86400|iso|cut:0,10}
+when range_ = lastweek
+  set stop_ {start_}
+  set start_ {=(today_ - back_ - 7) * 86400|iso|cut:0,10}
+end
+when range_ = month || range_ = lastmonth
+  let month_ {=today_ * 86400|iso|cut:0,7}
+  set start_ {month_}-01
+  when range_ = lastmonth
+    set stop_ {start_}
+    let first_ {start_}T00:00:00Z
+    let before_ {first_|unix}
+    set start_ {=before_ - 86400|iso|cut:0,7}-01
+  end
+end
+let from_ {start_|unix|iso}
+let at_ {stop_|unix}
+set at_ {=at_ - 1}
+use stamp
+let to_ {stamp_}
+let reports_ https://{set.region|or:api.clockify.me/api|replace:api.clockify.me/api=reports.api.clockify.me|replace:me/api=me/report}
+fetch {reports_}/v1/workspaces/{ws_}/reports/summary
+  method POST
+  header X-Api-Key: {secret:token}
+  header Content-Type: application/json
+  body {"dateRangeStart":"{from_}","dateRangeEnd":"{to_}","summaryFilter":{"groups":["PROJECT","TIMEENTRY"],"sortColumn":"DURATION"},"sortOrder":"DESCENDING","users":{"ids":["{me_}"],"contains":"CONTAINS","status":"ALL"},"exportType":"JSON","amountShown":"HIDE_AMOUNT"}
+  as by_
+  failed 429 Clockify answers only 30 questions an hour on its free plan. Wait a little
+  failed 403 Clockify does not allow this. Is the right region chosen in the settings?
+  failed * Clockify says: {refusal.message, refusal}
+also {reports_}/v1/workspaces/{ws_}/reports/summary
+  method POST
+  header X-Api-Key: {secret:token}
+  header Content-Type: application/json
+  body {"dateRangeStart":"{from_}","dateRangeEnd":"{to_}","summaryFilter":{"groups":["DATE"],"sortColumn":"GROUP"},"sortOrder":"ASCENDING","users":{"ids":["{me_}"],"contains":"CONTAINS","status":"ALL"},"exportType":"JSON","amountShown":"HIDE_AMOUNT"}
+  as days_
+  failed 429 Clockify answers only 30 questions an hour on its free plan. Wait a little
+  failed 403 Clockify does not allow this. Is the right region chosen in the settings?
+  failed * Clockify says: {refusal.message, refusal}
+let all_ 0
+each by_.groupOne
+  set all_ {=all_ + duration}
+end
+let head_ {range_|map:week=This Week,lastweek=Last Week,month=This Month,*=Last Month}
+when all_ > 0
+  section {head_}
+  let long_ {all_}
+  use length
+  let total_ {time_}
+  row {total_}
+  icon clock
+  page # {head_}
+  page {total_}
+  each by_.groupOne
+    let long_ {duration}
+    use length
+    page
+    page ## {name|or:Without a Project}, {time_}
+    each children
+      take 40
+      let long_ {duration}
+      use length
+      page - {name|or:No description}, {time_}
+    end
+  end
+  label Read It as a Page
+  copy {total_}
+  label Copy the Time
+  open https://app.clockify.me/reports/summary
+  label Open the Report
+end
+each by_.groupOne
+  let long_ {duration}
+  use length
+  let id_ {.id, _id}
+  let name_ {name|or:Without a Project}
+  let whose_ {clientName}
+  let part_ {=round(duration / all_ * 100)}
+  let page_ {none}
+  each children
+    let long_ {duration}
+    use length
+    set page_ {page_}\n- {name|or:No description}, {time_}
+  end
+  set long_ {duration}
+  use length
+  let color_ #8b8d98
+  kept projects
+  each lines
+    let p_ {1}
+    when p_ = {id_}
+      set color_ {4|or:#8b8d98}
+    end
+  end
+  section Projects
+  row {name_}
+  beside {whose_}
+  note {time_} · {part_} %
+  icon dot {color_}
+  page # {name_}\n{head_}, {time_}\n{page_}
+  label Show What You Did
+  copy {name_}: {time_}
+  label Copy the Time
+end
+let line_ ━
+let most_ 1
+each days_.groupOne
+  when =duration > most_
+    set most_ {duration}
+  end
+end
+each days_.groupOne
+  let long_ {duration}
+  use length
+  let day_ {name|date}
+  section Days
+  row {day_, name}
+  icon calendar
+  beside {line_|repeat:{=ceil(duration / most_ * 20)}}
+  note {time_}
+  copy {day_, name}: {time_}
+  label Copy the Time
+end
+nothing No time in this span
+
+[projects]
+use me
+fetch {host_}/v1/workspaces/{ws_}/projects?archived=false&hydrated=true&page-size=100&sort-column=NAME&page={more|or:1}
+  header X-Api-Key: {secret:token}
+  as all_
+  failed 429 Clockify answers only 30 questions an hour on its free plan. Wait a little
+  failed 403 Clockify does not allow this. Is the right region chosen in the settings?
+  failed * Clockify says: {refusal.message, refusal}
+let count_ 0
+each all_
+  set count_ {=count_ + 1}
+  section Projects
+  row {name}
+  beside {clientName}
+  icon dot {color|lower|or:#8b8d98}
+  when billable = true
+    note Billable
+  end
+  do within {.id}
+  label Start a Timer
+    question what What do you work on?
+  go tasks {.id}\t{name}
+  label Show Its Tasks
+  when .note
+    page # {name}
+    page {.note}
+    label Read Its Note
+  end
+  open https://app.clockify.me/projects/{.id}/edit
+  label Open in Clockify
+  copy {name}
+  label Copy Its Name
+end
+when count_ = 100
+  let page_ {more|or:1}
+  more {=page_ + 1}
+else
+  section More
+  row New Project
+  icon plus
+  do project
+  label Make a Project
+    question name What is it called?
+    question bill Is its time billed?
+    kind choice
+    choice false No
+    choice true Yes
+  row Load Projects and Tags Again
+  icon refresh
+  beside After something changed on the web
+  do load
+  label Load Them
+end
+
+[* tasks]
+use me
+fetch {host_}/v1/workspaces/{ws_}/projects/{value.1}/tasks?page-size=200
+  header X-Api-Key: {secret:token}
+  as all_
+  failed 429 Clockify answers only 30 questions an hour on its free plan. Wait a little
+  failed 403 Clockify does not allow this. Is the right region chosen in the settings?
+  failed * Clockify says: {refusal.message, refusal}
+each all_
+  when .status != DONE
+    section {value.2}
+    row {name}
+    icon check
+    when value.3
+      do begin {value.1}\t{.id}\t\t{value.3}
+      label Start Timer
+    else
+      do within {value.1}\t{.id}
+      label Start a Timer
+        question what What do you work on?
+    end
+    copy {name}
+    label Copy Its Name
+  end
+end
+section More
+row New Task
+icon plus
+do task {value.1}
+label Make a Task
+  question name What is it called?
+
+[do * within]
+use ready
+let project_ {value.1}
+let task_ {value.2}
+let tags_ {none}
+let text_ {answer.what}
+let from_ {now}
+let to_ {none}
+use send
+say {said_}
+
+[do * project]
+use me
+fetch {host_}/v1/workspaces/{ws_}/projects
+  method POST
+  header X-Api-Key: {secret:token}
+  header Content-Type: application/json
+  body {"name":"{answer.name}","billable":{answer.bill|or:false}}
+  as new_
+  failed 429 Clockify answers only 30 questions an hour on its free plan. Wait a little
+  failed 403 Clockify does not allow this. Is the right region chosen in the settings?
+  failed * Clockify says: {refusal.message, refusal}
+keep who {host_}\t{ws_}\t{me_}\t{monday_}
+keep projects {new_.id}\t{new_.name}\t\t{new_.color|lower}\t{new_.billable}
+say {answer.name} is made
+
+[do * task]
+use me
+fetch {host_}/v1/workspaces/{ws_}/projects/{value}/tasks
+  method POST
+  header X-Api-Key: {secret:token}
+  header Content-Type: application/json
+  body {"name":"{answer.name}"}
+  as new_
+  failed 429 Clockify answers only 30 questions an hour on its free plan. Wait a little
+  failed 403 Clockify does not allow this. Is the right region chosen in the settings?
+  failed * Clockify says: {refusal.message, refusal}
+say {answer.name} is made

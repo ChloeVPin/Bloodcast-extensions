@@ -1,0 +1,458 @@
+/// All that somebody has, account by account, with the prices of now.
+namespace portfolio_tracker
+
+priv const FILE: str = "portfolio.json"
+priv const SIGNS: [(str, str); 14] = [("USD", "$$"), ("EUR", "€"), ("GBP", "£"), ("JPY", "¥"), ("CAD", "C$$"), ("AUD", "A$$"), ("NZD", "NZ$$"), ("HKD", "HK$$"), ("SGD", "S$$"), ("INR", "₹"), ("KRW", "₩"), ("BRL", "R$$"), ("MXN", "MX$$"), ("TRY", "₺")]
+pub const CODES: [str; 23] = ["USD", "EUR", "GBP", "CHF", "JPY", "CAD", "AUD", "NZD", "SEK", "NOK", "DKK", "PLN", "CZK", "HUF", "INR", "SGD", "HKD", "CNY", "KRW", "BRL", "MXN", "ZAR", "TRY"]
+
+/// `$1,234.50`, `−£3`, and without cents from ten thousand on.
+pub fn money(amount: f64, code: str) -> str {
+    let n = std.f64.abs(amount)
+    let c = std.f64.round(n * 100.0).to_i64()
+    let t = if n >= 10000.0 || code is "JPY" | "KRW" | "HUF" { kit.thousands(std.f64.round(n).to_i64()) } else { "${kit.thousands(c / 100)}.${if c % 100 < 10 { "0" } else { "" }}${c % 100}" }
+    let sign = if amount < 0.0 && c > 0 { "−" } else { "" }
+    for (k, s) in SIGNS { if k == code { return "$sign$s$t" } }
+    "$sign$code $t"
+}
+priv fn percent(part: f64, of: f64) -> str { if of == 0.0 { return "" }
+    let n = part / of * 100.0
+    "${if n < 0.0 { "−" } else { "+" }}${kit.decimal(std.f64.abs(n), 1u64)} %" }
+priv fn plus(amount: f64, code: str) -> str { "${if amount > 0.0 { "+" } else { "" }}${money(amount, code)}" }
+
+priv fn book() -> Book needs { std.sys.Fs } { read_book(std.text.from_utf8_lossy((std.sys.Fs.read(FILE) catch { _ => [] }).view_of())) }
+priv fn keep(mut r: kit.Rows, b: Book, said: str) needs { std.sys.Fs } {
+    let good = (try std.sys.Fs.write_atomic(FILE, std.bytes.of_str(book_json(b)))) is .Ok(_)
+    kit.say(mut r, if good { said } else { "It can’t be written to the disk" })
+}
+priv fn today(a: kit.Ask) -> i64 { (kit.now(a) + kit.zone(a)) / 86400 }
+priv fn base(a: kit.Ask) -> str { let c = kit.setting(a, "base"); if c.len() == 3u64 { c } else { "USD" } }
+priv fn or(text: str, other: str) -> str { if text.trim().len() > 0u64 { text.trim().clone() } else { other.clone() } }
+
+/// Something to look at before anything is there.
+priv fn sample(day: i64) -> Book {
+    Book { accounts: [
+        Account { id: "s1", name: "Long Term", kind: "Brokerage", items: [Item { id: "s2", name: "Vanguard FTSE All-World", symbol: "VWRL.AS", currency: "EUR", units: 60.0, paid: 98.5 }, Item { id: "s3", name: "Apple", symbol: "AAPL", currency: "USD", units: 12.0, paid: 171.2 }] }
+        Account { id: "s4", name: "Coins", kind: "Crypto", items: [Item { id: "s5", name: "Bitcoin", symbol: "BTC-USD", currency: "USD", units: 0.05, paid: 41000.0 }] }
+        Account { id: "s6", name: "Everyday", kind: "Current Account", items: [Item { id: "s7", kind: "cash", name: "Cash", currency: "EUR", units: 3200.0 }] }
+        Account { id: "s8", name: "Home", kind: "Property", items: [Item { id: "s9", kind: "property", name: "Flat", currency: "EUR", units: 100.0, fixed: 310000.0, growth: 2.5, owed: 205000.0, rate: 3.1, monthly: 1150.0, from: day - 400 }, Item { id: "s0", kind: "debt", sort: "Car Loan", name: "Car", currency: "EUR", owed: 8200.0, rate: 4.9, monthly: 260.0, day: 15, from: day - 90 }] }
+    ] }
+}
+
+priv fn accounts_question(mut r: kit.Rows, b: Book) {
+    kit.question(mut r, "account", "Account", "choice", if b.accounts.len() > 0u64 { b.accounts[0].id.clone() } else { "new" })
+    for a in b.accounts { kit.choice(mut r, a.id, a.name) }
+    if b.accounts.len() == 0u64 { kit.choice(mut r, "new", "New: My Investments") }
+}
+priv fn currency_question(mut r: kit.Rows, start: str) { kit.question(mut r, "currency", "Currency", "choice", start); for c in CODES { kit.choice(mut r, c, c) } }
+priv fn asked_number(mut r: kit.Rows, id: str, title: str, start: f64, about: str) {
+    kit.question(mut r, id, title, "text", if start != 0.0 { "$start" } else { "" })
+    if about.len() > 0u64 { kit.write(mut r, "about", about) }
+}
+priv fn units_questions(mut r: kit.Rows) {
+    kit.question(mut r, "by", "Enter", "choice", "units"); kit.choice(mut r, "units", "Number of Units"); kit.choice(mut r, "value", "What They Are Worth Now")
+    asked_number(mut r, "amount", "How Much", 0.0, "Units, or a sum in the currency of the investment")
+    asked_number(mut r, "paid", "Paid for One", 0.0, "Empty if you don’t want to see the gain")
+}
+priv fn owes_questions(mut r: kit.Rows, i: Item) {
+    asked_number(mut r, "owed", "Still Owed", i.owed, if i.kind == "property" { "Of the mortgage. Empty when there is none" } else { "" })
+    asked_number(mut r, "rate", "Interest in a Year, in %", i.rate, "")
+    asked_number(mut r, "monthly", "Paid Back Each Month", i.monthly, "From then on it goes down by itself")
+    asked_number(mut r, "day", "On Day of the Month", i.day.to_f64(), "")
+}
+priv fn property_questions(mut r: kit.Rows, i: Item) {
+    kit.question(mut r, "name", "Name", "text", i.name)
+    asked_number(mut r, "fixed", "Value Today", i.fixed, "")
+    currency_question(mut r, i.currency)
+    asked_number(mut r, "growth", "Grows in a Year, in %", i.growth, "")
+    asked_number(mut r, "units", "Your Share of It, in %", i.units, "")
+    owes_questions(mut r, i)
+}
+priv fn debt_questions(mut r: kit.Rows, i: Item) {
+    kit.question(mut r, "name", "Name", "text", i.name)
+    kit.question(mut r, "sort", "Kind", "choice", or(i.sort, "Loan")); for d in DEBTS { kit.choice(mut r, d, d) }
+    currency_question(mut r, i.currency)
+    owes_questions(mut r, i)
+}
+priv fn account_questions(mut r: kit.Rows, name: str, kind: str) {
+    kit.question(mut r, "name", "Name", "text", name)
+    kit.question(mut r, "kind", "Kind", "choice", kind); for k in ACCOUNTS { kit.choice(mut r, k, k) }
+}
+
+/// What can be done with one thing.
+priv fn item_acts(mut r: kit.Rows, i: Item) {
+    if i.kind == "share" {
+        kit.do_it(mut r, "more ${i.id}", "Buy or Sell")
+        asked_number(mut r, "amount", "Units", 0.0, "With a minus when you sold them")
+        asked_number(mut r, "paid", "Paid for One", 0.0, "The average is worked out from it")
+        kit.do_it(mut r, "edit ${i.id}", "Change")
+        kit.question(mut r, "name", "Name", "text", i.name)
+        asked_number(mut r, "units", "Units", i.units, ""); asked_number(mut r, "paid", "Paid for One", i.paid, "")
+        asked_number(mut r, "fixed", "A Price of Your Own", i.fixed, "In place of the one from the market")
+        if i.symbol.len() > 0u64 { kit.open(mut r, "https://finance.yahoo.com/quote/${kit.encoded(i.symbol)}", "Open in Yahoo Finance"); kit.copy(mut r, i.symbol, "Copy Symbol"); kit.do_it(mut r, "original ${i.id}", "Name It as Yahoo Does") }
+    } else if i.kind == "cash" {
+        kit.do_it(mut r, "edit ${i.id}", "Change"); kit.question(mut r, "name", "Name", "text", i.name); asked_number(mut r, "units", "Amount", i.units, ""); currency_question(mut r, i.currency)
+    } else if i.kind == "property" { kit.do_it(mut r, "edit ${i.id}", "Change"); property_questions(mut r, i) } else {
+        kit.do_it(mut r, "edit ${i.id}", "Change"); debt_questions(mut r, i)
+        kit.do_it(mut r, "away ${i.id}", if i.away { "Count It Again" } else { "Leave It Out" })
+    }
+    kit.copy(mut r, i.name, "Copy Name")
+    kit.ask_and_do(mut r, "remove ${i.id}", "Remove")
+}
+
+priv fn sign(i: Item) -> str { match i.kind { "cash" => "dollar", "property" => "home", "debt" => "credit-card", _ => if i.symbol.ends_with("-USD") || i.symbol.ends_with("-EUR") { "database" } else { "activity" } } }
+
+priv fn beside(i: Item, w: Worth, day: i64) -> str {
+    match i.kind {
+        "share" => "${kit.decimal(i.units, 6u64)} at ${money(w.price, i.currency)}"
+        "cash" => if i.currency.len() > 0u64 { i.currency.clone() } else { "" }
+        "property" => "${money(grown(i.fixed, i.growth, day - i.from), i.currency)}${if i.owed > 0.0 { ", ${money(left(i.owed, i.rate, i.monthly, payments(i.from, i.day, day)), i.currency)} owed" } else { "" }}"
+        _ => if i.away { "Left out" } else if w.price == 0.0 { "Paid off" } else if until_free(w.price, i.rate, i.monthly) is .Some(n) { "Paid off in ${kit.plural(n, "month", "")}" } else { "${or(i.sort, "Debt")}, never paid off at this rate" }
+    }
+}
+
+priv fn accounts_row(mut r: kit.Rows, acc: Account, sum: f64, main: str) {
+    kit.row(mut r, acc.name); kit.beside(mut r, "${acc.kind}, ${kit.plural(acc.items.len().to_i64(), "entry", "entries")}"); kit.note(mut r, money(sum, main)); kit.icon(mut r, "briefcase")
+    kit.do_it(mut r, "cash ${acc.id}", "Add Cash"); kit.question(mut r, "name", "Name", "text", "Cash"); asked_number(mut r, "units", "Amount", 0.0, ""); currency_question(mut r, main)
+    kit.do_it(mut r, "property ${acc.id}", "Add Property"); property_questions(mut r, Item { kind: "property", currency: main.clone(), units: 100.0, growth: 2.0 })
+    kit.do_it(mut r, "debt ${acc.id}", "Add Debt"); debt_questions(mut r, Item { kind: "debt", currency: main.clone() })
+    kit.do_it(mut r, "own ${acc.id}", "Add Something With a Price of Your Own"); kit.question(mut r, "name", "Name", "text", ""); asked_number(mut r, "units", "Units", 1.0, ""); asked_number(mut r, "fixed", "Price of One", 0.0, ""); currency_question(mut r, main)
+    kit.do_it(mut r, "account ${acc.id}", "Change Account"); account_questions(mut r, acc.name, acc.kind)
+    kit.ask_and_do(mut r, "drop ${acc.id}", "Remove Account and All in It")
+}
+
+priv fn list(mut r: kit.Rows, a: kit.Ask, b: Book, real: bool) needs { std.sys.Fs } {
+    let (main, day) = (base(a), today(a))
+    let .Some(p) = prices(mut r, a, b, main) else { return }
+    let (sum, before, unknown) = (0.0f64, 0.0f64, 0u64)
+    let sums: Vec<f64> = []
+    for acc in b.accounts {
+        let s = 0.0
+        for i in acc.items { let w = worth(p, i, day); if !w.known { unknown += 1u64 }; s += w.now; before += w.before }
+        sums.push(s); sum += s
+    }
+    if a.value.starts_with("item ") {
+        for acc in b.accounts { for i in acc.items { if i.id == a.value[5u64..] { item_page(mut r, p, i, acc, day); if real { item_acts(mut r, i) }; return } } }
+        kit.nothing(mut r, "It is not in your portfolio anymore")
+        return
+    }
+    if a.value == "all" { whole_page(mut r, b, p, day, sum); return }
+    let filter = kit.fact(a, "filter")
+    kit.section(mut r, if real { "Net Worth" } else { "This is only a sample" })
+    kit.row(mut r, money(sum, main)); kit.beside(mut r, if unknown > 0u64 { "${kit.plural(unknown.to_i64(), "price", "")} missing" } else if p.at > 0 && kit.now(a) - p.at > 3600 { "Prices from ${kit.ago(a, p.at)}" } else { "All accounts" })
+    if sum != before { kit.note(mut r, "${plus(sum - before, main)} today, ${percent(sum - before, std.f64.abs(before))}") }
+    kit.icon(mut r, "briefcase"); kit.go(mut r, if real { "all" } else { "sample all" }, "Show What It Is Made Of"); kit.copy(mut r, money(sum, main), "Copy")
+    if real { kit.do_it(mut r, "fresh", "Refresh Prices") }
+    for n in 0u64..b.accounts.len() {
+        let acc = b.accounts[n].clone()
+        if acc.items.len() == 0u64 { continue }
+        kit.section(mut r, "${acc.name}   ${money(sums[n], main)}")
+        let items = [(i.clone(), worth(p, i, day)) for i in acc.items]
+        items.sort_by { x, y => match filter { "name" => x.0.name.lower().cmp(y.0.name.lower()), "change" => higher(change(x.1), change(y.1)), "gain" => higher(gain(x.1), gain(y.1)), _ => higher(x.1.now, y.1.now) } }
+        for (i, w) in items {
+            kit.row(mut r, i.name)
+            kit.beside(mut r, beside(i, w, day))
+            kit.note(mut r, if !w.known { "No price" } else if filter == "change" && i.kind == "share" { "${percent(w.now - w.before, w.before)} today" } else if w.paid > 0.0 && i.kind == "share" { "${money(w.now, main)}  ${percent(w.now - w.paid, w.paid)}" } else { money(w.now, main) })
+            kit.icon(mut r, sign(i)); kit.words(mut r, "${i.symbol} ${i.sort} ${acc.name} ${acc.kind}")
+            kit.go(mut r, if real { "item ${i.id}" } else { "sample item ${i.id}" }, "Show Details")
+            if real { item_acts(mut r, i) }
+        }
+    }
+    if !real { return }
+    kit.section(mut r, "Accounts")
+    for n in 0u64..b.accounts.len() { accounts_row(mut r, b.accounts[n], sums[n], main) }
+    add_rows(mut r, a, b, p, day)
+}
+priv fn change(w: Worth) -> f64 { if w.before > 0.0 { w.now / w.before } else { 1.0 } }
+priv fn gain(w: Worth) -> f64 { if w.paid > 0.0 { w.now / w.paid } else { 0.0 } }
+priv fn higher(a: f64, b: f64) -> std.Ordering { if a > b { .Less } else if a < b { .Greater } else { .Equal } }
+
+priv fn add_rows(mut r: kit.Rows, a: kit.Ask, b: Book, p: Prices, day: i64) {
+    kit.row(mut r, if b.accounts.len() == 0u64 { "New Account" } else { "Add an Account" }); kit.icon(mut r, "plus"); kit.do_it(mut r, "account", "Add"); account_questions(mut r, "", "Brokerage")
+    let copied = kit.fact(a, "clipboard")
+    kit.row(mut r, "Import a Table"); kit.beside(mut r, "CSV with a heading, from here or elsewhere"); kit.icon(mut r, "import"); kit.do_it(mut r, "import", "Import"); kit.question(mut r, "table", "CSV", "long", if copied.lower().starts_with("account,") { copied } else { "" })
+    if b.accounts.len() == 0u64 { return }
+    kit.row(mut r, "Copy as a Table"); kit.beside(mut r, "CSV, for a spreadsheet or another computer"); kit.icon(mut r, "copy")
+    kit.copy(mut r, as_table(b, |i| { let w = worth(p, i, day); let rate = if p.rate(i.currency) is .Some((n, _)) { n } else { 1.0 }; (w.price, w.now / rate) }), "Copy")
+}
+
+priv fn page(mut r: kit.Rows, title: str, facts: Vec<(str, str)>, more: str) {
+    kit.page(mut r, "# $title\n\n${std.text.join(["- **$k** $v" for (k, v) in facts if v.len() > 0u64], "\n")}$more")
+}
+
+priv fn item_page(mut r: kit.Rows, p: Prices, i: Item, acc: Account, day: i64) {
+    let w = worth(p, i, day)
+    let facts: Vec<(str, str)> = [("Worth", if w.known { money(w.now, p.base) } else { "No price" }), ("Account", "${acc.name}, ${acc.kind}")]
+    if i.kind == "share" {
+        facts.push(("Units", kit.decimal(i.units, 6u64))); facts.push(("Price", "${money(w.price, i.currency)}${if i.fixed > 0.0 { ", your own" } else { "" }}"))
+        if w.before > 0.0 { facts.push(("Today", "${plus(w.now - w.before, p.base)}, ${percent(w.now - w.before, w.before)}")) }
+        if w.paid > 0.0 { facts.push(("Paid", "${money(i.paid, i.currency)} for one, ${money(w.paid, p.base)} in all")); facts.push(("Gain", "${plus(w.now - w.paid, p.base)}, ${percent(w.now - w.paid, w.paid)}")) }
+        facts.push(("Symbol", i.symbol.clone()))
+        if p.of(i.symbol) is .Some(q) { if q.name != i.name { facts.push(("Name at Yahoo", q.name.clone())) } }
+    }
+    if i.kind == "property" { facts.push(("Value", "${money(grown(i.fixed, i.growth, day - i.from), i.currency)}, it was ${money(i.fixed, i.currency)} on ${kit.date(i.from * 86400, 0)}")); facts.push(("Grows", "${kit.decimal(i.growth, 2u64)} % in a year")); facts.push(("Your Share", "${kit.decimal(i.units, 2u64)} %")) }
+    if i.owed > 0.0 {
+        let now = left(i.owed, i.rate, i.monthly, payments(i.from, i.day, day))
+        facts.push(("Owed", "${money(now, i.currency)}, it was ${money(i.owed, i.currency)} on ${kit.date(i.from * 86400, 0)}"))
+        facts.push(("Interest", "${kit.decimal(i.rate, 2u64)} % in a year, ${money(now * i.rate / 1200.0, i.currency)} this month"))
+        facts.push(("Paid Back", "${money(i.monthly, i.currency)} on day ${i.day} of each month"))
+        facts.push(("Paid Off", if until_free(now, i.rate, i.monthly) is .Some(n) { if n == 0 { "Yes" } else { "In ${kit.plural(n, "month", "")}" } } else { "Never, the interest is higher than what is paid" }))
+    }
+    page(mut r, i.name, facts, "")
+}
+
+priv fn bar(part: f64, wide: f64) -> str { let out = ""; for _ in 0..std.f64.round(std.num.clamp(part, 0.0, 1.0) * wide).to_i64() { out.push("█") }; out }
+priv fn wide(text: str, n: u64) -> str { let out = kit.clipped(text, n); let have = 0u64; for _ in out.chars() { have += 1u64 }; while have < n { out.push(" "); have += 1u64 }; out }
+
+/// Which part each kind, account and currency is.
+priv fn whole_page(mut r: kit.Rows, b: Book, p: Prices, day: i64, sum: f64) {
+    let (kinds, accounts, currencies): (Vec<(str, f64)>, Vec<(str, f64)>, Vec<(str, f64)>) = ([], [], [])
+    let (paid, now, owned, owed) = (0.0f64, 0.0f64, 0.0f64, 0.0f64)
+    for acc in b.accounts { for i in acc.items {
+        let w = worth(p, i, day)
+        if w.now < 0.0 { owed -= w.now; continue }
+        owned += w.now
+        if i.kind == "share" && w.paid > 0.0 { paid += w.paid; now += w.now }
+        let kind = match i.kind { "cash" => "Cash", "property" => "Property", _ => if sign(i) == "database" { "Crypto" } else { "Shares and Funds" } }
+        count(mut kinds, kind, w.now); count(mut accounts, acc.name, w.now); count(mut currencies, i.currency, w.now)
+    } }
+    let text = ""
+    for (name, all) in [("By Kind", kinds.clone()), ("By Account", accounts.clone()), ("By Currency", currencies.clone())] {
+        if all.len() == 0u64 { continue }
+        let sorted = all.clone()
+        sorted.sort_by { x, y => higher(x.1, y.1) }
+        text = "$text\n\n## $name\n```\n${std.text.join(["${wide(k, 16u64)} ${wide("${kit.decimal(n / owned * 100.0, 1u64)} %", 8u64)}${wide(money(n, p.base), 12u64)}${bar(n / owned, 16.0)}" for (k, n) in sorted], "\n")}\n```"
+    }
+    page(mut r, money(sum, p.base), [("Owned", money(owned, p.base)), ("Owed", if owed > 0.0 { money(owed, p.base) } else { "" }), ("Gain", if paid > 0.0 { "${plus(now - paid, p.base)}, ${percent(now - paid, paid)} on what you paid" } else { "" })], text)
+}
+priv fn count(mut all: Vec<(str, f64)>, name: str, n: f64) { for i in 0u64..all.len() { if all[i].0 == name { all[i].1 += n; return } }
+    all.push((name.clone(), n)) }
+
+priv fn portfolio(mut r: kit.Rows, a: kit.Ask) needs { std.sys.Fs } {
+    if a.value.starts_with("sample") {
+        let inner = a.clone()
+        inner.value = (std.text.strip_prefix(a.value, "sample ") ?? "").clone()
+        list(mut r, inner, sample(today(a)), false)
+        return
+    }
+    let b = book()
+    if b.accounts.len() > 0u64 { list(mut r, a, b, true); return }
+    add_rows(mut r, a, b, Prices { base: base(a) }, today(a))
+    kit.row(mut r, "Look at a Sample"); kit.icon(mut r, "eye"); kit.go(mut r, "sample", "Show")
+}
+
+priv fn search(mut r: kit.Rows, a: kit.Ask) needs { std.sys.Fs } {
+    let q = a.typed.trim().clone()
+    if q.len() == 0u64 { kit.nothing(mut r, "Type a name or a symbol"); return }
+    let .Some(t) = kit.get(mut r, a, "$SITE/v1/finance/search?quotesCount=20&newsCount=0&q=${kit.encoded(q)}", "Yahoo Finance") else { return }
+    let b = book()
+    let n = 0u64
+    for j in kit.json(t).list("quotes") {
+        let symbol = j.say("symbol")
+        if symbol.len() == 0u64 || j.say("isYahooFinance") == "false" { continue }
+        n += 1u64
+        kit.row(mut r, if j.say("longname").len() > 0u64 { j.say("longname") } else { or(j.say("shortname"), symbol) })
+        kit.beside(mut r, symbol)
+        kit.note(mut r, "${j.say("typeDisp")}, ${j.say("exchDisp")}")
+        kit.icon(mut r, if j.say("quoteType") == "CRYPTOCURRENCY" { "database" } else { "activity" })
+        kit.do_it(mut r, "add $symbol", "Add to an Account"); accounts_question(mut r, b); units_questions(mut r)
+        kit.open(mut r, "https://finance.yahoo.com/quote/${kit.encoded(symbol)}", "Open in Yahoo Finance")
+        kit.copy(mut r, symbol, "Copy Symbol")
+    }
+    if n == 0u64 { kit.nothing(mut r, "Yahoo Finance knows nothing like “$q”") }
+}
+
+/// Puts a share into an account, once its price and currency are known.
+priv fn add(mut r: kit.Rows, a: kit.Ask, symbol: str) needs { std.sys.Fs } {
+    let .Some(n) = read_number(kit.answered(a, "amount")) else { kit.say(mut r, "Write how much as a number"); return }
+    if n <= 0.0 { kit.say(mut r, "Write how much as a number above 0"); return }
+    if a.came.len() == 0u64 { ask_for(mut r, [symbol.clone()]); return }
+    let all = quotes_in(kit.came(a, 0u64) ?? "")
+    if all.len() == 0u64 { kit.say(mut r, "Yahoo Finance has no price for $symbol"); return }
+    let q = all[0].clone()
+    let b = book()
+    if b.accounts.len() == 0u64 { b.accounts.push(Account { id: "${kit.now(a)}", name: "My Investments", kind: "Brokerage" }) }
+    let at = b.accounts.find_index(|x| x.id == kit.answered(a, "account")) ?? 0u64
+    let units = if kit.answered(a, "by") == "value" { n / q.price } else { n }
+    let paid = read_number(kit.answered(a, "paid")) ?? 0.0
+    let k = b.accounts[at].items.find_index(|x| x.symbol == symbol && x.kind == "share") ?? b.accounts[at].items.len()
+    if k < b.accounts[at].items.len() { b.accounts[at].items[k] = bought(b.accounts[at].items[k], units, paid) } else { b.accounts[at].items.push(Item { id: "${kit.now(a)}", name: q.name.clone(), symbol: symbol.clone(), currency: q.currency.clone(), units, paid }) }
+    keep(mut r, b, "${q.name} added to ${b.accounts[at].name}")
+}
+
+/// More of the same, or less of it. The average price only changes when something is bought and both prices are known.
+pub fn bought(i: Item, units: f64, paid: f64) -> Item {
+    let out = i.clone()
+    out.units = i.units + units
+    if units > 0.0 && paid > 0.0 && i.paid > 0.0 { out.paid = (i.units * i.paid + units * paid) / out.units } else if units > 0.0 && paid > 0.0 && i.units <= 0.0 { out.paid = paid }
+    out
+}
+
+/// The answers to the questions, in the thing they are about. Why not, or nothing.
+priv fn filled(a: kit.Ask, mut i: Item, day: i64) -> str {
+    if kit.answered(a, "name").trim().len() > 0u64 { i.name = kit.answered(a, "name").trim().clone() }
+    if i.name.len() == 0u64 { return "It needs a name" }
+    if kit.answered(a, "currency").len() == 3u64 { i.currency = kit.answered(a, "currency") }
+    if kit.answered(a, "sort").len() > 0u64 { i.sort = kit.answered(a, "sort") }
+    
+    if i.kind is "share" | "cash" | "property" { i.units = said(a, "units") }
+    if i.kind == "share" { i.paid = said(a, "paid"); i.fixed = said(a, "fixed"); if i.units <= 0.0 { return "Write the units as a number above 0" } }
+    if i.kind == "property" { i.fixed = said(a, "fixed"); i.growth = said(a, "growth"); if i.fixed <= 0.0 { return "Write what it is worth as a number" }; if i.units <= 0.0 || i.units > 100.0 { i.units = 100.0 } }
+    if i.kind is "property" | "debt" {
+        i.owed = said(a, "owed"); i.rate = said(a, "rate"); i.monthly = said(a, "monthly"); i.day = std.num.clamp(said(a, "day").to_i64(), 1, 31); i.from = day
+        if i.kind == "debt" && i.owed <= 0.0 { return "Write what is still owed as a number" }
+    }
+    ""
+}
+
+priv fn done(mut r: kit.Rows, a: kit.Ask) needs { std.sys.Fs } {
+    let (word, rest) = kit.halves(a.value, " ") ?? (a.value.clone(), "")
+    if word == "add" { add(mut r, a, rest); return }
+    if word == "fresh" { forget_prices(); kit.say(mut r, "Prices are asked for again"); return }
+    let (b, day, id) = (book(), today(a), "${kit.now(a)}")
+    if word == "account" {
+        let name = kit.answered(a, "name").trim().clone()
+        if name.len() == 0u64 { kit.say(mut r, "It needs a name"); return }
+        let kind = or(kit.answered(a, "kind"), "Brokerage")
+        for n in 0u64..b.accounts.len() { if b.accounts[n].id == rest { b.accounts[n].name = name.clone(); b.accounts[n].kind = kind.clone(); keep(mut r, b, "$name changed"); return } }
+        b.accounts.push(Account { id, name: name.clone(), kind })
+        keep(mut r, b, "$name added")
+        return
+    }
+    if word == "import" {
+        let (new, wrong) = from_table(kit.answered(a, "table"), kit.now(a))
+        if new.len() == 0u64 { kit.say(mut r, "There is no table with a heading such as Account, Asset Name, Units"); return }
+        let n = 0u64
+        for acc in new { n += acc.items.len(); b.accounts.push(acc.clone()) }
+        keep(mut r, b, "${kit.plural(n.to_i64(), "entry", "entries")} imported${if wrong > 0u64 { ", ${kit.plural(wrong.to_i64(), "line", "")} not understood" } else { "" }}")
+        return
+    }
+    if word is "saving" | "plan" | "stop" | "count" { plan(mut r, a, b, word, rest); return }
+    for n in 0u64..b.accounts.len() {
+        if b.accounts[n].id == rest {
+            if word == "drop" { let name = b.accounts[n].name.clone(); b.accounts = [x.clone() for x in b.accounts if x.id != rest]; keep(mut r, b, "$name removed"); return }
+            let i = Item { id: id.clone(), kind: if word == "own" { "share" } else { word.clone() }, currency: base(a) }
+            let why = filled(a, mut i, day)
+            if why.len() > 0u64 { kit.say(mut r, why); return }
+            b.accounts[n].items.push(i.clone())
+            keep(mut r, b, "${i.name} added")
+            return
+        }
+        for k in 0u64..b.accounts[n].items.len() {
+            if b.accounts[n].items[k].id != rest { continue }
+            let i = b.accounts[n].items[k].clone()
+            match word {
+                "remove" => { b.accounts[n].items = [x.clone() for x in b.accounts[n].items if x.id != rest]; keep(mut r, b, "${i.name} removed") }
+                "away" => { b.accounts[n].items[k].away = !i.away; keep(mut r, b, if i.away { "${i.name} counts again" } else { "${i.name} is left out" }) }
+                "original" => { if a.came.len() == 0u64 { ask_for(mut r, [i.symbol.clone()]); return }
+                    let q = quotes_in(kit.came(a, 0u64) ?? "")
+                    if q.len() == 0u64 { kit.say(mut r, "Yahoo Finance does not answer"); return }
+                    b.accounts[n].items[k].name = q[0].name.clone(); keep(mut r, b, "It is ${q[0].name} again") }
+                "more" => { let .Some(u) = read_number(kit.answered(a, "amount")) else { kit.say(mut r, "Write the units as a number"); return }
+                    let new = bought(i, u, read_number(kit.answered(a, "paid")) ?? 0.0)
+                    if new.units < 0.0 { kit.say(mut r, "You only have ${kit.decimal(i.units, 6u64)}"); return }
+                    if new.units == 0.0 { b.accounts[n].items = [x.clone() for x in b.accounts[n].items if x.id != rest]; keep(mut r, b, "${i.name} is sold"); return }
+                    b.accounts[n].items[k] = new.clone(); keep(mut r, b, "You have ${kit.decimal(new.units, 6u64)} of ${i.name}") }
+                "edit" => { let why = filled(a, mut i, day)
+                    if why.len() > 0u64 { kit.say(mut r, why); return }
+                    b.accounts[n].items[k] = i.clone(); keep(mut r, b, "${i.name} changed") }
+                _ => {}
+            }
+            return
+        }
+    }
+    kit.say(mut r, "It is not in your portfolio anymore")
+}
+
+/// The numbers of the plan to live on what one has.
+priv fn plan(mut r: kit.Rows, a: kit.Ask, move b: Book, word: str, rest: str) needs { std.sys.Fs } {
+    if word == "count" {
+        b.fire.without = if b.fire.without.contains(rest) { [w.clone() for w in b.fire.without if w != rest] } else { let all = [w.clone() for w in b.fire.without]; all.push(rest.clone()); all }
+        keep(mut r, b, "Changed"); return
+    }
+    if word == "stop" { let n = std.num.parse_u64(rest) ?? 0u64; b.fire.savings = [b.fire.savings[k].clone() for k in 0u64..b.fire.savings.len() if k != n]; keep(mut r, b, "Removed"); return }
+    if word == "saving" {
+        let .Some(m) = read_number(kit.answered(a, "monthly")) else { kit.say(mut r, "Write a sum for each month"); return }
+        let s = Saving { into: or(kit.answered(a, "into"), "Savings"), monthly: m }
+        let n = std.num.parse_u64(rest) ?? b.fire.savings.len()
+        if n < b.fire.savings.len() { b.fire.savings[n] = s } else { b.fire.savings.push(s) }
+        keep(mut r, b, "${money(m, base(a))} each month")
+        return
+    }
+    
+    let f = b.fire.clone()
+    f.spending = said(a, "spending"); f.target = said(a, "target"); f.growth = said(a, "growth"); f.inflation = said(a, "inflation"); f.free = said(a, "free"); f.pension = said(a, "pension").to_i64(); f.born = said(a, "born").to_i64()
+    f.take = if said(a, "take") > 0.0 { said(a, "take") } else { 4.0 }
+    if needed(f) <= 0.0 { kit.say(mut r, "Write what you spend in a month, or the sum that you need"); return }
+    if f.born != 0 && (f.born < 1900 || f.born > 2100) { kit.say(mut r, "Write the year in which you were born, such as 1990"); return }
+    b.fire = f
+    keep(mut r, b, "Your plan is changed")
+}
+
+priv fn plan_questions(mut r: kit.Rows, f: Fire) {
+    asked_number(mut r, "spending", "You Spend in a Month", f.spending, "In your main currency, once you stopped working")
+    asked_number(mut r, "take", "Taken Out in a Year, in %", f.take, "4 is common: the sum is then 25 times what a year costs")
+    asked_number(mut r, "target", "Or the Sum You Need", f.target, "In place of the two above")
+    asked_number(mut r, "growth", "It Grows in a Year, in %", f.growth, "")
+    asked_number(mut r, "inflation", "Inflation in a Year, in %", f.inflation, "")
+    asked_number(mut r, "born", "Born in the Year", f.born.to_f64(), "")
+    asked_number(mut r, "pension", "Age for Pension Accounts", f.pension.to_f64(), "Before it the money in them can’t be had")
+    asked_number(mut r, "free", "Days Off Work in a Year", f.free, "")
+}
+priv fn saving_questions(mut r: kit.Rows, b: Book, s: Saving) {
+    asked_number(mut r, "monthly", "Each Month", s.monthly, "")
+    kit.question(mut r, "into", "Into", "choice", s.into)
+    for acc in b.accounts { kit.choice(mut r, acc.name, acc.name) }
+    if ![x.name.clone() for x in b.accounts].contains(s.into) { kit.choice(mut r, s.into, s.into) }
+}
+
+priv fn fire(mut r: kit.Rows, a: kit.Ask) needs { std.sys.Fs } {
+    let b = book()
+    let (main, day) = (base(a), today(a))
+    let f = b.fire.clone()
+    if needed(f) <= 0.0 {
+        kit.row(mut r, "Make a Plan"); kit.beside(mut r, "From what you spend, save and have"); kit.icon(mut r, "flag"); kit.do_it(mut r, "plan", "Start"); plan_questions(mut r, f)
+        return
+    }
+    let .Some(p) = prices(mut r, a, b, main) else { return }
+    let (sum, locked) = (0.0f64, 0.0f64)
+    for acc in b.accounts { if f.without.contains(acc.id) { continue }
+        for i in acc.items { let n = worth(p, i, day).now; sum += n; if is_locked(acc.kind) { locked += n } } }
+    let (this, _, _) = kit.civil(day * 86400)
+    let all = years(f, sum, this, 60)
+    let hit = [y.year for y in all if y.there]
+    let need = needed(f)
+    if a.value == "years" {
+        let most = 1.0
+        for y in all { if y.value > most { most = y.value } }
+        let lines = ["${y.year}  ${if y.age > 0 { wide("${y.age}", 4u64) } else { "" }}${wide(money(y.value, main), 14u64)}${bar(y.value / most, 30.0)}${if hit.len() > 0u64 && y.year == hit[0] { "  Enough" } else if f.born > 0 && y.age == f.pension && locked > 0.0 { "  Pension" } else { "" }}" for y in all]
+        kit.page(mut r, "# Year by Year\n\nIn the money of today: ${kit.decimal(f.growth, 2u64)} % growth less ${kit.decimal(f.inflation, 2u64)} % inflation. It is a sum, not a promise.\n\n```\n${std.text.join(lines, "\n")}\n```")
+        kit.copy(mut r, "Year,Age,Value\n${std.text.join(["${y.year},${y.age},${std.f64.round(y.value).to_i64()}" for y in all], "\n")}\n", "Copy as CSV")
+        return
+    }
+    kit.section(mut r, "Your Plan")
+    if hit.len() > 0u64 {
+        let days = std.num.max(kit.day_start(hit[0], 1, 1) / 86400 - day, 0)
+        kit.row(mut r, if hit[0] == this { "It is enough" } else { "Enough in ${hit[0]}" }); kit.beside(mut r, if f.born > 0 { "At the age of ${hit[0] - f.born}" } else { "" }); kit.note(mut r, if days > 0 { "In ${kit.plural(hit[0] - this, "year", "")}" } else { "" }); kit.icon(mut r, "sun"); kit.go(mut r, "years", "Show Year by Year")
+        if days > 0 { kit.row(mut r, "${kit.thousands(working_days(days, f.free))} days to work"); kit.beside(mut r, "Without weekends and days off"); kit.note(mut r, "${kit.thousands(days)} days"); kit.icon(mut r, "calendar"); kit.go(mut r, "years", "Show Year by Year") }
+    } else { kit.row(mut r, "Not within 60 years"); kit.beside(mut r, "Save more, spend less or expect more growth"); kit.icon(mut r, "clock"); kit.go(mut r, "years", "Show Year by Year") }
+    kit.row(mut r, "${kit.decimal(sum / need * 100.0, 1u64)} % of what you need"); kit.beside(mut r, "${money(sum, main)} of ${money(need, main)}"); kit.icon(mut r, "bar-chart"); kit.go(mut r, "years", "Show Year by Year")
+    if f.born > 0 && locked > 0.0 && hit.len() > 0u64 && hit[0] - f.born < f.pension { kit.row(mut r, "${money(locked, main)} are in pension accounts"); kit.beside(mut r, "You can have them from ${f.born + f.pension} on, ${kit.plural(f.born + f.pension - hit[0], "year", "")} later"); kit.icon(mut r, "lock"); kit.go(mut r, "years", "Show Year by Year") }
+    kit.row(mut r, "Change the Plan"); kit.beside(mut r, "${kit.decimal(f.growth, 2u64)} % growth, ${kit.decimal(f.inflation, 2u64)} % inflation"); kit.icon(mut r, "sliders"); kit.do_it(mut r, "plan", "Change"); plan_questions(mut r, f)
+    kit.section(mut r, "Saved Each Month")
+    for n in 0u64..f.savings.len() {
+        kit.row(mut r, money(f.savings[n].monthly, main)); kit.beside(mut r, "Into ${f.savings[n].into}"); kit.icon(mut r, "download")
+        kit.do_it(mut r, "saving $n", "Change"); saving_questions(mut r, b, f.savings[n]); kit.ask_and_do(mut r, "stop $n", "Remove")
+    }
+    kit.row(mut r, "Add What You Save"); kit.icon(mut r, "plus"); kit.do_it(mut r, "saving", "Add"); saving_questions(mut r, b, Saving { into: if b.accounts.len() > 0u64 { b.accounts[0].name.clone() } else { "Savings" }, monthly: 0.0 })
+    if b.accounts.len() > 0u64 { kit.section(mut r, "Accounts That Count") }
+    for acc in b.accounts { let out = f.without.contains(acc.id); kit.row(mut r, acc.name); kit.beside(mut r, acc.kind); kit.icon(mut r, if out { "eye-off" } else { "check" }); kit.do_it(mut r, "count ${acc.id}", if out { "Count It" } else { "Leave It Out" }) }
+}
+
+pub fn rows_for(a: kit.Ask) -> kit.Rows needs { std.sys.Fs } {
+    let r = kit.Rows {}
+    if a.does { done(mut r, a) } else if a.command == "search" { search(mut r, a) } else if a.command == "fire" { fire(mut r, a) } else { portfolio(mut r, a) }
+    r
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } { kit.answer(rows_for(kit.asked())) }
+priv fn said(a: kit.Ask, id: str) -> f64 { read_number(kit.answered(a, id)) ?? 0.0 }

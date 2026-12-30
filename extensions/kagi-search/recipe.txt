@@ -1,0 +1,179 @@
+[search]
+when typed
+let q {typed}
+let note Search Kagi for '{typed}'
+use one
+fetch https://kagi.com/api/autosuggest?q={typed}
+failed * go on
+each 1
+let q {.}
+when q != {typed}
+let note Search Kagi for '{q}'
+use one
+end
+end
+else
+kept history
+each lines
+let q {1}
+let note Searched before
+use one
+ask clear all
+label Delete History
+end
+nothing Type to search Kagi
+end
+
+[part one]
+let api -
+when set.apikey
+when set.api != no
+set api yes
+end
+end
+let asks -
+when api = yes
+when set.fast != no
+set asks yes
+end
+end
+let question -
+let tail {q|cut:{=q_length - 1},1}
+when tail = ?
+set question yes
+end
+let bang -
+when q has !
+set bang yes
+end
+let first web
+when api = yes
+when bang = -
+set first api
+end
+end
+when asks = yes
+when question = yes
+set first ask
+end
+end
+when typed
+section Results
+else
+section History
+end
+row {q}
+when first = ask
+note Ask FastGPT: {q}
+else
+when bang = yes
+note Use a Kagi bang with: {q}
+else
+note {note}
+end
+end
+when first = ask
+go answer {q}
+label Ask FastGPT
+end
+when first = api
+go results {q}
+label Search with Kagi API
+end
+do web {q}
+label Open in Browser
+when api = yes
+when asks = yes
+when first != ask
+go answer {q}
+label Ask FastGPT
+end
+end
+do first {q}
+label Open First Result
+end
+
+[search results]
+when set.apikey
+fetch https://kagi.com/api/v1/search
+method POST
+header Authorization: Bearer {secret:apikey}
+header Content-Type: application/json
+body { "query": "{value}" }
+failed * Kagi did not answer the search: check the key and the balance
+when set.fast != no
+when value has ?
+section FastGPT
+row Ask FastGPT: {value}
+go answer {value}
+label Ask FastGPT
+end
+end
+each data.search
+section Results for "{value}"
+row {title}
+note {snippet|plain}
+do result {url}\t{value}
+label Open in Browser
+do web {value}
+label Search on Kagi
+copy {url}
+label Copy Link
+end
+nothing No results
+else
+settings apikey
+end
+
+[search answer]
+when set.apikey
+fetch https://kagi.com/api/v0/fastgpt
+method POST
+header Authorization: Bot {secret:apikey}
+header Content-Type: application/json
+body { "query": "{value}", "web_search": true }
+failed * FastGPT did not answer: check the key and the balance
+page # {value}
+page {data.output|markdown}
+when data.references.0.url
+page ## References
+each data.references
+page {nr}. [{title}]({url|raw}) {snippet|line}
+end
+end
+do web {value}
+label Search on Kagi
+copy {data.output}
+label Copy Answer
+each data.references
+take 9
+open {url|raw}
+label Open Reference {nr}
+end
+else
+settings apikey
+end
+
+[do search web]
+keep history {value}
+when set.link
+open {set.link|raw}&q={value}
+else
+open https://kagi.com/search?q={value}
+end
+
+[do search first]
+keep history {value}
+when set.link
+open {set.link|raw}&q={value}%20!
+else
+open https://kagi.com/search?q={value}%20!
+end
+
+[do search result]
+keep history {value.2}
+open {value.1|raw}
+
+[do search clear]
+forget history
+say Cleared search history

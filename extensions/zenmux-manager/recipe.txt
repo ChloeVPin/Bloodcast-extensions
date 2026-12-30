@@ -1,0 +1,84 @@
+[usage]
+fetch https://zenmux.ai/api/v1/management/subscription/detail
+header Authorization: Bearer {secret:key}
+failed 401 ZenMux did not accept the key. Check it in this extension's settings.
+failed * go on
+as sub
+fetch https://zenmux.ai/api/v1/management/payg/balance
+header Authorization: Bearer {secret:key}
+failed 401 ZenMux did not accept the key. Check it in this extension's settings.
+failed * go on
+as payg
+let plan {sub.data.plan.tier|capital}
+when sub.data.plan.tier
+  section Subscription Quota
+  let pct {=round(sub.data.quota_5_hour.usage_percentage * 100)}
+  let what 5-Hour Window
+  let used {=round(sub.data.quota_5_hour.used_flows, 2)}
+  let max {sub.data.quota_5_hour.max_flows|thousands}
+  let left {=round(sub.data.quota_5_hour.remaining_flows, 2)}
+  let reset {sub.data.quota_5_hour.resets_at}
+  use window
+  let pct {=round(sub.data.quota_7_day.usage_percentage * 100)}
+  let what 7-Day Window
+  let used {=round(sub.data.quota_7_day.used_flows, 2)}
+  let max {sub.data.quota_7_day.max_flows|thousands}
+  let left {=round(sub.data.quota_7_day.remaining_flows, 2)}
+  let reset {sub.data.quota_7_day.resets_at}
+  use window
+  when sub.data.quota_monthly.max_flows
+    row Monthly Quota · {sub.data.quota_monthly.max_flows|thousands} flows
+    beside Billing cycle cap
+    note {sub.data.quota_monthly.max_value_usd|then:worth $}{sub.data.quota_monthly.max_value_usd|fixed:2}
+    icon calendar
+    use links
+  end
+  section Plan
+  row {plan} Plan · ${sub.data.plan.amount_usd|fixed:2} a {sub.data.plan.interval}
+  beside {sub.data.account_status|capital}
+  note {sub.data.plan.expires_at|then:Expires} {sub.data.plan.expires_at|date}
+  icon star
+  use links
+  when sub.data.effective_usd_per_flow
+    row One Flow · ${sub.data.effective_usd_per_flow|fixed:4}
+    beside Effective value
+    icon check
+    use links
+  end
+end
+when payg.success
+  section Pay As You Go
+  row PAYG Balance · ${payg.data.total_credits|fixed:2}
+  beside ${payg.data.top_up_credits|fixed:2} topped up, ${payg.data.bonus_credits|fixed:2} bonus
+  icon M2.5 4.5H13.5V11.5H2.5zM8 6.5V9.5
+  use links
+end
+section ZenMux Console
+row Subscription Console
+open https://zenmux.ai/platform/subscription
+icon globe
+row PAYG Console
+open https://zenmux.ai/platform/pay-as-you-go
+icon globe
+row Logs
+open https://zenmux.ai/platform/logs
+icon globe
+row Platform API Key
+open https://zenmux.ai/platform/management
+icon globe
+row Model Catalog
+open https://zenmux.ai/models
+icon globe
+
+[part window]
+row {what} · {pct}% used
+beside {used} of {max} flows, {left} left
+note {reset|then:Resets} {reset|date} {reset|clock}
+icon {=pct >= 90 ? 2 : pct >= 70 ? 1 : 0|map:2=dot #e5484d,1=dot #f5a524,*=dot #30a46c}
+use links
+
+[part links]
+open https://zenmux.ai/platform/subscription
+label Open Subscription Console
+copy {sub.data|json}
+label Copy Snapshot JSON

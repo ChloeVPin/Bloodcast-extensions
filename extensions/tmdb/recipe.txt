@@ -1,0 +1,75 @@
+[search]
+let what {filter|or:trending}
+when typed
+  fetch https://api.themoviedb.org/3/search/multi?query={typed}
+  header Authorization: Bearer {secret:token}
+else
+  fetch https://api.themoviedb.org/3/{what|map:trending=trending/all/week,now=movie/now_playing,upcoming=movie/upcoming,top=movie/top_rated,shows=tv/on_the_air}
+  header Authorization: Bearer {secret:token}
+end
+each results
+  # A list of films or of shows does not say which it holds
+  let type {media_type}
+  when !type
+    set type movie
+    when what = shows
+      set type tv
+    end
+  end
+  section {typed|then:Results}
+  row {title, name}
+  beside {type|map:movie=Film,tv=Show,person=Person} · {release_date, first_air_date|before:-}
+  note {vote_average|decimal:1|then:★ }{vote_average|decimal:1}
+  picture https://image.tmdb.org/t/p/w92{poster_path, profile_path|raw}
+  go title {type}/{id}
+  label Show More
+  open https://www.themoviedb.org/{type}/{id}
+  label Open in the Browser
+  when type = tv
+    go seasons {id}
+    label Show Seasons
+  end
+end
+nothing Nothing is called that
+
+[search title]
+fetch https://api.themoviedb.org/3/{value|raw}?append_to_response=credits
+header Authorization: Bearer {secret:token}
+page # {title, name}
+page {release_date, first_air_date, birthday|date} · {runtime|plural:minute/minutes} · {vote_average|decimal:1} of 10
+page
+page {overview, biography}
+page
+page **With** {credits.cast.0.name}, {credits.cast.1.name}, {credits.cast.2.name}
+open https://www.themoviedb.org/{value|raw}
+label Open in the Browser
+
+[search seasons]
+fetch https://api.themoviedb.org/3/tv/{value}
+header Authorization: Bearer {secret:token}
+each seasons
+  row {name}
+  beside {air_date|before:-}
+  note {episode_count|plural:episode/episodes}
+  picture https://image.tmdb.org/t/p/w92{poster_path|raw}
+  go episodes {value} {season_number}
+  label Show Episodes
+  open https://www.themoviedb.org/tv/{value}/season/{season_number}
+  label Open in the Browser
+end
+nothing No seasons are known
+
+[search episodes]
+fetch https://api.themoviedb.org/3/tv/{value|word:1}/season/{value|word:2}
+header Authorization: Bearer {secret:token}
+each episodes
+  row {episode_number}. {name}
+  note {air_date|date}
+  page # {name}
+  page Season {season_number}, episode {episode_number} · {air_date|date} · {vote_average|decimal:1} of 10
+  page
+  page {overview}
+  open https://www.themoviedb.org/tv/{value|word:1}/season/{season_number}/episode/{episode_number}
+  label Open in the Browser
+end
+nothing No episodes are known

@@ -1,0 +1,257 @@
+# The API of Yazio's apps. It is not a published one: the two client values are the app's own.
+
+[part login]
+fetch https://yzapi.yazio.com/v15/oauth/token
+  method POST
+  header Content-Type: application/json
+  body {"client_id":"1_4hiybetvfksgw40o0sog4s884kwc840wwso8go4k8c04goo4c","client_secret":"6rok2m65xuskgkgogw40wkkk8sw0osg84s8cggsc4woos4s8o","username":"{set.username}","password":"{secret:password}","grant_type":"password"}
+  failed 400 Yazio did not take the email address or password
+  failed 401 Yazio did not take the email address or password
+let token {access_token}
+
+[part day]
+let zero 00:00
+let midnight {zero|unix}
+let day {=midnight + 43200 - 86400 * ago|iso|before:T}
+
+[goals]
+let ago {filter|or:0}
+use day
+use login
+fetch https://yzapi.yazio.com/v15/user/widgets/daily-summary?date={day}
+  header Authorization: Bearer {token}
+  as sum
+also https://yzapi.yazio.com/v15/user/goals/unmodified?date={day}
+  header Authorization: Bearer {token}
+  as aim
+let kcal 0
+let protein 0
+let carbs 0
+let fat 0
+each pairs sum.meals
+  each pairs is.nutrients
+    when key = energy.energy
+      set kcal {=kcal + is}
+    end
+    when key = nutrient.protein
+      set protein {=protein + is}
+    end
+    when key = nutrient.carb
+      set carbs {=carbs + is}
+    end
+    when key = nutrient.fat
+      set fat {=fat + is}
+    end
+  end
+end
+let goal 0
+each pairs sum.goals
+  when key = energy.energy
+    set goal {=round(is)}
+  end
+end
+let gp 0
+let gc 0
+let gf 0
+each pairs aim
+  when key = nutrient.protein
+    set gp {is}
+  end
+  when key = nutrient.carb
+    set gc {is}
+  end
+  when key = nutrient.fat
+    set gf {is}
+  end
+end
+let base {=gp * 4.1 + gc * 4.1 + gf * 9.3}
+when base > 0 && goal > 0
+  let gp {=round(goal * gp / base)}
+  let gc {=round(goal * gc / base)}
+  let gf {=round(goal * gf / base)}
+end
+section {day|date}
+row {=round(goal - kcal)} kcal left
+beside {=round(kcal)} of {goal} eaten
+icon activity
+copy {=round(kcal)}
+label Copy Calories
+open https://www.yazio.com
+label Open Yazio
+when sum.activity_energy > 0
+  row {=round(sum.activity_energy)} kcal burned
+  icon trophy
+end
+section Macros
+row Protein
+beside {=round(protein)} of {gp} g
+icon sliders
+row Carbs
+beside {=round(carbs)} of {gc} g
+icon sliders
+row Fat
+beside {=round(fat)} of {gf} g
+icon sliders
+section More
+row Water
+beside {sum.water_intake|or:0} ml
+icon droplet
+row Steps
+beside {sum.steps|or:0}
+icon activity
+
+[foods]
+let ago {filter|or:0}
+use day
+use login
+let from {more|or:0}
+let upto {=from + 5}
+fetch https://yzapi.yazio.com/v15/user/consumed-items?date={day}
+  header Authorization: Bearer {token}
+  as list
+nothing Nothing eaten is written down for this day
+let ids
+let seen 0
+let next
+each list.products
+  set seen {=seen + 1}
+  when seen > {from} && seen <= {upto}
+    set ids {ids} {product_id}
+  end
+end
+when seen > {upto}
+  set next {upto}
+end
+let all {list.|json}
+let a {ids|word:1}
+let b {ids|word:2}
+let c {ids|word:3}
+let d {ids|word:4}
+let e {ids|word:5}
+when a
+  also https://yzapi.yazio.com/v15/products/{a}
+    header Authorization: Bearer {token}
+    as pa
+    failed * go on
+end
+when b
+  also https://yzapi.yazio.com/v15/products/{b}
+    header Authorization: Bearer {token}
+    as pb
+    failed * go on
+end
+when c
+  also https://yzapi.yazio.com/v15/products/{c}
+    header Authorization: Bearer {token}
+    as pc
+    failed * go on
+end
+when d
+  also https://yzapi.yazio.com/v15/products/{d}
+    header Authorization: Bearer {token}
+    as pd
+    failed * go on
+end
+when e
+  also https://yzapi.yazio.com/v15/products/{e}
+    header Authorization: Bearer {token}
+    as pe
+    failed * go on
+end
+section {day|date}
+read eaten {all}
+let at 0
+each eaten.products
+  set at {=at + 1}
+  when at > {from} && at <= {upto}
+    let slot {=at - from}
+    let food
+    when slot = 1
+      let food {pa.name}
+    end
+    when slot = 2
+      let food {pb.name}
+    end
+    when slot = 3
+      let food {pc.name}
+    end
+    when slot = 4
+      let food {pd.name}
+    end
+    when slot = 5
+      let food {pe.name}
+    end
+    row {food|or:Food}
+    beside {daytime|capital}
+    note {amount} g
+    icon list
+    copy {food}
+    label Copy Name
+  end
+end
+each eaten.recipe_portions
+  when from = 0
+    row {name|or:Recipe}
+    beside {daytime|capital}
+    note {portion_count|plural:portion/portions}
+    icon book
+    copy {name}
+    label Copy Name
+  end
+end
+when next
+  more {next}
+end
+
+[log]
+when !typed
+  nothing Type a food, such as banana
+else
+use login
+fetch https://yzapi.yazio.com/v15/products/search?query={typed}&sex=male&countries=DE,US&locales=en_US,de_US
+  header Authorization: Bearer {token}
+nothing No food of that name
+each .
+  take 30
+  let kcal
+  each pairs nutrients
+    when key = energy.energy
+      set kcal {is}
+    end
+  end
+  row {name}
+  beside {producer}
+  note {=round(kcal * amount)} kcal · {amount} {base_unit|or:g}
+  icon plus
+  do add {product_id}\t{name}
+  label Log This Food
+  question grams Amount in Grams
+  start {amount}
+  question meal Meal
+  kind choice
+  choice breakfast Breakfast
+  choice lunch Lunch
+  choice dinner Dinner
+  choice snack Snack
+  copy {name}
+  label Copy Name
+end
+end
+
+[do log add]
+let id {value.1}
+let food {value.2}
+let grams {answer.grams|replace:,=.|word:1}
+when !(grams) || =grams <= 0
+  say The amount has to be a number of grams
+else
+let ago 0
+use day
+use login
+fetch https://yzapi.yazio.com/v15/user/consumed-items
+  method POST
+  header Authorization: Bearer {token}
+  header Content-Type: application/json
+  body {"recipe_portions":[],"simple_products":[],"products":[{"id":"{new.uuid}","product_id":"{id}","date":"{day}","daytime":"{answer.meal}","amount":{=grams},"serving":null,"serving_quantity":null}]}
+say Logged {grams} g of {food}
+end

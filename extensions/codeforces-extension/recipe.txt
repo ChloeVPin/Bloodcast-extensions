@@ -1,0 +1,155 @@
+[search]
+when !typed
+  row Upcoming Contests
+  icon calendar
+  go contests
+  row Problems
+  beside Search the problemset
+  icon code
+  go problems
+  row A handle
+  beside Type it to see rating, contests and submissions
+  icon user
+else
+  fetch https://codeforces.com/api/user.info?handles={typed}
+  failed 400 No handle is called that
+  each result
+    row {handle}
+    beside {rank|capital|or:Unrated} · {organization, country}
+    note {rating}
+    picture {titlePhoto}
+    open https://codeforces.com/profile/{handle}
+    label Open Profile
+    copy https://codeforces.com/profile/{handle}
+    label Copy Profile URL
+    go history {handle}
+    label Contest History
+    go submissions {handle}
+    label Submissions
+    row Contest History
+    beside Best so far {maxRating}
+    icon star
+    go history {handle}
+    row Submissions
+    beside The last ones
+    icon code
+    go submissions {handle}
+  end
+end
+
+[search history]
+fetch https://codeforces.com/api/user.rating?handle={value}
+each result
+  sort ratingUpdateTimeSeconds down
+  take 40
+  let change {=newRating - oldRating}
+  when change > 0
+    let change +{change}
+  end
+  row {contestName}
+  beside Place {rank} · {change} · {ratingUpdateTimeSeconds|date}
+  note {newRating}
+  open https://codeforces.com/contest/{contestId}
+  label Open Contest
+  go tasks {contestId}
+  label Problems
+end
+nothing No rated contest yet
+
+[search submissions]
+fetch https://codeforces.com/api/user.status?handle={value}&from=1&count=40
+each result
+  row {problem.index}. {problem.name}
+  beside {programmingLanguage} · {creationTimeSeconds|ago}
+  note {verdict|map:OK=Accepted,WRONG_ANSWER=Wrong answer,TIME_LIMIT_EXCEEDED=Time limit,MEMORY_LIMIT_EXCEEDED=Memory limit,RUNTIME_ERROR=Runtime error,COMPILATION_ERROR=Compile error,TESTING=Testing,CHALLENGED=Hacked}
+  open https://codeforces.com/contest/{contestId}/submission/{id}
+  label Open Submission
+  open https://codeforces.com/contest/{contestId}/problem/{problem.index}
+  label Open Problem
+  copy https://codeforces.com/contest/{contestId}/problem/{problem.index}
+  label Copy Problem URL
+end
+nothing Nothing submitted yet
+
+[* tasks]
+fetch https://codeforces.com/api/problemset.problems
+each result.problems
+  when contestId = {value}
+    row {index}. {name}
+    beside {tags|list}
+    note {rating}
+    open https://codeforces.com/contest/{contestId}/problem/{index}
+    copy https://codeforces.com/contest/{contestId}/problem/{index}
+    label Copy Problem URL
+  end
+end
+nothing No problems there
+
+[contests]
+use all-contests
+
+[* contests]
+use all-contests
+
+[problems]
+use all-problems
+
+[* problems]
+use all-problems
+
+[part all-contests]
+fetch https://codeforces.com/api/contest.list
+when filter = past
+  each result
+    match {name}
+    take 60
+    when phase = FINISHED
+      row {name}
+      beside {startTimeSeconds|date} · {=durationSeconds / 3600|decimal:1} h
+      open https://codeforces.com/contests/{id}
+      label Open on Codeforces
+      copy https://codeforces.com/contests/{id}
+      label Copy Contest URL
+      go tasks {id}
+      label Problems
+    end
+  end
+else
+  each result
+    match {name}
+    sort startTimeSeconds
+    when phase = BEFORE
+      let from {startTimeSeconds|iso|replace:-=|replace::=}
+      let end {=startTimeSeconds + durationSeconds}
+      let till {end|iso|replace:-=|replace::=}
+      row {name}
+      beside {startTimeSeconds|date} · {=durationSeconds / 3600|decimal:1} h
+      note {startTimeSeconds|ago}
+      open https://codeforces.com/contests/{id}
+      label Open on Codeforces
+      copy https://codeforces.com/contests/{id}
+      label Copy Contest URL
+      open https://calendar.google.com/calendar/render?action=TEMPLATE&text={name}&dates={from}/{till}&details=https://codeforces.com/contests/{id}
+      label Add to Google Calendar
+    end
+  end
+end
+nothing No contest is called that
+
+[part all-problems]
+fetch https://codeforces.com/api/problemset.problems
+let low {filter|map:easy=800,medium=1300,hard=1900,expert=2500,*=0|or:0}
+let high {filter|map:easy=1299,medium=1899,hard=2499,*=9999|or:9999}
+each result.problems
+  match {contestId}{index} {name} {tags|list}
+  take 60
+  when =rating >= low && rating <= high || low == 0
+    row {name}
+    beside {contestId}{index} · {tags|list}
+    note {rating}
+    open https://codeforces.com/problemset/problem/{contestId}/{index}
+    copy https://codeforces.com/problemset/problem/{contestId}/{index}
+    label Copy Problem URL
+  end
+end
+nothing No problem is called that

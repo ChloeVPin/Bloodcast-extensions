@@ -1,0 +1,336 @@
+[part changelogs]
+let state {filter|or:live}
+fetch https://do.featurebase.app/v2/changelog?state={state}&page={page}&limit=20
+header X-API-Key: {secret:key}
+header Content-Type: application/json
+failed 401 Featurebase does not accept this key
+each results
+  match {title}
+  row {title}
+  note {state|map:draft=Draft,live=Published} · {date|date}
+  icon note
+  when featuredImage
+    icon newspaper
+  end
+  open https://{set.org}.featurebase.app/dashboard/changelog/{id}
+  label Open in Browser
+  go newlog
+  label New Changelog
+  ask droplog {id}
+  label Delete Changelog
+end
+when totalResults > {=page * 20}
+  let next {=page + 1}
+  row Load More
+  note {totalResults} in all
+  icon download
+  go morelogs {next}
+  label Load More
+end
+
+[changelogs]
+let page 1
+use changelogs
+row New Changelog
+icon plus
+go newlog
+label New Changelog
+
+[* morelogs]
+let page {value}
+use changelogs
+
+[part articles]
+let state {filter|or:live}
+fetch https://do.featurebase.app/v2/help_center/articles?state={state}&page={page}&limit=20
+header X-API-Key: {secret:key}
+header Content-Type: application/json
+failed 401 Featurebase does not accept this key
+each results
+  match {title}
+  row {title}
+  note {state|map:draft=Draft,live=Published}
+  icon book
+  open https://{organizationId}.featurebase.app/dashboard/articles/{articleId}
+  label Open in Browser
+  go newarticle
+  label New Article
+  ask droparticle {articleId}
+  label Delete Article
+end
+when totalResults > {=page * 20}
+  let next {=page + 1}
+  row Load More
+  note {totalResults} in all
+  icon download
+  go morearticles {next}
+  label Load More
+end
+
+[articles]
+let page 1
+use articles
+row New Article
+icon plus
+go newarticle
+label New Article
+
+[* morearticles]
+let page {value}
+use articles
+
+[part posts]
+fetch https://do.featurebase.app/v2/posts?page={page}&limit=20
+header X-API-Key: {secret:key}
+header Content-Type: application/json
+failed 401 Featurebase does not accept this key
+each results
+  match {title} {postCategory.category}
+  row {title}
+  beside {postCategory.category}
+  note {postStatus.name} · {commentCount|plural:comment/comments} · {date|date}
+  icon message-circle
+  go comments {id}
+  label View Comments
+  open https://{set.org}.featurebase.app/p/{slug}
+  label Open in Browser
+  go boards
+  label Create Post
+  ask droppost {id}
+  label Delete Post
+end
+when totalResults > {=page * 20}
+  let next {=page + 1}
+  row Load More
+  note {totalResults} in all
+  icon download
+  go moreposts {next}
+  label Load More
+end
+
+[feedback]
+let page 1
+use posts
+row Create Post
+icon plus
+go boards
+label Create Post
+
+[* moreposts]
+let page {value}
+use posts
+
+[users]
+fetch https://do.featurebase.app/v2/organization/identifyUser/query?page=1&limit=20&q={typed}
+header X-API-Key: {secret:key}
+header Content-Type: application/json
+failed 401 Featurebase does not accept this key
+each results
+  row {name|or:{email}}
+  beside {email}
+  icon user
+  when profilePicture
+    picture {profilePicture}
+  end
+  copy {email}
+  label Copy Email
+  copy {id}
+  label Copy User ID
+end
+nothing No user is called that
+
+[* comments]
+fetch https://do.featurebase.app/v2/comment?submissionId={value}&page=1&limit=100
+header X-API-Key: {secret:key}
+header Content-Type: application/json
+failed 401 Featurebase does not accept this key
+each results
+  match {author} {content}
+  row {author}
+  beside {content|plain}
+  note {upvotes|plural:upvote/upvotes}
+  icon message-circle
+  go read {value} {id}
+  label Show Comment
+  go newcomment {value}
+  label New Comment
+  ask dropcomment {id}
+  label Delete Comment
+end
+row New Comment
+icon plus
+go newcomment {value}
+label New Comment
+
+[* read]
+let post {value|word:1}
+let which {value|word:2}
+fetch https://do.featurebase.app/v2/comment?submissionId={post}&page=1&limit=100
+header X-API-Key: {secret:key}
+header Content-Type: application/json
+failed 401 Featurebase does not accept this key
+each results
+  when id = {which}
+    page # {author}
+    page
+    page {content|plain}
+    page
+    page - Upvotes: {upvotes}
+    page - User ID: {authorId}
+    copy {content|plain}
+    label Copy Comment
+    ask dropcomment {id}
+    label Delete Comment
+    go newcomment {post}
+    label New Comment
+  end
+end
+
+[* newcomment]
+when typed
+  row Send: {typed}
+  icon message-circle
+  do comment {value} {typed}
+  label Send Now
+else
+  row Write the comment
+  icon message-circle
+end
+
+[* boards]
+fetch https://do.featurebase.app/v2/boards
+header X-API-Key: {secret:key}
+header Content-Type: application/json
+failed 401 Featurebase does not accept this key
+each results
+  match {category}
+  row {category}
+  icon folder
+  go newpost {category}
+  label Post Here
+end
+nothing There is no board of that name
+
+[* newpost]
+when typed
+  row {typed|before:;}
+  beside {value}
+  note new post
+  icon plus
+  do post {value}¦{typed}
+  label Submit Post
+else
+  nothing Type the title, then ; and the description
+end
+
+[* newlog]
+when typed
+  row {typed|before:;}
+  note new changelog
+  icon plus
+  do log {typed}
+  label New Changelog
+else
+  nothing Type the title, then ; and the text in Markdown
+end
+
+[* newarticle]
+when typed
+  row {typed|before:;}
+  note new article
+  icon plus
+  do article {typed}
+  label New Article
+else
+  nothing Type the title, then ; and a description
+end
+
+[do * log]
+let title {value|before:;|trim}
+let text
+when value has ;
+  set text {value|after:;|trim}
+end
+fetch https://do.featurebase.app/v2/changelog
+method POST
+body {"title":"{title}","markdownContent":"{text|or:{title}}"}
+header X-API-Key: {secret:key}
+header Content-Type: application/json
+failed 401 Featurebase does not accept this key
+say Created {title}
+
+[do * article]
+let title {value|before:;|trim}
+let text
+when value has ;
+  set text {value|after:;|trim}
+end
+fetch https://do.featurebase.app/v2/help_center/articles
+method POST
+body {"title":"{title}","description":"{text}"}
+header X-API-Key: {secret:key}
+header Content-Type: application/json
+failed 401 Featurebase does not accept this key
+say Article created
+
+[do * post]
+let board {value|before:¦}
+let rest {value|after:¦}
+let title {rest|before:;|trim}
+let text
+when rest has ;
+  set text {rest|after:;|trim}
+end
+fetch https://do.featurebase.app/v2/posts
+method POST
+body {"category":"{board}","title":"{title}","content":"{text}"}
+header X-API-Key: {secret:key}
+header Content-Type: application/json
+failed 401 Featurebase does not accept this key
+say Posted {title}
+
+[do * comment]
+let post {value|word:1}
+let text {value|after: }
+fetch https://do.featurebase.app/v2/comment
+method POST
+body {"submissionId":"{post}","content":"{text}"}
+header X-API-Key: {secret:key}
+header Content-Type: application/json
+failed 401 Featurebase does not accept this key
+say Comment sent
+
+[do * droplog]
+fetch https://do.featurebase.app/v2/changelog
+method DELETE
+body {"id":"{value}"}
+header X-API-Key: {secret:key}
+header Content-Type: application/json
+failed 401 Featurebase does not accept this key
+say Changelog deleted
+
+[do * droparticle]
+fetch https://do.featurebase.app/v2/help_center/articles/{value}
+method DELETE
+header X-API-Key: {secret:key}
+header Content-Type: application/json
+failed 401 Featurebase does not accept this key
+say Article deleted
+
+[do * droppost]
+fetch https://do.featurebase.app/v2/posts
+method DELETE
+body {"id":"{value}"}
+header X-API-Key: {secret:key}
+header Content-Type: application/json
+failed 401 Featurebase does not accept this key
+say Post deleted
+
+[do * dropcomment]
+fetch https://do.featurebase.app/v2/comment
+method DELETE
+body {"id":"{value}"}
+header X-API-Key: {secret:key}
+header Content-Type: application/json
+failed 401 Featurebase does not accept this key
+say Comment deleted

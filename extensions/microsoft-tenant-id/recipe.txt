@@ -1,0 +1,393 @@
+[find]
+let text {typed|lower|replace:,= |replace:;= }
+when !text
+  kept seen
+  section Recent Lookups
+  each lines
+    match {1} {4}
+    row {2}
+    beside {1}
+    note {4} · {5}
+    icon globe
+    do kept {2}
+    label Copy Tenant ID
+    paste {2}
+    label Paste Tenant ID
+    go result {1}
+    label Show Details
+    ask forget {1}
+    label Remove from History
+    ask clear all
+    label Clear History
+  end
+  nothing Type a domain, an email or an address
+else
+  let count 0
+  each words {text}
+    set count {=count + 1}
+  end
+  when =count > 1
+    use several
+  else
+    let raw {text}
+    use domain
+    when domain
+      use single
+    else
+      nothing Keep typing a whole domain, such as contoso.com
+    end
+  end
+end
+
+[part domain]
+let domain {raw|trim}
+when domain has ://
+  let domain {domain|after:://}
+end
+when domain has @
+  let domain {domain|after:@}
+end
+when domain has /
+  let domain {domain|before:/}
+end
+when domain has :
+  let domain {domain|before::}
+end
+let start {domain|cut:0,4}
+when start = www.
+  let domain {domain|cut:4,300}
+end
+let shaped
+when domain has .
+  let end {domain|last:.|length}
+  when =end >= 2
+    let shaped yes
+  end
+end
+when !shaped
+  let domain
+end
+
+[part probe]
+let cloud Commercial
+let login login.microsoftonline.com
+let portal https://portal.azure.com
+let entra https://entra.microsoft.com/{domain}
+let admin https://admin.microsoft.com
+fetch https://login.microsoftonline.com/{domain}/v2.0/.well-known/openid-configuration
+  failed * go on
+  as oid
+when !oid.issuer
+  fetch https://login.microsoftonline.us/{domain}/v2.0/.well-known/openid-configuration
+    failed * go on
+    as gov
+  when gov.issuer
+    let cloud US Gov (GCC High / DoD)
+    let login login.microsoftonline.us
+    let portal https://portal.azure.us
+    let entra https://portal.azure.us/{domain}
+    let admin https://portal.office365.us
+  else
+    fetch https://login.partner.microsoftonline.cn/{domain}/v2.0/.well-known/openid-configuration
+      failed * go on
+      as cn
+    when cn.issuer
+      let cloud China (21Vianet)
+      let login login.partner.microsoftonline.cn
+      let portal https://portal.azure.cn
+      let entra https://portal.azure.cn/{domain}
+      let admin https://portal.partner.microsoftonline.cn
+    end
+  end
+end
+let issuer {oid.issuer,gov.issuer,cn.issuer}
+let region {oid.tenant_region_scope,gov.tenant_region_scope,cn.tenant_region_scope}
+let tid {issuer|replace:/v2.0=|replace:/v2.0/=|last:/}
+when tid
+  fetch https://{login}/getuserrealm.srf?login=user@{domain}&json=1
+    failed * go on
+    as realm
+end
+
+[part single]
+use probe
+when tid
+  row {tid}
+  beside {domain}
+  note {realm.FederationBrandName} · {realm.NameSpaceType} · {cloud}
+  icon globe
+  do kept {tid} {domain} {cloud} {realm.FederationBrandName|replace: =_} {realm.NameSpaceType}
+  label Copy Tenant ID
+  paste {tid}
+  label Paste Tenant ID
+  go result {domain}
+  label Show Details
+else
+  row {domain}
+  beside No Microsoft tenant found for this domain
+  icon globe
+  copy {domain}
+  label Copy Domain
+end
+
+[part several]
+let raw {text|word:1}
+use domain
+let d1 {domain}
+let raw {text|word:2}
+use domain
+let d2 {domain}
+let raw {text|word:3}
+use domain
+let d3 {domain}
+when d1
+  fetch https://login.microsoftonline.com/{d1}/v2.0/.well-known/openid-configuration
+    failed * go on
+    as r1
+end
+when d2
+  fetch https://login.microsoftonline.com/{d2}/v2.0/.well-known/openid-configuration
+    failed * go on
+    as r2
+end
+when d3
+  fetch https://login.microsoftonline.com/{d3}/v2.0/.well-known/openid-configuration
+    failed * go on
+    as r3
+end
+let csv domain,tenantId
+let ids
+let domain {d1}
+let issuer {r1.issuer}
+use line
+let domain {d2}
+let issuer {r2.issuer}
+use line
+let domain {d3}
+let issuer {r3.issuer}
+use line
+when ids
+  row Copy All as CSV
+  icon globe
+  copy {csv}
+  label Copy
+  row Copy All Tenant IDs
+  icon globe
+  copy {ids}
+  label Copy
+end
+
+[part line]
+when domain
+  let tid {issuer|replace:/v2.0=|replace:/v2.0/=|last:/}
+  when issuer
+    set csv {csv}\n{domain},{tid}
+    when ids
+      set ids {ids}\n{tid}
+    else
+      set ids {tid}
+    end
+    row {tid}
+    beside {domain}
+    icon globe
+    copy {tid}
+    label Copy Tenant ID
+    paste {tid}
+    label Paste Tenant ID
+    go result {domain}
+    label Show Details
+  else
+    row {domain}
+    beside No Microsoft tenant found for this domain
+    icon globe
+    copy {domain}
+    label Copy Domain
+  end
+end
+
+[find result]
+let domain {value}
+use probe
+when tid
+  let brand {realm.FederationBrandName}
+  row {tid}
+  beside Tenant ID of {domain}
+  note {brand} · {realm.NameSpaceType} · {cloud} · {region}
+  icon globe
+  copy {tid}
+  label Copy Tenant ID
+  section Copy
+  row Login Authority URL
+  beside https://{login}/{tid}
+  icon globe
+  copy https://{login}/{tid}
+  label Copy
+  row Azure CLI Command
+  beside az login --tenant {tid}
+  icon globe
+  copy az login --tenant {tid}
+  label Copy
+  row Azure PowerShell Command
+  beside Connect-AzAccount -TenantId {tid}
+  icon globe
+  copy Connect-AzAccount -TenantId {tid}
+  label Copy
+  row Microsoft Graph PowerShell Command
+  beside Connect-MgGraph -TenantId {tid}
+  icon globe
+  copy Connect-MgGraph -TenantId {tid}
+  label Copy
+  row JSON
+  beside The whole result
+  icon globe
+  copy { "domain": "{domain}", "tenantId": "{tid}", "cloud": "{cloud}", "region": "{region}", "organization": "{brand|replace:"='}", "authType": "{realm.NameSpaceType}" }
+  label Copy
+  row Domain
+  beside {domain}
+  icon globe
+  copy {domain}
+  label Copy
+  section Open
+  row Microsoft Entra Admin Center
+  icon globe
+  open {entra}
+  label Open
+  row Azure Portal (Directory)
+  icon globe
+  open {portal}/{domain}
+  label Open
+  row Microsoft 365 Admin Center
+  icon globe
+  open {admin}
+  label Open
+  row OpenID Configuration
+  icon globe
+  open https://{login}/{domain}/v2.0/.well-known/openid-configuration
+  label Open
+  when realm.NameSpaceType = Federated
+    let auth {realm.AuthURL|cut:0,8}
+    when auth = https://
+      row Federation Sign-In URL
+      icon globe
+      open {realm.AuthURL}
+      label Open
+    end
+  end
+else
+  nothing No Microsoft tenant found for this domain
+end
+
+[do find kept]
+let tid {value|word:1}
+let domain {value|word:2}
+when domain
+  keep seen {domain}\t{tid}\t{value|word:3}\t{value|word:4|replace:_= }\t{value|word:5}
+end
+copy {tid}
+say Tenant ID copied
+
+[do find forget]
+forget seen {value}
+say Removed
+
+[do find clear]
+forget seen
+say History cleared
+
+[do clip]
+let raw {clipboard|trim|line|lower}
+use domain
+when domain
+  use probe
+  when tid
+    copy {tid}
+    say {domain}: {tid} copied
+  else
+    say No Microsoft tenant found for {domain}
+  end
+else
+  say The clipboard holds no domain or address
+end
+
+[org]
+let id {typed|lower|trim}
+let size {id|length}
+let known
+when id = 9188040d-6c67-4c5b-b112-36a304b66dad
+  let known Personal Microsoft accounts
+  let about The tenant ID in tokens of any personal Microsoft account
+end
+when id = f8cdef31-a31e-4b4a-93e4-5f571e91255a
+  let known Microsoft consumer namespace (Windows Live)
+  let about Personal accounts on outlook.com
+end
+when id = 9cd80435-793b-4f48-844b-6b3f37d1c1f3
+  let known Microsoft consumer namespace (Windows Live)
+  let about Personal accounts on hotmail.com, live.com and msn.com
+end
+when !id
+  nothing Type or paste a tenant ID
+else
+  when known
+    row {known}
+    beside {about}
+    note Personal account
+    icon globe
+    copy {id}
+    label Copy Tenant ID
+    paste {id}
+    label Paste Tenant ID
+    copy https://login.microsoftonline.com/{id}
+    label Copy Login Authority URL
+    open https://login.microsoftonline.com/{id}/v2.0/.well-known/openid-configuration
+    label Open OpenID Configuration
+  else
+    let dashes {id|cut:8,1}{id|cut:13,1}{id|cut:18,1}{id|cut:23,1}
+    let shaped
+    when =size == 36
+      when dashes = ----
+        let shaped yes
+      end
+    end
+    when shaped
+      when set.account
+        fetch https://graph.microsoft.com/v1.0/tenantRelationships/findTenantInformationByTenantId(tenantId='{id}')
+          header Authorization: Bearer {secret:account}
+          failed 404 No Microsoft tenant exists with that ID
+          as got
+        row {got.displayName|or:{got.federationBrandName}}
+        beside {got.defaultDomainName}
+        note {got.federationBrandName}
+        icon globe
+        copy {id}
+        label Copy Tenant ID
+        copy {got.defaultDomainName}
+        label Copy Domain
+        go result {got.defaultDomainName}
+        label Look Up This Domain
+        copy https://login.microsoftonline.com/{id}
+        label Copy Login Authority URL
+        open https://login.microsoftonline.com/{id}/v2.0/.well-known/openid-configuration
+        label Open OpenID Configuration
+      else
+        row Sign In with a Work or School Account
+        beside Microsoft Graph only answers a signed-in account
+        icon globe
+        settings account
+        label Sign In
+      end
+    else
+      nothing A tenant ID looks like 00000000-0000-0000-0000-000000000000
+    end
+  end
+end
+
+[org result]
+let domain {value}
+use probe
+row {tid}
+beside {domain}
+note {realm.FederationBrandName} · {realm.NameSpaceType} · {cloud}
+icon globe
+copy {tid}
+label Copy Tenant ID

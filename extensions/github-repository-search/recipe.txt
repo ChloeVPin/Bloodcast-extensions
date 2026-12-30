@@ -1,0 +1,176 @@
+[part where]
+let web https://github.com
+let api https://api.github.com
+when set.base
+  set web {set.base}
+  set api {set.base}/api/v3
+end
+
+[search]
+use where
+when typed
+  let owners
+  let rest {set.owners|replace: =}
+  when rest
+    set owners {rest|replace:,= user:}
+    set owners user:{owners}
+  end
+  let sort {filter|or:best}
+  when sort = best
+    set sort
+  end
+  fetch {api}/search/repositories?q={typed|encode}+{owners|encode}+{set.extra|encode}&sort={sort}&per_page=30
+  header Authorization: Bearer {secret:token}
+  header Accept: application/vnd.github+json
+  failed 401 GitHub does not accept this token
+  failed 403 GitHub says no: wait a moment, or check what the token may do
+  failed 422 GitHub does not understand this search. Check the owners and filters
+  each items
+    let lang
+    each pairs .
+      when key = language
+        set lang {is}
+      end
+    end
+    row {full_name}
+    beside {description}
+    note {lang} · ★ {stargazers_count|short} · {forks_count|short} forks
+    icon git-branch
+    do visit {html_url} {full_name}
+    label Repository
+    open {html_url}/pulls
+    label Open Pull Requests
+    open {html_url}/issues
+    label Open Issues
+    when has_wiki
+      open {html_url}/wiki
+      label Open Wiki
+    end
+    when has_projects
+      open {html_url}/projects
+      label Open Projects
+    end
+    go releases {full_name}
+    label Browse Releases
+    open {set.editor|or:vscode}://vscode.git/clone?url={clone_url|encode}
+    label Clone
+    copy git clone {clone_url}
+    label Copy Clone Command
+    copy {html_url}
+    label Copy Repository URL
+    copy {full_name}
+    label Copy Name with Owner
+    go openin {full_name}
+    label Open in
+  end
+  nothing No repository matches that
+else
+  kept visited
+  each lines
+    section History
+    row {2}
+    beside {1}
+    icon clock
+    open {1}
+    label Repository
+    open {1}/pulls
+    label Open Pull Requests
+    open {1}/issues
+    label Open Issues
+    go releases {2}
+    label Browse Releases
+    copy {1}
+    label Copy Repository URL
+    copy {2}
+    label Copy Name with Owner
+    go openin {2}
+    label Open in
+    do forget {1}
+    label Remove from History
+    ask clear all
+    label Clear Visited Repositories
+  end
+  nothing Type the name of a repository
+end
+
+[* releases]
+use where
+fetch {api}/repos/{value}/releases?per_page=30
+header Authorization: Bearer {secret:token}
+header Accept: application/vnd.github+json
+failed 401 GitHub does not accept this token
+failed 403 GitHub says no: wait a moment, or check what the token may do
+failed 422 GitHub does not understand this search. Check the owners and filters
+each .
+  match {name} {tag_name}
+  row {name|or:{tag_name}}
+  beside {tag_name}
+  note {published_at|ago}
+  icon tag
+  go release {value} {id}
+  label View Release Detail
+  open {html_url}
+  label Open Releases on GitHub
+  copy {html_url}
+  label Copy
+end
+nothing This repository has no release
+
+[* release]
+use where
+let repo {value|word:1}
+let id {value|word:2}
+fetch {api}/repos/{repo}/releases/{id}
+header Authorization: Bearer {secret:token}
+header Accept: application/vnd.github+json
+failed 401 GitHub does not accept this token
+failed 403 GitHub says no: wait a moment, or check what the token may do
+failed 422 GitHub does not understand this search. Check the owners and filters
+page # {name|or:{tag_name}}
+page
+page {tag_name} · {published_at|date} · {author.login}
+page
+page {body}
+open {html_url}
+label Open Releases on GitHub
+copy {html_url}
+label Copy
+
+[* openin]
+use where
+data places
+each lines
+  match {1}
+  let url {2|replace:@={value}}
+  row {1}
+  beside {value}
+  icon globe
+  open {url}
+  label Open
+  copy {url}
+  label Copy
+end
+
+[do * visit]
+let url {value|word:1}
+let name {value|word:2}
+forget visited {url}
+keep visited {url}\t{name}
+open {url}
+
+[do * forget]
+forget visited {value}
+say Removed
+
+[do * clear]
+forget visited
+say History cleared
+
+[data places]
+github.dev	https://github.dev/@
+VS Code for the Web	https://vscode.dev/github/@
+DeepWiki	https://deepwiki.com/@
+Sourcegraph	https://sourcegraph.com/github.com/@
+CodeSandbox	https://codesandbox.io/s/github/@
+Replit	https://replit.com/github/@
+Gitpod	https://gitpod.io/#https://github.com/@

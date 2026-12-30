@@ -1,0 +1,66 @@
+[part validate]
+let allowed abcdefghijklmnopqrstuvwxyz0123456789.-
+let bad
+let length {host|length}
+let single {host|word:1}
+when !host || single != {host} || length > 253
+  let bad yes
+else
+  let lower {host|lower}
+  each letters {lower}
+    let width {.|length}
+    when width = 0 || !allowed has {.} || nr = 1 && . = -
+      set bad yes
+    end
+  end
+end
+
+[search]
+let host {typed|trim}
+use validate
+when bad
+  nothing Type a host or IP address without a port, such as example.org
+else
+  row Ping {host}
+  beside 3 packets
+  go check {host}
+  label Ping
+end
+
+[search check]
+let host {value|trim}
+use validate
+when bad
+  nothing Type one host without options
+else
+  run ping
+    with -n
+    with -c
+    with 3
+    with {host}
+    failed * No reply. Check the address or try again later
+  let report {.|trim}
+  let stats {report|after: = |before: ms}
+  let mean {stats|after:/|before:/}
+  let loss {report|before:% packet loss|last: }
+  when mean
+    row {mean} ms
+    beside Average for {host}
+    note {loss}% loss
+    when loss > 0
+      icon dot #f5a524
+    else
+      icon dot #30a46c
+    end
+    page # {host}\n\nFastest **{stats|before:/} ms** · Average **{mean} ms** · Slowest **{stats|after:/|after:/|before:/} ms**\n\nStandard deviation **{stats|last:/} ms** · Lost **{loss}%**\n\n```\n{report}\n```
+    label Details
+    copy {mean}
+    label Copy Average in Milliseconds
+  else
+    row Ping Report for {host}
+    page # {host}\n\n```\n{report}\n```
+    label Details
+  end
+  copy {report}
+  label Copy Report
+end

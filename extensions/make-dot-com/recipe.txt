@@ -1,0 +1,377 @@
+[search]
+kept team
+let tid
+each lines
+  take 1
+  set tid {1}
+end
+when !tid
+  fetch {set.base|site}/api/v2/organizations?pg[limit]=1000&pg[sortBy]=name&pg[sortDir]=asc
+    header Authorization: Token {secret:token}
+  each organizations
+    match {name}
+    section Select Organization
+    row {name}
+    icon users
+    go teams {id}
+    label Select Organization
+  end
+  nothing No organization
+else
+  let by id
+  let dir desc
+  when filter = name
+    set by name
+    set dir asc
+  end
+  let key
+  when filter = edited
+    set key lastEdit
+  end
+  fetch {set.base|site}/api/v2/scenarios?teamId={tid}&pg[limit]=200&pg[offset]={more|or:0}&pg[sortBy]={by}&pg[sortDir]={dir}
+    header Authorization: Token {secret:token}
+    as s
+  fetch {set.base|site}/api/v2/scenarios/consumptions?teamId={tid}
+    header Authorization: Token {secret:token}
+    as c
+    failed * go on
+  when filter = ops
+    each c.scenarioConsumptions
+      sort operations down
+      let used {operations}
+      let wanted {scenarioId}
+      each s.scenarios
+        match {name}
+        when id = {wanted}
+          row {name}
+          beside {isActive|map:true=Live,false=Disabled}
+          note {used|thousands} operations
+          icon server
+          open {set.base|site}/{teamId}/scenarios/{id}/edit
+          label Open in Browser
+          go show {id}
+          label Show Details
+          go logs {id} all {hookId}
+          label View Executions
+          go logs {id} error {hookId}
+          label Failed Executions
+          go logs {id} 24h {hookId}
+          label Executions of the Last 24 Hours
+          go logs {id} 7d {hookId}
+          label Executions of the Last 7 Days
+          go logs {id} 30d {hookId}
+          label Executions of the Last 30 Days
+          when id in favorite
+            do unstar {id}
+            label Remove from Favorites
+          else
+            do star {id} {teamId}
+            label Add to Favorites
+          end
+          when isActive = true
+            ask stop {id}
+            label Stop
+          else
+            ask start {id}
+            label Start
+          end
+          copy {set.base|site}/{teamId}/scenarios/{id}/edit
+          label Copy URL
+          do reset team
+          label Change Organization/team
+          settings token
+          label Open Extension Preferences
+        end
+      end
+    end
+  else
+    each s.scenarios
+      match {name}
+      sort {key|or:unsorted} down
+      let show yes
+      when filter = live && isActive != true
+        set show no
+      end
+      when filter = disabled
+        when isActive = true
+          set show no
+        end
+      end
+      when show = yes
+        row {name}
+        beside {isActive|map:true=Live,false=Disabled}
+        when isActive = true
+          icon dot #30a46c
+        else
+          icon dot #8b8d98
+        end
+        when isinvalid = true
+          note invalid
+        end
+        when dlqCount > 0
+          note {dlqCount} incomplete
+        end
+        note {lastEdit|ago}
+        let mine {id}
+        each c.scenarioConsumptions
+          when scenarioId = {mine}
+            note {operations|thousands} operations
+          end
+        end
+        open {set.base|site}/{teamId}/scenarios/{id}/edit
+        label Open in Browser
+        go show {id}
+        label Show Details
+        go logs {id} all {hookId}
+        label View Executions
+        go logs {id} error {hookId}
+        label Failed Executions
+        go logs {id} 24h {hookId}
+        label Executions of the Last 24 Hours
+        go logs {id} 7d {hookId}
+        label Executions of the Last 7 Days
+        go logs {id} 30d {hookId}
+        label Executions of the Last 30 Days
+        when id in favorite
+          do unstar {id}
+          label Remove from Favorites
+        else
+          do star {id} {teamId}
+          label Add to Favorites
+        end
+        when isActive = true
+          ask stop {id}
+          label Stop
+        else
+          ask start {id}
+          label Start
+        end
+        copy {set.base|site}/{teamId}/scenarios/{id}/edit
+        label Copy URL
+        do reset team
+        label Change Organization/team
+        settings token
+        label Open Extension Preferences
+      end
+    end
+  end
+  nothing No scenario
+end
+
+[search teams]
+fetch {set.base|site}/api/v2/teams?organizationId={value}&pg[limit]=1000&pg[sortBy]=name&pg[sortDir]=asc
+  header Authorization: Token {secret:token}
+each teams
+  match {name}
+  section Select Team
+  row {name}
+  icon users
+  do pick {id} {organizationId}
+  label Select Team
+end
+nothing No team
+
+[* show]
+fetch {set.base|site}/api/v2/scenarios/{value}
+  header Authorization: Token {secret:token}
+page ## {scenario.name}
+page {scenario.description}
+page - Status: {scenario.isActive|map:true=Live,false=Disabled}
+page - Schedule: {scenario.scheduling.type} {scenario.scheduling.interval}
+page - Created: {scenario.created|date}
+page - Last edit: {scenario.lastEdit|date}
+page - Next run: {scenario.nextExec|date}
+page - Incomplete executions: {scenario.dlqCount}
+page - Created by: {scenario.createdByUser.name}
+page - Updated by: {scenario.updatedByUser.name}
+when set.emails = yes
+  page - Creator email: {scenario.createdByUser.email}
+  page - Editor email: {scenario.updatedByUser.email}
+end
+open {set.base|site}/{scenario.teamId}/scenarios/{scenario.id}/edit
+label Open in Browser
+go logs {scenario.id} all {scenario.hookId}
+label View Executions
+when scenario.isActive = true
+  ask stop {scenario.id}
+  label Stop
+else
+  ask start {scenario.id}
+  label Start
+end
+copy {set.base|site}/{scenario.teamId}/scenarios/{scenario.id}/edit
+label Copy URL
+
+[* logs]
+let sid {value.1}
+let which {value.2}
+let hook {value.3}
+kept team
+let tid
+each lines
+  take 1
+  set tid {1}
+end
+let from
+when which = 24h
+  set from &from={=(now - 86400) * 1000}
+end
+when which = 7d
+  set from &from={=(now - 604800) * 1000}
+end
+when which = 30d
+  set from &from={=(now - 2592000) * 1000}
+end
+let status
+when which = error
+  set status &status=3
+end
+fetch {set.base|site}/api/v2/dlqs?scenarioId={sid}
+  header Authorization: Token {secret:token}
+  as d
+  failed * go on
+when hook
+  fetch {set.base|site}/api/v2/hooks/{hook}/incomings
+    header Authorization: Token {secret:token}
+    as q
+    failed * go on
+end
+fetch {set.base|site}/api/v2/scenarios/{sid}/logs?showCheckRuns=true&pg[limit]=50&pg[sortDir]=desc{from|raw}{status|raw}
+  header Authorization: Token {secret:token}
+  as l
+each d.dlqs
+  section Incomplete Executions
+  match {reason}
+  row {reason|or:Incomplete execution}
+  note {created|ago}
+  icon dot #e5484d
+  copy {id}
+  label Copy Dlq Id
+end
+each q.incomings
+  section Webhook Queue
+  row Queued webhook
+  note {created|ago}
+  icon dot #f76b15
+  open {set.base|site}/{tid}/hooks/{hook}/queue/{id}
+  label Open in Make.com
+  copy {id}
+  label Copy Queue Item Id
+  copy {reqId}
+  label Copy Request Id
+  copy {set.base|site}/{tid}/hooks/{hook}/queue/{id}
+  label Copy URL
+end
+each l.scenarioLogs
+  section Executions
+  match {status|map:1=success,2=warning,3=error} {executionName} {type} {timestamp|date}
+  row {executionName, type|or:Execution}
+  beside {status|map:1=Success,2=Warning,3=Error}
+  note {duration|over:1000|fixed:1} s · {operations|plural:operation/operations} · {timestamp|ago}
+  icon dot #30a46c
+  when status = 2
+    icon dot #f76b15
+  end
+  when status = 3
+    icon dot #e5484d
+  end
+  go run {sid} {id, executionId, imtId}
+  label Show Execution Details
+  open {set.base|site}/{tid}/scenarios/{sid}/logs/{id, executionId, imtId}
+  label Open in Make.com
+  copy {set.base|site}/{tid}/scenarios/{sid}/logs/{id, executionId, imtId}
+  label Copy URL
+end
+nothing No execution
+
+[* run]
+let sid {value.1}
+let eid {value.2}
+fetch {set.base|site}/api/v2/scenarios/{sid}/logs/{eid}
+  header Authorization: Token {secret:token}
+  as log
+  failed * go on
+fetch {set.base|site}/api/v2/scenarios/{sid}/executions/{eid}
+  header Authorization: Token {secret:token}
+  as run
+  failed * go on
+page ## Execution {eid}
+page - Status: {run.status, log.scenarioLog.status}
+page - Duration: {log.scenarioLog.duration|over:1000|fixed:1} s
+page - Operations: {log.scenarioLog.operations}
+page - Started: {log.scenarioLog.timestamp|date}
+page - Failed module: {run.error.causeModule.appName} {run.error.causeModule.name}
+page {run.error.message}
+when set.payload = yes
+  copy {run.outputs|json}
+  label Copy Outputs JSON
+  copy {run.error|json}
+  label Copy Error JSON
+end
+
+[favorites]
+kept favorite
+each lines
+  match {2}
+  row {2}
+  icon star
+  open {set.base|site}/{3}/scenarios/{1}/edit
+  label Open in Browser
+  go show {1}
+  label Show Details
+  go logs {1} all
+  label View Executions
+  ask start {1}
+  label Start
+  ask stop {1}
+  label Stop
+  do unstar {1}
+  label Remove from Favorites
+end
+nothing Add a scenario to the favorites from the list
+
+[do search pick]
+keep team {value.1}\t{value.2}
+say Team chosen
+
+[do search reset]
+forget team
+say Choose another one
+
+[do search star]
+fetch {set.base|site}/api/v2/scenarios/{value.1}
+  header Authorization: Token {secret:token}
+keep favorite {value.1}\t{scenario.name}\t{value.2}
+say Added to favorites
+
+[do search unstar]
+forget favorite {value}
+say Removed from favorites
+
+[do favorites unstar]
+forget favorite {value}
+say Removed from favorites
+
+[do search start]
+fetch {set.base|site}/api/v2/scenarios/{value}/start
+  method POST
+  header Authorization: Token {secret:token}
+say Scenario started
+
+[do search stop]
+fetch {set.base|site}/api/v2/scenarios/{value}/stop
+  method POST
+  header Authorization: Token {secret:token}
+say Scenario stopped
+
+[do favorites start]
+fetch {set.base|site}/api/v2/scenarios/{value}/start
+  method POST
+  header Authorization: Token {secret:token}
+say Scenario started
+
+[do favorites stop]
+fetch {set.base|site}/api/v2/scenarios/{value}/stop
+  method POST
+  header Authorization: Token {secret:token}
+say Scenario stopped

@@ -1,0 +1,95 @@
+[search]
+fetch https://mailtrap.io/api/accounts/{set.account}/inboxes
+  header Api-Token: {secret:key}
+each .
+  match {name}
+  row {name}
+  beside {emails_unread_count} unread of {emails_count}
+  note {email_domain}
+  icon mail
+  go inbox {id}
+  label Open Inbox
+  open https://mailtrap.io/inboxes/{id}/messages
+  label Open in Browser
+  copy {id}
+  label Copy ID
+end
+nothing No inbox
+
+[search inbox]
+let inbox {value}
+fetch https://mailtrap.io/api/accounts/{set.account}/inboxes/{inbox}/messages?search={typed}
+  header Api-Token: {secret:key}
+each .
+  let show
+  when set.unread != on
+    set show 1
+  end
+  when !is_read
+    set show 1
+  end
+  when show
+    row {subject}
+    beside {to_email}
+    note {is_read|map:true=read,*=unread} · {created_at|ago} · {human_size}
+    icon mail
+    go message {inbox}~{id}
+    label Read
+    do read {inbox}~{id}
+    label Mark as Read
+    open https://mailtrap.io/inboxes/{inbox}/messages/{id}
+    label Open in Browser
+    copy {subject}
+    label Copy Subject
+    paste {subject}
+    label Paste Subject
+    copy {to_email}
+    label Copy Email
+  end
+end
+nothing No email
+
+[search message]
+let inbox {value|before:~}
+let id {value|after:~}
+fetch https://mailtrap.io/api/accounts/{set.account}/inboxes/{inbox}/messages/{id}
+  header Api-Token: {secret:key}
+  as m
+fetch https://mailtrap.io{m.txt_path}
+  header Api-Token: {secret:key}
+row {m.subject}
+beside {m.to_email}
+note {m.created_at|date} {m.created_at|clock}
+icon mail
+page {.}
+copy {m.subject}
+label Copy Subject
+copy {.}
+label Copy Text
+open https://mailtrap.io/inboxes/{inbox}/messages/{id}
+label Open in Browser
+
+[inbox]
+fetch https://mailtrap.io/api/accounts/{set.account}/inboxes/{set.inbox}/messages?search={typed}
+  header Api-Token: {secret:key}
+each .
+  row {subject}
+  beside {to_email}
+  note {created_at|ago}
+  icon mail
+  copy {subject}
+  label Copy Subject
+  paste {subject}
+  label Paste Subject
+  open https://mailtrap.io/inboxes/{set.inbox}/messages/{id}
+  label Open in Browser
+end
+nothing No email
+
+[do search read]
+fetch https://mailtrap.io/api/accounts/{set.account}/inboxes/{value|before:~}/messages/{value|after:~}
+  method PATCH
+  header Api-Token: {secret:key}
+  header Content-Type: application/json
+  body {"message":{"is_read":true}}
+say Marked as read

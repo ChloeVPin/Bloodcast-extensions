@@ -1,0 +1,806 @@
+[check]
+let raw {typed|trim}
+when !raw
+  nothing Type a website, IP address, URL or file hash
+else
+  use detect
+  when !type
+    nothing That is not an IP, domain, URL or hash
+  else
+    use page
+  end
+end
+
+[part detect]
+let ioc {raw|replace:[.]=.|replace:[:]=:|replace:hxxp=http}
+let type
+let host
+let last {ioc|last:.}
+let dotted {ioc|replace:.= }
+let count {dotted|tally:words}
+when ioc has ://
+  set type url
+  set host {ioc|after:://|before:/}
+end
+when !type && ioc has / && ioc has .
+  set type url
+  set host {ioc|before:/}
+  set ioc https://{ioc}
+end
+when !type && ioc has . && count = 4 && =last >= 0
+  set type ip
+  set host {ioc}
+end
+when !type && ioc has : && !ioc has .
+  set type ip
+  set host {ioc}
+end
+when !type && !ioc has . && !ioc has :
+  let n {ioc|length}
+  when n = 32 || n = 40 || n = 64
+    set type hash
+  end
+end
+when !type && ioc has . && !ioc has /
+  set type domain
+  set host {ioc}
+end
+let gap {ioc|word:2}
+when gap
+  set type
+end
+let enc {ioc|encode}
+let b64 {ioc|base64|before:=}
+let b64u {ioc|base64:url|before:=}
+let label {type|map:ip=IP address,domain=Domain,url=Address,hash=File hash}
+[part off]
+let off
+when set.virustotal = no
+  set off {off} virustotal
+end
+when set.alienvault = no
+  set off {off} alienvault
+end
+when set.pulsedive = no
+  set off {off} pulsedive
+end
+when set.opentip = no
+  set off {off} opentip
+end
+when set.abuseipdb = no
+  set off {off} abuseipdb
+end
+when set.shodan = no
+  set off {off} shodan
+end
+when set.ipinfo = no
+  set off {off} ipinfo
+end
+when set.greynoise = no
+  set off {off} greynoise
+end
+when set.urlscan = no
+  set off {off} urlscan
+end
+when set.webcheck = no
+  set off {off} webcheck
+end
+when set.whois = no
+  set off {off} whois
+end
+when set.malwarebazaar = no
+  set off {off} malwarebazaar
+end
+when set.censys = no
+  set off {off} censys
+end
+when set.crtsh = no
+  set off {off} crtsh
+end
+
+[part page]
+use off
+when host
+  section Web Check · {host}
+  row SSL Certificate
+  note issuer, expiry, names
+  icon lock
+  go ssl {host}
+  row Whois
+  note registrar, dates, name servers
+  icon info
+  go whois {host}
+  row DNS Records
+  note A, AAAA, MX, NS, TXT and more
+  icon server
+  go dns {host}
+  row DNSSEC
+  note whether the answers are signed
+  icon shield
+  go dnssec {host}
+  row Headers
+  note security headers, HSTS, redirects, firewall
+  icon list
+  go headers {host}
+  row robots.txt
+  note what crawlers may see
+  icon file-text
+  go robots {host}
+  row security.txt
+  note how to report a problem
+  icon mail
+  go sectxt {host}
+  row Open Ports
+  note what Shodan has seen open
+  icon server
+  go ports {host}
+  row Open {host} in the Browser
+  icon globe
+  open https://{host}
+  label Open
+  copy {host}
+  label Copy
+end
+section Look it up · {label}
+use favorites
+data platforms
+each lines
+  when 1 = {type} && !2 in fav && !off has {2}
+    use platform
+  end
+end
+data platforms
+let any
+each lines
+  when 1 = {type} && !off has {2}
+    set any yes
+  end
+end
+when !any
+  nothing Every site for this is switched off
+end
+section All
+row Open All Sources
+icon external-link
+data platforms
+let first
+each lines
+  when 1 = {type} && !off has {2}
+    when !first
+      set first yes
+      open {5|replace:@={enc}|replace:%={b64}|replace:~={b64u}|raw}
+      label Open All
+    else
+      then open {5|replace:@={enc}|replace:%={b64}|replace:~={b64u}|raw}
+    end
+  end
+end
+let defanged {ioc|replace:http=hxxp|replace:.=[.]}
+when defanged != {ioc}
+  row Copy the Defanged Form
+  icon copy
+  beside {defanged}
+  copy {defanged}
+  label Copy
+end
+
+[part favorites]
+data platforms
+each lines
+  when 1 = {type} && 2 in fav && !off has {2}
+    use platform
+  end
+end
+
+[part platform]
+let link {5|replace:@={enc}|replace:%={b64}|replace:~={b64u}}
+row {3}
+beside {4}
+icon search
+when 2 in fav
+  icon star #f5a524
+end
+open {link|raw}
+when set.copyopen = yes
+  then copy {ioc}
+end
+label Search
+copy {link}
+label Copy Search Address
+copy {ioc}
+label Copy IOC
+let defanged {ioc|replace:http=hxxp|replace:.=[.]}
+copy {defanged}
+label Copy Defanged IOC
+when 2 in fav
+  do unfav {2}
+  label Remove from Favorites
+  do openfav {ioc}
+  label Open All Favorites
+else
+  do fav {2}
+  label Add to Favorites
+end
+
+[do check fav]
+keep fav {value}
+say Added to favorites
+
+[do check unfav]
+forget fav {value}
+say Removed from favorites
+
+[do check openfav]
+let raw {value}
+use detect
+use off
+data platforms
+let first
+each lines
+  when 1 = {type} && 2 in fav && !off has {2}
+    let link {5|replace:@={enc}|replace:%={b64}|replace:~={b64u}}
+    when !first
+      set first yes
+      open {link|raw}
+    else
+      then open {link|raw}
+    end
+  end
+end
+
+[check ssl]
+let brace {
+run curl
+  with -s
+  with -m
+  with 10
+  with -o
+  with /dev/null
+  with -w
+  with %{brace}certs}
+  with https://{value}
+  failed * No certificate could be read from {value}
+  as c
+section Certificate of {value}
+let n 0
+each lines c
+  let k {.|before::}
+  when k = Subject
+    set n {=n + 1}
+  end
+  when n = 1
+    let v {.|after::}
+    when k = Subject
+      row Issued to
+      beside {v|after:CN = |or:{v}}
+      icon lock
+      copy {v|after:CN = |or:{v}}
+    end
+    when k = Issuer
+      row Issued by
+      beside {v|after:CN = |or:{v}}
+      icon shield
+      copy {v}
+    end
+    when k = Start date || k = Expire date
+      let mo {v|word:1|map:Jan=1,Feb=2,Mar=3,Apr=4,May=5,Jun=6,Jul=7,Aug=8,Sep=9,Oct=10,Nov=11,Dec=12}
+
+      let day {v|word:4}-{mo|pad:2}-{v|word:2|pad:2} 12:00
+      let at {day|unix}
+      row {k|replace:Start date=Valid from|replace:Expire date=Expires}
+      beside {at|date}
+      icon calendar
+      when k = Expire date && at
+        let left {=floor((at - now) / 86400)}
+        note {left} days left
+        icon calendar #30a46c
+        when =left < 30
+          icon calendar #f5a524
+        end
+        when =left < 0
+          note expired
+          icon calendar #e5484d
+        end
+      end
+      copy {v}
+    end
+    when k = X509v3 Subject Alternative Name
+      row Names it covers
+      beside {v|replace:DNS:=}
+      icon list
+      copy {v|replace:DNS:=}
+    end
+    when k = Serial Number || k = Signature Algorithm || k = Public Key Algorithm || k = X509v3 Extended Key Usage
+      row {k|replace:X509v3 =}
+      beside {v}
+      icon key
+      copy {v}
+    end
+  end
+end
+
+[check whois]
+run whois
+  with {value}
+  failed * whois gave no answer for {value}
+  as w
+section Registration of {value}
+nothing No registration details for {value}
+let n 0
+each lines w
+  once {.|trim|lower}
+  let k {.|before::|trim|lower}
+  let v {.|after::|trim}
+  when k = domain name
+    set n {=n + 1}
+  end
+  when k = domain name || k = registrar || k = creation date || k = registry expiry date || k = updated date || k = name server || k = domain status || k = registrant organization || k = registrant country || k = registrar abuse contact email || k = dnssec || k = netname || k = orgname || k = organization || k = netrange || k = cidr || k = country || k = descr
+    when v && =n < 2 || v && k = registrant organization || v && k = registrant country
+      let shown {v}
+      when k = domain status
+        set shown {v|word:1}
+      end
+      let seen {shown}
+      when k has date
+        set seen {v|date|or:{v}}
+      end
+      row {seen}
+      beside {.|before::|trim}
+      icon info
+      copy {shown}
+    end
+  end
+end
+section Record
+row The Whole Record
+icon file-text
+go whoisraw {value}
+
+[check whoisraw]
+run whois
+  with {value}
+  failed * whois gave no answer for {value}
+  as w
+page ```\n{w}\n```
+copy {w}
+label Copy Record
+
+[check dns]
+fetch https://dns.google/resolve?name={value}&type=A
+  failed * go on
+  as a
+also https://dns.google/resolve?name={value}&type=AAAA
+  failed * go on
+  as aaaa
+also https://dns.google/resolve?name={value}&type=MX
+  failed * go on
+  as mx
+also https://dns.google/resolve?name={value}&type=NS
+  failed * go on
+  as ns
+also https://dns.google/resolve?name={value}&type=TXT
+  failed * go on
+  as txt
+also https://dns.google/resolve?name={value}&type=CNAME
+  failed * go on
+  as cname
+fetch https://dns.google/resolve?name={value}&type=SOA
+  failed * go on
+  as soa
+also https://dns.google/resolve?name={value}&type=CAA
+  failed * go on
+  as caa
+nothing No records for {value}
+section A
+each a.Answer
+  when type = 1
+    row {data|line}
+    note {TTL} s
+    icon server
+    copy {data}
+  end
+end
+section AAAA
+each aaaa.Answer
+  when type = 28
+    row {data|line}
+    note {TTL} s
+    icon server
+    copy {data}
+  end
+end
+section CNAME
+each cname.Answer
+  when type = 5
+    row {data|line}
+    note {TTL} s
+    icon server
+    copy {data}
+  end
+end
+section MX
+each mx.Answer
+  when type = 15
+    row {data|line}
+    note {TTL} s
+    icon server
+    copy {data}
+  end
+end
+section NS
+each ns.Answer
+  when type = 2
+    row {data|line}
+    note {TTL} s
+    icon server
+    copy {data}
+  end
+end
+section TXT
+each txt.Answer
+  when type = 16
+    row {data|line}
+    note {TTL} s
+    icon server
+    copy {data}
+  end
+end
+section SOA
+each soa.Answer
+  when type = 6
+    row {data|line}
+    note {TTL} s
+    icon server
+    copy {data}
+  end
+end
+section CAA
+each caa.Answer
+  when type = 257
+    row {data|line}
+    note {TTL} s
+    icon server
+    copy {data}
+  end
+end
+
+[check dnssec]
+fetch https://dns.google/resolve?name={value}&type=DNSKEY&do=1
+  as k
+also https://dns.google/resolve?name={value}&type=DS&do=1
+  as d
+section DNSSEC of {value}
+let n 0
+each k.Answer
+  when type = 48
+    set n {=n + 1}
+  end
+end
+let m 0
+each d.Answer
+  when type = 43
+    set m {=m + 1}
+  end
+end
+when =n > 0 && m > 0
+  row Signed
+  beside keys and a delegation record are there
+  icon check #30a46c
+else
+  row Not signed
+  beside no DNSKEY or no DS record
+  icon warning-triangle #f5a524
+end
+when k.AD = true
+  row Answers are verified
+  beside the resolver checked the signatures
+  icon check #30a46c
+end
+section Records
+each k.Answer
+  when type = 48
+    row DNSKEY
+    beside {data|line}
+    icon key
+    copy {data}
+  end
+end
+each d.Answer
+  when type = 43
+    row DS
+    beside {data|line}
+    icon key
+    copy {data}
+  end
+end
+
+[check headers]
+run curl
+  with -sIL
+  with -m
+  with 12
+  with https://{value}
+  failed * {value} did not answer
+  as c
+let chain
+let status
+let hsts
+let waf
+let h0
+let h1
+let h2
+let h3
+let h4
+each lines c
+  let l {.|trim}
+  let low {l|lower}
+  let k {low|before::}
+  let v {l|after::|trim}
+  when low has http/
+    set status {l|word:2}
+    set hsts
+    set waf
+    set h0
+    set h1
+    set h2
+    set h3
+    set h4
+  end
+  when k = location
+    set chain {chain}{v} 
+  end
+  when k = strict-transport-security
+    set hsts {v}
+  end
+  when k = content-security-policy
+    set h0 {v}
+  end
+  when k = x-frame-options
+    set h1 {v}
+  end
+  when k = x-content-type-options
+    set h2 {v}
+  end
+  when k = referrer-policy
+    set h3 {v}
+  end
+  when k = permissions-policy
+    set h4 {v}
+  end
+  when k = server && low has cloudflare || k = cf-ray
+    set waf Cloudflare
+  end
+  when k = x-sucuri-id || k = x-sucuri-cache
+    set waf Sucuri
+  end
+  when k = x-amz-cf-id
+    set waf Amazon CloudFront
+  end
+  when k = server && low has akamai
+    set waf Akamai
+  end
+  when k = x-served-by && low has cache-
+    set waf Fastly
+  end
+  when k = server && low has imperva || k = x-iinfo
+    set waf Imperva
+  end
+end
+section {value} · status {status}
+when chain
+  row Redirects to
+  beside {chain|trim}
+  icon external-link
+  copy {chain|trim}
+end
+when hsts
+  row HSTS
+  beside {hsts}
+  icon check #30a46c
+  copy {hsts}
+else
+  row HSTS
+  beside not set
+  icon warning-triangle #f5a524
+end
+row Firewall or CDN
+beside {waf|or:none recognized}
+icon shield
+section Security Headers
+when h0
+  row Content Security Policy
+  beside {h0}
+  icon check #30a46c
+  copy {h0}
+else
+  row Content Security Policy
+  beside missing
+  icon warning-triangle #f5a524
+end
+when h1
+  row Frame Options
+  beside {h1}
+  icon check #30a46c
+  copy {h1}
+else
+  row Frame Options
+  beside missing
+  icon warning-triangle #f5a524
+end
+when h2
+  row Content Type Options
+  beside {h2}
+  icon check #30a46c
+  copy {h2}
+else
+  row Content Type Options
+  beside missing
+  icon warning-triangle #f5a524
+end
+when h3
+  row Referrer Policy
+  beside {h3}
+  icon check #30a46c
+  copy {h3}
+else
+  row Referrer Policy
+  beside missing
+  icon warning-triangle #f5a524
+end
+when h4
+  row Permissions Policy
+  beside {h4}
+  icon check #30a46c
+  copy {h4}
+else
+  row Permissions Policy
+  beside missing
+  icon warning-triangle #f5a524
+end
+section All Headers
+each lines c
+  let l {.|trim}
+  when l has :
+    row {l|before::}
+    beside {l|after::|trim}
+    icon list
+    copy {l}
+  end
+end
+
+[check robots]
+run curl
+  with -sLf
+  with -m
+  with 10
+  with https://{value}/robots.txt
+  failed * {value} has no robots.txt
+  as r
+section robots.txt of {value}
+nothing robots.txt has no rules
+let agent
+each lines r
+  let l {.|trim}
+  let k {l|before::|lower}
+  let v {l|after::|trim}
+  when k = user-agent
+    set agent {v}
+  end
+  when k = allow && v
+    row {v}
+    beside allowed for {agent|or:all}
+    icon check #30a46c
+    copy {v}
+  end
+  when k = disallow && v
+    row {v}
+    beside disallowed for {agent|or:all}
+    icon eye-off
+    copy {v}
+  end
+  when k = sitemap
+    row {v}
+    beside sitemap
+    icon list
+    open {v|raw}
+    copy {v}
+  end
+end
+section File
+row Copy robots.txt
+icon copy
+copy {r}
+
+[check sectxt]
+run curl
+  with -sLf
+  with -m
+  with 10
+  with https://{value}/.well-known/security.txt
+  failed * {value} has no security.txt
+  as s
+section security.txt of {value}
+nothing The page is not a security.txt
+each lines s
+  let l {.|trim}
+  let k {l|before::|lower}
+  let v {l|after::|trim}
+  when k = contact || k = expires || k = encryption || k = policy || k = acknowledgments || k = preferred-languages || k = canonical || k = hiring
+    row {v}
+    beside {l|before::}
+    icon mail
+    when v has ://
+      open {v|raw}
+    end
+    copy {v}
+    label Copy
+  end
+end
+
+[check ports]
+fetch https://dns.google/resolve?name={value}&type=A
+  failed * go on
+  as a
+let ip {value}
+each a.Answer
+  when type = 1
+    set ip {data}
+  end
+end
+fetch https://internetdb.shodan.io/{ip}
+  failed 404 Shodan has seen nothing open at {ip}
+  as s
+section Open ports of {ip}
+nothing Shodan has seen nothing open at {ip}
+each s.ports
+  row {.}
+  beside {.|map:21=FTP,22=SSH,23=Telnet,25=SMTP,53=DNS,80=HTTP,110=POP3,143=IMAP,443=HTTPS,465=SMTPS,587=Mail submission,993=IMAPS,995=POP3S,3306=MySQL,3389=Remote Desktop,5432=PostgreSQL,6379=Redis,8080=HTTP alternate,8443=HTTPS alternate,*=}
+  icon server
+  copy {.}
+end
+section Also seen
+each s.hostnames
+  row {.}
+  beside host name
+  icon globe
+  copy {.}
+end
+each s.vulns
+  row {.}
+  beside known weakness
+  icon warning-triangle #e5484d
+  open https://nvd.nist.gov/vuln/detail/{.}
+  copy {.}
+end
+
+[data platforms]
+ip	virustotal	VirusTotal	File, URL, domain and IP reputation	https://www.virustotal.com/gui/ip-address/@
+domain	virustotal	VirusTotal	File, URL, domain and IP reputation	https://www.virustotal.com/gui/domain/@
+hash	virustotal	VirusTotal	File, URL, domain and IP reputation	https://www.virustotal.com/gui/file/@
+url	virustotal	VirusTotal	File, URL, domain and IP reputation	https://www.virustotal.com/gui/url/~
+ip	alienvault	AlienVault OTX	Open threat exchange	https://otx.alienvault.com/indicator/ip/@
+domain	alienvault	AlienVault OTX	Open threat exchange	https://otx.alienvault.com/indicator/domain/@
+url	alienvault	AlienVault OTX	Open threat exchange	https://otx.alienvault.com/indicator/url/@
+hash	alienvault	AlienVault OTX	Open threat exchange	https://otx.alienvault.com/indicator/file/@
+ip	pulsedive	Pulsedive	Threat intelligence	https://pulsedive.com/indicator/?ioc=%
+domain	pulsedive	Pulsedive	Threat intelligence	https://pulsedive.com/indicator/?ioc=%
+url	pulsedive	Pulsedive	Threat intelligence	https://pulsedive.com/indicator/?ioc=%
+hash	pulsedive	Pulsedive	Threat intelligence	https://pulsedive.com/indicator/?ioc=%
+ip	opentip	Kaspersky OpenTIP	Kaspersky threat lookup	https://opentip.kaspersky.com/@
+domain	opentip	Kaspersky OpenTIP	Kaspersky threat lookup	https://opentip.kaspersky.com/@
+url	opentip	Kaspersky OpenTIP	Kaspersky threat lookup	https://opentip.kaspersky.com/@
+hash	opentip	Kaspersky OpenTIP	Kaspersky threat lookup	https://opentip.kaspersky.com/@
+ip	abuseipdb	AbuseIPDB	Reports of abuse by an IP	https://www.abuseipdb.com/check/@
+ip	shodan	Shodan	What a host runs	https://www.shodan.io/host/@
+ip	ipinfo	IPinfo	Where an IP is and who owns it	https://ipinfo.io/@
+ip	greynoise	GreyNoise	Internet background noise	https://viz.greynoise.io/ip/@
+url	urlscan	urlscan.io	Scans of web pages	https://urlscan.io/search/?q=page.url%3A%22@%22
+domain	urlscan	urlscan.io	Scans of web pages	https://urlscan.io/search/?q=page.domain:@
+domain	webcheck	Web-Check	All-in-one look at a site	https://web-check.xyz/check/@
+url	webcheck	Web-Check	All-in-one look at a site	https://web-check.xyz/check/@
+ip	whois	who.is	Registration of a domain	https://who.is/whois/@
+domain	whois	who.is	Registration of a domain	https://who.is/whois/@
+hash	malwarebazaar	MalwareBazaar	Malware samples	https://bazaar.abuse.ch/sample/@
+ip	censys	Censys	Hosts and certificates	https://search.censys.io/hosts/@
+domain	censys	Censys	Hosts and certificates	https://search.censys.io/search?resource=hosts&q=@
+domain	crtsh	crt.sh	Certificates that were issued	https://crt.sh/?q=@

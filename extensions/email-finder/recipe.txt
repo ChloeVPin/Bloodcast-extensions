@@ -1,0 +1,74 @@
+[search]
+let host {typed|last: }
+when host has .
+  let first {typed|word:1}
+  let second {typed|word:2}
+  let third {typed|word:3}
+  when third
+    row Find the Address
+    beside {first} {second} at {host}
+    note Costs a credit
+    icon mail
+    go find {first} {second} {host}
+  else
+    when !second
+      row Find People
+      beside Who works at {host}
+      note Costs a credit
+      icon users
+      go people {host}
+    end
+  end
+  nothing Type a first name, a last name and the domain
+else
+  when typed
+    let other {typed|word:2}
+    when !other
+      fetch https://api.clearout.io/public/companies/autocomplete?query={typed}
+      each data
+        row {domain}
+        beside {name}
+        note Company
+        icon globe
+        copy {domain}
+        go people {domain}
+      end
+    end
+  end
+  nothing Type a first name, a last name and a domain, or only a domain
+end
+
+[search find]
+let first {value|word:1}
+let lastname {value|word:2}
+let domain {value|word:3}
+fetch https://api.mail-finder.org/functions/v1/spend-and-enrich-person
+  method POST
+  header X-API-Key: {secret:token}
+  header content-type: application/json
+  body {"first_name":"{first}","last_name":"{lastname}","company_website":"{domain}"}
+  failed 402 Your Mail-Finder credits are used up
+each pairs person
+  when is has @
+    row {is}
+    beside {key|replace:_= |capital}
+    icon mail
+    copy {is}
+  end
+end
+nothing No address was found
+
+[search people]
+fetch https://api.mail-finder.org/functions/v1/spend-and-search-person
+  method POST
+  header X-API-Key: {secret:token}
+  header content-type: application/json
+  body {"page":1,"filters":{"company":{"websites":{"include":["{value}"]}}}}
+  failed 402 Your Mail-Finder credits are used up
+each results
+  row {person.full_name}
+  beside {person.current_job_title}
+  icon user
+  go find {person.first_name} {person.last_name|word:1} {value}
+end
+nothing Nobody was found

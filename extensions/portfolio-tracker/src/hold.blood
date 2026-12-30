@@ -1,0 +1,140 @@
+/// What somebody owns and owes, and how it is kept: as JSON in one file, and as a table to take along.
+namespace portfolio_tracker
+
+/// `kind` is `share`, `cash`, `property` or `debt`. What each number means depends on it:
+/// share: `units`, `paid` for one, `fixed` a price of one's own.  cash: `units`.
+/// property: `fixed` its value on `from`, `growth` in a year, `units` the percentage that is one's own.
+/// property and debt: `owed` on `from`, at `rate` percent in a year, `monthly` paid back on `day`.
+pub struct Item { pub id: str = "", pub kind: str = "share", pub sort: str = "", pub name: str = "", pub symbol: str = "", pub currency: str = "USD", pub units: f64 = 0.0, pub paid: f64 = 0.0, pub fixed: f64 = 0.0, pub growth: f64 = 0.0, pub owed: f64 = 0.0, pub rate: f64 = 0.0, pub monthly: f64 = 0.0, pub day: i64 = 1, pub from: i64 = 0, pub away: bool = false }
+pub struct Account { pub id: str = "", pub name: str = "", pub kind: str = "Brokerage", pub items: Vec<Item> = [] }
+/// What is saved each month, and into which account.
+pub struct Saving { pub into: str, pub monthly: f64 }
+pub struct Fire { pub target: f64 = 0.0, pub spending: f64 = 0.0, pub take: f64 = 4.0, pub growth: f64 = 7.0, pub inflation: f64 = 2.5, pub born: i64 = 0, pub free: f64 = 25.0, pub pension: i64 = 57, pub without: Vec<str> = [], pub savings: Vec<Saving> = [] }
+pub struct Book { pub accounts: Vec<Account> = [], pub fire: Fire = Fire {} }
+
+pub const ACCOUNTS: [str; 12] = ["Brokerage", "ISA", "Lifetime ISA", "SIPP", "401k", "IRA", "Pension", "Crypto", "Current Account", "Savings Account", "Property", "Debts"]
+pub const DEBTS: [str; 6] = ["Credit Card", "Loan", "Student Loan", "Car Loan", "Pay Later", "Other"]
+/// Money in these can't be had before a certain age.
+pub fn is_locked(kind: str) -> bool { kind is "SIPP" | "401k" | "IRA" | "Pension" }
+
+priv fn number(n: f64) -> str { if n == std.f64.round(n) && n < 1000000000000.0 && n > -1000000000000.0 { "${n.to_i64()}" } else { "$n" } }
+
+priv fn item_json(i: Item) -> str {
+    let all: Vec<str> = ["\"id\":${kit.in_json(i.id)},\"kind\":\"${i.kind}\",\"name\":${kit.in_json(i.name)},\"currency\":${kit.in_json(i.currency)}"]
+    if i.sort.len() > 0u64 { all.push("\"sort\":${kit.in_json(i.sort)}") }
+    if i.symbol.len() > 0u64 { all.push("\"symbol\":${kit.in_json(i.symbol)}") }
+    for (name, n) in [("units", i.units), ("paid", i.paid), ("fixed", i.fixed), ("growth", i.growth), ("owed", i.owed), ("rate", i.rate), ("monthly", i.monthly)] { if n != 0.0 { all.push("\"$name\":${number(n)}") } }
+    if i.day != 1 { all.push("\"day\":${i.day}") }
+    if i.from != 0 { all.push("\"from\":${i.from}") }
+    if i.away { all.push("\"away\":true") }
+    "{${std.text.join(all, ",")}}"
+}
+
+pub fn book_json(b: Book) -> str {
+    let f = b.fire.clone()
+    let accounts = std.text.join(["{\"id\":${kit.in_json(a.id)},\"name\":${kit.in_json(a.name)},\"kind\":${kit.in_json(a.kind)},\"items\":[\n${std.text.join([item_json(i) for i in a.items], ",\n")}]}" for a in b.accounts], ",\n")
+    let fire = "{\"target\":${number(f.target)},\"spending\":${number(f.spending)},\"take\":${number(f.take)},\"growth\":${number(f.growth)},\"inflation\":${number(f.inflation)},\"born\":${f.born},\"free\":${number(f.free)},\"pension\":${f.pension},\"without\":[${std.text.join([kit.in_json(w) for w in f.without], ",")}],\"savings\":[${std.text.join(["{\"into\":${kit.in_json(s.into)},\"monthly\":${number(s.monthly)}}" for s in f.savings], ",")}]}"
+    "{\"accounts\":[$accounts],\n\"fire\":$fire}\n"
+}
+
+priv fn item_of(j: kit.Json) -> Item {
+    Item { id: j.say("id"), kind: j.say("kind"), sort: j.say("sort"), name: j.say("name"), symbol: j.say("symbol"), currency: j.say("currency"), units: j.number("units"), paid: j.number("paid"), fixed: j.number("fixed"), growth: j.number("growth"), owed: j.number("owed"), rate: j.number("rate"), monthly: j.number("monthly"), day: std.num.clamp(std.num.max(j.count("day"), 1), 1, 31), from: j.count("from"), away: j.is("away") }
+}
+
+pub fn read_book(text: str) -> Book {
+    let j = kit.json(text)
+    let b = Book {}
+    for a in j.list("accounts") {
+        if a.say("id").len() == 0u64 { continue }
+        b.accounts.push(Account { id: a.say("id"), name: a.say("name"), kind: a.say("kind"), items: [item_of(i) for i in a.list("items") if i.say("kind") is "share" | "cash" | "property" | "debt"] })
+    }
+    let f = j.at("fire")
+    if f.there() { b.fire = Fire { target: f.number("target"), spending: f.number("spending"), take: f.number("take"), growth: f.number("growth"), inflation: f.number("inflation"), born: f.count("born"), free: f.number("free"), pension: f.count("pension"), without: [w.text() for w in f.list("without")], savings: [Saving { into: s.say("into"), monthly: s.number("monthly") } for s in f.list("savings")] } }
+    b
+}
+
+/// `1,234.50`, `1.234,50`, `£ 12` and `3.5 %` as a number.
+pub fn read_number(text: str) -> Option<f64> {
+    let t = ""
+    for c in std.bytes.of_str(text) { if c >= 48u8 && c <= 57u8 || c is 44u8 | 46u8 | 45u8 { t = "$t${std.text.from_scalar(c.to_u32())}" } }
+    let (dot, comma) = (t.rfind(".") ?? 0u64, t.rfind(",") ?? 0u64)
+    // The one that stands last divides, but a comma before three digits groups them.
+    let grouped = t.contains(",") && t.len() - comma == 4u64 && !t.contains(".")
+    t = if comma > dot && !grouped { t.replace(".", "").replace(",", ".") } else { t.replace(",", "") }
+    if t.len() == 0u64 { return .None }
+    let n: Option<f64> = try std.num.parse_f64(t)
+    n
+}
+
+priv const HEAD: str = "Account,Account Type,Asset Name,Symbol,Units,Price,Average Cost,Total Value,Currency,Asset Type,Details"
+
+/// A field of a table. One that would be a formula in a spreadsheet is said to be a text.
+priv fn field(text: str) -> str {
+    let t = if text.starts_with("=") || text.starts_with("@") || text.starts_with("+") { "'$text" } else { text.clone() }
+    if t.contains(",") || t.contains("\"") || t.contains("\n") { "\"${t.replace("\"", "\"\"")}\"" } else { t }
+}
+
+pub fn as_table(b: Book, value: (Item) -> (f64, f64)) -> str {
+    let out: Vec<str> = [HEAD.clone()]
+    for a in b.accounts {
+        if a.items.len() == 0u64 { out.push("${field(a.name)},${field(a.kind)},,,,,,,,,") }
+        for i in a.items {
+            let (price, all) = value(i)
+            out.push("${field(a.name)},${field(a.kind)},${field(i.name)},${field(i.symbol)},${number(i.units)},${number(price)},${if i.paid > 0.0 { number(i.paid) } else { "" }},${number(std.f64.round(all * 100.0) / 100.0)},${i.currency},${i.kind},${field(item_json(i))}")
+        }
+    }
+    "${std.text.join(out, "\n")}\n"
+}
+
+/// The fields of a table, with quotes and lines inside of them.
+pub fn cells(text: str) -> Vec<Vec<str>> {
+    let b = std.bytes.of_str(text)
+    let out: Vec<Vec<str>> = []
+    let row: Vec<str> = []
+    let (from, at, quoted) = (0u64, 0u64, false)
+    while at <= b.len() {
+        let c = if at < b.len() { b[at] } else { 10u8 }
+        if c == 34u8 { quoted = !quoted } else if at == b.len() || !quoted && c is 44u8 | 10u8 {
+            let t = text[from..at].trim().clone()
+            if t.len() > 1u64 && t.starts_with("\"") && t.ends_with("\"") { let inner = t[1u64..t.len() - 1u64].clone(); t = inner.replace("\"\"", "\"") }
+            row.push(t)
+            from = at + 1u64
+            if c == 10u8 { if row.len() > 1u64 { out.push(row.clone()) }; row = [] }
+        }
+        at += 1u64
+    }
+    out
+}
+
+/// Accounts from a table with a heading, ours or one with the same names, and how many lines were not understood.
+pub fn from_table(text: str, id: i64) -> (Vec<Account>, u64) {
+    let all = cells(text)
+    let out: Vec<Account> = []
+    if all.len() < 2u64 { return (out, 0u64) }
+    let head = [h.lower() for h in all[0]]
+    let (wrong, n) = (0u64, 0u64)
+    for r in 1u64..all.len() {
+        let row = all[r].clone()
+        let account = cell(head, row, "account")
+        if account.len() == 0u64 { wrong += 1u64; continue }
+        let k = out.find_index(|a| a.name == account) ?? out.len()
+        if k == out.len() { let kind = cell(head, row, "account type"); out.push(Account { id: "$id-$k", name: account.clone(), kind: if kind.len() > 0u64 { kind } else { "Brokerage" } }) }
+        let name = cell(head, row, "asset name")
+        if name.len() == 0u64 { continue }
+        n += 1u64
+        let i = item_of(kit.json(cell(head, row, "details")))
+        if i.kind.len() == 0u64 {
+            let sort = cell(head, row, "asset type").lower()
+            let kind = if sort == "cash" { "cash" } else if sort.contains("property") || sort.contains("mortgage") { "property" } else if sort.contains("loan") || sort.contains("credit") || sort.contains("debt") { "debt" } else { "share" }
+            let (units, price, worth) = (read_number(cell(head, row, "units")) ?? 0.0, read_number(cell(head, row, "price")) ?? 0.0, read_number(cell(head, row, "total value")) ?? 0.0)
+            i = Item { kind: kind.clone(), name: name.clone(), symbol: cell(head, row, "symbol"), currency: cell(head, row, "currency").upper(), units, paid: read_number(cell(head, row, "average cost")) ?? 0.0 }
+            if kind == "property" { i.fixed = worth; i.units = 100.0 } else if kind == "debt" { i.owed = std.f64.abs(worth) } else if kind == "share" && i.symbol.len() == 0u64 { i.fixed = price }
+        }
+        i.name = name.clone()
+        i.id = "$id-$k-$n"
+        if i.currency.len() != 3u64 || i.kind == "share" && i.units <= 0.0 { wrong += 1u64; continue }
+        out[k].items.push(i)
+    }
+    (out, wrong)
+}
+priv fn cell(head: Vec<str>, row: Vec<str>, name: str) -> str { let k = head.find_index(|h| h == name) ?? row.len(); if k < row.len() { let c = row[k].clone(); if c.starts_with("'") { c[1u64..].clone() } else { c } } else { "" } }

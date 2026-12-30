@@ -1,0 +1,157 @@
+# columns: address, title, saved, last opened
+[part left]
+let days {set.expiry|or:14}
+let limit {=now - days * 86400}
+
+[search]
+use left
+kept links
+each lines
+  sort 4 down
+  match {1} {2}
+  let seen {4}
+  when seen >= {limit}
+    let rest {=seen + days * 86400 - now}
+    let d {=floor(rest / 86400)}
+    let h {=floor(rest % 86400 / 3600)}
+    let m {=floor(rest % 3600 / 60)}
+    let shown {d}d {h}h left
+    when rest < 86400
+      set shown {h}h {m}m left
+    end
+    when rest < 3600
+      set shown {m}m left
+    end
+    row {2}
+    note {1}
+    beside {shown}
+    icon link
+    do open {1}
+    label Open URL
+    copy {1}
+    label Copy Address
+    do edit {1}
+    label Edit Bookmark
+    question url URL
+    when 1
+      start {1}
+    end
+    question title Title
+    start {2}
+    do remove {1}
+    label Delete Link
+  end
+end
+row Add Bookmark
+icon plus
+do add new
+label Add
+question url URL
+about https://example.com
+question title Title
+about Left empty, the page's own title is taken
+
+[add]
+row Add Bookmark
+icon plus
+do add new
+label Add Bookmark
+question url URL
+about https://example.com
+question title Title
+about Left empty, the page's own title is taken
+
+# `url` and `title` are set; says why not, or saves it
+[part save]
+let scheme {url|before:://}
+let spaces {url|replace: =}
+when scheme = http || scheme = https
+  when spaces = {url}
+    use left
+    let there no
+    kept links
+    each lines
+      let k {1}
+      let seen {4}
+      when k = {url}
+        when seen >= {limit}
+          set there yes
+        end
+      end
+    end
+    when there = yes
+      say This address is already saved
+    else
+      when !title
+        run curl
+        with -sSL
+        with --max-time
+        with 5
+        with --max-filesize
+        with 3000000
+        with --
+        with {url}
+        failed * go on
+        let page {.}
+        let found {page|inside:title|unescape|replace:\n= |replace:\t= |trim}
+        set title {found|or:{url}}
+      end
+      keep links {url}\t{title}\t{now}\t{now}
+      say Saved {title}
+    end
+  else
+    say That is not an address
+  end
+else
+  say That is not an address
+end
+
+[do add-from-clipboard]
+let url {clipboard|trim}
+let title
+when url
+  use save
+else
+  say The clipboard is empty
+end
+
+[do * add]
+let url {answer.url|trim}
+let title {answer.title|trim}
+use save
+
+[do * open]
+kept links
+each lines
+  let k {1}
+  when k = {value}
+    keep links {1}\t{2}\t{3}\t{now}
+  end
+end
+open {value}
+
+[do * edit]
+let url {answer.url|trim}
+let title {answer.title|trim}
+let scheme {url|before:://}
+when title
+  when scheme = http || scheme = https
+    kept links
+    each lines
+      let k {1}
+      when k = {value}
+        forget links {value}
+        keep links {url}\t{title}\t{3}\t{4}
+        say Bookmark updated
+      end
+    end
+  else
+    say That is not an address
+  end
+else
+  say An address and a title are needed
+end
+
+[do * remove]
+forget links {value}
+say Link deleted

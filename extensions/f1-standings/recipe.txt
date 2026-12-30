@@ -1,0 +1,126 @@
+[search]
+let season {set.season|or:current}
+kept pins
+let pins ;
+each lines
+  set pins {pins}{.};
+end
+when filter = races
+  fetch https://api.jolpi.ca/ergast/f1/{season}.json
+  as cal
+  let now {now|iso}
+  each cal.MRData.RaceTable.Races
+    match {raceName} {Circuit.Location.locality} {Circuit.Location.country} {round}
+    let y {date|cut:0,4}
+    let m {date|cut:5,2}
+    let d {date|cut:8,2}
+    let day {d}.{m}.{y}
+    when set.date = dmy/
+      let day {d}/{m}/{y}
+    end
+    when set.date = mdy/
+      let day {m}/{d}/{y}
+    end
+    when set.date = mdy.
+      let day {m}.{d}.{y}
+    end
+    let stamp {date}T{time|or:12:00:00Z}
+    let at {stamp|clock}
+    when set.time = 12
+      let h {at|before::}
+      let half am
+      when =h >= 12
+        let half pm
+      end
+      let twelve {=(h * 1 + 11) % 12 + 1}
+      let at {twelve}:{at|after::} {half}
+    end
+    let skip
+    when set.calendar = next
+      let end {date}T23:59:59Z
+      let e {end|unix}
+      let n {now|unix}
+      when =e < n
+        let skip yes
+      end
+    end
+    when !skip
+      row {raceName}
+      beside {Circuit.Location.locality}, {Circuit.Location.country}
+      note {day}
+      page # {raceName}\n\n{Circuit.circuitName}\n\nRound {round}: {day} at {at}\n\nQualifying: {Qualifying.date} {Qualifying.time|cut:0,5} UTC\n\nSprint: {Sprint.date|or:none}
+      label Show Details
+      open {url}
+      label About the Race
+      copy {raceName}, {day}
+      label Copy
+    end
+  end
+else
+  when filter = teams
+    fetch https://api.jolpi.ca/ergast/f1/{season}/constructorstandings.json
+    as table
+    each table.MRData.StandingsTable.StandingsLists.0.ConstructorStandings
+      match {Constructor.name}
+      let mark ;{Constructor.constructorId};
+      when pins has {mark}
+        section Favorites
+      else
+        section Standings
+      end
+      row {position}. {Constructor.name}
+      when wins != 0
+        beside {wins|plural:win/wins}
+      end
+      note {points} {points|map:1=point,*=points}
+      page # {Constructor.name}\n\n{Constructor.nationality}\n\nPosition {position}, {points} {points|map:1=point,*=points}, {wins} wins
+      label Show Details
+      open {Constructor.url}
+      copy {Constructor.name}: {points} {points|map:1=point,*=points}
+      label Copy
+      when pins has {mark}
+        do unpin {Constructor.constructorId}
+        label Remove from Favorites
+      else
+        do pin {Constructor.constructorId}
+        label Add to Favorites
+      end
+    end
+  else
+    fetch https://api.jolpi.ca/ergast/f1/{season}/driverstandings.json
+    as table
+    each table.MRData.StandingsTable.StandingsLists.0.DriverStandings
+      match {Driver.givenName} {Driver.familyName} {Constructors.0.name}
+      let mark ;{Driver.driverId};
+      when pins has {mark}
+        section Favorites
+      else
+        section Standings
+      end
+      row {position}. {Driver.givenName} {Driver.familyName}
+      beside {Constructors.0.name}
+      note {points} {points|map:1=point,*=points}
+      page # {Driver.givenName} {Driver.familyName}\n\nNumber {Driver.permanentNumber}, {Driver.nationality}\n\nBorn {Driver.dateOfBirth}\n\nPosition {position}, {points} {points|map:1=point,*=points}, {wins} wins
+      label Show Details
+      open {Driver.url}
+      copy {Driver.givenName} {Driver.familyName}: {points} {points|map:1=point,*=points}
+      label Copy
+      when pins has {mark}
+        do unpin {Driver.driverId}
+        label Remove from Favorites
+      else
+        do pin {Driver.driverId}
+        label Add to Favorites
+      end
+    end
+  end
+  nothing Nothing to show for this season
+end
+
+[do search pin]
+keep pins {value}
+say Added to favorites
+
+[do search unpin]
+forget pins {value}
+say Removed from favorites

@@ -1,0 +1,1244 @@
+[domains]
+
+fetch https://purelymail.com/api/v0/listDomains
+method POST
+header Purelymail-Api-Token: {secret:token}
+header Content-Type: application/json
+body {"includeShared":true}
+failed 401 Purelymail refused the API token. Put a new one in the settings
+failed * Purelymail did not answer. Check the API token in the settings {refusal.message}
+
+when type = error
+  nothing Purelymail: {message, code}
+else
+  read all {result.domains|json|or:[]}
+  let n 0
+  let mine 0
+  let shared 0
+  each all
+    match {name}
+    let show
+    when !filter || filter = all
+      set show 1
+    end
+    when filter = shared && isShared = true
+      set show 1
+    end
+    when filter = custom && isShared = false
+      set show 1
+    end
+    when show
+      let bad
+      when dnsSummary.passesMx = false
+        set bad MX
+      end
+      when dnsSummary.passesSpf = false
+        set bad {bad}{bad|then:, }SPF
+      end
+      when dnsSummary.passesDkim = false
+        set bad {bad}{bad|then:, }DKIM
+      end
+      when dnsSummary.passesDmarc = false
+        set bad {bad}{bad|then:, }DMARC
+      end
+      row {name}
+      beside {bad|then:Failing }{bad|or:DNS passes}
+      note {isShared|map:true=Shared domain,*=Custom domain}
+      when bad
+        icon dot #f5a524
+      else
+        icon dot #30a46c
+      end
+      go domain {name}
+      label View Domain
+      copy {name}
+      label Copy Domain
+      open https://{name}
+      label Open Website
+      do newuser {name}
+      label Create User
+
+use userq
+
+      when isShared = false
+        do newrule {name}
+        label Create Routing Rule
+
+use ruleq
+
+        ask deldomain {name}
+        label Delete Domain
+      end
+    end
+  end
+  nothing No domain like that
+  when !typed
+    section Commands
+    row Add New Domain
+    icon plus
+    do adddomain -
+    label Add Domain
+    question domain Domain
+    about Such as example.com
+    row Get Ownership Code
+    note The DNS records for a domain of yours
+    icon key
+    go ownership -
+  end
+end
+
+[domains domain]
+
+fetch https://purelymail.com/api/v0/listDomains
+method POST
+header Purelymail-Api-Token: {secret:token}
+header Content-Type: application/json
+body {"includeShared":true}
+failed 401 Purelymail refused the API token. Put a new one in the settings
+failed * Purelymail did not answer. Check the API token in the settings {refusal.message}
+
+when type = error
+  nothing Purelymail: {message, code}
+else
+  read all {result.domains|json|or:[]}
+  let found
+  each all
+    when name = {value}
+      set found 1
+      section DNS Summary
+      row MX
+      beside {dnsSummary.passesMx|map:true=Passes,*=Fails}
+      icon dot {dnsSummary.passesMx|map:true=#30a46c,*=#e5484d}
+      copy {name}
+      label Copy Domain
+      row SPF
+      beside {dnsSummary.passesSpf|map:true=Passes,*=Fails}
+      icon dot {dnsSummary.passesSpf|map:true=#30a46c,*=#e5484d}
+      copy {name}
+      label Copy Domain
+      row DKIM
+      beside {dnsSummary.passesDkim|map:true=Passes,*=Fails}
+      icon dot {dnsSummary.passesDkim|map:true=#30a46c,*=#e5484d}
+      copy {name}
+      label Copy Domain
+      row DMARC
+      beside {dnsSummary.passesDmarc|map:true=Passes,*=Fails}
+      icon dot {dnsSummary.passesDmarc|map:true=#30a46c,*=#e5484d}
+      copy {name}
+      label Copy Domain
+      when isShared = false
+        section Settings
+        row Allow Account Reset
+        beside {allowAccountReset|map:true=On,*=Off}
+        note Who owns this domain can reset the account
+        icon {allowAccountReset|map:true=check,*=close}
+        do reset{allowAccountReset|map:true=off,*=on} {name}
+        label {allowAccountReset|map:true=Turn Off,*=Turn On}
+        row Symbolic Subaddressing
+        beside {symbolicSubaddressing|map:true=On,*=Off}
+        note Everything after a symbol in an address is ignored
+        icon {symbolicSubaddressing|map:true=check,*=close}
+        do symbolic{symbolicSubaddressing|map:true=off,*=on} {name}
+        label {symbolicSubaddressing|map:true=Turn Off,*=Turn On}
+        row Recheck DNS
+        icon refresh
+        do recheck {name}
+        label Recheck DNS
+      else
+        row Shared Domain
+        note Its settings can not be changed
+        icon lock
+        copy {name}
+      end
+      section Actions
+      row Create User
+      note On {name}
+      icon user
+      do newuser {name}
+      label Create User
+
+use userq
+
+      row Users of {name}
+      icon users
+      go users {name}
+      when isShared = false
+        row Create Routing Rule
+        note On {name}
+        icon plus
+        do newrule {name}
+        label Create Routing Rule
+
+use ruleq
+
+        row Delete Domain
+        note It can not be recovered
+        icon trash
+        ask deldomain {name}
+        label Delete Domain
+      end
+    end
+  end
+  when !found
+    nothing No such domain in the account
+  end
+end
+
+[do domains resetoff]
+
+fetch https://purelymail.com/api/v0/updateDomainSettings
+method POST
+header Purelymail-Api-Token: {secret:token}
+header Content-Type: application/json
+body {"name":{value|json},"allowAccountReset":false}
+failed 401 Purelymail refused the API token. Put a new one in the settings
+failed * Purelymail did not answer. Check the API token in the settings {refusal.message}
+
+when type = error
+  say Purelymail: {message, code}
+else
+  say Domain Settings Updated
+end
+
+[do domains reseton]
+
+fetch https://purelymail.com/api/v0/updateDomainSettings
+method POST
+header Purelymail-Api-Token: {secret:token}
+header Content-Type: application/json
+body {"name":{value|json},"allowAccountReset":true}
+failed 401 Purelymail refused the API token. Put a new one in the settings
+failed * Purelymail did not answer. Check the API token in the settings {refusal.message}
+
+when type = error
+  say Purelymail: {message, code}
+else
+  say Domain Settings Updated
+end
+
+[do domains symbolicoff]
+
+fetch https://purelymail.com/api/v0/updateDomainSettings
+method POST
+header Purelymail-Api-Token: {secret:token}
+header Content-Type: application/json
+body {"name":{value|json},"symbolicSubaddressing":false}
+failed 401 Purelymail refused the API token. Put a new one in the settings
+failed * Purelymail did not answer. Check the API token in the settings {refusal.message}
+
+when type = error
+  say Purelymail: {message, code}
+else
+  say Domain Settings Updated
+end
+
+[do domains symbolicon]
+
+fetch https://purelymail.com/api/v0/updateDomainSettings
+method POST
+header Purelymail-Api-Token: {secret:token}
+header Content-Type: application/json
+body {"name":{value|json},"symbolicSubaddressing":true}
+failed 401 Purelymail refused the API token. Put a new one in the settings
+failed * Purelymail did not answer. Check the API token in the settings {refusal.message}
+
+when type = error
+  say Purelymail: {message, code}
+else
+  say Domain Settings Updated
+end
+
+[do domains recheck]
+
+fetch https://purelymail.com/api/v0/updateDomainSettings
+method POST
+header Purelymail-Api-Token: {secret:token}
+header Content-Type: application/json
+body {"name":{value|json},"recheckDns":true}
+failed 401 Purelymail refused the API token. Put a new one in the settings
+failed * Purelymail did not answer. Check the API token in the settings {refusal.message}
+
+when type = error
+  say Purelymail: {message, code}
+else
+  say Domain Settings Updated
+end
+
+[do domains adddomain]
+
+let d {answer.domain|trim|lower}
+when !(d has .) || d has @
+  say The domain is invalid
+else
+
+  fetch https://purelymail.com/api/v0/addDomain
+  method POST
+  header Purelymail-Api-Token: {secret:token}
+  header Content-Type: application/json
+  body {"domainName":{d|json}}
+  failed 401 Purelymail refused the API token. Put a new one in the settings
+  failed * Purelymail did not answer. Check the API token in the settings {refusal.message}
+  when type = error
+    say Purelymail: {message, code}
+  else
+    say Domain added to your Purelymail account
+  end
+
+end
+
+[do domains deldomain]
+
+fetch https://purelymail.com/api/v0/deleteDomain
+method POST
+header Purelymail-Api-Token: {secret:token}
+header Content-Type: application/json
+body {"name":{value|json}}
+failed 401 Purelymail refused the API token. Put a new one in the settings
+failed * Purelymail did not answer. Check the API token in the settings {refusal.message}
+
+when type = error
+  say Purelymail: {message, code}
+else
+  say Domain Deleted
+end
+
+[adddomain]
+when typed has .
+  let d {typed|trim|lower}
+  row Add {d}
+  note Adds the domain to your Purelymail account
+  icon plus
+  do adddomain {d}
+  label Add Domain
+end
+row Get Ownership Code
+note The DNS records to set first
+icon key
+go ownership -
+nothing Type a domain, such as example.com
+
+[do adddomain adddomain]
+when !(value has .) || value has @
+  say The domain is invalid
+else
+
+  fetch https://purelymail.com/api/v0/addDomain
+  method POST
+  header Purelymail-Api-Token: {secret:token}
+  header Content-Type: application/json
+  body {"domainName":{value|json}}
+  failed 401 Purelymail refused the API token. Put a new one in the settings
+  failed * Purelymail did not answer. Check the API token in the settings {refusal.message}
+  when type = error
+    say Purelymail: {message, code}
+  else
+    say Domain added to your Purelymail account
+  end
+
+end
+
+[ownership]
+
+use own
+
+[domains ownership]
+
+use own
+
+[adddomain ownership]
+
+use own
+
+[users]
+
+use users
+
+[users users]
+
+use users
+
+[domains users]
+
+use users
+
+[users user]
+
+use userpage
+
+[domains user]
+
+use userpage
+
+[do users modify]
+
+let extra
+when answer.newname
+  set extra {extra},"newUserName":{answer.newname|trim|json}
+end
+when answer.newpassword
+  set extra {extra},"newPassword":"{answer.newpassword}"
+end
+when answer.index != keep
+  set extra {extra},"enableSearchIndexing":{answer.index|map:on=true,*=false}
+end
+when answer.reset != keep
+  set extra {extra},"enablePasswordReset":{answer.reset|map:on=true,*=false}
+end
+when answer.twofa != keep
+  set extra {extra},"requireTwoFactorAuthentication":{answer.twofa|map:on=true,*=false}
+end
+
+fetch https://purelymail.com/api/v0/modifyUser
+method POST
+header Purelymail-Api-Token: {secret:token}
+header Content-Type: application/json
+body {"userName":{value|json}{extra|raw}}
+failed 401 Purelymail refused the API token. Put a new one in the settings
+failed * Purelymail did not answer. Check the API token in the settings {refusal.message}
+
+when type = error
+  say Purelymail: {message, code}
+else
+  say User Modified
+end
+
+[do users deluser]
+
+fetch https://purelymail.com/api/v0/deleteUser
+method POST
+header Purelymail-Api-Token: {secret:token}
+header Content-Type: application/json
+body {"userName":{value|json}}
+failed 401 Purelymail refused the API token. Put a new one in the settings
+failed * Purelymail did not answer. Check the API token in the settings {refusal.message}
+
+when type = error
+  say Purelymail: {message, code}
+else
+  say User Deleted
+end
+
+[do users apppass]
+
+fetch https://purelymail.com/api/v0/createAppPassword
+method POST
+header Purelymail-Api-Token: {secret:token}
+header Content-Type: application/json
+body {"userHandle":{value|json},"name":{answer.name|trim|json}}
+failed 401 Purelymail refused the API token. Put a new one in the settings
+failed * Purelymail did not answer. Check the API token in the settings {refusal.message}
+
+when type = error
+  say Purelymail: {message, code}
+else
+  copy-secret {result.appPassword}
+  say App password created and copied
+end
+
+[do users delpass]
+
+fetch https://purelymail.com/api/v0/deleteAppPassword
+method POST
+header Purelymail-Api-Token: {secret:token}
+header Content-Type: application/json
+body {"userName":{value|json},"appPassword":"{answer.password}"}
+failed 401 Purelymail refused the API token. Put a new one in the settings
+failed * Purelymail did not answer. Check the API token in the settings {refusal.message}
+
+when type = error
+  say Purelymail: {message, code}
+else
+  say App Password Deleted
+end
+
+[do domains modify]
+
+let extra
+when answer.newname
+  set extra {extra},"newUserName":{answer.newname|trim|json}
+end
+when answer.newpassword
+  set extra {extra},"newPassword":"{answer.newpassword}"
+end
+when answer.index != keep
+  set extra {extra},"enableSearchIndexing":{answer.index|map:on=true,*=false}
+end
+when answer.reset != keep
+  set extra {extra},"enablePasswordReset":{answer.reset|map:on=true,*=false}
+end
+when answer.twofa != keep
+  set extra {extra},"requireTwoFactorAuthentication":{answer.twofa|map:on=true,*=false}
+end
+
+fetch https://purelymail.com/api/v0/modifyUser
+method POST
+header Purelymail-Api-Token: {secret:token}
+header Content-Type: application/json
+body {"userName":{value|json}{extra|raw}}
+failed 401 Purelymail refused the API token. Put a new one in the settings
+failed * Purelymail did not answer. Check the API token in the settings {refusal.message}
+
+when type = error
+  say Purelymail: {message, code}
+else
+  say User Modified
+end
+
+[do domains deluser]
+
+fetch https://purelymail.com/api/v0/deleteUser
+method POST
+header Purelymail-Api-Token: {secret:token}
+header Content-Type: application/json
+body {"userName":{value|json}}
+failed 401 Purelymail refused the API token. Put a new one in the settings
+failed * Purelymail did not answer. Check the API token in the settings {refusal.message}
+
+when type = error
+  say Purelymail: {message, code}
+else
+  say User Deleted
+end
+
+[do domains apppass]
+
+fetch https://purelymail.com/api/v0/createAppPassword
+method POST
+header Purelymail-Api-Token: {secret:token}
+header Content-Type: application/json
+body {"userHandle":{value|json},"name":{answer.name|trim|json}}
+failed 401 Purelymail refused the API token. Put a new one in the settings
+failed * Purelymail did not answer. Check the API token in the settings {refusal.message}
+
+when type = error
+  say Purelymail: {message, code}
+else
+  copy-secret {result.appPassword}
+  say App password created and copied
+end
+
+[do domains delpass]
+
+fetch https://purelymail.com/api/v0/deleteAppPassword
+method POST
+header Purelymail-Api-Token: {secret:token}
+header Content-Type: application/json
+body {"userName":{value|json},"appPassword":"{answer.password}"}
+failed 401 Purelymail refused the API token. Put a new one in the settings
+failed * Purelymail did not answer. Check the API token in the settings {refusal.message}
+
+when type = error
+  say Purelymail: {message, code}
+else
+  say App Password Deleted
+end
+
+[do domains newuser]
+
+use newuser
+
+[do users newuserfull]
+
+use newuser-full
+
+[do domains newuserfull]
+
+use newuser-full
+
+[newuser]
+when typed has @
+  row Create {typed|trim}
+  note Set a password and the rest
+  icon user
+  do newuserfull -
+  label Create User
+  question address Email Address
+  start {typed|trim}
+
+use userq2
+
+else
+  row Create User
+  note Type the address first, or pick a domain
+  icon user
+  do newuserfull -
+  label Create User
+  question address Email Address
+  about The full new address, such as anna@example.com
+
+use userq2
+
+end
+
+[do newuser newuserfull]
+
+use newuser-full
+
+[rules]
+
+use rules
+
+[rules rules]
+
+use rules
+
+[rules rule]
+
+fetch https://purelymail.com/api/v0/listRoutingRules
+method POST
+header Purelymail-Api-Token: {secret:token}
+header Content-Type: application/json
+body {}
+failed 401 Purelymail refused the API token. Put a new one in the settings
+failed * Purelymail did not answer. Check the API token in the settings {refusal.message}
+
+when type = error
+  nothing Purelymail: {message, code}
+else
+  read list {result.rules|json|or:[]}
+  let found
+  each list
+    when id = {value}
+      set found 1
+      let to
+      each targetAddresses
+        set to {to}{to|then:, }{.}
+      end
+      let from {matchUser}@{domainName}
+      when prefix = true && catchall = true
+        set from Any address except valid user addresses (catchall) at {domainName}
+      end
+      when prefix = true && catchall = false
+        set from Any address starting with "{matchUser}" at {domainName}
+        when !matchUser
+          set from Any address at {domainName}
+        end
+      end
+      page # Rule {id}\n\n- **From:** {from}\n- **To:** {to}\n- Domain Name: {domainName}\n- Prefix: {prefix|map:true=Yes,*=No}\n- Catch All: {catchall|map:true=Yes,*=No}\n- Match User: {matchUser|or:-}
+      copy {from} => {to}
+      label Copy Rule
+      do newrule {domainName}
+      label Create Rule
+
+use ruleq
+
+      ask delrule {id}
+      label Delete Rule
+    end
+  end
+  when !found
+    nothing No such rule
+  end
+end
+
+[do rules newrule]
+
+use rule-here
+
+[do domains newrule]
+
+use rule-here
+
+[do rules newrulefull]
+
+use rule-asked
+
+[do newrule newrulefull]
+
+use rule-asked
+
+[do rules delrule]
+
+fetch https://purelymail.com/api/v0/deleteRoutingRule
+method POST
+header Purelymail-Api-Token: {secret:token}
+header Content-Type: application/json
+body {"routingRuleId":{value}}
+failed 401 Purelymail refused the API token. Put a new one in the settings
+failed * Purelymail did not answer. Check the API token in the settings {refusal.message}
+
+when type = error
+  say Purelymail: {message, code}
+else
+  say Deleted Routing Rule
+end
+
+[newrule]
+row Create Routing Rule
+note Forward an address of yours
+icon plus
+do newrulefull -
+label Create Routing Rule
+question domain Domain
+when typed has .
+  start {typed|trim|lower}
+end
+about One of your own domains, such as example.com
+
+use ruleq
+
+[apppass]
+let u
+when typed has @
+  set u {typed|trim}
+end
+let title Create App Password
+when u
+  set title Create App Password for {u}
+end
+row {title}
+note The password is copied
+icon key
+do apppass -
+label Create App Password
+question user User
+start {u}
+about The full address of the user
+question name App Password Name
+about What uses it, such as Phone
+
+[do apppass apppass]
+let u {answer.user|trim}
+when !u
+  say Enter the user
+else
+
+  fetch https://purelymail.com/api/v0/createAppPassword
+  method POST
+  header Purelymail-Api-Token: {secret:token}
+  header Content-Type: application/json
+  body {"userHandle":{u|json},"name":{answer.name|trim|json}}
+  failed 401 Purelymail refused the API token. Put a new one in the settings
+  failed * Purelymail did not answer. Check the API token in the settings {refusal.message}
+  when type = error
+    say Purelymail: {message, code}
+  else
+    copy-secret {result.appPassword}
+    say App password created and copied
+  end
+
+end
+
+[delpass]
+let u
+when typed has @
+  set u {typed|trim}
+end
+let title Delete App Password
+when u
+  set title Delete App Password of {u}
+end
+row {title}
+note It can not be undone
+icon trash
+do delpass -
+label Delete App Password
+question user User
+start {u}
+about The full address of the user
+question password App Password
+kind secret
+about What uses it can no longer sign in
+
+[do delpass delpass]
+let u {answer.user|trim}
+when !u || !answer.password
+  say Enter the user and the app password
+else
+
+  fetch https://purelymail.com/api/v0/deleteAppPassword
+  method POST
+  header Purelymail-Api-Token: {secret:token}
+  header Content-Type: application/json
+  body {"userName":{u|json},"appPassword":"{answer.password}"}
+  failed 401 Purelymail refused the API token. Put a new one in the settings
+  failed * Purelymail did not answer. Check the API token in the settings {refusal.message}
+  when type = error
+    say Purelymail: {message, code}
+  else
+    say App Password Deleted
+  end
+
+end
+
+[credit]
+
+fetch https://purelymail.com/api/v0/checkAccountCredit
+method POST
+header Purelymail-Api-Token: {secret:token}
+header Content-Type: application/json
+body {}
+failed 401 Purelymail refused the API token. Put a new one in the settings
+failed * Purelymail did not answer. Check the API token in the settings {refusal.message}
+
+when type = error
+  nothing Purelymail: {message, code}
+else
+  let c {result.credit|fixed:2}
+  row ${c}
+  beside Account Credit
+  icon dollar
+  copy {c}
+  label Copy Amount
+  open https://purelymail.com/manage/account
+  label Open Purelymail Account
+end
+
+[part userq]
+question local Username
+about The part before the @
+question password Password
+kind secret
+question recovery Recovery Email
+question recoverytext Recovery Email Description
+question phone Recovery Phone
+question phonetext Recovery Phone Description
+question reset Password Reset
+choice on Allowed
+choice off Not allowed
+about With it, a lost password can be reset with a recovery method
+question index Search Indexing
+choice on On
+choice off Off, saves some space
+question welcome Welcome Email
+choice on Send it
+choice off Do not send it
+
+[part ruleq]
+question type Type
+choice any Any address
+choice catchall Any address except valid user addresses (catchall)
+choice prefix Any address starting with
+choice exact The exact address
+question match Match User
+about The part before the @, for "starting with" and "the exact address"
+question targets Target Addresses
+about Full email addresses that the mail goes to, with commas between them
+
+[part own]
+fetch https://purelymail.com/api/v0/getOwnershipCode
+method POST
+header Purelymail-Api-Token: {secret:token}
+header Content-Type: application/json
+body {}
+failed 401 Purelymail refused the API token. Put a new one in the settings
+failed * Purelymail did not answer. Check the API token in the settings {refusal.message}
+when type = error
+  nothing Purelymail: {message, code}
+else
+  let code {result.code}
+  let all_ [{"type":"MX","host":"","value":"mailserver.purelymail.com."},{"type":"TXT","host":"","value":"v=spf1 include:_spf.purelymail.com ~all"},{"type":"TXT","host":"","value":"{code}"},{"type":"CNAME","host":"purelymail1._domainkey","value":"key1.dkimroot.purelymail.com."},{"type":"CNAME","host":"purelymail2._domainkey","value":"key2.dkimroot.purelymail.com."},{"type":"CNAME","host":"purelymail3._domainkey","value":"key3.dkimroot.purelymail.com."},{"type":"CNAME","host":"_dmarc","value":"dmarcroot.purelymail.com."}]
+  read recs {all_}
+  each recs
+    match {type} {host} {value}
+    section {nr|map:1=Required,4=Optional,*=}
+    row {value}
+    beside {type}
+    note HOST: {host|or:(Empty)}
+    icon {type|map:MX=mail,TXT=note,*=link}
+    copy {value}
+    label Copy Value
+    copy {host}
+    label Copy Host
+    copy {type}
+    label Copy Type
+    copy {all_}
+    label Copy All as JSON
+  end
+  nothing No record like that
+end
+
+[part userq2]
+question password Password
+kind secret
+question recovery Recovery Email
+question recoverytext Recovery Email Description
+question phone Recovery Phone
+question phonetext Recovery Phone Description
+question reset Password Reset
+choice on Allowed
+choice off Not allowed
+about With it, a lost password can be reset with a recovery method
+question index Search Indexing
+choice on On
+choice off Off, saves some space
+question welcome Welcome Email
+choice on Send it
+choice off Do not send it
+
+[part users]
+fetch https://purelymail.com/api/v0/listUser
+method POST
+header Purelymail-Api-Token: {secret:token}
+header Content-Type: application/json
+body {}
+failed 401 Purelymail refused the API token. Put a new one in the settings
+failed * Purelymail did not answer. Check the API token in the settings {refusal.message}
+when type = error
+  nothing Purelymail: {message, code}
+else
+  read list {result.users|json|or:[]}
+  let dom {value}
+  when dom = -
+    set dom
+  end
+  let n 0
+  let joined
+  let doms
+  let dn 0
+  each list
+    match {.}
+    let at @{.|after:@}
+    when !dom || at = @{dom}
+      set n {=n + 1}
+      set joined {joined}{joined|then:,}{.}
+    end
+    when !(doms has <{at}>)
+      set doms {doms}<{at}>
+      set dn {=dn + 1}
+    end
+  end
+  when !typed && !dom && dn > 1
+    section By Domain
+    each list
+      once {.|after:@}
+      row @{.|after:@}
+      note Show only these users
+      icon globe
+      go users {.|after:@}
+    end
+  end
+  section {n|plural:user/users}
+  each list
+    match {.}
+    when !dom || . has @{dom}
+      row {.}
+      icon user
+      go user {.}
+      label Open User
+      copy {.}
+      label Copy User to Clipboard
+      copy {joined}
+      label Copy List of Users
+    end
+  end
+  nothing No user like that
+  when !typed
+    section Commands
+    row Add New User
+    icon plus
+    do newuserfull -
+    label Create User
+    question address Email Address
+    about The full new address, such as anna@example.com
+use userq2
+  end
+end
+
+[part userpage]
+row {value}
+note Copy the address
+icon user
+copy {value}
+label Copy User to Clipboard
+row Modify User
+note New username, password and settings
+icon sliders
+do modify {value}
+label Modify User
+question newname New Username
+about The full new address, empty to keep it
+question newpassword New Password
+kind secret
+about Empty to keep it
+question index Search Indexing
+choice keep Keep as it is
+choice on On
+choice off Off
+question reset Password Reset
+choice keep Keep as it is
+choice on Allowed
+choice off Not allowed
+question twofa Require 2FA
+choice keep Keep as it is
+choice on Required
+choice off Not required
+row Create App Password
+note The password is copied
+icon key
+do apppass {value}
+label Create App Password
+question name Name
+about What uses it, such as Phone
+row Delete App Password
+icon trash
+do delpass {value}
+label Delete App Password
+question password App Password
+kind secret
+about This can not be undone. What uses it can no longer sign in
+row Delete User
+note All mail and other data go with it
+icon trash
+ask deluser {value}
+label Delete User
+
+[part newuser]
+let local {answer.local|trim}
+let dom {value}
+when !local
+  say Enter a username
+else
+  let extra
+  when answer.recovery
+    set extra {extra},"recoveryEmail":{answer.recovery|trim|json}
+  end
+  when answer.recoverytext
+    set extra {extra},"recoveryEmailDescription":{answer.recoverytext|json}
+  end
+  when answer.phone
+    set extra {extra},"recoveryPhone":{answer.phone|trim|json}
+  end
+  when answer.phonetext
+    set extra {extra},"recoveryPhoneDescription":{answer.phonetext|json}
+  end
+  let pwreset {answer.reset|map:off=false,*=true}
+  let search {answer.index|map:off=false,*=true}
+  let welcome {answer.welcome|map:off=false,*=true}
+  when !answer.password
+    say Enter a password
+  else
+    fetch https://purelymail.com/api/v0/createUser
+    method POST
+    header Purelymail-Api-Token: {secret:token}
+    header Content-Type: application/json
+    body {"userName":{local|json},"domainName":{dom|json},"password":"{answer.password}","enablePasswordReset":{pwreset},"enableSearchIndexing":{search},"sendWelcomeEmail":{welcome}{extra|raw}}
+    failed 401 Purelymail refused the API token. Put a new one in the settings
+    failed * Purelymail did not answer. Check the API token in the settings {refusal.message}
+    when type = error
+      say Purelymail: {message, code}
+    else
+      say User Created: {local}@{dom}
+    end
+  end
+end
+
+[part newuser-full]
+let a {answer.address|trim}
+let local {a|before:@}
+let dom {a|after:@}
+when !(a has @) || !local || !dom
+  say Enter the full address, such as anna@example.com
+else
+  let extra
+  when answer.recovery
+    set extra {extra},"recoveryEmail":{answer.recovery|trim|json}
+  end
+  when answer.recoverytext
+    set extra {extra},"recoveryEmailDescription":{answer.recoverytext|json}
+  end
+  when answer.phone
+    set extra {extra},"recoveryPhone":{answer.phone|trim|json}
+  end
+  when answer.phonetext
+    set extra {extra},"recoveryPhoneDescription":{answer.phonetext|json}
+  end
+  let pwreset {answer.reset|map:off=false,*=true}
+  let search {answer.index|map:off=false,*=true}
+  let welcome {answer.welcome|map:off=false,*=true}
+  when !answer.password
+    say Enter a password
+  else
+    fetch https://purelymail.com/api/v0/createUser
+    method POST
+    header Purelymail-Api-Token: {secret:token}
+    header Content-Type: application/json
+    body {"userName":{local|json},"domainName":{dom|json},"password":"{answer.password}","enablePasswordReset":{pwreset},"enableSearchIndexing":{search},"sendWelcomeEmail":{welcome}{extra|raw}}
+    failed 401 Purelymail refused the API token. Put a new one in the settings
+    failed * Purelymail did not answer. Check the API token in the settings {refusal.message}
+    when type = error
+      say Purelymail: {message, code}
+    else
+      say User Created: {local}@{dom}
+    end
+  end
+end
+
+[part rules]
+fetch https://purelymail.com/api/v0/listRoutingRules
+method POST
+header Purelymail-Api-Token: {secret:token}
+header Content-Type: application/json
+body {}
+failed 401 Purelymail refused the API token. Put a new one in the settings
+failed * Purelymail did not answer. Check the API token in the settings {refusal.message}
+when type = error
+  nothing Purelymail: {message, code}
+else
+  read list {result.rules|json|or:[]}
+  let dom {value}
+  when dom = -
+    set dom
+  end
+  let doms
+  let dn 0
+  each list
+    let at <{domainName}>
+    when !(doms has {at})
+      set doms {doms}{at}
+      set dn {=dn + 1}
+    end
+  end
+  when !typed && !dom && dn > 1
+    section By Domain
+    each list
+      once {domainName}
+      row @{domainName}
+      note Show only these rules
+      icon globe
+      go rules {domainName}
+    end
+  end
+  section Rules{dom|then: of }{dom}
+  each list
+    match {id} {domainName} {matchUser} {targetAddresses.0}
+    when !dom || domainName = {dom}
+      let from {matchUser}
+      let kind The exact address
+      when prefix = true && catchall = true
+        set from <any>
+        set kind Any address except valid user addresses (catchall)
+      end
+      when prefix = true && catchall = false
+        set from {matchUser}*
+        set kind Any address starting with {matchUser}
+        when !matchUser
+          set kind Any address
+        end
+      end
+      let to
+      each targetAddresses
+        set to {to}{to|then:, }{.}
+      end
+      row {from} → {to}
+      beside {domainName}
+      note {kind}
+      icon link
+      go rule {id}
+      label View Rule
+      copy {from}@{domainName} => {to}
+      label Copy Rule
+      ask delrule {id}
+      label Delete Rule
+    end
+  end
+  nothing No routing rule like that
+  when !typed
+    section Commands
+    row Create New Routing Rule
+    icon plus
+    do newrulefull -
+    label Create Routing Rule
+    question domain Domain
+    about One of your own domains, such as example.com
+use ruleq
+  end
+end
+
+[part rule-here]
+let dom {value}
+let t {answer.targets|replace: =}
+let match
+let pre true
+let every false
+let need
+let bad
+when answer.type = catchall
+  set every true
+end
+when answer.type = exact
+  set pre false
+  set need 1
+end
+when answer.type = prefix
+  set need 1
+end
+when need
+  set match {answer.match|trim}
+end
+when !t || !(t has @)
+  set bad Enter the target addresses, such as hi@example.com
+end
+when need && !match
+  set bad Enter the user to match
+end
+when !(dom has .)
+  set bad Enter the domain, such as example.com
+end
+when bad
+  say {bad}
+else
+  let q {t|json}
+  let list {q|replace:,=","}
+  fetch https://purelymail.com/api/v0/createRoutingRule
+  method POST
+  header Purelymail-Api-Token: {secret:token}
+  header Content-Type: application/json
+  body {"domainName":{dom|json},"prefix":{pre},"matchUser":{match|json},"targetAddresses":[{list|raw}],"catchall":{every}}
+  failed 401 Purelymail refused the API token. Put a new one in the settings
+  failed * Purelymail did not answer. Check the API token in the settings {refusal.message}
+  when type = error
+    say Purelymail: {message, code}
+  else
+    say Created Routing Rule
+  end
+end
+
+[part rule-asked]
+let dom {answer.domain|trim|lower}
+let t {answer.targets|replace: =}
+let match
+let pre true
+let every false
+let need
+let bad
+when answer.type = catchall
+  set every true
+end
+when answer.type = exact
+  set pre false
+  set need 1
+end
+when answer.type = prefix
+  set need 1
+end
+when need
+  set match {answer.match|trim}
+end
+when !t || !(t has @)
+  set bad Enter the target addresses, such as hi@example.com
+end
+when need && !match
+  set bad Enter the user to match
+end
+when !(dom has .)
+  set bad Enter the domain, such as example.com
+end
+when bad
+  say {bad}
+else
+  let q {t|json}
+  let list {q|replace:,=","}
+  fetch https://purelymail.com/api/v0/createRoutingRule
+  method POST
+  header Purelymail-Api-Token: {secret:token}
+  header Content-Type: application/json
+  body {"domainName":{dom|json},"prefix":{pre},"matchUser":{match|json},"targetAddresses":[{list|raw}],"catchall":{every}}
+  failed 401 Purelymail refused the API token. Put a new one in the settings
+  failed * Purelymail did not answer. Check the API token in the settings {refusal.message}
+  when type = error
+    say Purelymail: {message, code}
+  else
+    say Created Routing Rule
+  end
+end

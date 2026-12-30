@@ -1,0 +1,403 @@
+/// Says what a cron expression means and when it runs next, in any time zone.
+namespace cron_description
+
+priv const DAY: i64 = 86400
+priv const DAYS: [str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+priv const MONTHS: [str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+priv const NTH: [str; 5] = ["first", "second", "third", "fourth", "fifth"]
+priv const NICKNAMES: [(str, str); 7] = [("@yearly", "0 0 1 1 *"), ("@annually", "0 0 1 1 *"), ("@monthly", "0 0 1 * *"), ("@weekly", "0 0 * * 0"), ("@daily", "0 0 * * *"), ("@midnight", "0 0 * * *"), ("@hourly", "0 * * * *")]
+priv const COMMON: [str; 12] = ["* * * * *", "*/5 * * * *", "0 * * * *", "0 */6 * * *", "0 0 * * *", "0 9 * * 1-5", "30 8,17 * * *", "*/15 9-17 * * 1-5", "0 0 * * 0", "0 0 1 * *", "0 12 L * *", "0 0 1 1 *"]
+
+/// `from` to `to`, each `step`. With `special` set it is a day that is looked up in the calendar: `L` the last one, `W` the weekday
+/// nearest to `from`, `#` the `step`th weekday `from` of the month, `l` the last weekday `from`, `B` the last weekday of all.
+@derive(Copy) pub struct Part { pub from: i64, pub to: i64, pub step: i64 = 1, pub special: u8 = 0 }
+
+pub struct Field { pub all: bool = false, pub parts: Vec<Part> = [] }
+
+pub struct Cron {
+    pub wrong: str = ""
+    pub text: str = ""
+    pub second: Field = Field {}
+    pub minute: Field = Field {}
+    pub hour: Field = Field {}
+    pub day: Field = Field {}
+    pub month: Field = Field {}
+    pub weekday: Field = Field {}
+    pub year: Field = Field {}
+}
+
+priv fn Field.has(f: Field, n: i64) -> bool { f.all || f.parts.any(|p| p.special == 0u8 && n >= p.from && n <= p.to && (n - p.from) % p.step == 0) }
+
+/// Its only values, when they are just listed, or nothing.
+priv fn Field.listed(f: Field) -> Vec<i64> {
+    if f.all || f.parts.any(|p| p.special != 0u8 || p.from != p.to) { return [] }
+    let out = [p.from for p in f.parts]
+    out.sort()
+    out
+}
+
+/// The numbers of one part of a field. `names` are its words, the first for `low`.
+priv fn number(t: str, names: [str], low: i64) -> Option<i64> {
+    if names.len > 0u64 && t.len() == 3u64 { for i in 0u64..names.len { if names[i][0u64..3u64].clone().lower() == t.lower() { return .Some(i.to_i64() + low) } } }
+    if t.len() == 0u64 || t.len() > 4u64 || !std.bytes.of_str(t).all(|b| b >= 48u8 && b <= 57u8) { return .None }
+    let n = std.num.parse_i64(t) catch { _ => return .None }
+    .Some(n)
+}
+
+/// Reads one field, or says what is wrong with it.
+priv fn field(t: str, name: str, low: i64, high: i64, names: [str]) -> Result<Field, str> {
+    if t is "*" | "?" { return .Ok(Field { all: true }) }
+    let f = Field {}
+    for one in t.split(",") {
+        let up = one.upper()
+        if name == "Day" && up is "L" { f.parts.push(Part { from: 0, to: 0, special: 76u8 }); continue }
+        if name == "Day" && up is "LW" | "WL" { f.parts.push(Part { from: 0, to: 0, special: 66u8 }); continue }
+        if name == "Day" && up.ends_with("W") && number(up[0u64..up.len() - 1u64], [], 0) is .Some(n) { if n >= 1 && n <= 31 { f.parts.push(Part { from: n, to: n, special: 87u8 }); continue } }
+        if name == "Weekday" && up == "L" { f.parts.push(Part { from: 6, to: 6 }); continue }
+        if name == "Weekday" && up.len() > 1u64 && up.ends_with("L") && number(up[0u64..up.len() - 1u64], names, low) is .Some(n) { if n <= 7 { f.parts.push(Part { from: n % 7, to: n % 7, special: 108u8 }); continue } }
+        let sharp = one.split("#")
+        if name == "Weekday" && sharp.len() == 2u64 {
+            if number(sharp[0u64], names, low) is .Some(d) && number(sharp[1u64], [], 0) is .Some(n) { if d <= 7 && n >= 1 && n <= 5 { f.parts.push(Part { from: d % 7, to: d % 7, step: n, special: 35u8 }); continue } }
+            return .Err("Write the second Friday as 5#2")
+        }
+        let halves = one.split("/")
+        if halves.len() > 2u64 { return .Err("$name $one has more than one /") }
+        let step: i64 = 1
+        if halves.len() == 2u64 {
+            step = number(halves[1u64], [], 0) ?? 0
+            if step < 1 { return .Err("Behind the / of $one belongs a number above 0") }
+        }
+        let ends = halves[0u64].split("-")
+        let (from, to) = (low, high)
+        if !(halves[0u64] is "*" | "?") {
+            if ends.len() > 2u64 { return .Err("$name $one is no range") }
+            for e in ends { if number(e, names, low) is .None { return .Err(if e.len() == 0u64 { "$name $one is not complete" } else { "$name $e is no number${if names.len > 0u64 { " or name" } else { "" }}" }) } }
+            from = number(ends[0u64], names, low) ?? low
+            to = if ends.len() == 2u64 { number(ends[1u64], names, low) ?? high } else if halves.len() == 2u64 { high } else { from }
+            for n in [from, to] { if n < low || n > high { return .Err("$name $n is not between $low and $high") } }
+        }
+        if name == "Weekday" && to == 7 && from == 7 { from = 0; to = 0 }
+        if from > to {
+            // Over the end, such as FRI-MON or 22-2.
+            f.parts.push(Part { from, to: if name == "Weekday" { 6 } else { high }, step })
+            let last = if name == "Weekday" { 6 } else { high }
+            let over = from + ((last - from) / step + 1) * step - (last + 1) + low
+            if over <= to { f.parts.push(Part { from: over, to, step }) }
+        } else if name == "Weekday" && to == 7 && from > 0 && step == 1 {
+            f.parts.push(Part { from, to: 6 })
+            f.parts.push(Part { from: 0, to: 0 })
+        } else if step == 1 && from == low && to == high && !(name is "Year") { return .Ok(Field { all: true }) } else { f.parts.push(Part { from, to, step }) }
+    }
+    .Ok(f)
+}
+
+/// Whether `t` could stand in an expression.
+priv fn cronish(t: str) -> bool { t.len() > 0u64 && std.bytes.of_str(t).all(|b| (b >= 48u8 && b <= 57u8) || b is 42u8 | 44u8 | 45u8 | 47u8 | 63u8 | 35u8 || (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8)) && (t.contains("*") || t.contains("?") || (t.byte(0u64) >= 48u8 && t.byte(0u64) <= 57u8) || t.split(",").all(|x| x.split("-").all(|w| w.upper() is "L" | "LW" || number(w, DAYS, 0) is .Some(_) || number(w, MONTHS, 1) is .Some(_)))) }
+
+/// An expression at the start of `typed`, and what stands behind it, such as a time zone.
+pub fn read(typed: str) -> (Cron, str) {
+    let words = [w.clone() for w in typed.replace("\t", " ").split(" ") if w.len() > 0u64]
+    if words.len() == 0u64 { return (Cron { wrong: "Type an expression, such as */5 * * * *" }, "") }
+    if words[0u64].starts_with("@") {
+        for (nick, means) in NICKNAMES { if nick == words[0u64].lower() { let more = means.split(" "); for w in words[1u64..] { more.push(w.clone()) }; words = more } }
+        if words[0u64].starts_with("@") { return (Cron { wrong: if words[0u64].lower() == "@reboot" { "@reboot runs once when the computer starts, at no set time" } else { "There is @yearly, @monthly, @weekly, @daily and @hourly" } }, "") }
+    }
+    let n: u64 = 0
+    while n < words.len() && n < 7u64 && cronish(words[n]) { n += 1u64 }
+    if n < 5u64 { return (Cron { wrong: if n == words.len() { "${kit.plural(5 - n.to_i64(), "field is", "fields are")} missing: minute, hour, day, month, weekday" } else { "${words[n]} is no part of an expression" } }, "") }
+    let rest = std.text.join(words[n..].to_vec(), " ")
+    let c = Cron { text: std.text.join(words[0u64..n].to_vec(), " ") }
+    // Six are with seconds in front, unless the last is a year.
+    let year = n == 7u64 || (n == 6u64 && words[5u64].len() >= 4u64 && number(words[5u64][0u64..words[5u64].floor_char_boundary(4u64)].clone(), [], 0) is .Some(_))
+    let at: u64 = if n == 5u64 || (n == 6u64 && year) { 0 } else { 1 }
+    let some = [("Second", 0u64), ("Minute", at), ("Hour", at + 1u64), ("Day", at + 2u64), ("Month", at + 3u64), ("Weekday", at + 4u64), ("Year", at + 5u64)]
+    for (name, i) in some {
+        if (name == "Second" && at == 0u64) || (name == "Year" && !year) {
+            if name == "Second" { c.second = Field { parts: [Part { from: 0, to: 0 }] } } else { c.year = Field { all: true } }
+            continue
+        }
+        let got = match name { "Second" | "Minute" => field(words[i], name, 0, 59, []), "Hour" => field(words[i], name, 0, 23, []), "Day" => field(words[i], name, 1, 31, []), "Month" => field(words[i], name, 1, 12, MONTHS), "Weekday" => field(words[i], name, 0, 7, DAYS), _ => field(words[i], name, 1970, 2199, []) }
+        match move got {
+            .Err(why) => return (Cron { wrong: why }, rest)
+            .Ok(f) => match name { "Second" => c.second = f, "Minute" => c.minute = f, "Hour" => c.hour = f, "Day" => c.day = f, "Month" => c.month = f, "Weekday" => c.weekday = f, _ => c.year = f }
+        }
+    }
+    (c, rest)
+}
+
+priv fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+/// `a`, `a and b`, `a, b and c`.
+priv fn listed(all: Vec<str>) -> str {
+    if all.len() < 2u64 { return if all.len() == 0u64 { "" } else { all[0u64].clone() } }
+    "${std.text.join(all[0u64..all.len() - 1u64].to_vec(), ", ")} and ${all[all.len() - 1u64]}"
+}
+
+priv fn nth(n: i64) -> str { "$n${if n % 100 >= 11 && n % 100 <= 13 { "th" } else { match n % 10 { 1 => "st", 2 => "nd", 3 => "rd", _ => "th" } }}" }
+
+/// The parts of a field of numbers: `every 5 minutes`, `minute 5 and 10`, `minute 10 to 20`.
+priv fn counted(f: Field, one: str, high: i64) -> str {
+    if f.all { return "every $one" }
+    let out: Vec<str> = []
+    for p in f.parts {
+        if p.from == p.to { out.push("$one ${p.from}"); continue }
+        let each = if p.step == 1 { "every $one" } else { "every ${p.step} ${one}s" }
+        out.push("$each${if p.from == 0 && p.to == high { "" } else if p.to == high { " from $one ${p.from}" } else { " from $one ${p.from} to ${p.to}" }}")
+    }
+    let only = f.listed()
+    if only.len() > 1u64 { return "$one ${listed(["$n" for n in only])}" }
+    listed(out)
+}
+
+/// The time of day in words.
+priv fn time_words(c: Cron) -> str {
+    let (s, m, h) = (c.second.listed(), c.minute.listed(), c.hour.listed())
+    let at_zero = s.len() == 1u64 && s[0u64] == 0
+    let end = if at_zero || s.len() != 1u64 { "" } else { ":${two(s[0u64])}" }
+    if s.len() == 1u64 && m.len() > 0u64 && h.len() > 0u64 && m.len() * h.len() <= 8u64 {
+        let all: Vec<str> = []
+        for x in h { for y in m { all.push("${two(x)}:${two(y)}$end") } }
+        return "at ${listed(all)}"
+    }
+    let lead = if s.len() == 1u64 { if at_zero { "" } else { ", at second ${s[0u64]}" } } else if c.second.all { "every second" } else { counted(c.second, "second", 59) }
+    let seconds = s.len() != 1u64
+    let past = if m.len() == 1u64 { two(m[0u64]) } else { "00" }
+    let hours: Vec<str> = []
+    for p in c.hour.parts {
+        if m.len() == 1u64 && !seconds {
+            // Once in each of these hours.
+            let each = if p.step == 1 { "every hour" } else { "every ${p.step} hours" }
+            hours.push(if p.from == p.to { "at ${two(p.from)}:$past" } else if p.from == 0 && p.to == 23 { "$each${if m[0u64] == 0 { "" } else { ", at minute ${m[0u64]}" }}" } else { "$each from ${two(p.from)}:$past to ${two(p.from + (p.to - p.from) / p.step * p.step)}:$past" })
+        } else { hours.push(if p.step > 1 { "in every ${nth(p.step)} hour${if p.from == 0 && p.to == 23 { "" } else { " from ${two(p.from)}:00 to ${two(p.to)}:59" }}" } else { "from ${two(p.from)}:00 to ${two(p.to)}:59" }) }
+    }
+    if m.len() == 1u64 && !seconds { return "${if c.hour.all { if m[0u64] == 0 { "every hour" } else { "every hour, at minute ${m[0u64]}" } } else { listed(hours) }}$lead" }
+    let minutes = if c.minute.all { if seconds { "" } else { "every minute" } } else if m.len() > 0u64 { "${if seconds { "in" } else { "at" }} ${counted(c.minute, "minute", 59)}" } else { counted(c.minute, "minute", 59) }
+    let out = [x.clone() for x in [if seconds { lead.clone() } else { "" }, minutes, listed(hours)] if x.len() > 0u64]
+    "${std.text.join(out, ", ")}${if seconds { "" } else { lead }}"
+}
+
+priv fn named(f: Field, names: [str], low: i64) -> str {
+    let out: Vec<str> = []
+    for p in f.parts {
+        let name = names[(p.from - low).to_u64()].clone()
+        if p.special == 35u8 { out.push("the ${NTH[(p.step - 1).to_u64()]} $name of the month"); continue }
+        if p.special == 108u8 { out.push("the last $name of the month"); continue }
+        if p.from == p.to { out.push(name); continue }
+        out.push(if p.step == 1 { "$name to ${names[(p.to - low).to_u64()]}" } else { listed([names[(p.from - low + i * p.step).to_u64()].clone() for i in 0..=(p.to - p.from) / p.step]) })
+    }
+    // Friday to Saturday and Sunday are one stretch.
+    if low == 0 && f.parts.len() == 2u64 {
+        let (a, b) = (f.parts[0u64], f.parts[1u64])
+        if a.special == 0u8 && b.special == 0u8 && a.step == 1 && b.step == 1 && a.to == 6 && b.from == 0 && a.from < 6 { return "${names[a.from.to_u64()]} to ${names[b.to.to_u64()]}" }
+    }
+    listed(out)
+}
+
+priv fn day_words(f: Field) -> str {
+    let only = f.listed()
+    if only.len() > 0u64 { return "on day ${listed(["$n" for n in only])} of the month" }
+    let out: Vec<str> = []
+    for p in f.parts {
+        out.push(match p.special {
+            76u8 => "on the last day of the month"
+            66u8 => "on the last weekday of the month"
+            87u8 => "on the weekday nearest to day ${p.from}"
+            _ => if p.from == p.to { "on day ${p.from}" } else if p.step == 1 { "on day ${p.from} to ${p.to} of the month" } else { "every ${p.step} days of the month from day ${p.from}${if p.to == 31 { "" } else { " to ${p.to}" }}" }
+        })
+    }
+    listed(out)
+}
+
+/// `At 09:00, Monday to Friday`.
+pub fn described(c: Cron) -> str {
+    let out: Vec<str> = [time_words(c)]
+    let days = if c.weekday.all { "" } else { named(c.weekday, DAYS, 0) }
+    if !c.weekday.all && !(days.contains(" to ") && !days.contains(",") && !days.contains(" and ")) { days = "on $days" }
+    if !c.day.all { days = if days.len() > 0u64 { "${day_words(c.day)}, or ${if days.starts_with("on ") { days } else { "on $days" }}" } else { day_words(c.day) } }
+    if days.len() > 0u64 { out.push(days) } else if c.month.all && c.year.all && out[0u64].starts_with("at ") && !out[0u64].starts_with("at m") { out[0u64].push(" every day") }
+    if !c.month.all { let m = named(c.month, MONTHS, 1); out.push(if m.contains(" to ") && !m.contains(" and ") { "from $m" } else { "in $m" }) }
+    if !c.year.all { out.push("in ${std.text.join([if p.from == p.to { "${p.from}" } else { "${p.from} to ${p.to}${if p.step > 1 { ", every ${p.step} years" } else { "" }}" } for p in c.year.parts], ", ")}") }
+    let text = std.text.join(out, ", ")
+    "${text[0u64..1u64].clone().upper()}${text[1u64..]}"
+}
+
+/// Whether it runs on this day, that is `last` days long in its month and begins at `start` in UTC.
+priv fn runs_on(c: Cron, start: i64, day: i64, last: i64) -> bool {
+    let week = kit.weekday_of(start)
+    let of_month = c.day.has(day) || c.day.parts.any(|p| match p.special {
+        76u8 => day == last
+        66u8 => day == last - (match kit.weekday_of(start + (last - day) * DAY) { 0 => 2, 6 => 1, _ => 0 })
+        87u8 => {
+            let want = std.num.min(p.from, last)
+            let on = kit.weekday_of(start + (want - day) * DAY)
+            p.from <= last && day == want + (if on == 6 { if want == 1 { 2 } else { -1 } } else if on == 0 { if want == last { -2 } else { 1 } } else { 0 })
+        }
+        _ => false
+    })
+    let of_week = c.weekday.has(week) || c.weekday.parts.any(|p| p.from == week && ((p.special == 35u8 && (day - 1) / 7 + 1 == p.step) || (p.special == 108u8 && day + 7 > last)))
+    // When both say something, one of them is enough.
+    if !c.day.all && !c.weekday.all { of_month || of_week } else { of_month && of_week }
+}
+
+/// The next runs after `now`, at most `count` of them and within the next nine years.
+pub fn next_runs(c: Cron, z: kit.Zone, now: i64, count: u64) -> Vec<i64> {
+    let out: Vec<i64> = []
+    let (y, m, d) = kit.civil(now + z.offset(now))
+    let day = kit.day_start(y, m, d)
+    let last = now
+    for _ in 0..3300 {
+        let (year, month, date) = kit.civil(day)
+        let next_month = if month == 12 { kit.day_start(year + 1, 1, 1) } else { kit.day_start(year, month + 1, 1) }
+        if c.month.has(month) && c.year.has(year) && runs_on(c, day, date, (next_month - kit.day_start(year, month, 1)) / DAY) {
+            for h in 0i64..24 {
+                if !c.hour.has(h) { continue }
+                for mi in 0i64..60 {
+                    if !c.minute.has(mi) { continue }
+                    for s in 0i64..60 {
+                        if !c.second.has(s) { continue }
+                        let at = z.seconds_of(year, month, date, h * 3600 + mi * 60 + s)
+                        if at > last {
+                            out.push(at)
+                            last = at
+                            if out.len() == count { return out }
+                        }
+                    }
+                }
+            }
+        }
+        day += DAY
+    }
+    out
+}
+
+/// The zone that `words` mean: a whole name, or the city at its end.
+priv fn zone_of(words: str) -> str needs { std.sys.Fs } {
+    let want = words.trim().lower().replace(" ", "_")
+    if want.len() == 0u64 { return "" }
+    if want is "utc" | "gmt" | "z" { return "UTC" }
+    for (_, name) in kit.zone_names() { if name.lower() == want || name.lower().ends_with("/$want") { return name.clone() } }
+    for (_, name) in kit.zone_names() { if name.lower().contains("/$want") { return name.clone() } }
+    ""
+}
+
+priv fn own(name: str) -> str needs { std.sys.Fs } { std.text.from_utf8_lossy((std.sys.Fs.read(name) catch { _ => [] }).view_of()).trim().clone() }
+
+/// `Mon 5 Jan 2027 · 09:00:30`
+priv fn shown(at: i64, off: i64, seconds: bool) -> str {
+    let day = DAYS[kit.weekday_of(at + off).to_u64()]
+    let s = ((at + off) % DAY + DAY) % DAY
+    "${day[0u64..3u64]} ${kit.date(at, off)}, ${two(s / 3600)}:${two(s % 3600 / 60)}${if seconds { ":${two(s % 60)}" } else { "" }}"
+}
+
+/// `in 3 hours`
+priv fn until(seconds: i64) -> str {
+    if seconds < 60 { return "in ${kit.plural(seconds, "second", "")}" }
+    if seconds < 3600 { return "in ${kit.plural((seconds + 30) / 60, "minute", "")}" }
+    if seconds < 2 * DAY { return "in ${kit.plural((seconds + 1800) / 3600, "hour", "")}" }
+    "in ${kit.plural((seconds + DAY / 2) / DAY, "day", "")}"
+}
+
+priv fn common(mut r: kit.Rows) {
+    kit.section(mut r, "Examples")
+    for text in COMMON {
+        kit.row(mut r, text)
+        kit.beside(mut r, described(read(text).0))
+        kit.go(mut r, text, "Show Next Runs")
+        kit.copy(mut r, text, "Copy Expression")
+    }
+}
+
+priv fn zone_rows(mut r: kit.Rows) needs { std.sys.Fs } {
+    kit.row(mut r, "Your Own Time")
+    kit.do_it(mut r, "zone", "Use")
+    kit.row(mut r, "UTC")
+    kit.do_it(mut r, "zone UTC", "Use")
+    for (_, name) in kit.zone_names() {
+        let parts = name.split("/")
+        kit.row(mut r, parts[parts.len() - 1u64].replace("_", " "))
+        kit.beside(mut r, name)
+        kit.do_it(mut r, "zone $name", "Use")
+    }
+}
+
+pub fn rows_for(a: kit.Ask) -> kit.Rows needs { std.sys.Fs } {
+    let r = kit.Rows {}
+    if a.does {
+        if a.value.starts_with("zone") {
+            let name = a.value[4u64..].trim()
+            let _ = try std.sys.Fs.write_atomic("zone.txt", std.bytes.of_str(if name.len() == 0u64 { "own" } else { name.clone() }))
+            kit.say(mut r, if name.len() == 0u64 { "Runs are in your own time" } else { "Runs are in the time of $name" })
+        }
+        return r
+    }
+    if a.value == "zones" {
+        let all = kit.Rows {}
+        zone_rows(mut all)
+        // The list is narrowed here, since what is typed is an expression elsewhere.
+        for one in all.text.split("row ") { if one.len() > 0u64 && one.lower().contains(a.typed.trim().lower()) { r.text.push("row $one") } }
+        kit.nothing(mut r, "No place is called that")
+        return r
+    }
+    let copied = kit.fact(a, "clipboard").trim().clone()
+    let typed = if a.typed.trim().len() > 0u64 { a.typed.clone() } else { a.value.clone() }
+    if typed.len() == 0u64 && copied.len() < 100u64 { if read(copied).0.wrong.len() == 0u64 { typed = copied } }
+    if typed.len() == 0u64 { common(mut r); return r }
+    let (c, rest) = read(typed)
+    if c.wrong.len() > 0u64 {
+        kit.nothing(mut r, c.wrong)
+        return r
+    }
+    let picked = own("zone.txt")
+    let set = if picked.len() > 0u64 { picked } else { kit.setting(a, "zone") }
+    let want = if rest.len() > 0u64 { rest.clone() } else if set == "own" { "" } else { set }
+    let name = zone_of(want)
+    let zone = kit.zone_called(if name.len() > 0u64 { name.clone() } else { "UTC" })
+    let now = kit.now(a)
+    let words = described(c)
+    kit.section(mut r, c.text)
+    kit.row(mut r, words)
+    kit.copy(mut r, words, "Copy Description")
+    kit.copy(mut r, c.text, "Copy Expression")
+    if want.len() > 0u64 && name.len() == 0u64 {
+        kit.row(mut r, "No time zone is called $want")
+        kit.icon(mut r, "warning-triangle #f5a524")
+        kit.go(mut r, "zones", "Choose Time Zone")
+        return r
+    }
+    // Without a zone of its own, it is the user's: read from the system, or as far from UTC as the clock says now.
+    let here = local()
+    let z = if name.len() > 0u64 { zone ?? return r } else if here is .Some(h) { h } else { kit.zone_called(fixed(kit.zone(a))) ?? return r }
+    let home = kit.zone(a)
+    let runs = next_runs(c, z, now, 12)
+    let seconds = !(c.second.listed().len() == 1u64 && c.second.has(0))
+    kit.section(mut r, if name.len() > 0u64 { "Next Runs in $name" } else { "Next Runs" })
+    for at in runs {
+        let off = if name.len() > 0u64 { z.offset(at) } else if here is .Some(h) { h.offset(at) } else { home }
+        let text = shown(at, off, seconds)
+        kit.row(mut r, text)
+        let mine = if here is .Some(h) { h.offset(at) } else { home }
+        if mine != off { kit.beside(mut r, "${shown(at, mine, seconds)} your time") }
+        kit.note(mut r, until(at - now))
+        kit.icon(mut r, "clock")
+        kit.copy(mut r, text, "Copy Time")
+        if mine != off { kit.copy(mut r, shown(at, mine, seconds), "Copy in Your Time") }
+        kit.copy(mut r, "$at", "Copy Unix Time")
+    }
+    if runs.len() == 0u64 { kit.row(mut r, "It does not run in the next nine years"); kit.icon(mut r, "warning-triangle #f5a524") }
+    kit.section(mut r, "Time Zone")
+    kit.row(mut r, if name.len() > 0u64 { name } else { "Your Own Time" })
+    kit.icon(mut r, "globe")
+    kit.go(mut r, "zones", "Choose Time Zone")
+    r
+}
+
+/// The zone of this computer, with its summer time.
+priv fn local() -> Option<kit.Zone> needs { std.sys.Fs } {
+    for path in ["/private/etc/localtime", "/etc/localtime"] { let all = std.sys.Fs.read(path) catch { _ => continue }; return kit.read_zone("local", all.view_of()) }
+    .None
+}
+
+/// The zone without summer time that is as far from UTC, in whole hours.
+priv fn fixed(off: i64) -> str { let h = off / 3600; if h == 0 { "UTC" } else if h > 0 { "Etc/GMT-$h" } else { "Etc/GMT+${0 - h}" } }
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } { kit.answer(rows_for(kit.asked())) }

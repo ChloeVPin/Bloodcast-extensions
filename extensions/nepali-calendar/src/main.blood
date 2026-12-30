@@ -1,0 +1,144 @@
+/// The calendar of Nepal, Bikram Sambat, from 2000 to 2090. Its months have no rule: how long each one is was set down in tables.
+namespace nepali_calendar
+
+/// The days of each month less 29, a line for a year, from 2000 on.
+priv const LONG: str = "132321110102\n223222101011\n223321101011\n232321110012\n132321110102\n223222101011\n223321101011\n232321110012\n222322011002\n223222101011\n223321101011\n232321110012\n222322011011\n223222101011\n223321101011\n232321110012\n222322011011\n223222101011\n232321101011\n232321110102\n222322101011\n223222101011\n232321110011\n232321110102\n222322101011\n223222101011\n232321110012\n132321110102\n223222101011\n223231101011\n232321110012\n132321110102\n223222101011\n223321101011\n232321110012\n132322011002\n223222101011\n223321101011\n232321110012\n222322011011\n223222101011\n223321101011\n232321110012\n222322011011\n223222101011\n232321101011\n232321110012\n222322101011\n223222101011\n232321110011\n232321110102\n222322101011\n223222101011\n232321110011\n232321110102\n223222101011\n223231101011\n232321110012\n132321110102\n223222101011\n223321101011\n232321110012\n132322010102\n223222101011\n223321101011\n232321110012\n222322011002\n223222101011\n223321101011\n232321110012\n222322011011\n223222101011\n232321101011\n232321110012\n222322101011\n223222101011\n232321110011\n232321110102\n222322101011\n223222101011\n232321110011\n232321110102\n223222101011\n223222101011\n223221110111\n232312110111\n132321110111\n223222110111\n123312110111\n132321110111\n132321110111"
+/// 1 Baisakh 2000 was 14 April 1943.
+priv const FIRST: i64 = -843177600
+priv const YEAR: i64 = 2000
+
+priv const MONTHS: [str; 12] = ["Baisakh", "Jestha", "Asar", "Shrawan", "Bhadra", "Ashwin", "Kartik", "Mangsir", "Poush", "Magh", "Falgun", "Chaitra"]
+priv const NEPALI: [str; 12] = ["बैशाख", "जेठ", "असार", "श्रावण", "भदौ", "आश्विन", "कार्तिक", "मंसिर", "पौष", "माघ", "फाल्गुन", "चैत्र"]
+priv const DAYS: [str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+priv const NEPALI_DAYS: [str; 7] = ["आइतबार", "सोमबार", "मंगलबार", "बुधबार", "बिहिबार", "शुक्रबार", "शनिबार"]
+priv const ENGLISH: [str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+
+pub fn length(year: i64, month: i64) -> i64 {
+    let at = (year - YEAR) * 13 + month - 1
+    if year < YEAR || year > 2090 || month < 1 || month > 12 { return 0 }
+    29 + (LONG.byte(at.to_u64()) - 48u8).to_i64()
+}
+
+/// The day in the calendar of Nepal, as year, month and day, of a second since 1970 in Nepal.
+pub fn of_seconds(at: i64) -> Option<(i64, i64, i64)> {
+    if at < FIRST { return .None }
+    let left = (at - FIRST) / 86400
+    for y in YEAR..2091i64 { for m in 1i64..13i64 { let n = length(y, m); if left < n { return .Some((y, m, left + 1)) }; left -= n } }
+    .None
+}
+
+/// When a day begins, in seconds since 1970.
+pub fn seconds_of(year: i64, month: i64, day: i64) -> Option<i64> {
+    if day < 1 || day > length(year, month) { return .None }
+    let days = day - 1
+    for y in YEAR..year { for m in 1i64..13i64 { days += length(y, m) } }
+    for m in 1i64..month { days += length(year, m) }
+    .Some(FIRST + days * 86400)
+}
+
+pub fn in_digits(n: i64, nepali: bool) -> str {
+    if !nepali { return "$n" }
+    let out = ""
+    let said = "$n"
+    for i in 0u64..said.len() { out.push(std.text.from_scalar(0x966u32 + (said.byte(i) - 48u8).to_u32())) }
+    out
+}
+
+/// `2081-05-03`, `5 2081`, `Jestha 2081`, `12 Baisakh 2081` or `2024-08-19` as numbers and a month.
+priv fn numbers(typed: str) -> (Vec<i64>, i64) {
+    let out: Vec<i64> = []
+    let month: i64 = 0
+    for w in std.text.split_whitespace(typed.lower().replace("-", " ").replace("/", " ").replace(".", " ").replace(",", " ")) {
+        let plain = ""
+        for c in w.chars() { let n: u32 = c; if n >= 0x966u32 && n <= 0x96Fu32 { plain.push("${n - 0x966u32}") } }
+        let whole: Option<i64> = try std.num.parse_i64(if plain.len() > 0u64 { plain } else { w })
+        if whole is .Some(n) { out.push(n); continue }
+        for i in 0u64..12u64 { if w.len() > 2u64 && (MONTHS[i].lower().starts_with(w) || NEPALI[i].starts_with(w)) { month = i.to_i64() + 1 }; if w.len() > 2u64 && month == 0 && ENGLISH[i].lower().starts_with(w) { month = 100 + i.to_i64() + 1 } }
+    }
+    (out, month)
+}
+
+priv fn said(d: (i64, i64, i64), at: i64, nepali: bool) -> str {
+    let w = kit.weekday_of(at).to_u64()
+    if nepali { "${in_digits(d.2, true)} ${NEPALI[(d.1 - 1).to_u64()]} ${in_digits(d.0, true)}, ${NEPALI_DAYS[w]}" } else { "${d.2} ${MONTHS[(d.1 - 1).to_u64()]} ${d.0}, ${DAYS[w]}" }
+}
+
+priv fn common(at: i64) -> str { let (y, m, d) = kit.civil(at); "$d ${ENGLISH[(m - 1).to_u64()]} $y" }
+
+/// The month as a page, today in brackets.
+pub fn sheet(year: i64, month: i64, today: (i64, i64, i64), monday: bool, nepali: bool) -> str {
+    let begin = seconds_of(year, month, 1) ?? return ""
+    let n = length(year, month)
+    let first = kit.weekday_of(begin)
+    let gap = if monday { (first + 6) % 7 } else { first }
+    let line = ""
+    for i in 0i64..7i64 { let d = ((i + if monday { 1 } else { 0 }) % 7).to_u64(); line.push(" ${DAYS[d][0u64..3u64]} ") }
+    let out = "$line\n"
+    line = std.text.repeat("     ", gap.to_u64())
+    for d in 1i64..n + 1 {
+        let s = if d < 10 { " $d" } else { "$d" }
+        line.push(if today == (year, month, d) { "[$s] " } else { " $s  " })
+        if (gap + d) % 7 == 0 || d == n { out.push("${line.trim_end()}\n"); line = "" }
+    }
+    let last = begin + (n - 1) * 86400
+    "# ${if nepali { NEPALI[(month - 1).to_u64()] } else { MONTHS[(month - 1).to_u64()] }} ${in_digits(year, nepali)}\n${common(begin)} – ${common(last)}\n```\n$out```"
+}
+
+priv fn month_acts(mut r: kit.Rows, year: i64, month: i64) {
+    let steps: Vec<(str, i64)> = [("Next Month", 1), ("Previous Month", -1), ("Next Year", 12), ("Previous Year", -12)]
+    for (label, gap) in steps {
+        let at = year * 12 + month - 1 + gap
+        if at >= YEAR * 12 && at < 2091 * 12 { kit.go(mut r, "${at / 12} ${at % 12 + 1}", label) }
+    }
+}
+
+pub fn rows_for(a: kit.Ask) -> kit.Rows {
+    let r = kit.Rows {}
+    let nepali = kit.setting(a, "language") != "en"
+    let now = kit.now(a) + 20700
+    let day = now - (now % 86400 + 86400) % 86400
+    let today = of_seconds(day) ?? { kit.nothing(mut r, "This calendar ends in 2090"); return r }
+    let line = said(today, day, nepali)
+    if a.does { kit.copy(mut r, line, ""); kit.say(mut r, "$line copied"); return r }
+    let typed = if a.typed.trim().len() > 0u64 { a.typed.clone() } else { a.value.clone() }
+    let (n, named) = numbers(typed)
+    let (year, month) = (today.0, today.1)
+    if n.len() == 3u64 || (n.len() == 2u64 && named > 0) {
+        let (y, m, d) = if named > 0 { if n[0u64] > 99 { (n[0u64], named, n[1u64]) } else { (n[1u64], named, n[0u64]) } } else if n[0u64] > 99 { (n[0u64], n[1u64], n[2u64]) } else { (n[2u64], n[1u64], n[0u64]) }
+        // Both calendars run in these years: what it is in each is shown.
+        kit.section(mut r, "$y-${m % 100}-$d")
+        // The likelier reading comes first: the years one types today are mostly below 2060 in the common calendar.
+        let order: Vec<bool> = [y >= 2060, y < 2060]
+        for in_nepal in order {
+            if in_nepal {
+                if m < 100 { if seconds_of(y, m, d) is .Some(at) {
+                    kit.row(mut r, common(at)); kit.beside(mut r, "${DAYS[kit.weekday_of(at).to_u64()]} · ${said((y, m, d), at, nepali)} in Nepal"); kit.icon(mut r, "calendar")
+                    kit.copy(mut r, common(at), "Copy Date"); kit.go(mut r, "$y $m", "Show the Month")
+                } }
+            } else {
+                if named == 0 || m > 100 {
+                    let at = kit.day_start(y, m % 100, d)
+                    if m % 100 <= 12 && m > 0 && d > 0 && d < 32 && kit.civil(at).2 == d { if of_seconds(at) is .Some(x) {
+                        kit.row(mut r, said(x, at, nepali)); kit.beside(mut r, "${common(at)} in the common calendar"); kit.icon(mut r, "calendar")
+                        kit.copy(mut r, said(x, at, nepali), "Copy Date"); kit.go(mut r, "${x.0} ${x.1}", "Show the Month")
+                    } }
+                }
+            }
+        }
+        if !r.text.contains("row ") { kit.nothing(mut r, "There is no such day, from 2000 to 2090 in Nepal") }
+        return r
+    }
+    if n.len() == 2u64 { year = if n[0u64] > 99 { n[0u64] } else { n[1u64] }; month = if n[0u64] > 99 { n[1u64] } else { n[0u64] } }
+    else if n.len() == 1u64 { if n[0u64] > 99 { year = n[0u64]; month = if named > 0 { named } else { 1 } } else if named > 0 { month = named } else { month = n[0u64] } }
+    else if named > 0 { month = named } else if typed.trim().len() > 0u64 { kit.nothing(mut r, "Type a month, such as Jestha 2081, or a date of either calendar"); return r }
+    let page = sheet(year, month, today, kit.setting(a, "first") == "monday", nepali)
+    if page.len() == 0u64 { kit.nothing(mut r, "Type a month from 2000 to 2090, such as Jestha 2081"); return r }
+    kit.page(mut r, "$page\n${if nepali { "आज" } else { "Today" }}: **$line** · ${common(day)}")
+    month_acts(mut r, year, month)
+    if (year, month) != (today.0, today.1) { kit.go(mut r, "${today.0} ${today.1}", "Go to Today") }
+    kit.copy(mut r, line, "Copy Today’s Date")
+    kit.copy(mut r, page, "Copy the Month")
+    r
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } { kit.answer(rows_for(kit.asked())) }

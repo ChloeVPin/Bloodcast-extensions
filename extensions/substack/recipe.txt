@@ -1,0 +1,180 @@
+[search]
+let lang
+when filter
+  when filter != all
+    set lang &language={filter}
+  end
+end
+when typed
+  row {typed}
+  beside search Substack
+  icon search
+  open https://substack.com/search/{typed}
+  label Search
+  let name {typed|lower|replace: =}
+  row {name}.substack.com
+  beside newest posts
+  icon newspaper
+  go posts {name}
+  label Read
+  fetch https://substack.com/api/v1/post/search?query={typed}&page=0&includePlatformResults=true{lang|or:|raw}
+  failed * go on
+  each results
+    section Posts
+    row {title}
+    beside {subtitle|replace:...=}
+    note {post_date|date}
+    open {canonical_url}
+    label Open
+    copy {canonical_url}
+    label Copy Link
+  end
+else
+  when set.first
+    row {set.first}
+    beside newest posts
+    go posts {set.first}
+    label Read
+  end
+  when set.second
+    row {set.second}
+    beside newest posts
+    go posts {set.second}
+    label Read
+  end
+  when set.third
+    row {set.third}
+    beside newest posts
+    go posts {set.third}
+    label Read
+  end
+  row Open Substack
+  icon external-link
+  open https://substack.com/home
+end
+
+[search posts]
+fetch https://{value}.substack.com/api/v1/archive?limit=25
+failed * No newsletter is called that
+when posts.0.title
+  each posts
+    row {title}
+    beside {subtitle|replace:...=}
+    note {post_date|date}
+    open {canonical_url}
+    copy {canonical_url}
+    label Copy Link
+  end
+else
+  each .
+    row {title}
+    beside {subtitle|replace:...=}
+    note {post_date|date}
+    open {canonical_url}
+    copy {canonical_url}
+    label Copy Link
+  end
+end
+nothing No posts
+
+[profiles]
+when typed
+  let slug {typed|lower|replace: =}
+  fetch https://substack.com/api/v1/user/{slug}/public_profile
+  failed * go on
+  as one
+  when one.id
+    row {one.name}
+    beside {one.bio|line}
+    note @{one.handle}
+    picture {one.photo_url}
+    go by {one.id}
+    label Show Posts
+    open https://substack.com/@{one.handle}
+    label Open Profile
+    copy https://substack.com/@{one.handle}
+    label Copy Link
+  end
+  fetch https://substack.com/api/v1/profile/search?query={typed}&page=0
+  failed * go on
+  each results
+    when handle != {one.handle}
+      row {name}
+      beside {bio|line}
+      note @{handle}
+      picture {photo_url}
+      go by {id}
+      label Show Posts
+      open https://substack.com/@{handle}
+      label Open Profile
+      copy https://substack.com/@{handle}
+      label Copy Link
+    end
+  end
+  row Search for {typed}
+  beside in the browser
+  icon search
+  open https://substack.com/search/{typed}?type=people
+  label Search
+else
+  nothing Type a writer's name
+end
+
+[profiles by]
+fetch https://substack.com/api/v1/profile/posts?profile_user_id={value}&offset=0&limit=20
+each posts
+  row {title}
+  beside {subtitle|replace:...=}
+  note {post_date|date}
+  open {canonical_url}
+  copy {canonical_url}
+  label Copy Link
+end
+nothing No posts
+
+[drafts]
+let pub {set.publication}
+when filter = second
+  set pub {set.publication2}
+end
+when !set.cookie
+  nothing Set your session cookie under Settings
+else
+  fetch https://{pub}.substack.com/api/v1/post_management/drafts?offset=0&limit=25&order_by=draft_updated_at&order_direction=desc
+  header Cookie: substack.sid={secret:cookie}
+  failed * Substack did not let you in. Copy the cookie substack.sid again
+  each posts
+    match {draft_title}
+    row {draft_title|or:Untitled draft}
+    beside {draft_subtitle}
+    note {draft_updated_at|ago}
+    open https://{pub}.substack.com/publish/post/{id}
+    label Edit
+    copy https://{pub}.substack.com/publish/post/{id}
+    label Copy Link
+  end
+  nothing No drafts
+end
+
+[new]
+when typed
+  row Start a draft called {typed}
+  icon plus
+  do create {typed}
+  question subtitle Subtitle, or nothing
+  label Create Draft
+else
+  nothing Type the title of the draft
+end
+
+[do new create]
+let pub {set.publication}
+fetch https://{pub}.substack.com/api/v1/publication_user
+header Cookie: substack.sid={secret:cookie}
+let author {pub_users.0.user_id}
+fetch https://{pub}.substack.com/api/v1/drafts
+method POST
+header Cookie: substack.sid={secret:cookie}
+header Content-Type: application/json
+body {"draft_title":"{value}","draft_subtitle":"{answer.subtitle}","draft_bylines":[{"id":{author},"is_guest":false}],"type":"newsletter"}
+copy https://{pub}.substack.com/publish/post/{id}

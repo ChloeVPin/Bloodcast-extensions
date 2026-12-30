@@ -1,0 +1,1084 @@
+# Priorities are turned round in the answers: 4 is what Todoist shows as p1.
+[part days]
+# Today where the user is, as a date and as the seconds in which it began.
+let first 1970-01-02
+let zone {=86400 - {first|unix}}
+let today {=now + zone|iso|cut:0,10}
+let base {today|unix}
+
+[part names]
+# Each project by its ID, to say where a task is.
+let all "none": { "n":"" }
+each homes.results
+  let mark {color|map:berry_red=#b8255f,red=#dc4c3e,orange=#c77100,yellow=#b29104,olive_green=#949c31,lime_green=#65a33a,green=#369307,mint_green=#42a393,teal=#148fad,sky_blue=#319dc0,light_blue=#6988a4,blue=#4180ff,grape=#692ec2,violet=#ca3fee,lavender=#a4698c,magenta=#e05095,salmon=#c9766f,taupe=#8f7a69,*=#808080}
+  set all {all},"{id}": { "n":"{name|replace:"='|replace:\=/}","c":"{mark}" }
+end
+read by { {all} }
+
+[part task]
+let name {content|before:[}{content|after:[|before:](}{content|after:](|after:)}
+let end {none}
+let hour {none}
+when due.date
+  let day {due.date|cut:0,10|unix}
+  let days {=round((day - base) / 86400)}
+  set hour {due.date|cut:11,5}
+  when due.date has Z
+    set hour {due.date|clock}
+  end
+  set end {day|date}
+  when days < 7
+    set end {=(floor((day + zone) / 86400) + 4) % 7|map:0=Sunday,1=Monday,2=Tuesday,3=Wednesday,4=Thursday,5=Friday,6=Saturday}
+  end
+  when days = 1
+    set end Tomorrow
+  end
+  when days = 0
+    set end {hour|or:Today}
+    set hour {none}
+  end
+  when days < 0
+    set end {=0 - days|plural:day/days} late
+    set hour {none}
+  end
+end
+row {name}
+beside {by.{project_id}.n} · {labels|list} · {description|line}
+words p{=5 - priority} {labels|list} {by.{project_id}.n}
+let beat {none}
+when due.is_recurring = true
+  set beat {due.string}
+end
+note {deadline.date|then:Deadline }{deadline.date|date} · {beat} · {end}{hour|then: }{hour}
+icon M8 2.5a5.5 5.5 0 1 1 0 11a5.5 5.5 0 1 1 0-11 {priority|map:4=#e5484d,3=#f5a524,2=#3b82f6,*=#8b8d98}
+do done {id}
+label Complete
+go task {id}
+label Show Details
+when content has https://
+  let link {content|after:https://|before: |before:)}
+  open https://{link}
+  label Open the Link in It
+end
+when set.app = app
+  open todoist://task?id={id}
+else
+  open https://app.todoist.com/app/task/{id}
+end
+label Open in Todoist
+go when {id}
+label Choose the Day
+go priority {id}
+label Set the Priority
+go move {id}
+label Move to a Project
+go tags {id}
+label Change the Labels
+do rename {id}
+label Rename
+question name New name
+start {content}
+do describe {id}
+label Change the Description
+question text Description
+start {description|line}
+do comment {id}
+label Add a Comment
+question text What do you want to say?
+do sub {id}
+label Add a Subtask
+question name What is to do?
+do remind {id}
+label Remind Me
+question time When?
+about Such as tomorrow 9am. Needs a plan of Todoist that has reminders
+go deadline {id}
+label Set a Deadline
+go assign {id}\t{project_id}
+label Assign to Someone
+when id in focus
+  do unfocus {id}
+  label Take out of Focus
+else
+  do focus {id}\t{name}
+  label Focus on This
+end
+do again {id}
+label Duplicate
+ask delete {id}
+label Delete
+copy {name}
+label Copy the Title
+copy https://app.todoist.com/app/task/{id}
+label Copy the Link
+
+[part focused]
+kept focus
+each lines
+  section In Focus
+  row {2}
+  icon star #f5a524
+  do done {1}
+  label Complete
+  go task {1}
+  label Show Details
+  do unfocus {1}
+  label Take out of Focus
+end
+
+[part list]
+# `tasks` as they come, or sorted as the setting says.
+when set.order = priority
+  each tasks.results
+    sort priority down
+    use task
+  end
+else
+  each tasks.results
+    sort {set.order|or:day_order|map:day_order=none,*=content}
+    use task
+  end
+end
+
+[search]
+use days
+fetch https://api.todoist.com/api/v1/projects?limit=200
+  header Authorization: Bearer {secret:token}
+  as homes
+let view {filter|or:start}
+when view = start
+  set view {set.view|or:today}
+end
+when typed
+  also https://api.todoist.com/api/v1/tasks/filter?limit=50&query=search%3A%20{typed|replace:,= |replace:&= |replace:!= }
+    header Authorization: Bearer {secret:token}
+    as tasks
+    failed 400 go on
+  use names
+  use list
+  section New
+  use new
+else
+  when view = done
+    also https://api.todoist.com/api/v1/tasks/completed/by_completion_date?limit=100&since={=now - 604800|iso}&until={=now + 60|iso}
+      header Authorization: Bearer {secret:token}
+      as over
+    use names
+    use finished
+    nothing Nothing was done in the last seven days
+  end
+  when view = today
+    also https://api.todoist.com/api/v1/tasks/filter?limit=200&query=today%20%7C%20overdue
+      header Authorization: Bearer {secret:token}
+      as all_
+    use names
+    use focused
+    let tasks {none}
+    use late
+    use due
+    nothing Nothing is left for today
+  end
+  when view = next
+    also https://api.todoist.com/api/v1/tasks/filter?limit=200&query=7%20days%20%7C%20overdue
+      header Authorization: Bearer {secret:token}
+      as all_
+    use names
+    use late
+    each all_.results
+      sort due.date
+      let day {due.date|cut:0,10|unix}
+      let days {=round((day - base) / 86400)}
+      when =days >= 0
+        let weekday {=(floor((day + zone) / 86400) + 4) % 7|map:0=Sunday,1=Monday,2=Tuesday,3=Wednesday,4=Thursday,5=Friday,6=Saturday}
+        section {days|map:0=Today,1=Tomorrow,*=|or:{weekday}}
+        use task
+      end
+    end
+    nothing Nothing is planned for the next days
+  end
+  when view = all
+    also https://api.todoist.com/api/v1/tasks?limit=200
+      header Authorization: Bearer {secret:token}
+      as tasks
+    use names
+    use focused
+    section Everything
+    use list
+    nothing There are no tasks
+  end
+  when view = inbox
+    let inbox {none}
+    each homes.results
+      when inbox_project = true
+        set inbox {id}
+      end
+    end
+    fetch https://api.todoist.com/api/v1/tasks?limit=200&project_id={inbox}
+      header Authorization: Bearer {secret:token}
+      as tasks
+    use names
+    section Inbox
+    use list
+    nothing The inbox is empty
+  end
+end
+
+[part late]
+each all_.results
+  sort due.date
+  when =round(({due.date|cut:0,10|unix} - base) / 86400) < 0
+    section Overdue
+    use task
+  end
+end
+
+[part due]
+when set.order = priority
+  each all_.results
+    sort priority down
+    when =round(({due.date|cut:0,10|unix} - base) / 86400) >= 0
+      section Today
+      use task
+    end
+  end
+else
+  each all_.results
+    sort {set.order|or:day_order}
+    when =round(({due.date|cut:0,10|unix} - base) / 86400) >= 0
+      section Today
+      use task
+    end
+  end
+end
+
+[part finished]
+each over.items
+  let name {content|before:[}{content|after:[|before:](}{content|after:](|after:)}
+  row {name}
+  beside {by.{project_id}.n}
+  note {completed_at|ago}
+  icon check #30a46c
+  do reopen {id}
+  label Open Again
+  open https://app.todoist.com/app/task/{id}
+  label Open in Todoist
+  copy {name}
+  label Copy the Title
+end
+
+[part new]
+row Add: {typed}
+beside {typed|then:Return adds it}
+icon plus
+do add {typed}
+label Add
+do add {typed} today
+label Add for Today
+do add {typed} tomorrow
+label Add for Tomorrow
+
+[add]
+when typed
+  use new
+  each words today tomorrow
+    row Add for {.|capital}
+    beside {typed}
+    icon calendar
+    do add {typed} {.}
+    label Add
+  end
+  when typed has #
+    nothing Return adds it
+  else
+    fetch https://api.todoist.com/api/v1/projects?limit=200
+      header Authorization: Bearer {secret:token}
+    each results
+      section To a Project
+      row {name}
+      icon {inbox_project|map:true=import,*=folder}
+      do into {id}\t{typed}
+      label Add to It
+    end
+  end
+else
+  section What You Can Write into the Line
+  row tomorrow 5pm
+  beside When it is due. Also “every Monday” or “in 3 days”
+  icon calendar
+  row #Home
+  beside The project, and /Section behind it
+  icon folder
+  row @errand
+  beside A label
+  icon tag
+  row p1
+  beside How urgent it is, from p1 to p4
+  icon flag
+  row { friday }
+  beside The deadline, in braces
+  icon bell
+  row !30m
+  beside A reminder, 30 minutes before
+  icon alarm
+  row // more to know
+  beside The description, at the end
+  icon align-left
+end
+
+[projects]
+fetch https://api.todoist.com/api/v1/projects?limit=200
+  header Authorization: Bearer {secret:token}
+  as homes
+use names
+each homes.results
+  when is_favorite = true
+    section Favorites
+    use project
+  end
+end
+each homes.results
+  when is_favorite != true
+    section Projects
+    use project
+  end
+end
+nothing There are no projects
+
+[part project]
+row {name}
+beside {parent_id|then:in }{by.{parent_id}.n} · {description|line}
+note {is_shared|map:true=shared,*=}
+when inbox_project = true
+  icon import {by.{id}.c}
+else
+  icon folder {by.{id}.c}
+end
+go project {id}\t{name}
+label Show Its Tasks
+do into {id}
+label Add a Task
+question name What is to do?
+when set.app = app
+  open todoist://project?id={id}
+else
+  open https://app.todoist.com/app/project/{id}
+end
+label Open in Todoist
+do rename-project {id}
+label Rename
+question name New name
+start {name}
+when is_favorite = true
+  do favorite projects/{id}\tfalse
+  label Take out of Favorites
+else
+  do favorite projects/{id}\ttrue
+  label Put into Favorites
+end
+go color projects/{id}
+label Change the Color
+do section {id}
+label Add a Section
+question name What is the section called?
+when view_style = board
+  do style {id}\tlist
+  label Show as a List in Todoist
+else
+  do style {id}\tboard
+  label Show as a Board in Todoist
+end
+do new-project {id}
+label Add a Project in It
+question name What is it called?
+when inbox_project != true
+  ask archive {id}
+  label Archive
+  ask delete-project {id}
+  label Delete with All Its Tasks
+end
+copy {name}
+label Copy the Name
+copy https://app.todoist.com/app/project/{id}
+label Copy the Link
+
+[* project]
+let home {value|before:\t}
+let title {value|after:\t}
+use days
+fetch https://api.todoist.com/api/v1/tasks?limit=200&project_id={home}
+  header Authorization: Bearer {secret:token}
+  as tasks
+also https://api.todoist.com/api/v1/sections?limit=200&project_id={home}
+  header Authorization: Bearer {secret:token}
+  as parts
+let all "none": { "n":"" }
+read by { {all} }
+each tasks.results
+  match {content}
+  when !section_id
+    section {title}
+    use task
+  end
+end
+each parts.results
+  let part {id}
+  let heading {name}
+  each tasks.results
+    match {content}
+    when section_id = {part}
+      section {heading}
+      use task
+    end
+  end
+end
+nothing Nothing is left in {title}
+
+[labels]
+fetch https://api.todoist.com/api/v1/labels?limit=200
+  header Authorization: Bearer {secret:token}
+each results
+  row {name}
+  note {is_favorite|map:true=favorite,*=}
+  icon tag {color|map:berry_red=#b8255f,red=#dc4c3e,orange=#c77100,yellow=#b29104,olive_green=#949c31,lime_green=#65a33a,green=#369307,mint_green=#42a393,teal=#148fad,sky_blue=#319dc0,light_blue=#6988a4,blue=#4180ff,grape=#692ec2,violet=#ca3fee,lavender=#a4698c,magenta=#e05095,salmon=#c9766f,taupe=#8f7a69,*=#808080}
+  go label {name}
+  label Show Its Tasks
+  open https://app.todoist.com/app/label/{id}
+  label Open in Todoist
+  do rename-label {id}
+  label Rename
+  question name New name
+  start {name}
+  when is_favorite = true
+    do favorite labels/{id}\tfalse
+    label Take out of Favorites
+  else
+    do favorite labels/{id}\ttrue
+    label Put into Favorites
+  end
+  go color labels/{id}
+  label Change the Color
+  copy {name}
+  label Copy the Name
+  copy https://app.todoist.com/app/label/{id}
+  label Copy the Link
+  ask delete-label {id}
+  label Delete
+end
+section New
+row New Label
+icon plus
+do new-label
+label Add
+question name What is it called?
+
+[* label]
+use days
+fetch https://api.todoist.com/api/v1/tasks?limit=200&label={value}
+  header Authorization: Bearer {secret:token}
+  as tasks
+also https://api.todoist.com/api/v1/projects?limit=200
+  header Authorization: Bearer {secret:token}
+  as homes
+use names
+section {value}
+use list
+nothing Nothing has the label {value}
+
+[filters]
+fetch https://api.todoist.com/api/v1/sync
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"sync_token":"*","resource_types":["filters"]}
+each filters
+  sort item_order
+  when is_deleted != true
+    row {name}
+    beside {query}
+    note {is_favorite|map:true=favorite,*=}
+    icon sliders {color|map:berry_red=#b8255f,red=#dc4c3e,orange=#c77100,yellow=#b29104,olive_green=#949c31,lime_green=#65a33a,green=#369307,mint_green=#42a393,teal=#148fad,sky_blue=#319dc0,light_blue=#6988a4,blue=#4180ff,grape=#692ec2,violet=#ca3fee,lavender=#a4698c,magenta=#e05095,salmon=#c9766f,taupe=#8f7a69,*=#808080}
+    go filter {name}\t{query}
+    label Show Its Tasks
+    open https://app.todoist.com/app/filter/{id}
+    label Open in Todoist
+    do change-filter {id}
+    label Change
+    question name Name
+    when name
+      start {name}
+    end
+    question query What does it show?
+    start {query}
+    copy {name}
+    label Copy the Name
+    copy {query}
+    label Copy What It Shows
+    copy https://app.todoist.com/app/filter/{id}
+    label Copy the Link
+    ask delete-filter {id}
+    label Delete
+  end
+end
+section New
+row New Filter
+icon plus
+do new-filter
+label Add
+question name What is it called?
+question query What does it show?
+about Such as p1 & today, or #Work & no date
+
+[* filter]
+# The service takes no commas in what it is asked for: they stand for several lists in one, so they become an “or”.
+let title {value|before:\t}
+let query {value|after:\t}
+use days
+fetch https://api.todoist.com/api/v1/tasks/filter?limit=200&query={query|replace:,= \| }
+  header Authorization: Bearer {secret:token}
+  as tasks
+  failed 400 Todoist does not understand this filter: {query}
+also https://api.todoist.com/api/v1/projects?limit=200
+  header Authorization: Bearer {secret:token}
+  as homes
+use names
+section {title}
+use list
+nothing Nothing fits {title}
+
+[* task]
+use days
+fetch https://api.todoist.com/api/v1/tasks/{value}
+  header Authorization: Bearer {secret:token}
+  as it
+  failed 404 This task is gone
+also https://api.todoist.com/api/v1/tasks?limit=200&parent_id={value}
+  header Authorization: Bearer {secret:token}
+  as tasks
+also https://api.todoist.com/api/v1/comments?limit=200&task_id={value}
+  header Authorization: Bearer {secret:token}
+  as said
+  failed * go on
+also https://api.todoist.com/api/v1/projects?limit=200
+  header Authorization: Bearer {secret:token}
+  as homes
+use names
+each part it
+  use task
+  when description
+    row {description|line}
+    icon align-left
+    page {description}
+    label Read
+    copy {description}
+    label Copy the Description
+  end
+  when due.is_recurring = true
+    row Comes Back {due.string}
+    icon refresh
+    go when {id}
+    label Choose Another Rhythm
+  end
+end
+each tasks.results
+  section Subtasks
+  use task
+end
+each said.results
+  section Comments
+  row {content, file_attachment.file_name|line}
+  note {posted_at|ago}
+  icon message-circle
+  when content
+    page {content}
+    label Read
+  end
+  open {file_attachment.file_url}
+  label Open {file_attachment.file_name}
+  do edit-comment {id}
+  label Change
+  question text Comment
+  start {content|line}
+  copy {content}
+  label Copy
+  ask delete-comment {id}
+  label Delete
+end
+section New
+row Add a Comment
+icon plus
+do comment {value}
+label Add
+question text What do you want to say?
+row Add a Subtask
+icon plus
+do sub {value}
+label Add
+question name What is to do?
+
+[* when]
+use days
+each words 0 1 2 7
+  let at {=base + {.} * 86400 + 43200}
+  row {.|map:0=Today,1=Tomorrow,2=In Two Days,7=In a Week}
+  note {at|date}
+  icon calendar
+  do day {value}\t{at|iso|cut:0,10}
+  label Choose
+end
+let week {=(floor((base + zone) / 86400) + 4) % 7}
+let sat {=base + ((13 - week) % 7) * 86400 + 43200}
+row Weekend
+note {sat|date}
+icon calendar
+do day {value}\t{sat|iso|cut:0,10}
+label Choose
+let mon {=base + (7 - (week + 6) % 7) * 86400 + 43200}
+row Next Monday
+note {mon|date}
+icon calendar
+do day {value}\t{mon|iso|cut:0,10}
+label Choose
+row Another Day or Time
+icon note
+do words {value}
+label Choose
+question time When?
+about Such as friday 5pm, jan 27 or every monday at 9
+row No Day
+icon close
+do words {value}\tno date
+label Choose
+section Comes Back
+row Every Day
+icon refresh
+do words {value}\tevery day
+label Choose
+row Every Weekday
+icon refresh
+do words {value}\tevery weekday
+label Choose
+row Every Week
+icon refresh
+do words {value}\tevery week
+label Choose
+row Every Two Weeks
+icon refresh
+do words {value}\tevery 2 weeks
+label Choose
+row Every Month
+icon refresh
+do words {value}\tevery month
+label Choose
+row Every Year
+icon refresh
+do words {value}\tevery year
+label Choose
+
+[* deadline]
+use days
+each words 0 1 2 7 14 30
+  let at {=base + {.} * 86400 + 43200}
+  row {.|map:0=Today,1=Tomorrow,2=In Two Days,7=In a Week,14=In Two Weeks,30=In a Month}
+  note {at|date}
+  icon bell
+  do deadline {value}\t"{at|iso|cut:0,10}"
+  label Choose
+end
+row Another Day
+icon note
+do deadline {value}
+label Choose
+question day Which day?
+about As 2027-01-31
+row No Deadline
+icon close
+do deadline {value}\tnull
+label Choose
+
+[* priority]
+each words 4 3 2 1
+  row {.|map:4=Priority 1,3=Priority 2,2=Priority 3,1=Priority 4}
+  beside {.|map:4=The most urgent,1=Not urgent,*=}
+  icon flag {.|map:4=#e5484d,3=#f5a524,2=#3b82f6,*=#8b8d98}
+  do priority {value}\t{.}
+  label Choose
+end
+
+[* move]
+fetch https://api.todoist.com/api/v1/projects?limit=200
+  header Authorization: Bearer {secret:token}
+  as homes
+also https://api.todoist.com/api/v1/sections?limit=200
+  header Authorization: Bearer {secret:token}
+  as parts
+use names
+each homes.results
+  match {name}
+  section Projects
+  row {name}
+  beside {parent_id|then:in }{by.{parent_id}.n}
+  icon folder {by.{id}.c}
+  do move {value}\t"project_id":"{id}"
+  label Move Here
+end
+each parts.results
+  match {name}
+  section Sections
+  row {name}
+  beside {by.{project_id}.n}
+  icon list {by.{project_id}.c}
+  do move {value}\t"section_id":"{id}"
+  label Move Here
+end
+
+[* tags]
+fetch https://api.todoist.com/api/v1/tasks/{value}
+  header Authorization: Bearer {secret:token}
+  as it
+also https://api.todoist.com/api/v1/labels?limit=200
+  header Authorization: Bearer {secret:token}
+  as marks
+let has {none}
+each it.labels
+  set has {has}|{.}|
+end
+each marks.results
+  match {name}
+  row {name}
+  when has has |{name}|
+    icon check #30a46c
+    do untag {value}\t{name}
+    label Take It Off
+  else
+    icon tag
+    do tag {value}\t{name}
+    label Put It On
+  end
+end
+section New
+row New Label
+icon plus
+do tag {value}
+label Put It On
+question name What is it called?
+
+[* assign]
+fetch https://api.todoist.com/api/v1/projects/{value|after:\t}/collaborators?limit=200
+  header Authorization: Bearer {secret:token}
+  failed * Only tasks in a shared project can be assigned
+each results
+  match {name}
+  row {name}
+  beside {email}
+  icon user
+  do assign {value|before:\t}\t{id}
+  label Assign
+end
+row Nobody
+icon close
+do assign {value|before:\t}\tnull
+label Assign
+
+[* color]
+each words berry_red:#b8255f red:#dc4c3e orange:#c77100 yellow:#b29104 olive_green:#949c31 lime_green:#65a33a green:#369307 mint_green:#42a393 teal:#148fad sky_blue:#319dc0 light_blue:#6988a4 blue:#4180ff grape:#692ec2 violet:#ca3fee lavender:#a4698c magenta:#e05095 salmon:#c9766f charcoal:#808080 grey:#999999 taupe:#8f7a69
+  let name {.|before::}
+  let long {name|replace:_= }
+  row {long|capital}
+  icon dot {.|after::}
+  do color {value}\t{name}
+  label Choose
+end
+
+[add-project]
+when typed
+  row Add: {typed}
+  icon plus
+  do new-project
+  label Add
+  do new-project \t{typed}
+  label Add
+end
+nothing Type what the project is called
+
+[do * add]
+fetch https://api.todoist.com/api/v1/tasks/quick
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"text":"{value}"}
+say Added {content}
+
+[do * into]
+let last {value|after:\t}
+fetch https://api.todoist.com/api/v1/tasks
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"project_id":"{value|before:\t}","content":"{answer.name, last}"}
+say Added {content}
+
+[do * sub]
+fetch https://api.todoist.com/api/v1/tasks
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"parent_id":"{value}","content":"{answer.name}"}
+say Added {content}
+
+[do * again]
+fetch https://api.todoist.com/api/v1/tasks/{value}
+  header Authorization: Bearer {secret:token}
+  as it
+let marks {none}
+each it.labels
+  set marks {marks}{marks|then:,}"{.}"
+end
+let more {none}
+when it.section_id
+  set more {more},"section_id":"{it.section_id}"
+end
+when it.parent_id
+  set more {more},"parent_id":"{it.parent_id}"
+end
+when it.due.string
+  set more {more},"due_string":"{it.due.string}"
+end
+fetch https://api.todoist.com/api/v1/tasks
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"content":"{it.content}","description":"{it.description}","project_id":"{it.project_id}","priority":{it.priority},"labels":[{marks|raw}]{more|raw}}
+say There are two of it now
+
+[do * done]
+fetch https://api.todoist.com/api/v1/tasks/{value}/close
+  method POST
+  header Authorization: Bearer {secret:token}
+forget focus {value}
+say Done
+
+[do * reopen]
+fetch https://api.todoist.com/api/v1/tasks/{value}/reopen
+  method POST
+  header Authorization: Bearer {secret:token}
+say It is open again
+
+[do * delete]
+fetch https://api.todoist.com/api/v1/tasks/{value}
+  method DELETE
+  header Authorization: Bearer {secret:token}
+forget focus {value}
+say Deleted
+
+[do * rename]
+let what "content":"{answer.name|replace:\=\\|replace:"=\"}"
+use change
+
+[do * describe]
+let what "description":"{answer.text|replace:\=\\|replace:"=\"}"
+use change
+
+[do * day]
+let what "due_date":"{value|after:\t}"
+use change
+
+[do * words]
+let last {value|after:\t}
+let time {answer.time, last}
+let what "due_string":"{time|replace:"=}"
+use change
+
+[do * deadline]
+let day {value|after:\t}
+when answer.day
+  set day "{answer.day}"
+end
+let what "deadline_date":{day}
+use change
+
+[do * priority]
+let what "priority":{value|after:\t}
+use change
+
+[do * assign]
+let what "assignee_id":{value|after:\t}
+use change
+
+[part change]
+fetch https://api.todoist.com/api/v1/tasks/{value|before:\t}
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body { {what|raw} }
+  failed 400 Todoist does not understand that
+  failed 403 Your plan of Todoist does not have that
+say Changed
+
+[do * move]
+fetch https://api.todoist.com/api/v1/tasks/{value|before:\t}/move
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body { {value|after:\t|raw} }
+say Moved
+
+[do * tag]
+use marked
+let what "labels":[{marks}{marks|then:,}"{mark}"]
+use change
+
+[do * untag]
+use marked
+let what "labels":[{marks}]
+use change
+
+[part marked]
+# All labels of a task but the one in question: the service wants the whole list.
+let last {value|after:\t}
+let mark {answer.name, last|replace:"=}
+fetch https://api.todoist.com/api/v1/tasks/{value|before:\t}
+  header Authorization: Bearer {secret:token}
+  as it
+let marks {none}
+each it.labels
+  when . != {mark}
+    set marks {marks}{marks|then:,}"{.}"
+  end
+end
+
+[do * comment]
+fetch https://api.todoist.com/api/v1/comments
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"task_id":"{value}","content":"{answer.text}"}
+say Added
+
+[do * edit-comment]
+fetch https://api.todoist.com/api/v1/comments/{value}
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"content":"{answer.text}"}
+say Changed
+
+[do * delete-comment]
+let path comments/{value}
+use remove
+
+[do * delete-label]
+let path labels/{value}
+use remove
+
+[do * delete-filter]
+let path filters/{value}
+use remove
+
+[do * delete-project]
+let path projects/{value}
+use remove
+
+[part remove]
+fetch https://api.todoist.com/api/v1/{path|raw}
+  method DELETE
+  header Authorization: Bearer {secret:token}
+say Deleted
+
+[do * archive]
+fetch https://api.todoist.com/api/v1/projects/{value}/archive
+  method POST
+  header Authorization: Bearer {secret:token}
+say Archived
+
+[do * rename-project]
+let path projects/{value}
+let what "name":"{answer.name|replace:\=\\|replace:"=\"}"
+use write
+
+[do * rename-label]
+let path labels/{value}
+let what "name":"{answer.name|replace:\=\\|replace:"=\"}"
+use write
+
+[do * favorite]
+let path {value|before:\t}
+let what "is_favorite":{value|after:\t}
+use write
+
+[do * color]
+let path {value|before:\t}
+let what "color":"{value|after:\t}"
+use write
+
+[do * style]
+let path projects/{value|before:\t}
+let what "view_style":"{value|after:\t}"
+use write
+
+[do * new-label]
+let path labels
+let what "name":"{answer.name|replace:\=\\|replace:"=\"}"
+use write
+
+[do * section]
+let path sections
+let what "project_id":"{value}","name":"{answer.name|replace:\=\\|replace:"=\"}"
+use write
+
+[do * new-project]
+let path projects
+let last {value|after:\t}
+let name {answer.name, last|replace:\=\\|replace:"=\"}
+let home {value|before:\t}
+let what "name":"{name}"
+when home
+  set what "name":"{name}","parent_id":"{home}"
+end
+use write
+
+[part write]
+fetch https://api.todoist.com/api/v1/{path|raw}
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body { {what|raw} }
+  failed 403 Your plan of Todoist does not have that
+say Done
+
+[do * new-filter]
+let command { "type":"filter_add","temp_id":"00000000-0000-4000-8000-00{now}","uuid":"00000000-0000-4000-8000-00{now}","args":{ "name":"{answer.name|replace:"='}","query":"{answer.query|replace:"='}" } }
+use command
+
+[do * change-filter]
+let command { "type":"filter_update","uuid":"00000000-0000-4000-8000-00{now}","args":{ "id":"{value}","name":"{answer.name|replace:"='}","query":"{answer.query|replace:"='}" } }
+use command
+
+[do * remind]
+let command { "type":"reminder_add","temp_id":"00000000-0000-4000-8000-00{now}","uuid":"00000000-0000-4000-8000-00{now}","args":{ "item_id":"{value}","type":"absolute","due":{ "string":"{answer.time|replace:"=}" } } }
+use command
+
+[part command]
+# These only exist in the older way to talk to the service: a list of commands, each with its own answer.
+fetch https://api.todoist.com/api/v1/sync
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"commands":[{command|raw}]}
+let bad {none}
+each pairs sync_status
+  set bad {is.error}
+end
+when bad
+  say Not done: {bad}
+else
+  say Done
+end
+
+[do * focus]
+forget focus
+keep focus {value|before:\t}\t{value|after:\t}
+say It stands on top of your tasks
+
+[do * unfocus]
+forget focus {value}
+say It is out of focus

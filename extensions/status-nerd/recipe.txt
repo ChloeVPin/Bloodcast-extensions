@@ -1,0 +1,1330 @@
+[part target]
+let which {answer.which|or:default}
+let s1
+let s2
+let s3
+when which = default
+  when set.defslack = on
+    set s1 yes
+  end
+  when set.defgitlab = on
+    set s2 yes
+  end
+  when set.defgithub = on
+    set s3 yes
+  end
+else
+  when which has slack
+    set s1 yes
+  end
+  when which has gitlab
+    set s2 yes
+  end
+  when which has github
+    set s3 yes
+  end
+end
+let dur {answer.dur|or:default}
+when dur = default
+  set dur {set.duration|or:until_1730}
+end
+let five 17:30
+let late 23:59
+let exp 0
+when dur = 1h
+  set exp {=now + 3600}
+end
+when dur = 4h
+  set exp {=now + 14400}
+end
+when dur = 8h
+  set exp {=now + 28800}
+end
+when dur = until_1730
+  set exp {five|unix}
+end
+when dur = eod
+  set exp {late|unix}
+end
+when =exp > 0 && exp <= now
+  set exp {=exp + 86400}
+end
+let bucket
+when exp > 0
+  set bucket 1_day
+  let h {=(exp - now) / 3600}
+  when h < 13.86
+    set bucket 8_hours
+  end
+  when h < 4.9
+    set bucket 3_hours
+  end
+  when h < 1.22
+    set bucket 30_minutes
+  end
+end
+
+[part send]
+let base {set.gitlab|site}
+when !base
+  set base https://gitlab.com
+end
+let name {code|replace::=}
+let char {code|look:chars}
+let iso
+when exp > 0
+  set iso {exp|iso}
+end
+when s1 && set.slack
+  fetch https://slack.com/api/users.profile.set
+  method POST
+  header Authorization: Bearer {secret:slack}
+  header Content-Type: application/json; charset=utf-8
+  body {"profile":{"status_text":"{text}","status_emoji":"{code}","status_expiration":{exp|raw}}}
+  failed * go on
+  as sl
+end
+when sl.error = profile_status_set_failed_not_valid_emoji
+  fetch https://slack.com/api/users.profile.set
+  method POST
+  header Authorization: Bearer {secret:slack}
+  header Content-Type: application/json; charset=utf-8
+  body {"profile":{"status_text":"{text}","status_emoji":":speech_balloon:","status_expiration":{exp|raw}}}
+  failed * go on
+  as sl2
+end
+when s2 && set.gitlabtoken
+  when bucket
+    fetch {base}/api/v4/user/status
+    method PUT
+    header PRIVATE-TOKEN: {secret:gitlabtoken}
+    header Content-Type: application/json
+    body {"emoji":"{name}","message":"{text}","clear_status_after":"{bucket}"}
+    failed * go on
+    as gl
+  else
+    fetch {base}/api/v4/user/status
+    method PUT
+    header PRIVATE-TOKEN: {secret:gitlabtoken}
+    header Content-Type: application/json
+    body {"emoji":"{name}","message":"{text}"}
+    failed * go on
+    as gl
+  end
+end
+when s3 && set.github
+  when iso
+    fetch https://api.github.com/graphql
+    method POST
+    header Authorization: Bearer {secret:github}
+    header Content-Type: application/json
+    header User-Agent: Bloodcast
+    body {"query":"mutation($emoji: String!, $message: String!, $expiresAt: DateTime) { changeUserStatus(input: { emoji: $emoji, message: $message, expiresAt: $expiresAt }) { status { emoji message } } }","variables":{"emoji":"{code}","message":"{text}","expiresAt":"{iso}"}}
+    failed * go on
+    as gh
+  else
+    fetch https://api.github.com/graphql
+    method POST
+    header Authorization: Bearer {secret:github}
+    header Content-Type: application/json
+    header User-Agent: Bloodcast
+    body {"query":"mutation($emoji: String!, $message: String!, $expiresAt: DateTime) { changeUserStatus(input: { emoji: $emoji, message: $message, expiresAt: $expiresAt }) { status { emoji message } } }","variables":{"emoji":"{code}","message":"{text}","expiresAt":null}}
+    failed * go on
+    as gh
+  end
+end
+let ok
+let bad
+when s1
+  when !set.slack
+    when bad
+      set bad {bad}, Slack (no token)
+    else
+      set bad Slack (no token)
+    end
+  else
+    when sl.ok = true || sl2.ok = true
+      when ok
+        set ok {ok}, Slack
+      else
+        set ok Slack
+      end
+    else
+      let why {sl2.error, sl.error|or:no answer}
+      when bad
+        set bad {bad}, Slack ({why})
+      else
+        set bad Slack ({why})
+      end
+    end
+  end
+end
+when s2
+  when !set.gitlabtoken
+    when bad
+      set bad {bad}, GitLab (no token)
+    else
+      set bad GitLab (no token)
+    end
+  else
+    let glraw {gl|json}
+    when glraw has availability || glraw has emoji
+      when ok
+        set ok {ok}, GitLab
+      else
+        set ok GitLab
+      end
+    else
+      when bad
+        set bad {bad}, GitLab
+      else
+        set bad GitLab
+      end
+    end
+  end
+end
+when s3
+  when !set.github
+    when bad
+      set bad {bad}, GitHub (no token)
+    else
+      set bad GitHub (no token)
+    end
+  else
+    let ghraw {gh|json}
+    when ghraw has changeUserStatus && !gh.errors.0.message
+      when ok
+        set ok {ok}, GitHub
+      else
+        set ok GitHub
+      end
+    else
+      let ghwhy {gh.errors.0.message|or:no answer}
+      when bad
+        set bad {bad}, GitHub ({ghwhy})
+      else
+        set bad GitHub ({ghwhy})
+      end
+    end
+  end
+end
+when ok
+  keep recent {code}¤{text}\t{code}\t{text}\t{char|or:💬}
+end
+when ok && bad
+  say Set on {ok}. Failed: {bad}
+end
+when ok && !bad
+  say Status set on {ok}: {char|or:💬} {text}
+end
+when !ok && bad
+  say Failed: {bad}
+end
+when !ok && !bad
+  say No service chosen. Turn one on in the settings
+end
+
+[select-status]
+kept recent
+section Recent
+each lines
+  take 8
+  row {3}
+  note {4}
+  beside {2}
+  icon message-circle
+  do set {1}
+  label Set Status
+  do set {1}
+  label Set for Services and Duration
+  question which Services
+  kind choice
+  choice default Default services
+  choice slack Slack
+  choice gitlab GitLab
+  choice github GitHub
+  choice slack+gitlab Slack and GitLab
+  choice slack+github Slack and GitHub
+  choice gitlab+github GitLab and GitHub
+  choice slack+gitlab+github All three
+  question dur Duration
+  kind choice
+  choice default As in the settings
+  choice until_1730 Until 17:30
+  choice 1h 1 hour
+  choice 4h 4 hours
+  choice 8h 8 hours
+  choice eod End of day
+  choice never Don't expire
+  do save {1}
+  label Save to Saved
+  do unrecent {1}
+  label Remove from Recent
+end
+kept saved
+section Saved
+each lines
+  row {3}
+  note {4}
+  beside {2}
+  icon message-circle
+  do set {1}
+  label Set Status
+  do set {1}
+  label Set for Services and Duration
+  question which Services
+  kind choice
+  choice default Default services
+  choice slack Slack
+  choice gitlab GitLab
+  choice github GitHub
+  choice slack+gitlab Slack and GitLab
+  choice slack+github Slack and GitHub
+  choice gitlab+github GitLab and GitHub
+  choice slack+gitlab+github All three
+  question dur Duration
+  kind choice
+  choice default As in the settings
+  choice until_1730 Until 17:30
+  choice 1h 1 hour
+  choice 4h 4 hours
+  choice 8h 8 hours
+  choice eod End of day
+  choice never Don't expire
+  do unsave {1}
+  label Remove from Saved
+end
+data statuses
+section Defaults
+each lines
+  row {2}
+  note {3}
+  beside {1}
+  icon message-circle
+  do set {1}¤{2}
+  label Set Status
+  do set {1}¤{2}
+  label Set for Services and Duration
+  question which Services
+  kind choice
+  choice default Default services
+  choice slack Slack
+  choice gitlab GitLab
+  choice github GitHub
+  choice slack+gitlab Slack and GitLab
+  choice slack+github Slack and GitHub
+  choice gitlab+github GitLab and GitHub
+  choice slack+gitlab+github All three
+  question dur Duration
+  kind choice
+  choice default As in the settings
+  choice until_1730 Until 17:30
+  choice 1h 1 hour
+  choice 4h 4 hours
+  choice 8h 8 hours
+  choice eod End of day
+  choice never Don't expire
+  do save {1}¤{2}
+  label Save to Saved
+end
+section New
+row Create New Status
+beside Keep it under Saved
+icon plus
+do create
+label Save Status
+question emoji Emoji
+kind choice
+choice :fire: 🔥  fire
+choice :rocket: 🚀  rocket
+choice :coffee: ☕  coffee
+choice :tea: 🍵  tea
+choice :brain: 🧠  brain
+choice :zap: ⚡  zap
+choice :dart: 🎯  dart / target
+choice :bulb: 💡  bulb / idea
+choice :skull: 💀  skull
+choice :ocean: 🌊  ocean
+choice :wrench: 🔧  wrench
+choice :hammer: 🔨  hammer
+choice :gear: ⚙️  gear
+choice :gift: 🎁  gift
+choice :tornado: 🌪️  tornado
+choice :alarm_clock: ⏰  alarm clock
+choice :hourglass: ⌛  hourglass
+choice :hourglass_flowing_sand: ⏳  hourglass (flowing)
+choice :crystal_ball: 🔮  crystal ball
+choice :game_die: 🎲  game die
+choice :compass: 🧭  compass
+choice :sparkles: ✨  sparkles
+choice :tada: 🎉  tada / party
+choice :boom: 💥  boom
+choice :dizzy: 💫  dizzy
+choice :zzz: 💤  zzz / sleep
+choice :rotating_light: 🚨  rotating light
+choice :warning: ⚠️  warning
+choice :construction: 🚧  construction
+choice :bug: 🐛  bug
+choice :bar_chart: 📊  bar chart
+choice :chart_with_upwards_trend: 📈  chart up
+choice :chart_with_downwards_trend: 📉  chart down
+choice :calendar: 📅  calendar
+choice :memo: 📝  memo
+choice :clipboard: 📋  clipboard
+choice :books: 📚  books
+choice :mag: 🔍  magnifier
+choice :computer: 💻  computer
+choice :telephone: ☎️  telephone
+choice :muscle: 💪  muscle
+choice :pray: 🙏  pray
+choice :raised_hands: 🙌  raised hands
+choice :clap: 👏  clap
+choice :eyes: 👀  eyes
+choice :thinking_face: 🤔  thinking
+choice :sunglasses: 😎  sunglasses
+choice :sweat_smile: 😅  sweat smile
+choice :sob: 😭  sob
+choice :ghost: 👻  ghost
+choice :robot_face: 🤖  robot
+choice :snail: 🐌  snail
+choice :turtle: 🐢  turtle
+choice :seedling: 🌱  seedling
+choice :recycle: ♻️  recycle
+choice :speech_balloon: 💬  speech balloon
+question text Status
+kind text
+
+[set-status]
+section Your Own
+row Write a Status
+beside Your words and emoji, on the services you pick
+icon plus
+do write
+label Set Status
+question emoji Emoji
+kind choice
+choice :fire: 🔥  fire
+choice :rocket: 🚀  rocket
+choice :coffee: ☕  coffee
+choice :tea: 🍵  tea
+choice :brain: 🧠  brain
+choice :zap: ⚡  zap
+choice :dart: 🎯  dart / target
+choice :bulb: 💡  bulb / idea
+choice :skull: 💀  skull
+choice :ocean: 🌊  ocean
+choice :wrench: 🔧  wrench
+choice :hammer: 🔨  hammer
+choice :gear: ⚙️  gear
+choice :gift: 🎁  gift
+choice :tornado: 🌪️  tornado
+choice :alarm_clock: ⏰  alarm clock
+choice :hourglass: ⌛  hourglass
+choice :hourglass_flowing_sand: ⏳  hourglass (flowing)
+choice :crystal_ball: 🔮  crystal ball
+choice :game_die: 🎲  game die
+choice :compass: 🧭  compass
+choice :sparkles: ✨  sparkles
+choice :tada: 🎉  tada / party
+choice :boom: 💥  boom
+choice :dizzy: 💫  dizzy
+choice :zzz: 💤  zzz / sleep
+choice :rotating_light: 🚨  rotating light
+choice :warning: ⚠️  warning
+choice :construction: 🚧  construction
+choice :bug: 🐛  bug
+choice :bar_chart: 📊  bar chart
+choice :chart_with_upwards_trend: 📈  chart up
+choice :chart_with_downwards_trend: 📉  chart down
+choice :calendar: 📅  calendar
+choice :memo: 📝  memo
+choice :clipboard: 📋  clipboard
+choice :books: 📚  books
+choice :mag: 🔍  magnifier
+choice :computer: 💻  computer
+choice :telephone: ☎️  telephone
+choice :muscle: 💪  muscle
+choice :pray: 🙏  pray
+choice :raised_hands: 🙌  raised hands
+choice :clap: 👏  clap
+choice :eyes: 👀  eyes
+choice :thinking_face: 🤔  thinking
+choice :sunglasses: 😎  sunglasses
+choice :sweat_smile: 😅  sweat smile
+choice :sob: 😭  sob
+choice :ghost: 👻  ghost
+choice :robot_face: 🤖  robot
+choice :snail: 🐌  snail
+choice :turtle: 🐢  turtle
+choice :seedling: 🌱  seedling
+choice :recycle: ♻️  recycle
+choice :speech_balloon: 💬  speech balloon
+question text Status
+kind text
+question which Services
+kind choice
+choice default Default services
+choice slack Slack
+choice gitlab GitLab
+choice github GitHub
+choice slack+gitlab Slack and GitLab
+choice slack+github Slack and GitHub
+choice gitlab+github GitLab and GitHub
+choice slack+gitlab+github All three
+question dur Duration
+kind choice
+choice default As in the settings
+choice until_1730 Until 17:30
+choice 1h 1 hour
+choice 4h 4 hours
+choice 8h 8 hours
+choice eod End of day
+choice never Don't expire
+row Create New Status
+beside Keep it under Saved
+icon plus
+do create
+label Save Status
+question emoji Emoji
+kind choice
+choice :fire: 🔥  fire
+choice :rocket: 🚀  rocket
+choice :coffee: ☕  coffee
+choice :tea: 🍵  tea
+choice :brain: 🧠  brain
+choice :zap: ⚡  zap
+choice :dart: 🎯  dart / target
+choice :bulb: 💡  bulb / idea
+choice :skull: 💀  skull
+choice :ocean: 🌊  ocean
+choice :wrench: 🔧  wrench
+choice :hammer: 🔨  hammer
+choice :gear: ⚙️  gear
+choice :gift: 🎁  gift
+choice :tornado: 🌪️  tornado
+choice :alarm_clock: ⏰  alarm clock
+choice :hourglass: ⌛  hourglass
+choice :hourglass_flowing_sand: ⏳  hourglass (flowing)
+choice :crystal_ball: 🔮  crystal ball
+choice :game_die: 🎲  game die
+choice :compass: 🧭  compass
+choice :sparkles: ✨  sparkles
+choice :tada: 🎉  tada / party
+choice :boom: 💥  boom
+choice :dizzy: 💫  dizzy
+choice :zzz: 💤  zzz / sleep
+choice :rotating_light: 🚨  rotating light
+choice :warning: ⚠️  warning
+choice :construction: 🚧  construction
+choice :bug: 🐛  bug
+choice :bar_chart: 📊  bar chart
+choice :chart_with_upwards_trend: 📈  chart up
+choice :chart_with_downwards_trend: 📉  chart down
+choice :calendar: 📅  calendar
+choice :memo: 📝  memo
+choice :clipboard: 📋  clipboard
+choice :books: 📚  books
+choice :mag: 🔍  magnifier
+choice :computer: 💻  computer
+choice :telephone: ☎️  telephone
+choice :muscle: 💪  muscle
+choice :pray: 🙏  pray
+choice :raised_hands: 🙌  raised hands
+choice :clap: 👏  clap
+choice :eyes: 👀  eyes
+choice :thinking_face: 🤔  thinking
+choice :sunglasses: 😎  sunglasses
+choice :sweat_smile: 😅  sweat smile
+choice :sob: 😭  sob
+choice :ghost: 👻  ghost
+choice :robot_face: 🤖  robot
+choice :snail: 🐌  snail
+choice :turtle: 🐢  turtle
+choice :seedling: 🌱  seedling
+choice :recycle: ♻️  recycle
+choice :speech_balloon: 💬  speech balloon
+question text Status
+kind text
+section Shuffle from List
+data statuses
+each lines
+  shuffle
+  take 8
+  row {2}
+  note {3}
+  beside {1}
+  icon message-circle
+  do set {1}¤{2}
+  label Set Status
+  do set {1}¤{2}
+  label Set for Services and Duration
+  question which Services
+  kind choice
+  choice default Default services
+  choice slack Slack
+  choice gitlab GitLab
+  choice github GitHub
+  choice slack+gitlab Slack and GitLab
+  choice slack+github Slack and GitHub
+  choice gitlab+github GitLab and GitHub
+  choice slack+gitlab+github All three
+  question dur Duration
+  kind choice
+  choice default As in the settings
+  choice until_1730 Until 17:30
+  choice 1h 1 hour
+  choice 4h 4 hours
+  choice 8h 8 hours
+  choice eod End of day
+  choice never Don't expire
+  do save {1}¤{2}
+  label Save to Saved
+end
+row Another Random One
+beside Set one from the whole list right away
+icon refresh
+do shuffle
+label Set a Random Status
+
+[do set-status set]
+let code {value|before:¤}
+let text {value|after:¤}
+use target
+use send
+
+[do set-status save]
+let code {value|before:¤}
+let text {value|after:¤}
+let char {code|look:chars}
+keep saved {value}\t{code}\t{text}\t{char|or:💬}
+say Saved
+
+[do set-status unsave]
+forget saved {value}
+say Removed from Saved
+
+[do set-status unrecent]
+forget recent {value}
+say Removed from Recent
+
+[do set-status create]
+let code {answer.emoji|or::fire:}
+let text {answer.text|trim}
+when !text
+  say Status text is empty
+else
+  let char {code|look:chars}
+  keep saved {code}¤{text}\t{code}\t{text}\t{char|or:💬}
+  say Saved
+end
+
+[do select-status set]
+let code {value|before:¤}
+let text {value|after:¤}
+use target
+use send
+
+[do select-status save]
+let code {value|before:¤}
+let text {value|after:¤}
+let char {code|look:chars}
+keep saved {value}\t{code}\t{text}\t{char|or:💬}
+say Saved
+
+[do select-status unsave]
+forget saved {value}
+say Removed from Saved
+
+[do select-status unrecent]
+forget recent {value}
+say Removed from Recent
+
+[do select-status create]
+let code {answer.emoji|or::fire:}
+let text {answer.text|trim}
+when !text
+  say Status text is empty
+else
+  let char {code|look:chars}
+  keep saved {code}¤{text}\t{code}\t{text}\t{char|or:💬}
+  say Saved
+end
+
+[do meeting-status set]
+let code {value|before:¤}
+let text {value|after:¤}
+use target
+use send
+
+[do meeting-status save]
+let code {value|before:¤}
+let text {value|after:¤}
+let char {code|look:chars}
+keep saved {value}\t{code}\t{text}\t{char|or:💬}
+say Saved
+
+[do meeting-status unsave]
+forget saved {value}
+say Removed from Saved
+
+[do meeting-status unrecent]
+forget recent {value}
+say Removed from Recent
+
+[do meeting-status create]
+let code {answer.emoji|or::fire:}
+let text {answer.text|trim}
+when !text
+  say Status text is empty
+else
+  let char {code|look:chars}
+  keep saved {code}¤{text}\t{code}\t{text}\t{char|or:💬}
+  say Saved
+end
+
+[do set-status write]
+let code {answer.emoji|or::speech_balloon:}
+let text {answer.text|trim}
+when !text
+  say No status yet
+else
+  use target
+  use send
+end
+
+[do set-status shuffle]
+let pick {=(floor(now / 30) * 7) % 30}
+let i 0
+let code
+let text
+data statuses
+each lines
+  when i = {pick}
+    set code {1}
+    set text {2}
+  end
+  set i {=i + 1}
+end
+use target
+use send
+
+[do random-status]
+let pick {=(floor(now / 30) * 7) % 30}
+let i 0
+let code
+let text
+data statuses
+each lines
+  when i = {pick}
+    set code {1}
+    set text {2}
+  end
+  set i {=i + 1}
+end
+use target
+use send
+
+[do clear-status]
+let base {set.gitlab|site}
+when !base
+  set base https://gitlab.com
+end
+when set.slack
+  fetch https://slack.com/api/users.profile.set
+  method POST
+  header Authorization: Bearer {secret:slack}
+  header Content-Type: application/json; charset=utf-8
+  body {"profile":{"status_text":"","status_emoji":"","status_expiration":0}}
+  failed * go on
+  as sl
+end
+when set.gitlabtoken
+  fetch {base}/api/v4/user/status
+  method PUT
+  header PRIVATE-TOKEN: {secret:gitlabtoken}
+  header Content-Type: application/json
+  body {"emoji":"","message":""}
+  failed * go on
+  as gl
+end
+when set.github
+  fetch https://api.github.com/graphql
+  method POST
+  header Authorization: Bearer {secret:github}
+  header Content-Type: application/json
+  header User-Agent: Bloodcast
+  body {"query":"mutation { changeUserStatus(input: {  }) { status { message } } }"}
+  failed * go on
+  as gh
+end
+let s1 {set.slack|then:yes}
+let s2 {set.gitlabtoken|then:yes}
+let s3 {set.github|then:yes}
+let ok
+let bad
+when s1
+  when !set.slack
+    when bad
+      set bad {bad}, Slack (no token)
+    else
+      set bad Slack (no token)
+    end
+  else
+    when sl.ok = true || sl2.ok = true
+      when ok
+        set ok {ok}, Slack
+      else
+        set ok Slack
+      end
+    else
+      let why {sl2.error, sl.error|or:no answer}
+      when bad
+        set bad {bad}, Slack ({why})
+      else
+        set bad Slack ({why})
+      end
+    end
+  end
+end
+when s2
+  when !set.gitlabtoken
+    when bad
+      set bad {bad}, GitLab (no token)
+    else
+      set bad GitLab (no token)
+    end
+  else
+    let glraw {gl|json}
+    when glraw has availability || glraw has emoji
+      when ok
+        set ok {ok}, GitLab
+      else
+        set ok GitLab
+      end
+    else
+      when bad
+        set bad {bad}, GitLab
+      else
+        set bad GitLab
+      end
+    end
+  end
+end
+when s3
+  when !set.github
+    when bad
+      set bad {bad}, GitHub (no token)
+    else
+      set bad GitHub (no token)
+    end
+  else
+    let ghraw {gh|json}
+    when ghraw has changeUserStatus && !gh.errors.0.message
+      when ok
+        set ok {ok}, GitHub
+      else
+        set ok GitHub
+      end
+    else
+      let ghwhy {gh.errors.0.message|or:no answer}
+      when bad
+        set bad {bad}, GitHub ({ghwhy})
+      else
+        set bad GitHub ({ghwhy})
+      end
+    end
+  end
+end
+when ok && bad
+  say Cleared on {ok}. Failed: {bad}
+end
+when ok && !bad
+  say Status cleared on {ok}
+end
+when !ok && bad
+  say Failed: {bad}
+end
+when !ok && !bad
+  say No tokens yet. Add one in the settings
+end
+
+[meeting-status]
+when !set.calendar
+  row Connect a Calendar
+  beside The secret iCal address of your calendar
+  icon calendar
+  settings calendar
+  label Open the Settings
+else
+  let clock00 00:00
+  let midnight {clock00|unix}
+  let noon {=midnight + 43200}
+  let todayiso {noon|iso}
+  let today {todayiso|cut:0,10}
+  let noon2 {=noon + 86400}
+  let tomiso {noon2|iso}
+  let tomorrow {tomiso|cut:0,10}
+  let in1
+  let title
+  let start
+  let stop
+  let rule
+  let ex
+  let off
+  let best_s
+  let best_t
+  let next_s
+  let next_t
+  fetch {set.calendar|raw}
+  failed 404 Calendar not found. Use the secret address in iCal format, which ends in .ics
+  failed * The calendar could not be read {refusal}
+  each lines
+    let line {.|trim}
+    let key {line|before::|before:;}
+    let val {line|after::}
+    when line = BEGIN:VEVENT
+      set in1 yes
+      set title
+      set start
+      set stop
+      set rule
+      set ex
+      set off
+    end
+    when in1
+      when key = SUMMARY
+        set title {val|replace:\,=,}
+      end
+      when key = DTSTART
+        set start {val}
+      end
+      when key = DTEND
+        set stop {val}
+      end
+      when key = RRULE
+        set rule {val}
+      end
+      when key = EXDATE
+        set ex {ex} {val}
+      end
+      when key = STATUS && val = CANCELLED
+        set off yes
+      end
+    end
+    when line = END:VEVENT
+      set in1
+      when !off && title && start has T
+        use event
+      end
+    end
+  end
+  use meetingrows
+end
+
+[part event]
+let sd {start|cut:0,8}
+let sz
+when start has Z
+  set sz Z
+end
+let sy {start|cut:0,4}
+let sm {start|cut:4,2}
+let sdd {start|cut:6,2}
+let hh {start|cut:9,2}
+let mi {start|cut:11,2}
+let s0t {sy}-{sm}-{sdd} {hh}:{mi}{sz}
+let s0 {s0t|unix}
+let len 1800
+when stop has T
+  let ey {stop|cut:0,4}
+  let em {stop|cut:4,2}
+  let ed {stop|cut:6,2}
+  let eh {stop|cut:9,2}
+  let en {stop|cut:11,2}
+  let ez
+  when stop has Z
+    set ez Z
+  end
+  let e0t {ey}-{em}-{ed} {eh}:{en}{ez}
+  let e0 {e0t|unix}
+  set len {=e0 - s0}
+end
+let cs
+when !rule
+  set cs {s0}
+  use candidate
+else
+  let day {today}
+  use instance
+  set day {tomorrow}
+  use instance
+end
+
+[part instance]
+let freq {rule|after:FREQ=|before:;}
+let step 1
+when rule has INTERVAL=
+  set step {rule|after:INTERVAL=|before:;}
+end
+let until 99999999
+when rule has UNTIL=
+  set until {rule|after:UNTIL=|cut:0,8}
+end
+let dn {day|replace:-=}
+let inow {day} {hh}:{mi}{sz}
+let cur {inow|unix}
+let d0t {sy}-{sm}-{sdd} 12:00
+let d0 {d0t|unix}
+let d1t {day} 12:00
+let d1 {d1t|unix}
+let diff {=round((d1 - d0) / 86400)}
+let dow {=(floor(d1 / 86400) + 4) % 7}
+let dow0 {=(floor(d0 / 86400) + 4) % 7}
+let wd {dow|map:0=SU,1=MO,2=TU,3=WE,4=TH,5=FR,6=SA}
+let fits
+when freq = DAILY
+  when =diff % step == 0
+    set fits yes
+  end
+end
+when freq = WEEKLY
+  let weeks {=floor((diff + (dow0 + 6) % 7) / 7)}
+  when =weeks % step == 0
+    when rule has BYDAY=
+      let days {rule|after:BYDAY=|before:;}
+      when days has {wd}
+        set fits yes
+      end
+    else
+      when dow = {dow0}
+        set fits yes
+      end
+    end
+  end
+end
+when freq = MONTHLY
+  let dd {day|cut:8,2}
+  when dd = {sdd}
+    set fits yes
+  end
+end
+when freq = YEARLY
+  let md {day|cut:5,5}
+  when md = {sm}-{sdd}
+    set fits yes
+  end
+end
+when rule has COUNT=
+  let count {rule|after:COUNT=|before:;}
+  let span {freq|map:DAILY=1,WEEKLY=7,MONTHLY=31,YEARLY=366}
+  when =diff >= count * step * span
+    set fits
+  end
+end
+let gone {day|replace:-=}
+when ex has {gone}
+  set fits
+end
+when fits
+  when =dn >= sd && dn <= until
+    set cs {cur}
+    use candidate
+  end
+end
+
+[part candidate]
+let ce {=cs + len}
+when =(ce > now) && (cs < now + 86400)
+  when =cs <= now
+    when !best_s || =cs > best_s
+      set best_s {cs}
+      set best_t {title}
+    end
+  else
+    when !next_s || =cs < next_s
+      set next_s {cs}
+      set next_t {title}
+    end
+  end
+end
+
+[part meetingrows]
+let low
+when best_t
+  set low {best_t|lower}
+  row {best_t}
+  beside Now
+  note Meeting
+  icon calendar
+  copy {best_t}
+  label Copy Title
+else
+  when next_t
+    set low {next_t|lower}
+    let mins {=round((next_s - now) / 60)}
+    let soon in {mins} min
+    when mins >= 60
+      set soon in {=round(mins / 60)}h
+    end
+    when mins <= 0
+      set soon Soon
+    end
+    row {next_t}
+    beside {soon}
+    note Meeting
+    icon calendar
+    copy {next_t}
+    label Copy Title
+  else
+    row No meeting in the next 24h
+    icon calendar
+  end
+end
+section Statuses for It
+data meetings
+each lines
+  let k {1}
+  let fit
+  when k = *
+    set fit yes
+  else
+    when low has {k}
+      set fit yes
+    end
+  end
+  when fit
+    row {3}
+    note {4}
+    beside {2}
+    icon message-circle
+    do set {2}¤{3}
+    label Set Status
+    do set {2}¤{3}
+    label Set for Services and Duration
+    question which Services
+    kind choice
+    choice default Default services
+    choice slack Slack
+    choice gitlab GitLab
+    choice github GitHub
+    choice slack+gitlab Slack and GitLab
+    choice slack+github Slack and GitHub
+    choice gitlab+github GitLab and GitHub
+    choice slack+gitlab+github All three
+    question dur Duration
+    kind choice
+    choice default As in the settings
+    choice until_1730 Until 17:30
+    choice 1h 1 hour
+    choice 4h 4 hours
+    choice 8h 8 hours
+    choice eod End of day
+    choice never Don't expire
+    do save {2}¤{3}
+    label Save to Saved
+  end
+end
+row Write Your Own
+beside For this meeting
+icon plus
+do write
+label Set Status
+question emoji Emoji
+kind choice
+choice :fire: 🔥  fire
+choice :rocket: 🚀  rocket
+choice :coffee: ☕  coffee
+choice :tea: 🍵  tea
+choice :brain: 🧠  brain
+choice :zap: ⚡  zap
+choice :dart: 🎯  dart / target
+choice :bulb: 💡  bulb / idea
+choice :skull: 💀  skull
+choice :ocean: 🌊  ocean
+choice :wrench: 🔧  wrench
+choice :hammer: 🔨  hammer
+choice :gear: ⚙️  gear
+choice :gift: 🎁  gift
+choice :tornado: 🌪️  tornado
+choice :alarm_clock: ⏰  alarm clock
+choice :hourglass: ⌛  hourglass
+choice :hourglass_flowing_sand: ⏳  hourglass (flowing)
+choice :crystal_ball: 🔮  crystal ball
+choice :game_die: 🎲  game die
+choice :compass: 🧭  compass
+choice :sparkles: ✨  sparkles
+choice :tada: 🎉  tada / party
+choice :boom: 💥  boom
+choice :dizzy: 💫  dizzy
+choice :zzz: 💤  zzz / sleep
+choice :rotating_light: 🚨  rotating light
+choice :warning: ⚠️  warning
+choice :construction: 🚧  construction
+choice :bug: 🐛  bug
+choice :bar_chart: 📊  bar chart
+choice :chart_with_upwards_trend: 📈  chart up
+choice :chart_with_downwards_trend: 📉  chart down
+choice :calendar: 📅  calendar
+choice :memo: 📝  memo
+choice :clipboard: 📋  clipboard
+choice :books: 📚  books
+choice :mag: 🔍  magnifier
+choice :computer: 💻  computer
+choice :telephone: ☎️  telephone
+choice :muscle: 💪  muscle
+choice :pray: 🙏  pray
+choice :raised_hands: 🙌  raised hands
+choice :clap: 👏  clap
+choice :eyes: 👀  eyes
+choice :thinking_face: 🤔  thinking
+choice :sunglasses: 😎  sunglasses
+choice :sweat_smile: 😅  sweat smile
+choice :sob: 😭  sob
+choice :ghost: 👻  ghost
+choice :robot_face: 🤖  robot
+choice :snail: 🐌  snail
+choice :turtle: 🐢  turtle
+choice :seedling: 🌱  seedling
+choice :recycle: ♻️  recycle
+choice :speech_balloon: 💬  speech balloon
+question text Status
+kind text
+question which Services
+kind choice
+choice default Default services
+choice slack Slack
+choice gitlab GitLab
+choice github GitHub
+choice slack+gitlab Slack and GitLab
+choice slack+github Slack and GitHub
+choice gitlab+github GitLab and GitHub
+choice slack+gitlab+github All three
+question dur Duration
+kind choice
+choice default As in the settings
+choice until_1730 Until 17:30
+choice 1h 1 hour
+choice 4h 4 hours
+choice 8h 8 hours
+choice eod End of day
+choice never Don't expire
+
+[do meeting-status write]
+let code {answer.emoji|or::speech_balloon:}
+let text {answer.text|trim}
+when !text
+  say No status yet
+else
+  use target
+  use send
+end
+
+[data chars]
+:fire:	🔥
+:rocket:	🚀
+:coffee:	☕
+:tea:	🍵
+:brain:	🧠
+:zap:	⚡
+:dart:	🎯
+:bulb:	💡
+:skull:	💀
+:ocean:	🌊
+:wrench:	🔧
+:hammer:	🔨
+:gear:	⚙️
+:gift:	🎁
+:tornado:	🌪️
+:alarm_clock:	⏰
+:hourglass:	⌛
+:hourglass_flowing_sand:	⏳
+:crystal_ball:	🔮
+:game_die:	🎲
+:compass:	🧭
+:sparkles:	✨
+:tada:	🎉
+:boom:	💥
+:dizzy:	💫
+:zzz:	💤
+:rotating_light:	🚨
+:warning:	⚠️
+:construction:	🚧
+:bug:	🐛
+:bar_chart:	📊
+:chart_with_upwards_trend:	📈
+:chart_with_downwards_trend:	📉
+:calendar:	📅
+:memo:	📝
+:clipboard:	📋
+:books:	📚
+:mag:	🔍
+:computer:	💻
+:telephone:	☎️
+:muscle:	💪
+:pray:	🙏
+:raised_hands:	🙌
+:clap:	👏
+:eyes:	👀
+:thinking_face:	🤔
+:sunglasses:	😎
+:sweat_smile:	😅
+:sob:	😭
+:ghost:	👻
+:robot_face:	🤖
+:snail:	🐌
+:turtle:	🐢
+:seedling:	🌱
+:recycle:	♻️
+:speech_balloon:	💬
+
+[data statuses]
+:fire:	Putting out fires since 9am	🔥
+:coffee:	Powered by caffeine and deadlines	☕
+:skull:	Survived another meeting	💀
+:alarm_clock:	Five minutes late to everything	⏰
+:brain:	Brain buffering, please wait	🧠
+:sweat_smile:	Pretending to multitask	😅
+:snail:	Running on Monday energy	🐌
+:zzz:	Awake in theory only	💤
+:dart:	Aiming for good enough	🎯
+:ocean:	Riding the inbox wave	🌊
+:game_die:	Winging it professionally	🎲
+:rocket:	Looks busy, might be	🚀
+:bulb:	Had one good idea today	💡
+:hourglass_flowing_sand:	Third coffee, first task	⏳
+:pray:	Praying the wifi holds	🙏
+:eyes:	Watching the clock, not the work	👀
+:thinking_face:	Overthinking a one-line reply	🤔
+:sunglasses:	Faking confidence since breakfast	😎
+:boom:	My calendar just exploded	💥
+:construction:	Under construction (it's me)	🚧
+:warning:	Do not disturb, barely functioning	⚠️
+:turtle:	Slow and steadily behind	🐢
+:muscle:	Wrestling my to-do list	💪
+:tada:	Celebrating small wins	🎉
+:tornado:	Eye of the deadline storm	🌪️
+:robot_face:	Running on autopilot	🤖
+:ghost:	Ghosting my notifications	👻
+:crystal_ball:	Predicting even more meetings	🔮
+:zap:	Sprinting through another quick sync	⚡
+:dizzy:	Spinning plates, dropping some	💫
+
+[data meetings]
+standup	:speech_balloon:	Standing up, figuratively	💬
+daily	:speech_balloon:	Reporting yesterday in the past tense	💬
+retro	:recycle:	Looking back in mild confusion	♻️
+planning	:compass:	Estimating the unestimable	🧭
+sprint	:snail:	Sprinting at a steady crawl	🐌
+review	:mag:	Reading code with strong opinions	🔍
+demo	:sparkles:	Hoping the demo gods are kind	✨
+interview	:eyes:	Asking questions, nodding wisely	👀
+lunch	:tea:	Off duty, mouth full	🍵
+1:1	:thinking_face:	Deep talk in progress	🤔
+sync	:zap:	Syncing until further notice	⚡
+design	:bulb:	Drawing boxes and arrows	💡
+all hands	:raised_hands:	All hands, two of them mine	🙌
+*	:telephone:	On a call, send snacks	☎️
+*	:calendar:	In a meeting that could be a message	📅
+*	:speech_balloon:	Nodding thoughtfully on mute	💬
+*	:alarm_clock:	Counting the minutes politely	⏰
+*	:brain:	Thinking out loud with others	🧠

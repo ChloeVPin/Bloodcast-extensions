@@ -1,0 +1,190 @@
+/// What works on lines and words: sorted, counted, cut, joined, in another case, taken out by what they look like.
+namespace cyberchef
+
+priv fn joined(all: Vec<str>) -> str { std.text.join(all, "\n") }
+
+/// Text before numbers in the way people sort: `a2` before `a10`, large and small letters alike.
+priv fn by_people(a: str, b: str) -> std.Ordering {
+    let i = 0u64
+    let j = 0u64
+    while i < a.len() && j < b.len() {
+        let (x, y) = (a.byte(i), b.byte(j))
+        if std.text.is_ascii_digit(x) && std.text.is_ascii_digit(y) {
+            let (m, n) = (std.text.skip_bytes(a, i, |c| std.text.is_ascii_digit(c)), std.text.skip_bytes(b, j, |c| std.text.is_ascii_digit(c)))
+            let (p, q) = (std.text.skip_bytes(a, i, |c| c == 48u8), std.text.skip_bytes(b, j, |c| c == 48u8))
+            let (p, q) = (std.num.min(p, m), std.num.min(q, n))
+            if m - p != n - q { return if m - p < n - q { .Less } else { .Greater } }
+            let c = std.text.cmp(a[p..m], b[q..n])
+            if !(c is .Equal) { return c }
+            i = m; j = n
+            continue
+        }
+        let (x, y) = (std.text.ascii_lower(x), std.text.ascii_lower(y))
+        if x != y { return if x < y { .Less } else { .Greater } }
+        i += 1u64; j += 1u64
+    }
+    if a.len() - i < b.len() - j { .Less } else if a.len() - i > b.len() - j { .Greater } else { std.text.cmp(a, b) }
+}
+
+/// The numbers that `text` begins with, for sorting: `3.5 kg` is 3.5.
+priv fn begins_with_number(text: str) -> f64 {
+    let t = text.trim()
+    let to = std.text.skip_bytes(t, 0u64, |c| std.text.is_ascii_digit(c) || c is 45u8 | 46u8)
+    std.num.parse_f64(t[0u64..to]) ?? 1e300
+}
+
+priv fn by_number(a: f64, b: f64) -> std.Ordering { if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+
+pub fn sorted(text: str, how: str) -> str {
+    let all = kit.lines_of(text)
+    if how == "numbers" { all.sort_by(|a, b| by_number(begins_with_number(a), begins_with_number(b))) }
+    else { all.sort_by(|a, b| by_people(a, b)) }
+    if how == "down" { all.reverse() }
+    joined(all)
+}
+
+pub fn unique(text: str) -> str {
+    let seen: std.Set<str> = std.Set.new()
+    let out: Vec<str> = []
+    for l in kit.lines_of(text) { if seen.insert(l.clone()) { out.push(l.clone()) } }
+    joined(out)
+}
+
+pub fn backwards(text: str) -> str {
+    let out = ""
+    let at = text.len()
+    while at > 0u64 { let from = std.text.prev_grapheme(text, at); out.push(text[from..at]); at = from }
+    out
+}
+
+pub fn lines_backwards(text: str) -> str { let all = kit.lines_of(text); all.reverse(); joined(all) }
+
+pub fn numbered(text: str) -> str {
+    let all = kit.lines_of(text)
+    let wide = "${all.len()}".len()
+    let out: Vec<str> = []
+    for i in 0u64..all.len() { let n = "${i + 1u64}"; out.push("${std.text.repeat(" ", wide - n.len())}$n ${all[i]}") }
+    joined(out)
+}
+
+/// Without the numbers before the lines, if every line that says something has one.
+pub fn unnumbered(text: str) -> str {
+    let out: Vec<str> = []
+    for l in kit.lines_of(text) {
+        let from = std.text.skip_bytes(l, 0u64, |c| c is 32u8 | 9u8)
+        let to = std.text.skip_bytes(l, from, |c| std.text.is_ascii_digit(c))
+        if to == from { if l.trim() == "" { out.push(""); continue }; return text.clone() }
+        let end = std.text.skip_bytes(l, to, |c| c is 46u8 | 58u8 | 41u8 | 124u8)
+        let end = if end < l.len() && l.byte(end) is 32u8 | 9u8 { end + 1u64 } else { end }
+        out.push(l[end..].clone())
+    }
+    joined(out)
+}
+
+pub fn without_spaces(text: str) -> str {
+    let out = ""
+    let from = 0u64
+    for i in 0u64..text.len() { if text.byte(i) <= 32u8 { out.push(text[from..i]); from = i + 1u64 } }
+    out.push(text[from..])
+    out.replace("\u{A0}", "")
+}
+
+pub fn trimmed(text: str) -> str { joined([l.trim().clone() for l in kit.lines_of(text) if l.trim().len() > 0u64]) }
+
+/// The first `n` lines or the last. With a minus before it, all but so many at the other end.
+pub fn ends(text: str, said: str, last: bool) -> Option<str> {
+    let n = std.num.parse_i64(said.trim()) ?? return .None
+    let all = kit.lines_of(text)
+    let count = all.len()
+    let many = if n < 0 { let less = (0 - n).to_u64(); if less > count { 0u64 } else { count - less } } else { std.num.min(n.to_u64(), count) }
+    let from = if last { count - many } else { 0u64 }
+    .Some(joined([all[i].clone() for i in from..from + many]))
+}
+
+/// What `\n`, `\t` and `\s` in a typed sign stand for.
+pub fn sign_of(said: str) -> str { said.replace("\\n", "\n").replace("\\t", "\t").replace("\\s", " ") }
+
+/// `4 -` puts four dashes before each line, `4 - end` behind it. Without a sign it is a space.
+pub fn padded(text: str, said: str) -> Option<str> {
+    let words = std.text.split_whitespace(said)
+    if words.len() == 0u64 { return .None }
+    let n = std.num.parse_u64(words[0u64]) ?? return .None
+    if n > 200u64 { return .None }
+    let behind = words[words.len() - 1u64] == "end"
+    let sign = if words.len() > if behind { 2u64 } else { 1u64 } { sign_of(words[1u64]) } else { " " }
+    let fill = std.text.repeat(sign, n)
+    .Some(joined([if behind { "$l$fill" } else { "$fill$l" } for l in kit.lines_of(text)]))
+}
+
+/// The words of a name in any case: `getHTTPCode2 of-it` is get, HTTP, Code2, of, it.
+pub fn name_words(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let from = 0u64
+    let i = 0u64
+    while i <= text.len() {
+        let sign = i == text.len() || (text.byte(i) < 128u8 && !std.text.is_ascii_alnum(text.byte(i)))
+        let new = !sign && i > from && std.text.is_ascii_upper(text.byte(i)) && (!std.text.is_ascii_upper(text.byte(i - 1u64)) || (i + 1u64 < text.len() && std.text.is_ascii_lower(text.byte(i + 1u64))))
+        if sign || new { if i > from { out.push(text[from..i].clone()) }; from = if sign { i + 1u64 } else { i } }
+        i += 1u64
+    }
+    out
+}
+
+priv fn capital(w: str) -> str {
+    if w.len() == 0u64 { return "" }
+    let end = std.text.next_grapheme(w, 0u64)
+    "${std.text.upper(w[0u64..end])}${std.text.lower(w[end..])}"
+}
+
+/// Each line is a name of its own.
+pub fn as_name(text: str, how: str) -> str {
+    let out: Vec<str> = []
+    for l in kit.lines_of(text) {
+        let words = name_words(l)
+        let one = ""
+        for i in 0u64..words.len() {
+            match how {
+                "snake" => { if i > 0u64 { one.push("_") }; one.push(std.text.lower(words[i])) }
+                "kebab" => { if i > 0u64 { one.push("-") }; one.push(std.text.lower(words[i])) }
+                "constant" => { if i > 0u64 { one.push("_") }; one.push(std.text.upper(words[i])) }
+                "pascal" => one.push(capital(words[i]))
+                _ => one.push(if i == 0u64 { std.text.lower(words[i]) } else { capital(words[i]) })
+            }
+        }
+        out.push(one)
+    }
+    joined(out)
+}
+
+pub fn titled(text: str) -> str {
+    let out = ""
+    let i = 0u64
+    while i < text.len() {
+        let end = i
+        while end < text.len() && text.byte(end) > 32u8 { end += 1u64 }
+        if end > i { out.push(capital(text[i..end])); i = end } else { out.push(text[i..i + 1u64]); i += 1u64 }
+    }
+    out
+}
+
+pub fn swapped(text: str) -> str {
+    let out = ""
+    let i = 0u64
+    while i < text.len() {
+        let end = std.text.next_grapheme(text, i)
+        let c = text[i..end].clone()
+        let small = std.text.lower(c)
+        out.push(if small == c { std.text.upper(c) } else { small })
+        i = end
+    }
+    out
+}
+
+/// What fits a pattern, each thing once, in the order it comes.
+pub fn taken_out(text: str, pattern: str) -> str {
+    let found = kit.pattern(pattern, "i").all_in(text, 5000u64)
+    let out: Vec<str> = []
+    let seen: std.Set<str> = std.Set.new()
+    for f in found.all { let t = text[f.from..f.to].clone(); if seen.insert(t.clone()) { out.push(t) } }
+    joined(out)
+}

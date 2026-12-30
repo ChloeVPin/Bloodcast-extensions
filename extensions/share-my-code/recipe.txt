@@ -1,0 +1,117 @@
+[share]
+when !typed
+  row Create a New ShareMyCode
+    note With a random slug
+    do create
+    label Create a New ShareMyCode
+    question code Content
+    kind long
+else
+  row Create “{typed}”
+    note sharemycode.fr/{typed}
+    do create {typed}
+    label Create a New ShareMyCode
+    question code Content
+    kind long
+  row Get “{typed}”
+    note Read what is at this slug
+    go view {typed}
+    label View This ShareMyCode
+    open https://sharemycode.fr/{typed}
+    label Open in Browser
+end
+
+[do share create]
+let slug {value|trim}
+when !slug
+  set slug {new.uuid|cut:0,8}
+end
+let letters {slug|length}
+when letters < 3
+  say A slug has at least 3 characters
+else
+  fetch https://sharemycode.fr/ajax/code_check.php?slug={slug}&create=1
+  failed * The server did not answer
+  when code
+    say That slug is already taken
+  else
+    let token {token}
+    fetch https://sharemycode.fr/ajax/code_update.php
+    method POST
+    header Content-Type: application/x-www-form-urlencoded
+    header X-Admin-Token: {token}
+    body slug={slug|encode}&code={answer.code|encode}
+    failed * Failed sharing code
+    keep history {slug}\t{answer.code|line|replace:\t= }\t{now}
+    copy https://sharemycode.fr/{slug}
+    when set.after = open
+      open https://sharemycode.fr/{slug}
+    end
+  end
+end
+
+[share view]
+fetch https://sharemycode.fr/ajax/code_check.php?slug={value}
+failed * The server did not answer
+when code
+  page ```\n{code}\n```
+  copy {code}
+  label Copy Content
+  copy https://sharemycode.fr/{value}
+  label Copy URL
+  open https://sharemycode.fr/{value}
+  label Open in Browser
+  do keep {value}
+  label Add to Recents
+else
+  nothing Nothing is shared at this slug
+end
+
+[do share keep]
+keep history {value}\tAdded by you\t{now}
+say Added to recents
+
+[recent]
+kept history
+each lines
+  match {1} {2}
+  row {1}
+  note {2}
+  beside {3|ago}
+  go view {1}
+  label View This ShareMyCode
+  copy https://sharemycode.fr/{1}
+  label Copy Link
+  copy {1}
+  label Copy Slug
+  open https://sharemycode.fr/{1}
+  label Open in Browser
+  do forget {1}
+  label Remove From Recents
+  ask clear
+  label Clear All Recents
+end
+nothing Nothing has been shared yet
+
+[recent view]
+fetch https://sharemycode.fr/ajax/code_check.php?slug={value}
+failed * The server did not answer
+when code
+  page ```\n{code}\n```
+  copy {code}
+  label Copy Content
+  copy https://sharemycode.fr/{value}
+  label Copy URL
+  open https://sharemycode.fr/{value}
+  label Open in Browser
+else
+  nothing Nothing is shared at this slug any more, codes last 7 days
+end
+
+[do recent forget]
+forget history {value}
+say Removed
+
+[do recent clear]
+forget history
+say All recents cleared

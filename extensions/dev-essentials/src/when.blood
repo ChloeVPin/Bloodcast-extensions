@@ -1,0 +1,75 @@
+/// Moments as one says them: `1 day ago`, `in 2h30m`, `-90s`.
+namespace dev_essentials
+
+priv const UNITS: [(str, str, i64); 8] = [("ms msec msecs millisecond milliseconds", "millisecond", 1), ("s sec secs second seconds", "second", 1000), ("m min mins minute minutes", "minute", 60000), ("h hr hrs hour hours", "hour", 3600000)
+    ("d day days", "day", 86400000), ("w wk wks week weeks", "week", 604800000), ("mo mos month months", "month", -1), ("y yr yrs year years", "year", -12)]
+
+/// Thousandths since 1970 for a span before or after `now`. A bare one, such as `10 minutes`, is in the past.
+pub fn spoken(said: str, now: i64) -> Option<i64> {
+    let t = said.trim().lower()
+    let ahead = t.starts_with("+") || t.starts_with("in ") || t.ends_with(" from now")
+    let back = t.starts_with("-") || t.ends_with(" ago")
+    if ahead && back { return .None }
+    for w in ["+", "-", "in "] { if t.starts_with(w) { t = t[w.len()..].clone().trim().clone(); break } }
+    for w in [" ago", " from now"] { if t.ends_with(w) { t = t[0u64..t.len() - w.len()].clone().trim().clone(); break } }
+    let i = 0u64
+    let months = 0
+    let rest = 0.0
+    let any = false
+    while i < t.len() {
+        i = std.text.skip_bytes(t, i, |b| b is 32u8 | 44u8)
+        if std.text.matches_at(t, i, "and ") { i += 4u64 }
+        let from = i
+        i = std.text.skip_bytes(t, i, |b| std.text.is_ascii_digit(b) || b == 46u8)
+        let n = 1.0
+        if i > from { n = std.num.parse_f64(t[from..i]) ?? return .None }
+        else if std.text.matches_at(t, i, "an ") { i += 3u64 } else if std.text.matches_at(t, i, "a ") { i += 2u64 } else { return .None }
+        i = std.text.skip_bytes(t, i, |b| b == 32u8)
+        let start = i
+        i = std.text.skip_bytes(t, i, |b| std.text.is_ascii_alpha(b))
+        let word = t[start..i].clone()
+        let .Some(at) = UNITS.find_index(|u| std.text.split_whitespace(u.0).contains(word)) else { return .None }
+        if n > 1000000000.0 { return .None }
+        if UNITS[at].2 < 0 { let m = n * (0 - UNITS[at].2).to_f64(); if m > 12000.0 { return .None }; months += m.to_i64() } else { rest += n * UNITS[at].2.to_f64() }
+        any = true
+    }
+    if !any || rest > 300000000000000.0 { return .None }
+    let sign = if ahead { 1 } else { -1 }
+    let seconds = floor(now, 1000)
+    let (y, m, d) = kit.civil(seconds)
+    let all = y * 12 + m - 1 + sign * months
+    let (y2, m2) = (floor(all, 12), all - floor(all, 12) * 12 + 1)
+    let last = floor(kit.day_start(if m2 == 12 { y2 + 1 } else { y2 }, if m2 == 12 { 1 } else { m2 + 1 }, 1) - kit.day_start(y2, m2, 1), 86400)
+    .Some((kit.day_start(y2, m2, if d > last { last } else { d }) + seconds - kit.day_start(y, m, d)) * 1000 + now - seconds * 1000 + sign * rest.to_i64())
+}
+
+pub fn floor(a: i64, b: i64) -> i64 { if a >= 0 { a / b } else { 0 - (b - 1 - a) / b } }
+
+/// How far `at` is from `now`, both in thousandths: `in 3 hours`, `2 days ago`, `now`.
+pub fn away(at: i64, now: i64) -> str {
+    let gap = if at < now { now - at } else { at - now }
+    let sizes: Vec<(str, i64)> = [("year", 31557600000), ("month", 2630016000), ("week", 604800000), ("day", 86400000), ("hour", 3600000), ("minute", 60000), ("second", 1000)]
+    for (name, size) in sizes {
+        if gap >= size { let n = (gap + size / 2) / size; let said = kit.plural(n, name, ""); return if at < now { "$said ago" } else { "in $said" } }
+    }
+    "now"
+}
+
+/// The moment that was typed, in thousandths, and what it was taken for.
+pub fn moment_of(said: str, unit: str, now: i64, zone: i64) -> Result<(i64, str), str> {
+    let t = said.trim()
+    if t.len() == 0u64 || t.lower() is "now" { return .Ok((now, "Now")) }
+    let whole: Option<i64> = try std.num.parse_i64(t)
+    if whole is .Some(n) {
+        let digits = t.trim_matches("-").trim_matches("+").len()
+        let u = if unit == "" || unit == "auto" { if digits <= 11u64 { "s" } else if digits <= 14u64 { "ms" } else if digits <= 17u64 { "us" } else { "ns" } } else { unit.clone() }
+        let (ms, name) = match u { "s" => (if n > 300000000000 || n < -300000000000 { return .Err("That is out of range in seconds") } else { n * 1000 }, "Seconds"), "ms" => (n, "Milliseconds"), "us" => (floor(n, 1000), "Microseconds"), _ => (floor(n, 1000000), "Nanoseconds") }
+        if ms > 253402300799999 || ms < -62135596800000 { return .Err("That is out of the range from the year 1 to 9999") }
+        return .Ok((ms, "Unix Time in $name"))
+    }
+    let part: Option<f64> = try std.num.parse_f64(t)
+    if part is .Some(n) { if unit is "" | "auto" | "s" { if n < 200000000000.0 && n > -60000000000.0 { return .Ok(((n * 1000.0).to_i64(), "Unix Time in Seconds")) } } }
+    if spoken(t, now) is .Some(ms) { return .Ok((ms, "Counted from Now")) }
+    if kit.read_moment(t, zone) is .Some(x) { return .Ok((x.0 * 1000 + x.1, "Date and Time")) }
+    .Err("Try 1767225600, 2026-01-01 10:00, 1 day ago or in 2h")
+}

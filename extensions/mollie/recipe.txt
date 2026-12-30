@@ -1,0 +1,1076 @@
+[payments]
+fetch https://api.mollie.com/v2/payments?limit=250
+header Authorization: Bearer {secret:key}
+each _embedded.payments
+  match {description} {id} {status} {amount.value} {method}
+  let show 1
+  when filter != all
+    when filter
+      when status != {filter}
+        let show 0
+      end
+    end
+  end
+  when show = 1
+    row {description, id}
+    beside {method|map:ideal=iDEAL,creditcard=Credit Card,banktransfer=Bank Transfer,paypal=PayPal,directdebit=Direct Debit,applepay=Apple Pay}
+    note {amount.value} {amount.currency} · {createdAt|ago} · {status|capital}
+    words {status} {id}
+    icon dot {status|map:paid=#30a46c,active=#30a46c,failed=#e5484d,canceled=#e5484d,expired=#8b8d98,completed=#8b8d98,*=#f5a524}
+    go payment {id}
+    label Show Details
+    open {_links.dashboard.href}
+    label Open in Mollie
+    copy {_links.checkout.href}
+    label Copy Checkout Link
+    copy {id}
+    label Copy Payment ID
+    copy {amount.value}
+    label Copy Amount
+  end
+end
+nothing No payment
+
+[payments payment]
+fetch https://api.mollie.com/v2/payments/{value}
+header Authorization: Bearer {secret:key}
+when typed
+  row Refund {typed} {amount.currency}
+  beside {description}
+  ask refund {id} {typed} {amount.currency}
+  label Refund
+else
+  row {amount.value} {amount.currency}
+  beside {description}
+  note {status|capital} · {method|map:ideal=iDEAL,creditcard=Credit Card,banktransfer=Bank Transfer,paypal=PayPal,directdebit=Direct Debit,applepay=Apple Pay}
+  icon dot {status|map:paid=#30a46c,active=#30a46c,failed=#e5484d,canceled=#e5484d,expired=#8b8d98,completed=#8b8d98,*=#f5a524}
+  open {_links.dashboard.href}
+  label Open in Mollie
+  ask refund {id} {amount.value} {amount.currency}
+  label Refund in Full
+  when isCancelable
+    ask cancel {id}
+    label Cancel Payment
+  end
+  row {details.consumerName, details.cardHolder}
+  beside Paid by
+  row {details.consumerAccount}
+  beside Account
+  row •••• {details.cardNumber}
+  beside {details.cardLabel}
+  row {countryCode}
+  beside Country
+  row {amountRefunded.value} {amount.currency}
+  beside Refunded
+  row {settlementAmount.value} {settlementAmount.currency}
+  beside Settlement
+  row {createdAt|date}
+  beside Created
+  row {paidAt|date}
+  beside Paid
+  row {customerId}
+  beside Customer ID
+  copy {customerId}
+  label Copy
+  row {subscriptionId}
+  beside Subscription ID
+  copy {subscriptionId}
+  label Copy
+end
+
+[do payments refund]
+fetch https://api.mollie.com/v2/payments/{value|word:1}/refunds
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"amount":{"currency":"{value|word:3}","value":"{value|word:2}"}}
+say Refunded
+
+[do payments cancel]
+fetch https://api.mollie.com/v2/payments/{value}
+method DELETE
+header Authorization: Bearer {secret:key}
+say Canceled
+
+[links]
+fetch https://api.mollie.com/v2/payment-links?limit=250
+header Authorization: Bearer {secret:key}
+each _embedded.payment_links
+  match {description} {amount.value}
+  let show 1
+  when filter = archived
+    when !archived
+      let show 0
+    end
+  end
+  when filter != archived
+    when filter != all
+      when archived
+        let show 0
+      end
+    end
+  end
+  when show = 1
+    row {description}
+    beside {_links.paymentLink.href}
+    note {amount.value} {amount.currency} · {createdAt|date} · {paidAt|then:Paid}
+    copy {_links.paymentLink.href}
+    label Copy Link
+    paste {_links.paymentLink.href}
+    label Paste Link
+    open {_links.paymentLink.href}
+    label Open Link
+    go paid {id}
+    label View Payments
+    when archived
+      do unarchive {id}
+      label Unarchive
+    else
+      do archive {id}
+      label Archive
+    end
+    ask delete {id}
+    label Delete Link
+    copy {id}
+    label Copy Link ID
+  end
+end
+nothing No payment link
+
+[links paid]
+fetch https://api.mollie.com/v2/payment-links/{value}/payments
+header Authorization: Bearer {secret:key}
+each _embedded.payments
+  match {description} {id} {status} {amount.value} {method}
+  let show 1
+  when filter != all
+    when filter
+      when status != {filter}
+        let show 0
+      end
+    end
+  end
+  when show = 1
+    row {description, id}
+    beside {method|map:ideal=iDEAL,creditcard=Credit Card,banktransfer=Bank Transfer,paypal=PayPal,directdebit=Direct Debit,applepay=Apple Pay}
+    note {amount.value} {amount.currency} · {createdAt|ago} · {status|capital}
+    words {status} {id}
+    icon dot {status|map:paid=#30a46c,active=#30a46c,failed=#e5484d,canceled=#e5484d,expired=#8b8d98,completed=#8b8d98,*=#f5a524}
+    go payment {id}
+    label Show Details
+    open {_links.dashboard.href}
+    label Open in Mollie
+    copy {_links.checkout.href}
+    label Copy Checkout Link
+    copy {id}
+    label Copy Payment ID
+    copy {amount.value}
+    label Copy Amount
+  end
+end
+nothing No payment
+
+[do links archive]
+fetch https://api.mollie.com/v2/payment-links/{value}
+method PATCH
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"archived":true}
+say Archived
+
+[do links unarchive]
+fetch https://api.mollie.com/v2/payment-links/{value}
+method PATCH
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"archived":false}
+say Unarchived
+
+[do links delete]
+fetch https://api.mollie.com/v2/payment-links/{value}
+method DELETE
+header Authorization: Bearer {secret:key}
+say Deleted
+
+[links payment]
+fetch https://api.mollie.com/v2/payments/{value}
+header Authorization: Bearer {secret:key}
+when typed
+  row Refund {typed} {amount.currency}
+  beside {description}
+  ask refund {id} {typed} {amount.currency}
+  label Refund
+else
+  row {amount.value} {amount.currency}
+  beside {description}
+  note {status|capital} · {method|map:ideal=iDEAL,creditcard=Credit Card,banktransfer=Bank Transfer,paypal=PayPal,directdebit=Direct Debit,applepay=Apple Pay}
+  icon dot {status|map:paid=#30a46c,active=#30a46c,failed=#e5484d,canceled=#e5484d,expired=#8b8d98,completed=#8b8d98,*=#f5a524}
+  open {_links.dashboard.href}
+  label Open in Mollie
+  ask refund {id} {amount.value} {amount.currency}
+  label Refund in Full
+  when isCancelable
+    ask cancel {id}
+    label Cancel Payment
+  end
+  row {details.consumerName, details.cardHolder}
+  beside Paid by
+  row {details.consumerAccount}
+  beside Account
+  row •••• {details.cardNumber}
+  beside {details.cardLabel}
+  row {countryCode}
+  beside Country
+  row {amountRefunded.value} {amount.currency}
+  beside Refunded
+  row {settlementAmount.value} {settlementAmount.currency}
+  beside Settlement
+  row {createdAt|date}
+  beside Created
+  row {paidAt|date}
+  beside Paid
+  row {customerId}
+  beside Customer ID
+  copy {customerId}
+  label Copy
+  row {subscriptionId}
+  beside Subscription ID
+  copy {subscriptionId}
+  label Copy
+end
+
+[do links refund]
+fetch https://api.mollie.com/v2/payments/{value|word:1}/refunds
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"amount":{"currency":"{value|word:3}","value":"{value|word:2}"}}
+say Refunded
+
+[do links cancel]
+fetch https://api.mollie.com/v2/payments/{value}
+method DELETE
+header Authorization: Bearer {secret:key}
+say Canceled
+
+[link]
+let amount {typed|word:1|replace:,=.}
+let money {set.currency|or:EUR}
+let what {typed|after: |trim}
+data currencies
+each lines
+  when 1 = {what|word:1|upper}
+    set money {1}
+    set what {what|after: |trim}
+  end
+end
+when what
+  row {amount|fixed:2} {money}
+  beside {what}
+  ask create {amount|fixed:2} {money} 0 {what}
+  label Create Payment Link
+  row The Customer Chooses, at Least {amount|fixed:2} {money}
+  beside {what}
+  ask minimum {amount|fixed:2} {money} 0 {what}
+  label Create Payment Link
+  row {amount|fixed:2} {money}, Payable More Than Once
+  beside {what}
+  ask create {amount|fixed:2} {money} 1 {what}
+  label Create Payment Link
+else
+  nothing Type an amount and what it is for, such as 12.50 Coffee
+end
+
+[do link create]
+let money {value|word:2}
+let more {value|word:3}
+let what {value|after: |after: |after: }
+let reusable false
+when more = 1
+  let reusable true
+end
+fetch https://api.mollie.com/v2/payment-links
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"description":"{what}","amount":{"currency":"{money}","value":"{value|word:1}"},"reusable":{reusable}}
+copy {_links.paymentLink.href}
+say Link copied
+
+[do link minimum]
+let money {value|word:2}
+let more {value|word:3}
+let what {value|after: |after: |after: }
+let reusable false
+when more = 1
+  let reusable true
+end
+fetch https://api.mollie.com/v2/payment-links
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"description":"{what}","minimumAmount":{"currency":"{money}","value":"{value|word:1}"},"reusable":{reusable}}
+copy {_links.paymentLink.href}
+say Link copied
+
+[subscriptions]
+fetch https://api.mollie.com/v2/subscriptions?limit=250
+header Authorization: Bearer {secret:key}
+let month 0
+each _embedded.subscriptions
+  when status = active
+    let every {interval|word:1}
+    let unit {interval|word:2}
+    let per 1
+    when unit has day
+      set per {=30 / every}
+    end
+    when unit has week
+      set per {=4.345 / every}
+    end
+    when unit has month
+      set per {=1 / every}
+    end
+    set month {=month + amount.value * per}
+  end
+end
+when month > 0
+  row {month|fixed:2} a month
+  beside Recurring revenue of the active subscriptions
+end
+each _embedded.subscriptions
+  match {description} {status}
+  let show 1
+  when filter != all
+    when filter
+      when status != {filter}
+        let show 0
+      end
+    end
+  end
+  when show = 1
+    row {description}
+    beside every {interval}
+    note {amount.value} {amount.currency} · {status} · next {nextPaymentDate|date}
+    icon dot {status|map:paid=#30a46c,active=#30a46c,failed=#e5484d,canceled=#e5484d,expired=#8b8d98,completed=#8b8d98,*=#f5a524}
+    open https://my.mollie.com/dashboard/customers/{customerId}
+    label Open in Mollie
+    go paid {customerId} {id}
+    label View Payments
+    when status = active
+      ask end {customerId} {id}
+      label Cancel Subscription
+    end
+    copy {id}
+    label Copy Subscription ID
+    copy {customerId}
+    label Copy Customer ID
+  end
+end
+nothing No subscription
+
+[subscriptions paid]
+fetch https://api.mollie.com/v2/customers/{value|word:1}/subscriptions/{value|word:2}/payments
+header Authorization: Bearer {secret:key}
+each _embedded.payments
+  match {description} {id} {status} {amount.value} {method}
+  let show 1
+  when filter != all
+    when filter
+      when status != {filter}
+        let show 0
+      end
+    end
+  end
+  when show = 1
+    row {description, id}
+    beside {method|map:ideal=iDEAL,creditcard=Credit Card,banktransfer=Bank Transfer,paypal=PayPal,directdebit=Direct Debit,applepay=Apple Pay}
+    note {amount.value} {amount.currency} · {createdAt|ago} · {status|capital}
+    words {status} {id}
+    icon dot {status|map:paid=#30a46c,active=#30a46c,failed=#e5484d,canceled=#e5484d,expired=#8b8d98,completed=#8b8d98,*=#f5a524}
+    go payment {id}
+    label Show Details
+    open {_links.dashboard.href}
+    label Open in Mollie
+    copy {_links.checkout.href}
+    label Copy Checkout Link
+    copy {id}
+    label Copy Payment ID
+    copy {amount.value}
+    label Copy Amount
+  end
+end
+nothing No payment
+
+[do subscriptions end]
+fetch https://api.mollie.com/v2/customers/{value|word:1}/subscriptions/{value|word:2}
+method DELETE
+header Authorization: Bearer {secret:key}
+say Canceled
+
+[subscriptions payment]
+fetch https://api.mollie.com/v2/payments/{value}
+header Authorization: Bearer {secret:key}
+when typed
+  row Refund {typed} {amount.currency}
+  beside {description}
+  ask refund {id} {typed} {amount.currency}
+  label Refund
+else
+  row {amount.value} {amount.currency}
+  beside {description}
+  note {status|capital} · {method|map:ideal=iDEAL,creditcard=Credit Card,banktransfer=Bank Transfer,paypal=PayPal,directdebit=Direct Debit,applepay=Apple Pay}
+  icon dot {status|map:paid=#30a46c,active=#30a46c,failed=#e5484d,canceled=#e5484d,expired=#8b8d98,completed=#8b8d98,*=#f5a524}
+  open {_links.dashboard.href}
+  label Open in Mollie
+  ask refund {id} {amount.value} {amount.currency}
+  label Refund in Full
+  when isCancelable
+    ask cancel {id}
+    label Cancel Payment
+  end
+  row {details.consumerName, details.cardHolder}
+  beside Paid by
+  row {details.consumerAccount}
+  beside Account
+  row •••• {details.cardNumber}
+  beside {details.cardLabel}
+  row {countryCode}
+  beside Country
+  row {amountRefunded.value} {amount.currency}
+  beside Refunded
+  row {settlementAmount.value} {settlementAmount.currency}
+  beside Settlement
+  row {createdAt|date}
+  beside Created
+  row {paidAt|date}
+  beside Paid
+  row {customerId}
+  beside Customer ID
+  copy {customerId}
+  label Copy
+  row {subscriptionId}
+  beside Subscription ID
+  copy {subscriptionId}
+  label Copy
+end
+
+[do subscriptions refund]
+fetch https://api.mollie.com/v2/payments/{value|word:1}/refunds
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"amount":{"currency":"{value|word:3}","value":"{value|word:2}"}}
+say Refunded
+
+[do subscriptions cancel]
+fetch https://api.mollie.com/v2/payments/{value}
+method DELETE
+header Authorization: Bearer {secret:key}
+say Canceled
+
+[customers]
+fetch https://api.mollie.com/v2/customers?limit=250
+header Authorization: Bearer {secret:key}
+each _embedded.customers
+  match {name} {email} {id}
+  row {name, email, id}
+  beside {email}
+  note {createdAt|date}
+  go customer {id}
+  label Show Payments and Subscriptions
+  copy {email}
+  label Copy Email
+  copy {id}
+  label Copy ID
+  open {_links.dashboard.href}
+  label Open in Mollie
+end
+nothing No customer
+
+[customers customer]
+fetch https://api.mollie.com/v2/customers/{value}/subscriptions
+header Authorization: Bearer {secret:key}
+each _embedded.subscriptions
+  section Subscriptions
+  row {description}
+  beside every {interval}
+  note {amount.value} {amount.currency} · {status|capital}
+end
+fetch https://api.mollie.com/v2/customers/{value}/mandates
+header Authorization: Bearer {secret:key}
+each _embedded.mandates
+  section Mandates
+  row {method|map:ideal=iDEAL,creditcard=Credit Card,banktransfer=Bank Transfer,paypal=PayPal,directdebit=Direct Debit,applepay=Apple Pay}
+  beside {details.consumerName}
+  note {status|capital} · {signatureDate|date}
+end
+fetch https://api.mollie.com/v2/customers/{value}/payments?limit=100
+header Authorization: Bearer {secret:key}
+each _embedded.payments
+  section Payments
+  row {description, id}
+  beside {method|map:ideal=iDEAL,creditcard=Credit Card,banktransfer=Bank Transfer,paypal=PayPal,directdebit=Direct Debit,applepay=Apple Pay}
+  note {amount.value} {amount.currency} · {createdAt|ago} · {status|capital}
+  words {status} {id}
+  icon dot {status|map:paid=#30a46c,active=#30a46c,failed=#e5484d,canceled=#e5484d,expired=#8b8d98,completed=#8b8d98,*=#f5a524}
+  go payment {id}
+  label Show Details
+  open {_links.dashboard.href}
+  label Open in Mollie
+  copy {_links.checkout.href}
+  label Copy Checkout Link
+  copy {id}
+  label Copy Payment ID
+  copy {amount.value}
+  label Copy Amount
+end
+nothing Nothing for this customer
+
+[customers payment]
+fetch https://api.mollie.com/v2/payments/{value}
+header Authorization: Bearer {secret:key}
+when typed
+  row Refund {typed} {amount.currency}
+  beside {description}
+  ask refund {id} {typed} {amount.currency}
+  label Refund
+else
+  row {amount.value} {amount.currency}
+  beside {description}
+  note {status|capital} · {method|map:ideal=iDEAL,creditcard=Credit Card,banktransfer=Bank Transfer,paypal=PayPal,directdebit=Direct Debit,applepay=Apple Pay}
+  icon dot {status|map:paid=#30a46c,active=#30a46c,failed=#e5484d,canceled=#e5484d,expired=#8b8d98,completed=#8b8d98,*=#f5a524}
+  open {_links.dashboard.href}
+  label Open in Mollie
+  ask refund {id} {amount.value} {amount.currency}
+  label Refund in Full
+  when isCancelable
+    ask cancel {id}
+    label Cancel Payment
+  end
+  row {details.consumerName, details.cardHolder}
+  beside Paid by
+  row {details.consumerAccount}
+  beside Account
+  row •••• {details.cardNumber}
+  beside {details.cardLabel}
+  row {countryCode}
+  beside Country
+  row {amountRefunded.value} {amount.currency}
+  beside Refunded
+  row {settlementAmount.value} {settlementAmount.currency}
+  beside Settlement
+  row {createdAt|date}
+  beside Created
+  row {paidAt|date}
+  beside Paid
+  row {customerId}
+  beside Customer ID
+  copy {customerId}
+  label Copy
+  row {subscriptionId}
+  beside Subscription ID
+  copy {subscriptionId}
+  label Copy
+end
+
+[do customers refund]
+fetch https://api.mollie.com/v2/payments/{value|word:1}/refunds
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"amount":{"currency":"{value|word:3}","value":"{value|word:2}"}}
+say Refunded
+
+[do customers cancel]
+fetch https://api.mollie.com/v2/payments/{value}
+method DELETE
+header Authorization: Bearer {secret:key}
+say Canceled
+
+[balance]
+fetch https://api.mollie.com/v2/balances
+header Authorization: Bearer {secret:key}
+each _embedded.balances
+  row {availableAmount.value} {availableAmount.currency}
+  beside {description} · available
+  note {pendingAmount.value} pending
+end
+fetch https://api.mollie.com/v2/settlements/open
+header Authorization: Bearer {secret:key}
+failed 404 go on
+row {amount.value} {amount.currency}
+beside Next payout, still collecting
+fetch https://api.mollie.com/v2/settlements?limit=50
+header Authorization: Bearer {secret:key}
+each _embedded.settlements
+  section Payouts
+  row {amount.value} {amount.currency}
+  beside {reference}
+  note {status|capital} · {settledAt, createdAt|date}
+  go paid {id}
+  label View Payments
+  copy {reference}
+  label Copy Reference
+end
+nothing No balance. Balances and payouts need an organization token
+
+[balance paid]
+fetch https://api.mollie.com/v2/settlements/{value}/payments?limit=250
+header Authorization: Bearer {secret:key}
+each _embedded.payments
+  match {description} {id} {status} {amount.value} {method}
+  let show 1
+  when filter != all
+    when filter
+      when status != {filter}
+        let show 0
+      end
+    end
+  end
+  when show = 1
+    row {description, id}
+    beside {method|map:ideal=iDEAL,creditcard=Credit Card,banktransfer=Bank Transfer,paypal=PayPal,directdebit=Direct Debit,applepay=Apple Pay}
+    note {amount.value} {amount.currency} · {createdAt|ago} · {status|capital}
+    words {status} {id}
+    icon dot {status|map:paid=#30a46c,active=#30a46c,failed=#e5484d,canceled=#e5484d,expired=#8b8d98,completed=#8b8d98,*=#f5a524}
+    go payment {id}
+    label Show Details
+    open {_links.dashboard.href}
+    label Open in Mollie
+    copy {_links.checkout.href}
+    label Copy Checkout Link
+    copy {id}
+    label Copy Payment ID
+    copy {amount.value}
+    label Copy Amount
+  end
+end
+nothing No payment
+
+[balance payment]
+fetch https://api.mollie.com/v2/payments/{value}
+header Authorization: Bearer {secret:key}
+when typed
+  row Refund {typed} {amount.currency}
+  beside {description}
+  ask refund {id} {typed} {amount.currency}
+  label Refund
+else
+  row {amount.value} {amount.currency}
+  beside {description}
+  note {status|capital} · {method|map:ideal=iDEAL,creditcard=Credit Card,banktransfer=Bank Transfer,paypal=PayPal,directdebit=Direct Debit,applepay=Apple Pay}
+  icon dot {status|map:paid=#30a46c,active=#30a46c,failed=#e5484d,canceled=#e5484d,expired=#8b8d98,completed=#8b8d98,*=#f5a524}
+  open {_links.dashboard.href}
+  label Open in Mollie
+  ask refund {id} {amount.value} {amount.currency}
+  label Refund in Full
+  when isCancelable
+    ask cancel {id}
+    label Cancel Payment
+  end
+  row {details.consumerName, details.cardHolder}
+  beside Paid by
+  row {details.consumerAccount}
+  beside Account
+  row •••• {details.cardNumber}
+  beside {details.cardLabel}
+  row {countryCode}
+  beside Country
+  row {amountRefunded.value} {amount.currency}
+  beside Refunded
+  row {settlementAmount.value} {settlementAmount.currency}
+  beside Settlement
+  row {createdAt|date}
+  beside Created
+  row {paidAt|date}
+  beside Paid
+  row {customerId}
+  beside Customer ID
+  copy {customerId}
+  label Copy
+  row {subscriptionId}
+  beside Subscription ID
+  copy {subscriptionId}
+  label Copy
+end
+
+[do balance refund]
+fetch https://api.mollie.com/v2/payments/{value|word:1}/refunds
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"amount":{"currency":"{value|word:3}","value":"{value|word:2}"}}
+say Refunded
+
+[do balance cancel]
+fetch https://api.mollie.com/v2/payments/{value}
+method DELETE
+header Authorization: Bearer {secret:key}
+say Canceled
+
+[invoices]
+fetch https://api.mollie.com/v2/sales-invoices?limit=250
+header Authorization: Bearer {secret:key}
+each _embedded.sales_invoices
+  match {invoiceNumber} {recipient.email} {recipient.familyName} {recipient.organizationName} {status}
+  row {recipient.organizationName, recipient.familyName, recipient.email}
+  beside {invoiceNumber}
+  note {totalAmount.value} {totalAmount.currency} · {status} · due {dueAt|date}
+  words {memo}
+  icon dot {status|map:paid=#30a46c,issued=#f5a524,*=#8b8d98}
+  go invoice {id}
+  label Show Details
+  open {_links.pdfLink.href}
+  label Open PDF
+  copy {_links.invoicePayment.href}
+  label Copy Payment Link
+  open https://my.mollie.com/dashboard/sales-invoices/{id}
+  label Open in Mollie
+end
+row New Invoice
+beside In Mollie, with recipient, lines, VAT and term
+open https://my.mollie.com/dashboard/sales-invoices/create
+
+[invoices invoice]
+fetch https://api.mollie.com/v2/sales-invoices/{value}
+header Authorization: Bearer {secret:key}
+row {totalAmount.value} {totalAmount.currency}
+beside Total
+row {totalVatAmount.value} {totalAmount.currency}
+beside VAT
+row {amountDue.value} {totalAmount.currency}
+beside Due, by {dueAt|date}
+row {recipient.email}
+beside Recipient
+copy {recipient.email}
+label Copy Email
+row {invoiceNumber}
+beside {status}
+row {memo}
+beside Memo
+when status = issued
+  row Mark as Paid
+  ask paid {id}
+  label Mark as Paid
+end
+when status = draft
+  row Send Invoice
+  ask issue {id}
+  label Send
+  row Delete the Draft
+  ask drop {id}
+  label Delete
+end
+
+[do invoices paid]
+fetch https://api.mollie.com/v2/sales-invoices/{value}
+method PATCH
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"status":"paid","paymentDetails":{"source":"manual"}}
+say Marked as paid
+
+[do invoices issue]
+fetch https://api.mollie.com/v2/sales-invoices/{value}
+method PATCH
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"status":"issued"}
+say Sent
+
+[do invoices drop]
+fetch https://api.mollie.com/v2/sales-invoices/{value}
+method DELETE
+header Authorization: Bearer {secret:key}
+say Deleted
+
+[revenue]
+fetch https://api.mollie.com/v2/payments?limit=250
+header Authorization: Bearer {secret:key}
+let span {filter|or:days}
+let count 30
+when span != days
+  let count 12
+end
+let year {now|iso|cut:0,4}
+let month {now|iso|cut:5,2}
+let all 0
+each numbers 1 to {count}
+  let sum 0
+  let n 0
+  let back {=nr - 1}
+  let day {=now - back * 86400|iso|cut:0,10}
+  let from {=now - (back + 1) * 604800}
+  let to {=now - back * 604800}
+  let m {=month - back}
+  let y {year}
+  when m < 1
+    let m {=m + 12}
+    let y {=year - 1}
+  end
+  let ym {y}-{m|pad:2}
+  each _embedded.payments
+    when status = paid
+      let hit 0
+      let at {paidAt|unix}
+      when span = days
+        let d {paidAt|cut:0,10}
+        when d = {day}
+          set hit 1
+        end
+      end
+      when span = weeks
+        when =at > from && at <= to
+          set hit 1
+        end
+      end
+      when span = months
+        let d {paidAt|cut:0,7}
+        when d = {ym}
+          set hit 1
+        end
+      end
+      when hit = 1
+        set sum {=sum + amount.value}
+        set n {=n + 1}
+      end
+    end
+  end
+  when n > 0
+    when span = days
+      row {sum|fixed:2}
+      beside {day|date}
+      note {n|plural:payment/payments}
+    end
+    when span = weeks
+      row {sum|fixed:2}
+      beside week ending {to|date}
+      note {n|plural:payment/payments}
+    end
+    when span = months
+      row {sum|fixed:2}
+      beside {ym}
+      note {n|plural:payment/payments}
+    end
+  end
+end
+nothing No paid payment in this period
+
+[find]
+let id {typed|or:{clipboard}|trim}
+when id has tr_
+  row Payment {id}
+  go payment {id}
+  label Show
+end
+when id has pl_
+  row Payment Link {id}
+  go paid {id}
+  label Show Its Payments
+end
+when id has cst_
+  row Customer {id}
+  go payments {id}
+  label Show Its Payments
+end
+when id has invoice_
+  row Invoice {id}
+  open https://my.mollie.com/dashboard/sales-invoices/{id}
+  label Open in Mollie
+end
+when id has stl_
+  row Payout {id}
+  go settled {id}
+  label Show Its Payments
+end
+when id > 0
+  fetch https://api.mollie.com/v2/payments?limit=250
+  header Authorization: Bearer {secret:key}
+  each _embedded.payments
+    let v {amount.value}
+    when =v == id
+      row {description, id}
+      beside {method|map:ideal=iDEAL,creditcard=Credit Card,banktransfer=Bank Transfer,paypal=PayPal,directdebit=Direct Debit,applepay=Apple Pay}
+      note {amount.value} {amount.currency} · {status|capital}
+      open {_links.dashboard.href}
+      label Open in Mollie
+    end
+  end
+end
+nothing Type or copy a Mollie ID or an amount
+
+[find paid]
+fetch https://api.mollie.com/v2/payment-links/{value}/payments
+header Authorization: Bearer {secret:key}
+each _embedded.payments
+  match {description} {id} {status} {amount.value} {method}
+  let show 1
+  when filter != all
+    when filter
+      when status != {filter}
+        let show 0
+      end
+    end
+  end
+  when show = 1
+    row {description, id}
+    beside {method|map:ideal=iDEAL,creditcard=Credit Card,banktransfer=Bank Transfer,paypal=PayPal,directdebit=Direct Debit,applepay=Apple Pay}
+    note {amount.value} {amount.currency} · {createdAt|ago} · {status|capital}
+    words {status} {id}
+    icon dot {status|map:paid=#30a46c,active=#30a46c,failed=#e5484d,canceled=#e5484d,expired=#8b8d98,completed=#8b8d98,*=#f5a524}
+    go payment {id}
+    label Show Details
+    open {_links.dashboard.href}
+    label Open in Mollie
+    copy {_links.checkout.href}
+    label Copy Checkout Link
+    copy {id}
+    label Copy Payment ID
+    copy {amount.value}
+    label Copy Amount
+  end
+end
+nothing No payment
+
+[find payments]
+fetch https://api.mollie.com/v2/customers/{value}/payments
+header Authorization: Bearer {secret:key}
+each _embedded.payments
+  match {description} {id} {status} {amount.value} {method}
+  let show 1
+  when filter != all
+    when filter
+      when status != {filter}
+        let show 0
+      end
+    end
+  end
+  when show = 1
+    row {description, id}
+    beside {method|map:ideal=iDEAL,creditcard=Credit Card,banktransfer=Bank Transfer,paypal=PayPal,directdebit=Direct Debit,applepay=Apple Pay}
+    note {amount.value} {amount.currency} · {createdAt|ago} · {status|capital}
+    words {status} {id}
+    icon dot {status|map:paid=#30a46c,active=#30a46c,failed=#e5484d,canceled=#e5484d,expired=#8b8d98,completed=#8b8d98,*=#f5a524}
+    go payment {id}
+    label Show Details
+    open {_links.dashboard.href}
+    label Open in Mollie
+    copy {_links.checkout.href}
+    label Copy Checkout Link
+    copy {id}
+    label Copy Payment ID
+    copy {amount.value}
+    label Copy Amount
+  end
+end
+nothing No payment
+
+[find settled]
+fetch https://api.mollie.com/v2/settlements/{value}/payments
+header Authorization: Bearer {secret:key}
+each _embedded.payments
+  match {description} {id} {status} {amount.value} {method}
+  let show 1
+  when filter != all
+    when filter
+      when status != {filter}
+        let show 0
+      end
+    end
+  end
+  when show = 1
+    row {description, id}
+    beside {method|map:ideal=iDEAL,creditcard=Credit Card,banktransfer=Bank Transfer,paypal=PayPal,directdebit=Direct Debit,applepay=Apple Pay}
+    note {amount.value} {amount.currency} · {createdAt|ago} · {status|capital}
+    words {status} {id}
+    icon dot {status|map:paid=#30a46c,active=#30a46c,failed=#e5484d,canceled=#e5484d,expired=#8b8d98,completed=#8b8d98,*=#f5a524}
+    go payment {id}
+    label Show Details
+    open {_links.dashboard.href}
+    label Open in Mollie
+    copy {_links.checkout.href}
+    label Copy Checkout Link
+    copy {id}
+    label Copy Payment ID
+    copy {amount.value}
+    label Copy Amount
+  end
+end
+nothing No payment
+
+[find payment]
+fetch https://api.mollie.com/v2/payments/{value}
+header Authorization: Bearer {secret:key}
+when typed
+  row Refund {typed} {amount.currency}
+  beside {description}
+  ask refund {id} {typed} {amount.currency}
+  label Refund
+else
+  row {amount.value} {amount.currency}
+  beside {description}
+  note {status|capital} · {method|map:ideal=iDEAL,creditcard=Credit Card,banktransfer=Bank Transfer,paypal=PayPal,directdebit=Direct Debit,applepay=Apple Pay}
+  icon dot {status|map:paid=#30a46c,active=#30a46c,failed=#e5484d,canceled=#e5484d,expired=#8b8d98,completed=#8b8d98,*=#f5a524}
+  open {_links.dashboard.href}
+  label Open in Mollie
+  ask refund {id} {amount.value} {amount.currency}
+  label Refund in Full
+  when isCancelable
+    ask cancel {id}
+    label Cancel Payment
+  end
+  row {details.consumerName, details.cardHolder}
+  beside Paid by
+  row {details.consumerAccount}
+  beside Account
+  row •••• {details.cardNumber}
+  beside {details.cardLabel}
+  row {countryCode}
+  beside Country
+  row {amountRefunded.value} {amount.currency}
+  beside Refunded
+  row {settlementAmount.value} {settlementAmount.currency}
+  beside Settlement
+  row {createdAt|date}
+  beside Created
+  row {paidAt|date}
+  beside Paid
+  row {customerId}
+  beside Customer ID
+  copy {customerId}
+  label Copy
+  row {subscriptionId}
+  beside Subscription ID
+  copy {subscriptionId}
+  label Copy
+end
+
+[do find refund]
+fetch https://api.mollie.com/v2/payments/{value|word:1}/refunds
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"amount":{"currency":"{value|word:3}","value":"{value|word:2}"}}
+say Refunded
+
+[do find cancel]
+fetch https://api.mollie.com/v2/payments/{value}
+method DELETE
+header Authorization: Bearer {secret:key}
+say Canceled
+
+[data currencies]
+EUR
+USD
+GBP
+CHF
+SEK
+NOK
+DKK
+PLN
+CZK
+HUF
+RON
+CAD
+AUD

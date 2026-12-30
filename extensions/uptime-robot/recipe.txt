@@ -1,0 +1,104 @@
+[monitors]
+fetch https://api.uptimerobot.com/v2/getMonitors
+method POST
+header Content-Type: application/x-www-form-urlencoded
+body api_key={secret:key}&format=json&offset={more|or:0}&limit=50
+failed * UptimeRobot did not answer
+when stat = fail
+  nothing {error.message}
+end
+each monitors
+  match {friendly_name} {url}
+  row {friendly_name}
+  beside {status|map:0=Paused,1=Not checked yet,2=Up,8=Seems down,9=Down}
+  note {type|map:1=HTTP(s),2=Keyword,3=Ping,4=Port,5=Heartbeat} · {url} · every {=interval / 60} min
+  icon {status|map:2=dot #30a46c,8=dot #f5a524,9=dot #e5484d,*=dot #8b8d98}
+  open https://dashboard.uptimerobot.com/monitors/{id}
+  label Open in Dashboard
+  open {url|raw}
+  label Open URL
+  copy {url}
+  label Copy URL
+  ask delete {id}
+  label Delete Monitor
+end
+row Add New Monitor
+  ask add
+  label Add New Monitor
+  question type Monitor Type
+  kind choice
+  start 1
+  choice 1 HTTP(s)
+  choice 3 Ping
+  question url URL or IP
+  question name Friendly Name
+  question interval Monitor Interval
+  kind choice
+  start 300
+  choice 60 1 minute
+  choice 300 5 minutes
+  choice 900 15 minutes
+  choice 1800 30 minutes
+  choice 3600 1 hour
+  choice 43200 12 hours
+  choice 86400 1 day
+  question timeout Request Timeout
+  kind choice
+  start 30
+  choice 1 1 second
+  choice 15 15 seconds
+  choice 30 30 seconds
+  choice 45 45 seconds
+  choice 60 1 minute
+let seen {=pagination.offset + pagination.limit}
+when seen < {pagination.total}
+  more {seen}
+end
+nothing No monitor is called that
+
+[do monitors add]
+fetch https://api.uptimerobot.com/v2/newMonitor
+method POST
+header Content-Type: application/x-www-form-urlencoded
+body api_key={secret:key}&format=json&type={answer.type}&url={answer.url|encode}&friendly_name={answer.name|encode}&interval={answer.interval}&timeout={answer.timeout}
+failed * UptimeRobot did not answer
+when stat = fail
+  say {error.message}
+else
+  say Monitor added
+end
+
+[do monitors delete]
+fetch https://api.uptimerobot.com/v2/deleteMonitor
+method POST
+header Content-Type: application/x-www-form-urlencoded
+body api_key={secret:key}&format=json&id={value}
+failed * UptimeRobot did not answer
+when stat = fail
+  say {error.message}
+else
+  say Deleted monitor
+end
+
+[account]
+fetch https://api.uptimerobot.com/v2/getAccountDetails
+method POST
+header Content-Type: application/x-www-form-urlencoded
+body api_key={secret:key}&format=json
+failed * UptimeRobot did not answer
+when stat = fail
+  nothing {error.message}
+end
+row {account.email}
+  note {account.firstname} · user {account.user_id}
+  copy {account.email}
+row Monitors
+  beside {account.up_monitors} up
+  note {account.down_monitors} down · {account.paused_monitors} paused · limit {account.monitor_limit}
+row SMS Credits
+  beside {account.sms_credits}
+row Active Subscription
+  beside {account.active_subscription|or:Free plan}
+  note {account.subscription_expiry_date}
+row Registered
+  beside {account.registered_at|date}

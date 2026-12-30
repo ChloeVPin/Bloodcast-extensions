@@ -1,0 +1,110 @@
+[part bots]
+fetch https://www.chatbase.co/api/v1/get-chatbots
+header Authorization: Bearer {secret:key}
+header Accept: application/json
+failed * Chatbase did not give the agents. Check the API key
+
+[search]
+use bots
+each chatbots.data
+  row {name}
+  beside {model}
+  note {last_trained_at|ago|then:trained} {last_trained_at|ago}
+  words {id}
+  go agent {id}
+  label Details
+  go conversations {id}
+  label Conversations
+  copy {id}
+  label Copy Agent ID
+end
+nothing No agents
+
+[search agent]
+use bots
+each chatbots.data
+  when id = {value}
+    page # Instructions (System prompt)
+    page
+    page {instructions}
+    page
+    page **Name** {name} · **Agent ID** {id} · **Size** {size|size}
+    page
+    page **Model** {model} · **Temperature** {temp}
+    page
+    page **Last trained** {last_trained_at|date}
+    page
+    page **Visibility** {visibility|capital}
+    page
+    page **Rate limit** {ip_limit} messages every {ip_limit_timeframe} seconds
+    go conversations {id}
+    label Conversations
+    copy {id}
+    label Copy Agent ID
+  end
+end
+nothing No such agent
+
+[search conversations]
+let page {more|or:1}
+fetch https://www.chatbase.co/api/v1/get-conversations?chatbotId={value}&size=20&page={page}
+header Authorization: Bearer {secret:key}
+header Accept: application/json
+failed * {refusal.message}
+each data
+  let said none
+  each messages
+    set said {content}
+  end
+  row {said|line}
+  note {source}
+  go conversation {value} {page} {id}
+  label Read
+end
+let count {data|count}
+when count = 20
+  more {=page + 1}
+end
+nothing No chats found
+
+[search conversation]
+fetch https://www.chatbase.co/api/v1/get-conversations?chatbotId={value.1}&size=20&page={value.2}
+header Authorization: Bearer {secret:key}
+header Accept: application/json
+failed * {refusal.message}
+each data
+  when id = {value.3}
+    each messages
+      when role = assistant
+        page {content}
+        page
+        page ---
+      else
+        page > {content}
+      end
+      page
+    end
+    go messages {value.1} {value.2} {value.3}
+    label Messages
+  end
+end
+nothing This conversation is not there any more
+
+[search messages]
+fetch https://www.chatbase.co/api/v1/get-conversations?chatbotId={value.1}&size=20&page={value.2}
+header Authorization: Bearer {secret:key}
+header Accept: application/json
+failed * {refusal.message}
+each data
+  when id = {value.3}
+    each messages
+      row {content|line}
+      beside {role|lower|capital}
+      copy {content}
+      label Copy
+      paste {content}
+      label Paste
+    end
+  end
+end
+nothing No messages

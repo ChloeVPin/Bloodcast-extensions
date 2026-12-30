@@ -1,0 +1,79 @@
+[quote]
+let amount {typed|word:1|or:{set.amount}|or:100}
+let currency {typed|word:2|or:{set.currency}|or:MXN|upper}
+let size {currency|length}
+when =amount > 0 && size == 3
+  use ask
+  let found 0
+  each paymentOptions
+    sort targetAmount down
+    when disabled = false
+      set found 1
+      let method {payIn|map:DIRECT_DEBIT=Direct debit,DEBIT=Debit card,CREDIT=Credit card,BALANCE=Wise balance,MC_CREDIT=Mastercard credit|replace:_= |lower|capital|replace:Mc =Mastercard |replace:wift=WIFT|replace:pple pay=pple Pay|replace:oogle pay=oogle Pay}
+      row {targetAmount|fixed:2} {currency}
+      beside {method}
+      note ${fee.total|fixed:2} fee · {formattedEstimatedDelivery}
+      copy {targetAmount}
+      label Copy Amount
+      go fees {amount} {currency} {payIn}
+      label Show Fees
+      open https://wise.com/send#/enterpayment
+      label Start Transfer
+      settings amount
+      label Set Default Amount
+      settings currency
+      label Set Default Currency
+    end
+  end
+  when found = 0
+    nothing {paymentOptions.0.disabledReason.message|or:Try a larger amount or a different currency}
+  end
+else
+  nothing Enter a positive dollar amount and a code, such as 100 MXN
+end
+
+[part ask]
+fetch https://wise.com/gateway/v3/quotes
+method POST
+header Content-Type: application/json
+body {"sourceCurrency":"USD","targetCurrency":"{currency}","sourceAmount":{=amount * 1},"preferredPayIn":"DIRECT_DEBIT"}
+failed 400 {refusal.errors.0.message}
+
+[quote fees]
+let amount {value.1}
+let currency {value.2}
+use ask
+each paymentOptions
+  when payIn = {value.3}
+    page # {targetAmount|fixed:2} {currency}\n\nSending {amount} USD at {rate} {currency} per dollar\n\nPayment fee **${fee.payIn|fixed:2}** · Wise fee **${fee.transferwise|fixed:2}**\n\nTotal fees **${fee.total|fixed:2}**\n\nExpected {formattedEstimatedDelivery}
+    copy {targetAmount}
+    label Copy Amount
+  end
+end
+
+[rate]
+let amount 100
+let currency {typed|or:{set.currency}|or:MXN|upper}
+let size {currency|length}
+when size = 3
+  use ask
+  row {rate} {currency}
+  beside Per US dollar
+  copy {rate}
+  label Copy Rate
+  settings currency
+  label Set Default Currency
+else
+  nothing Type three letters, such as EUR
+end
+
+[do rate]
+let amount 100
+let currency {set.currency|or:MXN|upper}
+use ask
+let key {currency}-{rate}
+when rate && !key in previous
+  forget previous
+  keep previous {key}
+  say 1 USD buys {rate} {currency}
+end

@@ -1,0 +1,174 @@
+[search]
+fetch {set.server|site}/api/v1/applications
+header Authorization: Bearer {secret:token}
+each .
+  match {name} {fqdn}
+  section Applications
+  row {name}
+  beside {fqdn}
+  note {status}
+  icon {status|before::|map:running=dot #30a46c,exited=dot #e5484d,*=dot #f5a524}
+  open {fqdn|before:,}
+  label Open Site
+  ask deploy {uuid}
+  label Deploy
+  copy {uuid}
+  label Copy ID
+end
+fetch {set.server|site}/api/v1/servers
+header Authorization: Bearer {secret:token}
+each .
+  match {name} {ip}
+  section Servers
+  row {name}
+  beside {ip}
+  open {set.server|site}/server/{uuid}
+  label Open
+end
+nothing Nothing is called that
+
+[do search deploy]
+fetch {set.server|site}/api/v1/deploy?uuid={value}
+header Authorization: Bearer {secret:token}
+say Deployment started
+
+[resources]
+fetch {set.server|site}/api/v1/resources
+header Authorization: Bearer {secret:token}
+each .
+  match {name} {type}
+  row {name}
+  beside {type|capital}
+  note {status}
+  icon {status|before::|map:running=dot #30a46c,exited=dot #e5484d,*=dot #f5a524}
+  let state {status|before::}
+  when state = running
+    ask restart {type}/{uuid}
+    label Restart
+    ask stop {type}/{uuid}
+    label Stop
+  else
+    ask start {type}/{uuid}
+    label Start
+  end
+  copy {uuid}
+  label Copy ID
+end
+nothing There is no resource
+
+[deployments]
+fetch {set.server|site}/api/v1/applications
+header Authorization: Bearer {secret:token}
+each .
+  let app {name}
+  also {set.server|site}/api/v1/deployments/applications/{uuid}?take={set.max|or:20}
+  header Authorization: Bearer {secret:token}
+  each deployments
+    row {app} · {commit_message|line|or:{commit}}
+    beside {status}
+    note {created_at|ago}
+    icon dot {status|map:finished=#30a46c,failed=#e5484d,*=#f5a524}
+    open {set.server|site}{deployment_url|raw}
+    label Open
+    copy {deployment_uuid}
+    label Copy ID
+  end
+end
+nothing Nothing was deployed
+
+[teams]
+fetch {set.server|site}/api/v1/teams
+header Authorization: Bearer {secret:token}
+each .
+  row {name}
+  beside {description|line}
+  go members {id}
+  label Show Members
+end
+nothing There is no team
+
+[teams members]
+fetch {set.server|site}/api/v1/teams/{value}/members
+header Authorization: Bearer {secret:token}
+each .
+  row {name}
+  beside {email}
+  copy {email}
+  label Copy Email
+end
+nothing Nobody is in this team
+
+[projects]
+fetch {set.server|site}/api/v1/projects
+header Authorization: Bearer {secret:token}
+each .
+  row {name}
+  beside {description|line}
+  go project {uuid}
+  label Show Environments
+  open {set.server|site}/project/{uuid}
+  label Open
+end
+nothing There is no project
+
+[projects project]
+fetch {set.server|site}/api/v1/projects/{value}
+header Authorization: Bearer {secret:token}
+each environments
+  row {name}
+  beside Environment
+  go env {value}/{name}
+  label Show Resources
+end
+nothing This project has no environment
+
+[projects env]
+fetch {set.server|site}/api/v1/projects/{value|raw}
+header Authorization: Bearer {secret:token}
+each applications
+  section Applications
+  row {name}
+  beside {fqdn}
+  note {status}
+  open {fqdn|before:,}
+end
+each services
+  section Services
+  row {name}
+  note {status}
+end
+each postgresqls
+  section Databases
+  row {name}
+  note {status}
+end
+nothing This environment is empty
+
+[keys]
+fetch {set.server|site}/api/v1/security/keys
+header Authorization: Bearer {secret:token}
+each .
+  row {name}
+  beside {description|line}
+  note {fingerprint}
+  copy {public_key}
+  label Copy Public Key
+  open {set.server|site}/security/private-key/{uuid}
+  label Open
+end
+nothing There is no key
+
+[do resources start]
+fetch {set.server|site}/api/v1/{value|before:/|map:application=applications,service=services,*=databases}/{value|after:/}/start
+header Authorization: Bearer {secret:token}
+say Started
+
+[do resources stop]
+fetch {set.server|site}/api/v1/{value|before:/|map:application=applications,service=services,*=databases}/{value|after:/}/stop
+header Authorization: Bearer {secret:token}
+say Stopped
+
+[do resources restart]
+fetch {set.server|site}/api/v1/{value|before:/|map:application=applications,service=services,*=databases}/{value|after:/}/restart
+header Authorization: Bearer {secret:token}
+say Restarted

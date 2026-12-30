@@ -1,0 +1,89 @@
+[part categories]
+also https://monse.app/v1/transaction-categories
+header Authorization: Bearer {secret:token}
+as categories
+
+[transactions]
+fetch https://monse.app/v1/transactions?page=1&include=category,bankAccount,bankAccount.bank&filter[text]={typed}&base-fiat={set.currency|or:EUR}&per-page=30
+header Authorization: Bearer {secret:token}
+as found
+use categories
+let sign {set.currency|or:EUR|map:USD=$,GBP=£,*=€}
+each found.data
+  let tid {id}
+  let kind {category.id}
+  let had {notes}
+  row {concept|line}
+  beside {=amount / 100|fixed:2} {sign}
+  note {booked_at|date} · {category.name}
+  page # {concept|line}\n\n- Amount: {=amount / 100|fixed:2} {sign}\n- Date: {booked_at|date}{category.name|then:\n- Category: }{category.name}{bank_account.bank.name|then:\n- Bank: }{bank_account.bank.name}{bank_account.name|then:\n- Account: }{bank_account.name}{notes|then:\n- Notes: }{notes|line}
+  when type = expense
+    icon upload #e5484d
+  else
+    icon download #30a46c
+  end
+  do edit {tid}
+  label Edit
+  question category Category
+  kind choice
+  each categories
+    choice {id} {name}
+  end
+  when kind
+    start {kind}
+  end
+  question notes Notes
+  about Your own notes on this transaction
+  kind long
+  start {had}
+  open https://monse.app/transactions
+  label Show in Monse
+  copy {concept}
+  label Copy Concept
+end
+nothing No transactions found
+
+[accounts]
+fetch https://monse.app/v1/bank-accounts?include=bank
+header Authorization: Bearer {secret:token}
+let sign {set.currency|or:EUR|map:USD=$,GBP=£,*=€}
+each .
+  when !hidden
+    row {name}
+    note {bank.name}
+    beside {=balance / 100|fixed:2} {sign}
+    icon dollar
+    do balance {id}
+    label Update Balance
+    question balance Balance
+    about The balance of the account now
+    start {=balance / 100|fixed:2}
+    open https://monse.app/
+    label Show in Monse
+  end
+end
+nothing No bank accounts
+
+[do * edit]
+fetch https://monse.app/v1/transactions/{value}
+method PUT
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"notes":"{answer.notes}","category_id":{answer.category}}
+failed * We can't edit this transaction right now. Try again later.
+say Transaction updated
+
+[do * balance]
+let said {answer.balance|replace:,=.|trim}
+let cents {=round(said * 100, 0)|or:-}
+when cents = -
+  say Write a number such as 1250.50
+else
+  fetch https://monse.app/v1/bank-accounts/{value}/balance
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"balance":{cents},"date":"{now|iso|before:T}"}
+  failed * We cant edit current bank account balance right now.
+  say Current balance updated
+end

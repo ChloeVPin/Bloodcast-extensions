@@ -1,0 +1,254 @@
+[validate]
+let number {typed|replace: =|upper}
+when number
+  fetch https://apilayer.net/api/validate?access_key={secret:key}&vat_number={number}
+  when success = false
+    row {error.info}
+    icon close
+  else
+    when valid = true
+      row {company_name|or:Valid number}
+      note {company_address|line}
+      beside {query}
+      icon dot #30a46c
+      copy {company_name}
+      label Copy Company
+      copy {company_address}
+      label Copy Address
+      copy {country_code}{vat_number}
+      label Copy Number
+    else
+      row {number} is not valid
+      note Format {format_valid|map:true=is right,*=is wrong} · database {database|map:ok=asked,*=not asked}
+      icon dot #e5484d
+    end
+    open https://vatlayer.com/documentation#validate
+    label Open API Documentation
+  end
+else
+  nothing Type a VAT number, such as LU26375245
+end
+
+[country]
+let code {typed|trim|upper}
+let size {code|length}
+when size = 2
+  fetch https://apilayer.net/api/rate?access_key={secret:key}&country_code={code}
+when success = false
+  row {error.info}
+  icon close
+else
+  when country_code
+    row Standard rate {standard_rate}%
+    note {country_name} ({country_code})
+    icon dollar
+    copy {standard_rate}
+    label Copy Standard Rate
+    copy {reduced_rates|json}
+    label Copy Reduced Rates as JSON
+    copy {country_name}
+    label Copy Country Name
+    open https://vatlayer.com/documentation#vat_rates
+    label Open API Documentation
+    each pairs reduced_rates
+      row {is}%
+      note {key}
+      copy {is}
+      label Copy Rate
+    end
+    when standard_rate = 0
+      row {country_name} is not part of the EU, so VAT is 0
+    end
+  else
+    row No rates for this
+  end
+end
+else
+  nothing Type a country code of two letters, such as GB
+end
+
+[ip]
+let ip {typed|trim}
+when ip
+  fetch https://apilayer.net/api/rate?access_key={secret:key}&ip_address={ip}
+when success = false
+  row {error.info}
+  icon close
+else
+  when country_code
+    row Standard rate {standard_rate}%
+    note {country_name} ({country_code})
+    icon dollar
+    copy {standard_rate}
+    label Copy Standard Rate
+    copy {reduced_rates|json}
+    label Copy Reduced Rates as JSON
+    copy {country_name}
+    label Copy Country Name
+    open https://vatlayer.com/documentation#vat_rates
+    label Open API Documentation
+    each pairs reduced_rates
+      row {is}%
+      note {key}
+      copy {is}
+      label Copy Rate
+    end
+    when standard_rate = 0
+      row {country_name} is not part of the EU, so VAT is 0
+    end
+  else
+    row No rates for this
+  end
+end
+else
+  nothing Type an IP address
+end
+
+[client]
+fetch https://apilayer.net/api/rate?access_key={secret:key}&use_client_ip=1
+when success = false
+  row {error.info}
+  icon close
+else
+  when country_code
+    row Standard rate {standard_rate}%
+    note {country_name} ({country_code})
+    icon dollar
+    copy {standard_rate}
+    label Copy Standard Rate
+    copy {reduced_rates|json}
+    label Copy Reduced Rates as JSON
+    copy {country_name}
+    label Copy Country Name
+    open https://vatlayer.com/documentation#vat_rates
+    label Open API Documentation
+    each pairs reduced_rates
+      row {is}%
+      note {key}
+      copy {is}
+      label Copy Rate
+    end
+    when standard_rate = 0
+      row {country_name} is not part of the EU, so VAT is 0
+    end
+  else
+    row No rates for this
+  end
+end
+
+
+[all]
+fetch https://apilayer.net/api/rate_list?access_key={secret:key}
+when success = false
+  row {error.info}
+  icon close
+else
+  each pairs rates
+    match {is.country_name} {key}
+    row {is.country_name}
+    note Standard rate {is.standard_rate}%
+    beside {key}
+    go rates {key}
+    label Show Rates
+    copy {key}
+    label Copy Country Code
+    copy {is.standard_rate}
+    label Copy Standard Rate
+    copy {is.reduced_rates|json}
+    label Copy Reduced Rates as JSON
+    open https://vatlayer.com/documentation#rate_list
+    label Open API Documentation
+  end
+  nothing No country of that name
+end
+
+[rates page]
+fetch https://apilayer.net/api/rate?access_key={secret:key}&country_code={value}
+when success = false
+  row {error.info}
+  icon close
+else
+  when country_code
+    row Standard rate {standard_rate}%
+    note {country_name} ({country_code})
+    icon dollar
+    copy {standard_rate}
+    label Copy Standard Rate
+    copy {reduced_rates|json}
+    label Copy Reduced Rates as JSON
+    copy {country_name}
+    label Copy Country Name
+    open https://vatlayer.com/documentation#vat_rates
+    label Open API Documentation
+    each pairs reduced_rates
+      row {is}%
+      note {key}
+      copy {is}
+      label Copy Rate
+    end
+    when standard_rate = 0
+      row {country_name} is not part of the EU, so VAT is 0
+    end
+  else
+    row No rates for this
+  end
+end
+
+[price]
+let amount {typed|word:1|replace:,=.}
+let where {typed|word:2}
+let type {typed|word:3}
+let value {=amount * 1}
+when value
+  let by
+  let size {where|length}
+  when size = 2
+    set by &country_code={where|upper}
+  else
+    when where
+      set by &ip_address={where}
+    else
+      set by &use_client_ip=1
+    end
+  end
+  let kind
+  when type
+    set kind &type={type|lower}
+  end
+  let incl
+  when filter = incl
+    set incl &incl=1
+  end
+  fetch https://apilayer.net/api/price?access_key={secret:key}&amount={amount}{by|raw}{kind|raw}{incl|raw}
+  when success = false
+    row {error.info}
+    icon close
+  else
+    row {price_incl_vat}
+    note Including {vat_rate}% VAT · {country_name} ({country_code})
+    icon dollar
+    copy {price_incl_vat}
+    label Copy Price Incl. VAT
+    copy {price_excl_vat}
+    label Copy Price Excl. VAT
+    copy {vat_rate}
+    label Copy VAT Rate
+    copy {country_name}
+    label Copy Country Name
+    open https://vatlayer.com/documentation#price_calculation
+    label Open API Documentation
+    row {price_excl_vat}
+    note Excluding VAT
+    copy {price_excl_vat}
+    label Copy Price Excl. VAT
+  end
+  fetch https://apilayer.net/api/types?access_key={secret:key}
+  each types
+    section Types of good, to add as the third word
+    row {.}
+    copy {.}
+    label Copy
+  end
+else
+  nothing Type an amount, then a country code or IP address: 150 GB
+end

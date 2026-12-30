@@ -1,0 +1,220 @@
+/// Reads JSON as people and programs write it: with notes, commas at the end, single quotes, keys without any, words of Python and
+/// JavaScript, or one value in each line. What is wrong is said with its line.
+namespace jsoneditor
+
+pub struct Read { pub value: Value, pub mended: Vec<str> = [] }
+
+/// How it is written: what a step in is, and whether a short list stays on one line.
+pub struct Style { pub unit: str = "  ", pub short: bool = false }
+
+/// Why it can't be read.
+pub struct Wrong { pub why: str }
+
+priv struct Reader { text: str, at: u64 = 0, mended: Vec<str> = [], deep: u64 = 0 }
+
+priv fn Reader.mend(mut r: Reader, what: str) { if !r.mended.contains(what) { r.mended.push(what.clone()) } }
+
+priv fn Reader.now(r: Reader) -> u8 { if r.at < r.text.len() { r.text.byte(r.at) } else { 0u8 } }
+
+/// What is wrong, and where: `Line 3 has no " at the end of a text`.
+priv fn Reader.wrong(r: Reader, at: u64, what: str) -> str { "Line ${std.text.count(r.text[0u64..std.num.min(at, r.text.len())].clone(), "\n") + 1u64} $what" }
+
+/// Over spaces and notes.
+priv fn Reader.skip(mut r: Reader) {
+    while r.at < r.text.len() {
+        let b = r.now()
+        if b <= 32u8 { r.at += 1u64; continue }
+        if std.text.matches_at(r.text, r.at, "\u{A0}") { r.at += 2u64; continue }
+        if std.text.matches_at(r.text, r.at, "\u{FEFF}") { r.at += 3u64; continue }
+        if b == 35u8 || std.text.matches_at(r.text, r.at, "//") { r.at = std.text.skip_bytes(r.text, r.at, |x| x != 10u8); r.mend("Notes"); continue }
+        if std.text.matches_at(r.text, r.at, "/*") { r.at = (std.text.find_from(r.text, "*/", r.at) ?? r.text.len()) + 2u64; r.mend("Notes"); continue }
+        return
+    }
+}
+
+/// A text in any quotes.
+priv fn Reader.quoted(mut r: Reader) -> str fails { Wrong } {
+    let start = r.at
+    let sign = r.now()
+    let end = start + 1u64
+    while end < r.text.len() && r.text.byte(end) != sign { end += if r.text.byte(end) == 92u8 { 2u64 } else { 1u64 } }
+    if end >= r.text.len() { fail Wrong { why: r.wrong(start, "begins a text that never ends") } }
+    let inner = r.text[start + 1u64..end].clone()
+    r.at = end + 1u64
+    if sign == 34u8 {
+        let whole = r.text[start..r.at].clone()
+        if kit.is_json(whole) { return kit.json(whole).text() }
+    } else { r.mend("Single Quotes") }
+    // As JSON wants it: its own quotes, no signs that it lacks, and new lines written out.
+    let out = "\""
+    let i: u64 = 0
+    while i < inner.len() {
+        let b = inner.byte(i)
+        if b == 92u8 && i + 1u64 < inner.len() {
+            let n = inner.byte(i + 1u64)
+            if n is 34u8 | 92u8 | 47u8 | 98u8 | 102u8 | 110u8 | 114u8 | 116u8 | 117u8 { out.push(inner[i..i + 2u64]) } else if n == 10u8 { } else if n < 128u8 { out.push(inner[i + 1u64..i + 2u64]) } else { i += 1u64; continue }
+            i += 2u64
+            continue
+        }
+        if b == 34u8 { out.push("\\\"") } else if b == 10u8 { out.push("\\n") } else if b == 13u8 { out.push("\\r") } else if b == 9u8 { out.push("\\t") } else {
+            let next = std.text.skip_bytes(inner, i + 1u64, |x| x >= 128u8 && x < 192u8)
+            out.push(inner[i..next])
+            i = next
+            continue
+        }
+        i += 1u64
+    }
+    out.push("\"")
+    if !kit.is_json(out) { fail Wrong { why: r.wrong(start, "has a text that can't be read") } }
+    kit.json(out).text()
+}
+
+priv fn Reader.word(mut r: Reader) -> str {
+    let from = r.at
+    r.at = std.text.skip_bytes(r.text, from, |b| b > 127u8 || std.text.is_ascii_alnum(b) || b is 36u8 | 95u8 | 45u8 | 43u8 | 46u8)
+    r.text[from..r.at].clone()
+}
+
+/// A number as JSON writes it, or `None`.
+priv fn number_of(t: str) -> Option<str> {
+    let s = t.replace("_", "")
+    if s.starts_with("+") { s = s[1u64..].clone() }
+    if s.starts_with("0x") || s.starts_with("0X") { return .Some("${std.num.parse_u64_radix(s[2u64..].clone(), 16) catch { _ => return .None }}") }
+    if s.starts_with(".") { s = "0$s" }
+    if s.starts_with("-.") { s = "-0${s[1u64..]}" }
+    if s.ends_with(".") { s = s[0u64..s.len() - 1u64].clone() }
+    if s.len() > 0u64 && s.byte(s.len() - 1u64) == 110u8 { s = s[0u64..s.len() - 1u64].clone() }
+    if s.len() > 0u64 && (std.text.is_ascii_digit(s.byte(0u64)) || s.byte(0u64) == 45u8) && kit.is_json(s) { .Some(s) } else { .None }
+}
+
+priv fn Reader.value(mut r: Reader) -> Value fails { Wrong } {
+    r.skip()
+    let b = r.now()
+    if r.at >= r.text.len() { fail Wrong { why: r.wrong(r.at, "ends before all of it is there") } }
+    if b is 34u8 | 39u8 | 96u8 { return Value.Str(r.quoted()?) }
+    if b is 123u8 | 91u8 {
+        let (start, close) = (r.at, if b == 123u8 { 125u8 } else { 93u8 })
+        r.deep += 1u64
+        if r.deep > 200u64 { fail Wrong { why: r.wrong(start, "is too deep") } }
+        r.at += 1u64
+        let pairs: Vec<(str, Value)> = []
+        let items: Vec<Value> = []
+        let comma = true
+        while true {
+            r.skip()
+            if r.at >= r.text.len() { fail Wrong { why: r.wrong(start, if b == 123u8 { "opens a { that is never closed" } else { "opens a [ that is never closed" }) } }
+            if r.now() == close { if comma && (pairs.len() > 0u64 || items.len() > 0u64) { r.mend("Commas at the End") }; r.at += 1u64; break }
+            if !comma { fail Wrong { why: r.wrong(r.at, "lacks a comma in front of ${kit.clipped(r.text[r.at..r.text.floor_char_boundary(r.at + 20u64)].clone(), 12)}") } }
+            if b == 91u8 { items.push(r.value()?) } else {
+                let from = r.at
+                let key = if r.now() is 34u8 | 39u8 | 96u8 { r.quoted()? } else { let w = r.word(); r.mend("Keys Without Quotes"); w }
+                if key.len() == 0u64 && r.at == from { fail Wrong { why: r.wrong(from, "lacks a key in front of ${kit.clipped(r.text[from..r.text.floor_char_boundary(from + 20u64)].clone(), 12)}") } }
+                r.skip()
+                if r.now() != 58u8 { fail Wrong { why: r.wrong(r.at, "lacks a colon behind ${kit.clipped(key, 20)}") } }
+                r.at += 1u64
+                pairs.push((key, r.value()?))
+            }
+            r.skip()
+            comma = r.now() == 44u8
+            if comma { r.at += 1u64 }
+        }
+        r.deep -= 1u64
+        return if b == 123u8 { Value.Object(pairs) } else { Value.List(items) }
+    }
+    let from = r.at
+    let w = r.word()
+    match w {
+        "true" => return Value.Bool(true)
+        "false" => return Value.Bool(false)
+        "null" => return Value.Null
+        "True" | "False" => { r.mend("Words of Python"); return Value.Bool(w == "True") }
+        "None" => { r.mend("Words of Python"); return Value.Null }
+        "undefined" | "NaN" | "Infinity" | "-Infinity" => { r.mend("undefined"); return Value.Null }
+        _ => {}
+    }
+    if number_of(w) is .Some(n) { return Value.Number(n) }
+    fail Wrong { why: r.wrong(from, if w.len() > 0u64 { "has $w, which is no value" } else { "has ${kit.clipped(r.text[from..r.text.floor_char_boundary(from + 12u64)].clone(), 6)} where a value belongs" }) }
+}
+
+/// What is JSON from its start to its end.
+pub fn strict(t: str) -> Option<Value> { parse_json(t) catch { _ => .None } }
+
+/// All of a text. JSON inside of quotes is taken out of them, and values one below the other are a list.
+pub fn read(text: str) -> Result<Read, str> {
+    let t = text.trim()
+    if t.len() == 0u64 { return .Err("Nothing is there") }
+    // What is right already takes the short way.
+    if strict(t) is .Some(v) { return .Ok(unwrapped(v)) }
+    let r = Reader { text: t.clone() }
+    // `const data = {…};` counts from its brace.
+    let brace = std.text.skip_bytes(t, 0, |b| b != 123u8 && b != 91u8 && b != 10u8)
+    if std.text.is_ascii_alpha(t.byte(0u64)) && t[0u64..brace].trim().ends_with("=") { r.at = brace; r.mend("the Name in Front") }
+    let all: Vec<Value> = []
+    while true {
+        let got = try r.value()
+        match move got { .Err(e) => return .Err(e.why.clone()), .Ok(v) => all.push(v) }
+        r.skip()
+        while r.now() is 59u8 | 44u8 { r.at += 1u64; r.skip() }
+        if r.at >= t.len() { break }
+        // More below it must begin with a brace, or it is no JSON at all.
+        if !(r.now() is 123u8 | 91u8) { return .Err(r.wrong(r.at, "has more behind the end")) }
+    }
+    if all.len() == 1u64 {
+        let one = unwrapped(all[0u64].clone())
+        return .Ok(Read { value: one.value.clone(), mended: r.mended })
+    }
+    .Ok(Read { value: Value.List(all), mended: r.mended })
+}
+
+/// A text that holds an object or a list, as programs log it, is that object or list.
+priv fn unwrapped(v: Value) -> Read {
+    if v is .Str(s) { if holds(s) { if strict(s.trim()) is .Some(x) { return Read { value: x, mended: ["the Quotes around It"] } } } }
+    Read { value: v.clone() }
+}
+
+/// Whether a text is JSON itself.
+pub fn holds(s: str) -> bool { let t = s.trim(); (t.starts_with("{") || t.starts_with("[")) && t.len() > 2u64 && kit.is_json(t) }
+
+/// A value with nothing inside, as it is copied, and what kind it is.
+pub fn single(v: Value) -> Option<(str, str)> {
+    match v {
+        .Str(s) => .Some((s.clone(), "Text"))
+        .Number(n) => .Some((n.clone(), "Number"))
+        .Bool(b) => .Some((if b { "true" } else { "false" }, "Yes or No"))
+        .Null => .Some(("null", "Nothing"))
+        _ => .None
+    }
+}
+
+/// Each part of a list on a line of its own.
+pub fn json_lines(v: Value) -> Option<str> { if v is .List(all) { if all.len() > 0u64 { return .Some(std.text.join([encode(x.clone()) for x in all], "\n")) } }; .None }
+
+/// The value over several lines.
+pub fn pretty(v: Value, how: Style) -> str {
+    let out = ""
+    laid_out(v, how, 0, mut out)
+    out
+}
+
+priv fn laid_out(v: Value, how: Style, deep: u64, mut out: str) {
+    let more = how.unit.repeat(deep + 1u64)
+    match v {
+        .List(all) => {
+            if all.len() == 0u64 { out.push("[]"); return }
+            if how.short && all.all(|x| single(x) is .Some(_)) {
+                let line = std.text.join([encode(x.clone()) for x in all], ", ")
+                if line.len() + more.len() < 80u64 { out.push("[$line]"); return }
+            }
+            out.push("[")
+            for i in 0u64..all.len() { out.push(if i > 0u64 { ",\n$more" } else { "\n$more" }); laid_out(all[i], how, deep + 1u64, mut out) }
+            out.push("\n${how.unit.repeat(deep)}]")
+        }
+        .Object(all) => {
+            if all.len() == 0u64 { out.push("{}"); return }
+            out.push("{")
+            for i in 0u64..all.len() { out.push("${if i > 0u64 { "," } else { "" }}\n$more${kit.in_json(all[i].0)}: "); laid_out(all[i].1, how, deep + 1u64, mut out) }
+            out.push("\n${how.unit.repeat(deep)}}")
+        }
+        _ => out.push(encode(v.clone()))
+    }
+}

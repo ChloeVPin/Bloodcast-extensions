@@ -1,0 +1,78 @@
+namespace cyberchef
+
+priv fn cook(text: str, chain: str) -> str { match cooked(text, chain, Around {}) { .Ok(t) => t.clone(), .Err(why) => "! $why" } }
+
+test "reading and writing" {
+    for (chain, text, want) in [
+        ("base64", "Zoë & co", "Wm/DqyAmIGNv"), ("unbase64", "Wm/DqyAmIGNv", "Zoë & co"), ("unbase64", "eyJhIjoxfQ", "{\"a\":1}"), ("unbase64", "héé", "! This is no Base64 of a text")
+        ("url", "a b=c&d/é", "a%20b%3Dc%26d%2F%C3%A9"), ("unurl", "a%20b%3dc+d%", "a b=c d%"), ("html", "<a href=\"x\">", "&lt;a href=&quot;x&quot;&gt;"), ("unhtml", "&lt;b&gt; &amp; &eacute;", "<b> & é")
+        ("hex", "Aé", "41 c3 a9"), ("unhex", "41 c3a9", "Aé"), ("unhex", "0x41,0x42", "AB"), ("binary", "A", "01000001"), ("unbinary", "01000001 01000010", "AB")
+        ("escape", "it's \"x\"\n", "it\\'s \\\"x\\\"\\n"), ("unescape", "it\\'s \\\"x\\\"\\n\\u00e9\\x41\\ud83d\\ude00\\", "it's \"x\"\néA😀\\"), ("unescape", "\\é", "é")
+        ("jwt", "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.x", "{\n  \"alg\": \"HS256\"\n}\n\n{\n  \"sub\": \"1\"\n}"), ("md5", "abc", "900150983cd24fb0d6963f7d28e17f72"), ("crc32", "123456789", "cbf43926")
+        ("sha1", "abc", "a9993e364706816aba3e25717850c26c9cd0d89d"), ("base64+unbase64+upper", "abc", "ABC")
+    ] { assert cook(text, chain) == want }
+}
+
+test "data" {
+    for (chain, text, want) in [
+        ("json+jsonmin", "{\"a\" : [1, \"b c\\\" {\"]}", "{\"a\":[1,\"b c\\\" {\"]}"), ("jsoncsv", "[{\"a\":1,\"b\":\"x,y\"},{\"b\":null,\"c\":true}]", "a,b,c\n1,\"x,y\",\n,,true")
+        ("csvjson+jsonmin", "name;age\n\"Zoë; A\";5\nBo;007", "[{\"name\":\"Zoë; A\",\"age\":5},{\"name\":\"Bo\",\"age\":\"007\"}]")
+        ("mdtable", "a,bbb\n1,\"x \"\"y\"\"\"", "| a | bbb   |\n|---|-------|\n| 1 | x \"y\" |"), ("table", "a,b\n1,2", "+---+---+\n| a | b |\n+---+---+\n| 1 | 2 |\n+---+---+")
+        ("diff", "a\nb\n\na\nc", " a\n-b\n+c"), ("sqlmin", "select 1,\n 2", "select 1, 2")
+    ] { assert cook(text, chain) == want }
+}
+
+test "letters and lines" {
+    for (chain, text, want) in [
+        ("snake", "getHTTPCode2 of-it", "get_http_code2_of_it"), ("kebab", "Hello World", "hello-world"), ("camel", "hello_world again\nab-cd", "helloWorldAgain\nabCd"), ("pascal", "éa b", "ÉaB"), ("constant", "aB", "A_B")
+        ("titlecase", "the éLAN  of\nit", "The Élan  Of\nIt"), ("swap", "aBÉ1", "Abé1"), ("backwards", "ab👍🏽é", "é👍🏽ba"), ("nospace", "a b\n\tc", "abc"), ("trim", " a \n\n b", "a\nb")
+        ("sort", "a10\nB\na2", "a2\na10\nB"), ("sortdown", "a\nc\nb", "c\nb\na"), ("sortnumbers", "10 kg\n-3\n2.5\nx", "-3\n2.5\n10 kg\nx"), ("unique", "a\nb\na", "a\nb"), ("flip", "a\nb", "b\na")
+        ("number", "a\nb", "1 a\n2 b"), ("unnumber", " 9. a\n10. b", "a\nb"), ("unnumber", "1 a\nb", "1 a\nb"), ("head:2", "a\nb\nc", "a\nb"), ("head:-1", "a\nb\nc", "a\nb"), ("tail:1", "a\nb\nc", "c"), ("tail:-1", "a\nb\nc", "b\nc"), ("tail:9", "a", "a")
+        ("pad:2%20-", "a\nb", "--a\n--b"), ("pad:1%20%23%20end", "a", "a#"), ("split:%2C", "a, b,c", "a\nb\nc"), ("join:%2C", "a\nb", "a,b"), ("head:x", "a", "! Write how many lines, such as 5")
+    ] { assert cook(text, chain) == want }
+}
+
+test "searching" {
+    for (id, said, text, want) in [
+        ("replace", "cat / dog", "a cat.", "a dog."), ("replace", "/(\\w)at/ / $1og", "cat hat", "cog hog"), ("replace", "cat", "", "! Write what is to be found, then / and what comes there: cat / dog"), ("replace", "a / ", "banana", "bnn")
+        ("regex", "\\d+", "a1 b22", "1\n22"), ("regex", "(\\w)=(\\w)", "a=b", "a\tb"), ("count", "an", "banana", "2"), ("emails", "", "Write to Zoe.B@mail.example.co.uk, now", "Zoe.B@mail.example.co.uk")
+        ("urls", "", "(see https://a.example/x?y=1).", "https://a.example/x?y=1"), ("ips", "", "10.0.0.1, 300.1.1.1 and fe80::1", "10.0.0.1\nfe80::1"), ("domains", "", "at https://www.example.com/a", "www.example.com")
+        ("files", "", "in ~/a/b.txt and C:\\x\\y.doc", "~/a/b.txt\nC:\\x\\y.doc"), ("dates", "", "2026-01-02 or 3/4/2025", "2026-01-02\n3/4/2025")
+    ] { let got = match done(id, said, text, Around {}) { .Ok(t) => t.clone(), .Err(why) => "! $why" }; assert got == want }
+}
+
+test "times" {
+    assert cook("978346800", "date") == "Mon 1 January 2001 11:00:00 +00:00" && cook("1 Jan 2001", "unix") == "978307200"
+}
+
+test "units and colors" {
+    for (kind, said, text, want) in [
+        ("distance", "to mi", "5 km", "3.1069 mi"), ("distance", "km to mi", "5\n10", "3.1069 mi\n6.2137 mi"), ("mass", "lb", "1,000 g", "2.2046 lb"), ("area", "", "2 acres to m2", "8093.7128 m²"), ("speed", "", "36 km/h in m/s", "10 m/s")
+        ("distance", "", "3 ft in in", "36 in"), ("distance", "", "5 kg", "! “kg” is no unit of distance"), ("mass", "", "x", "! “x” begins with no number")
+    ] { let got = match done(kind, said, text, Around {}) { .Ok(t) => t.clone(), .Err(why) => "! $why" }; assert got == want }
+    for t in ["#ff8000", "#FF8000", "ff8000", "rgb(255, 128, 0)", "hsl(30, 100%, 50%)", "255 128 0"] { assert (color(t) ?? (0i64, 0i64, 0i64)) == (255i64, 128i64, 0i64) }
+    assert cook("#f80", "color") == "Hex: #ff8800\nRGB: rgb(255, 136, 0)\nHSL: hsl(32, 100%, 50%)\nHSV: hsv(32, 100%, 100%)\nCMYK: cmyk(0%, 47%, 100%, 0%)"
+}
+
+test "code" {
+    for (chain, text, want) in [
+        ("css", "a,b{color:red;background:url(x;y.png)}@media (min-width:1px){.c:hover>d{margin:0 1px}}", "a,\nb {\n  color: red;\n  background: url(x;y.png);\n}\n\n@media (min-width: 1px) {\n  .c:hover > d {\n    margin: 0 1px;\n  }\n}")
+        ("cssmin", "a , b {\n  color : red ;\n}\n/* x */ .c .d > e { margin: 0 calc(1px + 2px); }", "a,b{color:red}.c .d>e{margin:0 calc(1px + 2px)}")
+        ("js", "function f(a,b){if(a){return b+1}else{for(let i=0;i<3;i++){g(i)}}}", "function f(a, b) {\n  if (a) {\n    return b + 1\n  } else {\n    for (let i = 0; i < 3; i++) {\n      g(i)\n    }\n  }\n}")
+        ("js", "const a={b:1,c:[1,2]};// why\nx=`$${a?{b:1}:2}`", "const a = {\n  b: 1,\n  c: [1, 2]\n}; // why\nx = `$${a?{b:1}:2}`")
+        ("jsmin", "// one\nlet a = 1 // two\nlet b = a + +a, r = /[/]x y/g; /* z */ function  f ( ) { return 'a  b' }\n", "let a=1\nlet b=a+ +a,r=/[/]x y/g;function f(){return'a  b'}")
+        ("jsmin", "a\n++b\nc = d / e / f", "a\n++b\nc=d/e/f")
+    ] { assert cook(text, chain) == want }
+}
+
+test "nothing breaks on odd texts" {
+    for t in ["{", "}", "'", "`$${", "/", "\\", "é", "\"", "a\n\n\nb", "/*", "[", ",", "%", "%4", "=", "0x", "&", ";", "//", ")(", "\r\n"] {
+        for op in all_ops() { let _ = done(op.id, "1", t, Around {}); let _ = done(op.id, "(", t, Around {}) }
+        let _ = likely(t)
+    }
+}
+
+test "what a text looks like" {
+    for (text, want) in [("{\"a\":1}", "json"), ("eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.x", "jwt"), ("aGVsbG8gd29ybGQ=", "unbase64"), ("a%20b", "unurl"), ("#fff", "color"), ("1700000000", "dates-all"), ("48656c6c6f20776f", "unhex"), ("a,b\n1,2", "csvjson"), ("SELECT 1", "sql")] { assert likely(text).len() > 0u64 && likely(text)[0u64] == want }
+    for text in ["hello", "a b c", "password", "I had 5"] { assert likely(text).len() == 0u64 }
+}

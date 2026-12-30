@@ -1,0 +1,175 @@
+[spaces]
+fetch {set.location|raw}/v1/spaces
+header Authorization: {secret:key}
+failed 401 Your Storyblok token is invalid
+failed * Storyblok did not answer
+each spaces
+  match {name}
+  row {name}
+  beside {plan}
+  note {domain}
+  go stories {id}
+  label Stories
+  go space {id}
+  label Space Details
+  go assets {id}
+  label Assets
+  go people {id}
+  label Collaborators
+  go activity {id}
+  label Activity
+  open https://app.storyblok.com/#/me/spaces/{id}/dashboard
+  label Open in Browser
+end
+nothing No space is called that
+
+[spaces space]
+fetch {set.location|raw}/v1/spaces/{value}
+header Authorization: {secret:key}
+failed 401 Your Storyblok token is invalid
+failed * Storyblok did not answer
+row {space.name}
+  beside {space.plan}
+  note {space.org.name} · {space.role}
+  open https://app.storyblok.com/#/me/spaces/{value}/dashboard
+  label Open in Storyblok
+  copy {space.id}
+  label Copy Space ID
+  copy-secret {space.first_token}
+  label Copy Preview Token
+row Domain
+  beside {space.domain}
+  open {space.domain|raw}
+  copy {space.domain}
+row Stories
+  beside {space.stories_count}
+  go stories {value}
+row Assets
+  beside {space.assets_count}
+  go assets {value}
+row Collaborators
+  beside {space.collaborators|count}
+  go people {value}
+row API Requests Today
+  beside {space.request_count_today}
+row Owner
+  beside {space.owner.userid}
+  open mailto:{space.owner.userid}
+  label Email Space Owner
+  copy {space.owner.userid}
+
+[spaces stories]
+fetch {set.location|raw}/v1/spaces/{value}/stories/?per_page=100&page={more|or:1}
+header Authorization: {secret:key}
+failed 401 Your Storyblok token is invalid
+failed * Storyblok did not answer
+let page {more|or:1}
+each stories
+  match {name} {full_slug}
+  row {name}
+  beside {published|map:true=Published,*=Draft}
+  note {full_slug}
+  icon {is_folder|map:true=folder,*=file-text}
+  go story {value}_{id}
+  label Story Detail
+  open https://app.storyblok.com/#!/me/spaces/{value}/stories/{id}/edit
+  label Open in Storyblok
+end
+when stories.99.id
+  more {page|plus:1}
+end
+nothing No story matches that
+
+[spaces story]
+let space {value|before:_}
+let id {value|after:_}
+fetch {set.location|raw}/v1/spaces/{space}/api_keys
+header Authorization: {secret:key}
+failed 401 Your Storyblok token is invalid
+failed * Storyblok did not answer
+let private
+let public
+each api_keys
+  when access = private
+    set private {token}
+  end
+  when access = public
+    set public {token}
+  end
+end
+fetch {set.location|raw}/v1/spaces/{space}/stories/{id}
+header Authorization: {secret:key}
+failed 401 Your Storyblok token is invalid
+failed * Storyblok did not answer
+page # {story.name}
+page ```
+page {story|json}
+page ```
+open https://app.storyblok.com/#!/me/spaces/{space}/stories/{id}/edit
+label Open in Storyblok
+when private
+  open {set.location|raw}/v2/cdn/stories/{id}?version=draft&token={private}
+  label Open Draft JSON
+end
+when public
+  open {set.location|raw}/v2/cdn/stories/{id}?version=published&token={public}
+  label Open Published JSON
+end
+
+[spaces assets]
+fetch {set.location|raw}/v1/spaces/{value}/assets?per_page=100&page={more|or:1}
+header Authorization: {secret:key}
+failed 401 Your Storyblok token is invalid
+failed * Storyblok did not answer
+let page {more|or:1}
+each assets
+  match {filename|last:/}
+  row {filename|last:/}
+  beside {content_length|size}
+  note {content_type}
+  picture {filename|raw}
+  open {filename|raw}
+  label Open in Browser
+  copy {filename}
+  label Copy URL
+end
+when assets.99.id
+  more {page|plus:1}
+end
+nothing No assets found in this space
+
+[spaces people]
+fetch {set.location|raw}/v1/spaces/{value}
+header Authorization: {secret:key}
+failed 401 Your Storyblok token is invalid
+failed * Storyblok did not answer
+each space.collaborators
+  match {user.friendly_name} {user.userid} {invitation.email}
+  let who {user.friendly_name}
+  when !who
+    set who Invited: {invitation.email|or:no longer exists}
+  end
+  row {who|capital}
+  beside {role}
+  note {user.userid}
+  open mailto:{user.userid}
+  label Email
+  copy {user.userid}
+  label Copy Email
+  copy {user_id}
+  label Copy User ID
+end
+nothing No collaborators found
+
+[spaces activity]
+fetch {set.location|raw}/v1/spaces/{value}/activities/?per_page=100
+header Authorization: {secret:key}
+failed 401 Your Storyblok token is invalid
+failed * Storyblok did not answer
+each activities
+  match {trackable.name} {activity.key}
+  row {trackable.name|or:{activity.trackable_type}}
+  beside {activity.key}
+  note {user.friendly_name} · {activity.created_at|ago}
+end
+nothing No activities found

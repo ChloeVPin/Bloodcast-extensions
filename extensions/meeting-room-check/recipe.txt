@@ -1,0 +1,181 @@
+[search]
+kept room
+let list
+let sep
+each lines
+  set list {list}{sep}{"id":"{1}"}
+  set sep ,
+end
+when !list
+  row Import Rooms from Google Workspace
+  icon download
+  do import
+  label Import Room List
+  row Import Rooms from the Clipboard
+  icon paste
+  do paste
+  label Import
+  row Add a Room
+  icon plus
+  do add
+  label Add Room Manually
+  question name Name
+  question email Calendar Address
+  about The room's address, such as c_1234@resource.calendar.google.com
+  question floor Floor
+  start
+else
+  fetch https://www.googleapis.com/calendar/v3/freeBusy
+    method POST
+    header Authorization: Bearer {secret:account}
+    header Content-Type: application/json
+    body {"timeMin":"{now|iso}","timeMax":"{=now + 14400|iso}","calendarExpansionMax":50,"items":[{list|raw}]}
+    as fb
+  each lines
+    match {3} {2}
+    let email {1}
+    let floor {2}
+    let name {3}
+    let known
+    let till {=0}
+    let next {=0}
+    each pairs fb.calendars
+      when key = {email}
+        set known yes
+        when is.errors.0.reason
+          set known
+        end
+        each is.busy
+          let from {start|unix}
+          let to {end|unix}
+          when =till > 0 && from <= till
+            set till {=max(till, to)}
+          end
+          when =till == 0 && from <= now && to > now
+            set till {to}
+          end
+          when =till == 0 && from > now && next == 0
+            set next {from}
+          end
+        end
+      end
+    end
+    let free {=240}
+    when =next > 0
+      set free {=floor((next - now) / 60)}
+    end
+    section {floor|or:Rooms}
+    row {name}
+    when !known
+      note Status unknown
+      icon dot #f5a524
+    else
+      when =till > 0
+        note Busy until {till|clock}
+        icon dot #e5484d
+      else
+        icon dot #30a46c
+        when =next > 0
+          note Free until {next|clock}
+          when =free >= 1
+            ask block {free} {email}
+            label Block Until the Next Meeting ({free} Min)
+          end
+        else
+          note Free
+        end
+        when =free >= 15
+          ask block 15 {email}
+          label Block 15 Min
+        end
+        when =free >= 30
+          ask block 30 {email}
+          label Block 30 Min
+        end
+        when =free >= 60
+          ask block 60 {email}
+          label Block 1 Hour
+        end
+      end
+    end
+    do add
+    label Add Another Room Manually
+    question name Name
+    question email Calendar Address
+    question floor Floor
+    start
+    do import
+    label Import Room List
+    do export
+    label Export Room List
+    do paste
+    label Import from the Clipboard
+    ask forget {email}
+    label Remove This Room
+    ask reset
+    label Reset Room Setup
+    settings account
+    label Sign In Again
+  end
+end
+
+[do search block]
+let mins {value.1}
+let email {value.2}
+fetch https://www.googleapis.com/calendar/v3/calendars/primary/events
+  method POST
+  header Authorization: Bearer {secret:account}
+  header Content-Type: application/json
+  body {"summary":"Room booked","start":{"dateTime":"{now|iso}"},"end":{"dateTime":"{=now + mins * 60|iso}"},"attendees":[{"email":"{email}","resource":true}]}
+  failed * The room was not booked: {refusal.error.message}
+  as made
+fetch https://www.googleapis.com/calendar/v3/calendars/primary/events/{made.id}
+  header Authorization: Bearer {secret:account}
+  failed * go on
+  as after
+let answer {after.attendees.0.responseStatus, made.attendees.0.responseStatus}
+when answer = declined
+  say The room declined the booking
+else
+  when answer = accepted
+    say Room booked for {mins} minutes
+  else
+    say Booking made for {mins} minutes, the room has not confirmed it yet
+  end
+end
+
+[do search add]
+keep room {answer.email}\t{answer.floor}\t{answer.name}
+say Room added
+
+[do search import]
+fetch https://admin.googleapis.com/admin/directory/v1/customer/my_customer/resources/calendars?maxResults=200
+  header Authorization: Bearer {secret:account}
+each items
+  keep room {resourceEmail}\t{floorName}\t{resourceName}
+end
+say Rooms imported
+
+[do search paste]
+let text {clipboard}
+each lines text
+  keep room {1}\t{2}\t{3}
+end
+say Rooms imported
+
+[do search export]
+kept room
+let out
+each lines
+  set out {out}{1}\t{2}\t{3}\n
+end
+copy {out}
+say Room list copied
+
+[do search forget]
+forget room {value}
+say Removed
+
+[do search reset]
+forget room
+say All rooms removed

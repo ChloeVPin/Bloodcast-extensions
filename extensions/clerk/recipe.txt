@@ -1,0 +1,1113 @@
+[users]
+when set.app = 3
+  fetch https://api.clerk.com/v1/users?limit=40&offset={more|or:0}&order_by=-created_at&query={typed}
+  header Authorization: Bearer {secret:key3}
+  failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+else
+  when set.app = 2
+    fetch https://api.clerk.com/v1/users?limit=40&offset={more|or:0}&order_by=-created_at&query={typed}
+    header Authorization: Bearer {secret:key2}
+    failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+  else
+    fetch https://api.clerk.com/v1/users?limit=40&offset={more|or:0}&order_by=-created_at&query={typed}
+    header Authorization: Bearer {secret:key}
+    failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+  end
+end
+each .
+  let email {email_addresses.0.email_address}
+  row {first_name} {last_name}
+  when !first_name && !last_name
+    row {username, email, id}
+  end
+  beside {email_addresses.0.email_address}
+  when banned = true
+    note Banned
+  else
+    note joined {created_at|over:1000|ago}
+  end
+  picture {image_url}
+  go user {id}
+  label View Details
+  open https://dashboard.clerk.com/~/users/{id}
+  label Open in Clerk Dashboard
+  copy {id}
+  label Copy User ID
+  copy {email_addresses.0.email_address}
+  label Copy Email
+end
+row Create User
+ask create
+label Create User
+question email Email Address
+question first First Name
+question last Last Name
+question password Password
+kind secret
+when .39.id
+  more {=more + 40}
+end
+
+[users user]
+when set.app = 3
+  fetch https://api.clerk.com/v1/users/{value}
+  header Authorization: Bearer {secret:key3}
+  failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+else
+  when set.app = 2
+    fetch https://api.clerk.com/v1/users/{value}
+    header Authorization: Bearer {secret:key2}
+    failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+  else
+    fetch https://api.clerk.com/v1/users/{value}
+    header Authorization: Bearer {secret:key}
+    failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+  end
+end
+as who
+when set.app = 3
+  fetch https://api.clerk.com/v1/users/{value}/organization_memberships?limit=50
+  header Authorization: Bearer {secret:key3}
+  failed * go on
+else
+  when set.app = 2
+    fetch https://api.clerk.com/v1/users/{value}/organization_memberships?limit=50
+    header Authorization: Bearer {secret:key2}
+    failed * go on
+  else
+    fetch https://api.clerk.com/v1/users/{value}/organization_memberships?limit=50
+    header Authorization: Bearer {secret:key}
+    failed * go on
+  end
+end
+as memberships
+section User
+row {who.first_name} {who.last_name}
+when !who.first_name && !who.last_name
+  row {who.username, id}
+end
+picture {who.image_url}
+open https://dashboard.clerk.com/~/users/{who.id}
+label Open in Clerk Dashboard
+row User ID
+beside {who.id}
+copy {who.id}
+label Copy User ID
+each who.email_addresses
+  row Email
+  beside {email_address}
+  note {verification.status}
+  copy {email_address}
+  label Copy Email
+end
+when who.username
+  row Username
+  beside {who.username}
+end
+each who.phone_numbers
+  row Phone
+  beside {phone_number}
+  copy {phone_number}
+  label Copy Phone
+end
+row Created
+beside {who.created_at|over:1000|date}
+when who.last_sign_in_at
+  row Last Sign-In
+  beside {who.last_sign_in_at|over:1000|ago}
+end
+section Actions
+row Edit User
+ask edit {who.id}
+label Edit User
+question first First Name
+question last Last Name
+when who.banned = true
+  row Unban User
+  do unban {who.id}
+  label Unban User
+else
+  row Ban User
+  ask ban {who.id}
+  label Ban User
+  question sure Ban this user?
+  kind choice
+  choice yes Yes
+  choice no No
+end
+row Revoke All Sessions
+ask revoke {who.id}
+label Revoke All Sessions
+question sure Sign this user out everywhere?
+kind choice
+choice yes Yes
+choice no No
+row Sign-In Token
+do signin {who.id}
+label Generate Sign-In Token
+row Impersonation Token
+ask actor {who.id}
+label Generate Impersonation Token
+question actor Your own user ID, to act as this user
+row Delete User
+ask delete {who.id}
+label Delete User
+question sure Delete this user for good?
+kind choice
+choice yes Yes
+choice no No
+each memberships.data
+  section Organizations
+  row {organization.name}
+  beside {role|replace:org:=}
+  go members {organization.id}
+  label Open Organization
+end
+
+[organizations]
+when set.app = 3
+  fetch https://api.clerk.com/v1/organizations?limit=40&offset={more|or:0}&include_members_count=true&query={typed}
+  header Authorization: Bearer {secret:key3}
+  failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+else
+  when set.app = 2
+    fetch https://api.clerk.com/v1/organizations?limit=40&offset={more|or:0}&include_members_count=true&query={typed}
+    header Authorization: Bearer {secret:key2}
+    failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+  else
+    fetch https://api.clerk.com/v1/organizations?limit=40&offset={more|or:0}&include_members_count=true&query={typed}
+    header Authorization: Bearer {secret:key}
+    failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+  end
+end
+each data
+  row {name}
+  beside {slug}
+  note {members_count|plural:member/members}
+  picture {image_url}
+  go members {id}
+  label Open Organization
+  open https://dashboard.clerk.com/~/organizations/{id}
+  label Open in Clerk Dashboard
+  copy {id}
+  label Copy Organization ID
+  ask delete {id}
+  label Delete Organization
+  question sure Delete this organization for good?
+  kind choice
+  choice yes Yes
+  choice no No
+end
+row Create Organization
+ask create
+label Create Organization
+question name Name
+question owner User ID of its first admin
+when data.39.id
+  more {=more + 40}
+end
+
+[organizations members]
+when set.app = 3
+  fetch https://api.clerk.com/v1/organizations/{value}/memberships?limit=100
+  header Authorization: Bearer {secret:key3}
+  failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+else
+  when set.app = 2
+    fetch https://api.clerk.com/v1/organizations/{value}/memberships?limit=100
+    header Authorization: Bearer {secret:key2}
+    failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+  else
+    fetch https://api.clerk.com/v1/organizations/{value}/memberships?limit=100
+    header Authorization: Bearer {secret:key}
+    failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+  end
+end
+as members
+when set.app = 3
+  fetch https://api.clerk.com/v1/organizations/{value}/invitations?limit=50&status=pending
+  header Authorization: Bearer {secret:key3}
+  failed * go on
+else
+  when set.app = 2
+    fetch https://api.clerk.com/v1/organizations/{value}/invitations?limit=50&status=pending
+    header Authorization: Bearer {secret:key2}
+    failed * go on
+  else
+    fetch https://api.clerk.com/v1/organizations/{value}/invitations?limit=50&status=pending
+    header Authorization: Bearer {secret:key}
+    failed * go on
+  end
+end
+as invites
+each members.data
+  section Members
+  row {public_user_data.first_name} {public_user_data.last_name}
+  when !public_user_data.first_name && !public_user_data.last_name
+    row {public_user_data.identifier, public_user_data.user_id}
+  end
+  beside {role|replace:org:=}
+  note {public_user_data.identifier}
+  go user {public_user_data.user_id}
+  label View Details
+  ask role {value}/{public_user_data.user_id}
+  label Change Role
+  question role Role
+  kind choice
+  choice org:member Member
+  choice org:admin Admin
+  ask remove {value}/{public_user_data.user_id}
+  label Remove Member
+  question sure Remove this member?
+  kind choice
+  choice yes Yes
+  choice no No
+  copy {public_user_data.identifier}
+  label Copy Identifier
+end
+each invites.data
+  section Pending Invitations
+  row {email_address}
+  beside {role|replace:org:=}
+  copy {email_address}
+  label Copy Email
+end
+section Organization
+row Add Member
+ask add {value}
+label Add Member
+question user User ID
+question role Role
+kind choice
+choice org:member Member
+choice org:admin Admin
+row Invite by Email
+ask invite {value}
+label Invite Member
+question email Email Address
+question role Role
+kind choice
+choice org:member Member
+choice org:admin Admin
+row Open in Clerk Dashboard
+open https://dashboard.clerk.com/~/organizations/{value}
+
+[invitations]
+when set.app = 3
+  fetch https://api.clerk.com/v1/invitations?limit=100
+  header Authorization: Bearer {secret:key3}
+  failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+else
+  when set.app = 2
+    fetch https://api.clerk.com/v1/invitations?limit=100
+    header Authorization: Bearer {secret:key2}
+    failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+  else
+    fetch https://api.clerk.com/v1/invitations?limit=100
+    header Authorization: Bearer {secret:key}
+    failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+  end
+end
+row Invite by Email
+ask create
+label Create Invitation
+question email Email Address
+each .
+  row {email_address}
+  beside {status|capital}
+  note {created_at|over:1000|ago}
+  copy {email_address}
+  label Copy Email
+  when url
+    copy {url}
+    label Copy Invitation Link
+  end
+  when status = pending
+    ask revoke {id}
+    label Revoke Invitation
+    question sure Revoke this invitation?
+    kind choice
+    choice yes Yes
+    choice no No
+  end
+end
+
+[access]
+when set.app = 3
+  fetch https://api.clerk.com/v1/allowlist_identifiers?limit=100
+  header Authorization: Bearer {secret:key3}
+  failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+else
+  when set.app = 2
+    fetch https://api.clerk.com/v1/allowlist_identifiers?limit=100
+    header Authorization: Bearer {secret:key2}
+    failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+  else
+    fetch https://api.clerk.com/v1/allowlist_identifiers?limit=100
+    header Authorization: Bearer {secret:key}
+    failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+  end
+end
+as allowed
+when set.app = 3
+  fetch https://api.clerk.com/v1/blocklist_identifiers?limit=100
+  header Authorization: Bearer {secret:key3}
+  failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+else
+  when set.app = 2
+    fetch https://api.clerk.com/v1/blocklist_identifiers?limit=100
+    header Authorization: Bearer {secret:key2}
+    failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+  else
+    fetch https://api.clerk.com/v1/blocklist_identifiers?limit=100
+    header Authorization: Bearer {secret:key}
+    failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+  end
+end
+as blocked
+each allowed
+  section Allowlist
+  row {identifier}
+  beside {identifier_type|replace:_= }
+  copy {identifier}
+  label Copy Identifier
+  ask drop allowlist_identifiers/{id}
+  label Remove Identifier
+  question sure Remove this identifier?
+  kind choice
+  choice yes Yes
+  choice no No
+end
+each blocked.data
+  section Blocklist
+  row {identifier}
+  beside {identifier_type|replace:_= }
+  copy {identifier}
+  label Copy Identifier
+  ask drop blocklist_identifiers/{id}
+  label Remove Identifier
+  question sure Remove this identifier?
+  kind choice
+  choice yes Yes
+  choice no No
+end
+section Add
+row Add to Allowlist
+ask add allowlist_identifiers
+label Add Identifier
+question identifier Email, phone number or web3 wallet
+row Add to Blocklist
+ask add blocklist_identifiers
+label Add Identifier
+question identifier Email, phone number or web3 wallet
+
+[do users create]
+when set.app = 3
+  fetch https://api.clerk.com/v1/users
+  method POST
+  header Authorization: Bearer {secret:key3}
+  header Content-Type: application/json
+  body {"email_address":["{answer.email}"],"first_name":"{answer.first}","last_name":"{answer.last}","password":"{answer.password}"}
+  failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+else
+  when set.app = 2
+    fetch https://api.clerk.com/v1/users
+    method POST
+    header Authorization: Bearer {secret:key2}
+    header Content-Type: application/json
+    body {"email_address":["{answer.email}"],"first_name":"{answer.first}","last_name":"{answer.last}","password":"{answer.password}"}
+    failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+  else
+    fetch https://api.clerk.com/v1/users
+    method POST
+    header Authorization: Bearer {secret:key}
+    header Content-Type: application/json
+    body {"email_address":["{answer.email}"],"first_name":"{answer.first}","last_name":"{answer.last}","password":"{answer.password}"}
+    failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+  end
+end
+say User created
+
+[do * edit]
+when set.app = 3
+  fetch https://api.clerk.com/v1/users/{value}
+  method PATCH
+  header Authorization: Bearer {secret:key3}
+  header Content-Type: application/json
+  body {"first_name":"{answer.first}","last_name":"{answer.last}"}
+  failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+else
+  when set.app = 2
+    fetch https://api.clerk.com/v1/users/{value}
+    method PATCH
+    header Authorization: Bearer {secret:key2}
+    header Content-Type: application/json
+    body {"first_name":"{answer.first}","last_name":"{answer.last}"}
+    failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+  else
+    fetch https://api.clerk.com/v1/users/{value}
+    method PATCH
+    header Authorization: Bearer {secret:key}
+    header Content-Type: application/json
+    body {"first_name":"{answer.first}","last_name":"{answer.last}"}
+    failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+  end
+end
+say User saved
+
+[do * ban]
+when answer.sure = yes
+  when set.app = 3
+    fetch https://api.clerk.com/v1/users/{value}/ban
+    method POST
+    header Authorization: Bearer {secret:key3}
+    header Content-Type: application/json
+    body {}
+    failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+  else
+    when set.app = 2
+      fetch https://api.clerk.com/v1/users/{value}/ban
+      method POST
+      header Authorization: Bearer {secret:key2}
+      header Content-Type: application/json
+      body {}
+      failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+    else
+      fetch https://api.clerk.com/v1/users/{value}/ban
+      method POST
+      header Authorization: Bearer {secret:key}
+      header Content-Type: application/json
+      body {}
+      failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+    end
+  end
+  say User banned
+else
+  say Nothing was changed
+end
+
+[do * unban]
+when set.app = 3
+  fetch https://api.clerk.com/v1/users/{value}/unban
+  method POST
+  header Authorization: Bearer {secret:key3}
+  header Content-Type: application/json
+  body {}
+  failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+else
+  when set.app = 2
+    fetch https://api.clerk.com/v1/users/{value}/unban
+    method POST
+    header Authorization: Bearer {secret:key2}
+    header Content-Type: application/json
+    body {}
+    failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+  else
+    fetch https://api.clerk.com/v1/users/{value}/unban
+    method POST
+    header Authorization: Bearer {secret:key}
+    header Content-Type: application/json
+    body {}
+    failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+  end
+end
+say User unbanned
+
+[do * delete]
+when answer.sure = yes
+  when set.app = 3
+    fetch https://api.clerk.com/v1/users/{value}
+    method DELETE
+    header Authorization: Bearer {secret:key3}
+    failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+  else
+    when set.app = 2
+      fetch https://api.clerk.com/v1/users/{value}
+      method DELETE
+      header Authorization: Bearer {secret:key2}
+      failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+    else
+      fetch https://api.clerk.com/v1/users/{value}
+      method DELETE
+      header Authorization: Bearer {secret:key}
+      failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+    end
+  end
+  say User deleted
+else
+  say Nothing was changed
+end
+
+[do * revoke]
+when answer.sure = yes
+  when set.app = 3
+    fetch https://api.clerk.com/v1/sessions?user_id={value}&status=active&limit=50
+    header Authorization: Bearer {secret:key3}
+    failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+  else
+    when set.app = 2
+      fetch https://api.clerk.com/v1/sessions?user_id={value}&status=active&limit=50
+      header Authorization: Bearer {secret:key2}
+      failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+    else
+      fetch https://api.clerk.com/v1/sessions?user_id={value}&status=active&limit=50
+      header Authorization: Bearer {secret:key}
+      failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+    end
+  end
+  as sessions
+  each sessions
+    when set.app = 3
+      fetch https://api.clerk.com/v1/sessions/{id}/revoke
+      method POST
+      header Authorization: Bearer {secret:key3}
+      header Content-Type: application/json
+      body {}
+      failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+    else
+      when set.app = 2
+        fetch https://api.clerk.com/v1/sessions/{id}/revoke
+        method POST
+        header Authorization: Bearer {secret:key2}
+        header Content-Type: application/json
+        body {}
+        failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+      else
+        fetch https://api.clerk.com/v1/sessions/{id}/revoke
+        method POST
+        header Authorization: Bearer {secret:key}
+        header Content-Type: application/json
+        body {}
+        failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+      end
+    end
+  end
+  say Sessions revoked
+else
+  say Nothing was changed
+end
+
+[do * signin]
+when set.app = 3
+  fetch https://api.clerk.com/v1/sign_in_tokens
+  method POST
+  header Authorization: Bearer {secret:key3}
+  header Content-Type: application/json
+  body {"user_id":"{value}","expires_in_seconds":3600}
+  failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+else
+  when set.app = 2
+    fetch https://api.clerk.com/v1/sign_in_tokens
+    method POST
+    header Authorization: Bearer {secret:key2}
+    header Content-Type: application/json
+    body {"user_id":"{value}","expires_in_seconds":3600}
+    failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+  else
+    fetch https://api.clerk.com/v1/sign_in_tokens
+    method POST
+    header Authorization: Bearer {secret:key}
+    header Content-Type: application/json
+    body {"user_id":"{value}","expires_in_seconds":3600}
+    failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+  end
+end
+copy {url, token}
+
+[do * actor]
+when set.app = 3
+  fetch https://api.clerk.com/v1/actor_tokens
+  method POST
+  header Authorization: Bearer {secret:key3}
+  header Content-Type: application/json
+  body {"user_id":"{value}","actor":{"sub":"{answer.actor}"},"expires_in_seconds":3600}
+  failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+else
+  when set.app = 2
+    fetch https://api.clerk.com/v1/actor_tokens
+    method POST
+    header Authorization: Bearer {secret:key2}
+    header Content-Type: application/json
+    body {"user_id":"{value}","actor":{"sub":"{answer.actor}"},"expires_in_seconds":3600}
+    failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+  else
+    fetch https://api.clerk.com/v1/actor_tokens
+    method POST
+    header Authorization: Bearer {secret:key}
+    header Content-Type: application/json
+    body {"user_id":"{value}","actor":{"sub":"{answer.actor}"},"expires_in_seconds":3600}
+    failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+  end
+end
+copy {url, token}
+
+[do organizations create]
+when set.app = 3
+  fetch https://api.clerk.com/v1/organizations
+  method POST
+  header Authorization: Bearer {secret:key3}
+  header Content-Type: application/json
+  body {"name":"{answer.name}","created_by":"{answer.owner}"}
+  failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+else
+  when set.app = 2
+    fetch https://api.clerk.com/v1/organizations
+    method POST
+    header Authorization: Bearer {secret:key2}
+    header Content-Type: application/json
+    body {"name":"{answer.name}","created_by":"{answer.owner}"}
+    failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+  else
+    fetch https://api.clerk.com/v1/organizations
+    method POST
+    header Authorization: Bearer {secret:key}
+    header Content-Type: application/json
+    body {"name":"{answer.name}","created_by":"{answer.owner}"}
+    failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+  end
+end
+say Organization created
+
+[do organizations delete]
+when answer.sure = yes
+  when set.app = 3
+    fetch https://api.clerk.com/v1/organizations/{value}
+    method DELETE
+    header Authorization: Bearer {secret:key3}
+    failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+  else
+    when set.app = 2
+      fetch https://api.clerk.com/v1/organizations/{value}
+      method DELETE
+      header Authorization: Bearer {secret:key2}
+      failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+    else
+      fetch https://api.clerk.com/v1/organizations/{value}
+      method DELETE
+      header Authorization: Bearer {secret:key}
+      failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+    end
+  end
+  say Organization deleted
+else
+  say Nothing was changed
+end
+
+[do * add]
+when set.app = 3
+  fetch https://api.clerk.com/v1/organizations/{value}/memberships
+  method POST
+  header Authorization: Bearer {secret:key3}
+  header Content-Type: application/json
+  body {"user_id":"{answer.user}","role":"{answer.role}"}
+  failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+else
+  when set.app = 2
+    fetch https://api.clerk.com/v1/organizations/{value}/memberships
+    method POST
+    header Authorization: Bearer {secret:key2}
+    header Content-Type: application/json
+    body {"user_id":"{answer.user}","role":"{answer.role}"}
+    failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+  else
+    fetch https://api.clerk.com/v1/organizations/{value}/memberships
+    method POST
+    header Authorization: Bearer {secret:key}
+    header Content-Type: application/json
+    body {"user_id":"{answer.user}","role":"{answer.role}"}
+    failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+  end
+end
+say Member added
+
+[do * invite]
+when set.app = 3
+  fetch https://api.clerk.com/v1/organizations/{value}/invitations
+  method POST
+  header Authorization: Bearer {secret:key3}
+  header Content-Type: application/json
+  body {"email_address":"{answer.email}","role":"{answer.role}"}
+  failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+else
+  when set.app = 2
+    fetch https://api.clerk.com/v1/organizations/{value}/invitations
+    method POST
+    header Authorization: Bearer {secret:key2}
+    header Content-Type: application/json
+    body {"email_address":"{answer.email}","role":"{answer.role}"}
+    failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+  else
+    fetch https://api.clerk.com/v1/organizations/{value}/invitations
+    method POST
+    header Authorization: Bearer {secret:key}
+    header Content-Type: application/json
+    body {"email_address":"{answer.email}","role":"{answer.role}"}
+    failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+  end
+end
+say Invitation sent
+
+[do * role]
+when set.app = 3
+  fetch https://api.clerk.com/v1/organizations/{value|before:/}/memberships/{value|after:/}
+  method PATCH
+  header Authorization: Bearer {secret:key3}
+  header Content-Type: application/json
+  body {"role":"{answer.role}"}
+  failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+else
+  when set.app = 2
+    fetch https://api.clerk.com/v1/organizations/{value|before:/}/memberships/{value|after:/}
+    method PATCH
+    header Authorization: Bearer {secret:key2}
+    header Content-Type: application/json
+    body {"role":"{answer.role}"}
+    failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+  else
+    fetch https://api.clerk.com/v1/organizations/{value|before:/}/memberships/{value|after:/}
+    method PATCH
+    header Authorization: Bearer {secret:key}
+    header Content-Type: application/json
+    body {"role":"{answer.role}"}
+    failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+  end
+end
+say Role changed
+
+[do * remove]
+when answer.sure = yes
+  when set.app = 3
+    fetch https://api.clerk.com/v1/organizations/{value|before:/}/memberships/{value|after:/}
+    method DELETE
+    header Authorization: Bearer {secret:key3}
+    failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+  else
+    when set.app = 2
+      fetch https://api.clerk.com/v1/organizations/{value|before:/}/memberships/{value|after:/}
+      method DELETE
+      header Authorization: Bearer {secret:key2}
+      failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+    else
+      fetch https://api.clerk.com/v1/organizations/{value|before:/}/memberships/{value|after:/}
+      method DELETE
+      header Authorization: Bearer {secret:key}
+      failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+    end
+  end
+  say Member removed
+else
+  say Nothing was changed
+end
+
+[do invitations create]
+when set.app = 3
+  fetch https://api.clerk.com/v1/invitations
+  method POST
+  header Authorization: Bearer {secret:key3}
+  header Content-Type: application/json
+  body {"email_address":"{answer.email}"}
+  failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+else
+  when set.app = 2
+    fetch https://api.clerk.com/v1/invitations
+    method POST
+    header Authorization: Bearer {secret:key2}
+    header Content-Type: application/json
+    body {"email_address":"{answer.email}"}
+    failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+  else
+    fetch https://api.clerk.com/v1/invitations
+    method POST
+    header Authorization: Bearer {secret:key}
+    header Content-Type: application/json
+    body {"email_address":"{answer.email}"}
+    failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+  end
+end
+say Invitation sent
+
+[do invitations revoke]
+when answer.sure = yes
+  when set.app = 3
+    fetch https://api.clerk.com/v1/invitations/{value}/revoke
+    method POST
+    header Authorization: Bearer {secret:key3}
+    header Content-Type: application/json
+    body {}
+    failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+  else
+    when set.app = 2
+      fetch https://api.clerk.com/v1/invitations/{value}/revoke
+      method POST
+      header Authorization: Bearer {secret:key2}
+      header Content-Type: application/json
+      body {}
+      failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+    else
+      fetch https://api.clerk.com/v1/invitations/{value}/revoke
+      method POST
+      header Authorization: Bearer {secret:key}
+      header Content-Type: application/json
+      body {}
+      failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+    end
+  end
+  say Invitation revoked
+else
+  say Nothing was changed
+end
+
+[do access add]
+when set.app = 3
+  fetch https://api.clerk.com/v1/{value|raw}
+  method POST
+  header Authorization: Bearer {secret:key3}
+  header Content-Type: application/json
+  body {"identifier":"{answer.identifier}"}
+  failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+else
+  when set.app = 2
+    fetch https://api.clerk.com/v1/{value|raw}
+    method POST
+    header Authorization: Bearer {secret:key2}
+    header Content-Type: application/json
+    body {"identifier":"{answer.identifier}"}
+    failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+  else
+    fetch https://api.clerk.com/v1/{value|raw}
+    method POST
+    header Authorization: Bearer {secret:key}
+    header Content-Type: application/json
+    body {"identifier":"{answer.identifier}"}
+    failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+  end
+end
+say Added
+
+[do access drop]
+when answer.sure = yes
+  when set.app = 3
+    fetch https://api.clerk.com/v1/{value|raw}
+    method DELETE
+    header Authorization: Bearer {secret:key3}
+    failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+  else
+    when set.app = 2
+      fetch https://api.clerk.com/v1/{value|raw}
+      method DELETE
+      header Authorization: Bearer {secret:key2}
+      failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+    else
+      fetch https://api.clerk.com/v1/{value|raw}
+      method DELETE
+      header Authorization: Bearer {secret:key}
+      failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+    end
+  end
+  say Removed
+else
+  say Nothing was changed
+end
+
+[organizations user]
+when set.app = 3
+  fetch https://api.clerk.com/v1/users/{value}
+  header Authorization: Bearer {secret:key3}
+  failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+else
+  when set.app = 2
+    fetch https://api.clerk.com/v1/users/{value}
+    header Authorization: Bearer {secret:key2}
+    failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+  else
+    fetch https://api.clerk.com/v1/users/{value}
+    header Authorization: Bearer {secret:key}
+    failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+  end
+end
+as who
+when set.app = 3
+  fetch https://api.clerk.com/v1/users/{value}/organization_memberships?limit=50
+  header Authorization: Bearer {secret:key3}
+  failed * go on
+else
+  when set.app = 2
+    fetch https://api.clerk.com/v1/users/{value}/organization_memberships?limit=50
+    header Authorization: Bearer {secret:key2}
+    failed * go on
+  else
+    fetch https://api.clerk.com/v1/users/{value}/organization_memberships?limit=50
+    header Authorization: Bearer {secret:key}
+    failed * go on
+  end
+end
+as memberships
+section User
+row {who.first_name} {who.last_name}
+when !who.first_name && !who.last_name
+  row {who.username, id}
+end
+picture {who.image_url}
+open https://dashboard.clerk.com/~/users/{who.id}
+label Open in Clerk Dashboard
+row User ID
+beside {who.id}
+copy {who.id}
+label Copy User ID
+each who.email_addresses
+  row Email
+  beside {email_address}
+  note {verification.status}
+  copy {email_address}
+  label Copy Email
+end
+when who.username
+  row Username
+  beside {who.username}
+end
+each who.phone_numbers
+  row Phone
+  beside {phone_number}
+  copy {phone_number}
+  label Copy Phone
+end
+row Created
+beside {who.created_at|over:1000|date}
+when who.last_sign_in_at
+  row Last Sign-In
+  beside {who.last_sign_in_at|over:1000|ago}
+end
+section Actions
+row Edit User
+ask edit {who.id}
+label Edit User
+question first First Name
+question last Last Name
+when who.banned = true
+  row Unban User
+  do unban {who.id}
+  label Unban User
+else
+  row Ban User
+  ask ban {who.id}
+  label Ban User
+  question sure Ban this user?
+  kind choice
+  choice yes Yes
+  choice no No
+end
+row Revoke All Sessions
+ask revoke {who.id}
+label Revoke All Sessions
+question sure Sign this user out everywhere?
+kind choice
+choice yes Yes
+choice no No
+row Sign-In Token
+do signin {who.id}
+label Generate Sign-In Token
+row Impersonation Token
+ask actor {who.id}
+label Generate Impersonation Token
+question actor Your own user ID, to act as this user
+row Delete User
+ask delete {who.id}
+label Delete User
+question sure Delete this organization for good?
+kind choice
+choice yes Yes
+choice no No
+each memberships.data
+  section Organizations
+  row {organization.name}
+  beside {role|replace:org:=}
+  go members {organization.id}
+  label Open Organization
+end
+
+
+[users members]
+when set.app = 3
+  fetch https://api.clerk.com/v1/organizations/{value}/memberships?limit=100
+  header Authorization: Bearer {secret:key3}
+  failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+else
+  when set.app = 2
+    fetch https://api.clerk.com/v1/organizations/{value}/memberships?limit=100
+    header Authorization: Bearer {secret:key2}
+    failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+  else
+    fetch https://api.clerk.com/v1/organizations/{value}/memberships?limit=100
+    header Authorization: Bearer {secret:key}
+    failed * {refusal.errors.0.long_message, refusal.errors.0.message}
+  end
+end
+as members
+when set.app = 3
+  fetch https://api.clerk.com/v1/organizations/{value}/invitations?limit=50&status=pending
+  header Authorization: Bearer {secret:key3}
+  failed * go on
+else
+  when set.app = 2
+    fetch https://api.clerk.com/v1/organizations/{value}/invitations?limit=50&status=pending
+    header Authorization: Bearer {secret:key2}
+    failed * go on
+  else
+    fetch https://api.clerk.com/v1/organizations/{value}/invitations?limit=50&status=pending
+    header Authorization: Bearer {secret:key}
+    failed * go on
+  end
+end
+as invites
+each members.data
+  section Members
+  row {public_user_data.first_name} {public_user_data.last_name}
+  when !public_user_data.first_name && !public_user_data.last_name
+    row {public_user_data.identifier, public_user_data.user_id}
+  end
+  beside {role|replace:org:=}
+  note {public_user_data.identifier}
+  go user {public_user_data.user_id}
+  label View Details
+  ask role {value}/{public_user_data.user_id}
+  label Change Role
+  question role Role
+  kind choice
+  choice org:member Member
+  choice org:admin Admin
+  ask remove {value}/{public_user_data.user_id}
+  label Remove Member
+  question sure Remove this member?
+  kind choice
+  choice yes Yes
+  choice no No
+  copy {public_user_data.identifier}
+  label Copy Identifier
+end
+each invites.data
+  section Pending Invitations
+  row {email_address}
+  beside {role|replace:org:=}
+  copy {email_address}
+  label Copy Email
+end
+section Organization
+row Add Member
+ask add {value}
+label Add Member
+question user User ID
+question role Role
+kind choice
+choice org:member Member
+choice org:admin Admin
+row Invite by Email
+ask invite {value}
+label Invite Member
+question email Email Address
+question role Role
+kind choice
+choice org:member Member
+choice org:admin Admin
+row Open in Clerk Dashboard
+open https://dashboard.clerk.com/~/organizations/{value}
+

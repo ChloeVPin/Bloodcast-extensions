@@ -1,0 +1,104 @@
+[games]
+fetch https://statsapi.mlb.com/api/v1/schedule?sportId=1&hydrate=team,linescore
+each dates.0.games
+  row {teams.away.team.teamName} {teams.away.score} : {teams.home.score} {teams.home.team.teamName}
+  beside {venue.name}
+  when status.abstractGameState = Live
+    note {linescore.inningState} {linescore.currentInningOrdinal}
+    icon dot #e5484d
+  else
+    when status.abstractGameState = Preview
+      note {gameDate|clock}
+    else
+      note {status.detailedState}
+    end
+  end
+  go game {gamePk}
+  label Game Details
+  open https://www.mlb.com/gameday/{gamePk}
+  label Open on MLB
+end
+nothing No game today
+
+[standings]
+let leagues 103,104
+when set.first = NL
+  let leagues 104,103
+end
+when filter = 103
+  let leagues 103
+end
+when filter = 104
+  let leagues 104
+end
+fetch https://statsapi.mlb.com/api/v1/standings?leagueId={leagues|raw}&hydrate=team,division
+each records
+  let group {division.name}
+  each teamRecords
+    section {group}
+    row {team.name}
+    beside {wins} won, {losses} lost
+    when gamesBack = -
+      note {winningPercentage}
+    else
+      note {winningPercentage} · {gamesBack} behind
+    end
+    open https://www.mlb.com/{team.teamName|lower|replace: =|replace:-=}
+    label Open Team on MLB
+    copy {team.name}
+    label Copy Team Name
+  end
+end
+nothing No standings yet
+
+[games game]
+fetch https://statsapi.mlb.com/api/v1/game/{value}/linescore
+failed * There is no score for this game yet
+row {teams.away.runs} : {teams.home.runs}
+beside Runs, away and home
+row {teams.away.hits} : {teams.home.hits}
+beside Hits
+row {teams.away.errors} : {teams.home.errors}
+beside Errors
+each innings
+  section Innings
+  row {away.runs|or:-} : {home.runs|or:-}
+  beside {ordinalNum} inning
+end
+nothing The game has not begun
+
+[players]
+when typed
+  fetch https://statsapi.mlb.com/api/v1/people/search?names={typed}&hydrate=currentTeam
+  each people
+    take 30
+    row {fullName}
+    beside {currentTeam.name}
+    note {primaryPosition.abbreviation} · {currentAge}
+    go player {id}
+    label View Player Details
+    open https://www.mlb.com/player/{id}
+    label View Player Profile
+    copy {id}
+    label Copy Player ID
+    copy https://www.mlb.com/player/{id}
+    label Copy Player Address
+  end
+  nothing No players found
+else
+  nothing Type a player's name
+end
+
+[players player]
+fetch https://statsapi.mlb.com/api/v1/people/{value}?hydrate=stats%28group=%5Bhitting,pitching%5D,type=season%29
+each people.0.stats
+  let group {group.displayName|capital}
+  each splits
+    section {group} {season}
+    row {stat.avg} average, {stat.homeRuns} home runs, {stat.rbi} batted in
+    beside {stat.gamesPlayed} games
+    row {stat.wins} won, {stat.losses} lost, ERA {stat.era}
+    beside {stat.gamesPlayed} games, {stat.gamesStarted} started
+  end
+end
+nothing No games this season

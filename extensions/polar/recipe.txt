@@ -1,0 +1,341 @@
+[part money]
+set out {=cents / 100|fixed:2} {cur|upper}
+
+[orders]
+fetch https://api.polar.sh/v1/orders/?page={more|or:1}&limit=20&sorting=-created_at
+header Authorization: Bearer {secret:token}
+failed 401 Polar refused the token. Make a new one and put it in the settings
+failed 403 The token may not read orders. Give it the scope orders:read
+failed * Polar did not answer. {refusal.detail}
+also https://api.polar.sh/v1/organizations/?limit=100
+header Authorization: Bearer {secret:token}
+failed * go on
+  as orgs
+each items
+  match {product.name} {customer.email} {customer.name}
+  let org {product.organization_id|or:{organization_id}}
+  let dash
+  let orgname
+  each orgs.items
+    when id = {org}
+      set dash {slug}
+      set orgname {name}
+    end
+  end
+  let cents {total_amount, amount}
+  let cur {currency|or:usd}
+  let out
+  use money
+  let total {out}
+  let cents {tax_amount}
+  let tax
+  when cents > 0
+    use money
+    set tax {out}
+  end
+  let kind Purchase
+  let interval
+  when subscription.id
+    set kind Subscription
+    set interval {subscription.recurring_interval|map:year=Yearly,month=Monthly,*=*}
+  end
+  row {product.name|or:Order}
+  beside {total}
+  note {created_at|date}
+  words {customer.email} {customer.name}
+  icon dollar
+  when dash
+    open https://polar.sh/dashboard/{dash}/sales/{id}
+    label Open in Polar
+  end
+  go order {id}
+  label Show Details
+  copy {id}
+  label Copy Order ID
+  when customer.email
+    open mailto:{customer.email|raw}
+    label Email Customer
+  end
+  copy {customer.id|or:{customer_id}}
+  label Copy Customer ID
+end
+when pagination.max_page > {more|or:1}
+  more {=more + 1|or:2}
+end
+when typed
+  nothing No order matches
+else
+  nothing No orders yet
+end
+
+[orders order]
+fetch https://api.polar.sh/v1/orders/{value}
+header Authorization: Bearer {secret:token}
+failed * Polar did not answer. {refusal.detail}
+also https://api.polar.sh/v1/organizations/?limit=100
+header Authorization: Bearer {secret:token}
+failed * go on
+  as orgs
+let org {product.organization_id|or:{organization_id}}
+let dash
+let orgname
+each orgs.items
+  when id = {org}
+    set dash {slug}
+    set orgname {name}
+  end
+end
+let cents {total_amount, amount}
+let cur {currency|or:usd}
+let out
+use money
+let total {out}
+let cents {tax_amount}
+let tax —
+when cents > 0
+  use money
+  set tax {out}
+end
+page # {product.name} · {total}
+page
+page - Customer: [{customer.email}](mailto:{customer.email})
+page - Ordered: {created_at|date} {created_at|clock}
+when orgname
+  page - Organization: {orgname}
+end
+when subscription.id
+  page - Type: Subscription, {subscription.recurring_interval|map:year=Yearly,month=Monthly,*=*}
+else
+  page - Type: Purchase
+end
+page - Discount: {discount.code|or:—}
+page - Amount: {total}
+page - Tax: {tax}
+when dash
+  open https://polar.sh/dashboard/{dash}/sales/{id}
+  label Open in Polar
+end
+copy {id}
+label Copy Order ID
+when customer.email
+  open mailto:{customer.email|raw}
+  label Email Customer
+end
+
+[products]
+fetch https://api.polar.sh/v1/products/?page={more|or:1}&limit=20&is_archived=false
+header Authorization: Bearer {secret:token}
+failed 401 Polar refused the token. Make a new one and put it in the settings
+failed 403 The token may not read products. Give it the scope products:read
+failed * Polar did not answer. {refusal.detail}
+also https://api.polar.sh/v1/organizations/?limit=100
+header Authorization: Bearer {secret:token}
+failed * go on
+  as orgs
+each items
+  match {name} {description}
+  let org {organization_id}
+  let dash
+  each orgs.items
+    when id = {org}
+      set dash {slug}
+    end
+  end
+  let price
+  each prices
+    when !price
+      let cents {price_amount}
+      let cur {price_currency|or:usd}
+      let out
+      when amount_type = free
+        set price Free
+      else
+        when amount_type = custom
+          set price Pay what you want
+        else
+          when cents
+            use money
+            set price {out}
+          end
+        end
+      end
+    end
+  end
+  row {name}
+  beside {price}
+  note {recurring_interval|map:year=Yearly,month=Monthly,*=*|or:One time}
+  icon box
+  when dash
+    open https://polar.sh/dashboard/{dash}/products/{id}
+    label Open in Polar
+  end
+  go product {id}
+  label Show Details
+  copy {id}
+  label Copy Product ID
+end
+when pagination.max_page > {more|or:1}
+  more {=more + 1|or:2}
+end
+when typed
+  nothing No product matches
+else
+  nothing No products yet
+end
+
+[products product]
+fetch https://api.polar.sh/v1/products/{value}
+header Authorization: Bearer {secret:token}
+failed * Polar did not answer. {refusal.detail}
+also https://api.polar.sh/v1/organizations/?limit=100
+header Authorization: Bearer {secret:token}
+failed * go on
+  as orgs
+let org {organization_id}
+let dash
+let orgname
+each orgs.items
+  when id = {org}
+    set dash {slug}
+    set orgname {name}
+  end
+end
+page # {name}
+page
+page {description}
+page
+when orgname
+  page - Organization: {orgname}
+end
+page - Type: {recurring_interval|map:year=Yearly,month=Monthly,*=*|or:One time}
+each prices
+  when amount_type = free
+    page - Price: Free
+  else
+    when amount_type = custom
+      page - Price: pay what you want
+    else
+      page - Price: {=price_amount / 100|fixed:2} {price_currency|upper}
+    end
+  end
+end
+page - Created: {created_at|date}
+when benefits.0.description
+  page
+  page ## Benefits
+  each benefits
+    page - {description}
+  end
+end
+when dash
+  open https://polar.sh/dashboard/{dash}/products/{id}
+  label Open in Polar
+end
+copy {id}
+label Copy Product ID
+
+[subscriptions]
+fetch https://api.polar.sh/v1/subscriptions/?page={more|or:1}&limit=20&sorting=-started_at
+header Authorization: Bearer {secret:token}
+failed 401 Polar refused the token. Make a new one and put it in the settings
+failed 403 The token may not read subscriptions. Give it the scope subscriptions:read
+failed * Polar did not answer. {refusal.detail}
+also https://api.polar.sh/v1/organizations/?limit=100
+header Authorization: Bearer {secret:token}
+failed * go on
+  as orgs
+each items
+  match {product.name} {customer.email} {customer.name} {status}
+  let org {product.organization_id}
+  let dash
+  each orgs.items
+    when id = {org}
+      set dash {slug}
+    end
+  end
+  let cents {amount|or:0}
+  let cur {currency|or:usd}
+  let out
+  use money
+  let total {out}
+  row {product.name}
+  beside {total}
+  note {status|replace:_= |capital} · {started_at|date}
+  words {customer.email} {customer.name}
+  when status = active || status = trialing
+    icon dot #30a46c
+  else
+    icon dot #e5484d
+  end
+  when dash
+    open https://polar.sh/dashboard/{dash}/sales/subscriptions
+    label Open in Polar
+  end
+  go subscription {id}
+  label Show Details
+  copy {id}
+  label Copy Subscription ID
+  when customer.email
+    open mailto:{customer.email|raw}
+    label Email Customer
+  end
+  copy {customer.id|or:{customer_id}}
+  label Copy Customer ID
+end
+when pagination.max_page > {more|or:1}
+  more {=more + 1|or:2}
+end
+when typed
+  nothing No subscription matches
+else
+  nothing No subscriptions yet
+end
+
+[subscriptions subscription]
+fetch https://api.polar.sh/v1/subscriptions/{value}
+header Authorization: Bearer {secret:token}
+failed * Polar did not answer. {refusal.detail}
+also https://api.polar.sh/v1/organizations/?limit=100
+header Authorization: Bearer {secret:token}
+failed * go on
+  as orgs
+let org {product.organization_id}
+let dash
+let orgname
+each orgs.items
+  when id = {org}
+    set dash {slug}
+    set orgname {name}
+  end
+end
+let cents {amount|or:0}
+let cur {currency|or:usd}
+let out
+use money
+page # {product.name} · {out}
+page
+page - Customer: [{customer.email}](mailto:{customer.email})
+page - Subscribed: {created_at|date} {created_at|clock}
+when status = active
+  when cancel_at_period_end = true
+    page - Expires: {current_period_end|date|or:—}
+  else
+    page - Renews: {current_period_end|date|or:—}
+  end
+end
+page - Status: {status|replace:_= |capital}
+when orgname
+  page - Organization: {orgname}
+end
+page - Interval: {recurring_interval|map:year=Yearly,month=Monthly,*=*}
+page - Amount: {out}
+when dash
+  open https://polar.sh/dashboard/{dash}/sales/subscriptions
+  label Open in Polar
+end
+copy {id}
+label Copy Subscription ID
+when customer.email
+  open mailto:{customer.email|raw}
+  label Email Customer
+end

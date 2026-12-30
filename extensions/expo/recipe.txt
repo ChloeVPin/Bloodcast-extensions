@@ -1,0 +1,392 @@
+[projects]
+let kind {value|word:1}
+let rest {value|after: }
+when !value
+  fetch https://api.expo.dev/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"query":"{ meActor { accounts { id name } } }"}
+  each data.meActor.accounts
+    fetch https://api.expo.dev/graphql
+    method POST
+    header Authorization: Bearer {secret:token}
+    body {"query":"query($a: String!) { account { byName(accountName: $a) { appsPaginated(first: 50) { edges { node { id name slug fullName githubRepository { githubRepositoryUrl } } } } } } }","variables":{"a":"{name}"}}
+    as apps
+    section {name}
+    each apps.data.account.byName.appsPaginated.edges
+      row {node.name}
+      beside {node.fullName}
+      icon box
+      go builds {node.fullName}
+      label View Builds
+      go subs {node.fullName}
+      label View Submissions
+      go updates {node.fullName}
+      label View Updates
+      open https://expo.dev/accounts/{name}/projects/{node.slug}
+      label Open on Expo
+      open {node.githubRepository.githubRepositoryUrl}
+      label Open on GitHub
+      copy {node.fullName}
+      label Copy
+    end
+  end
+  nothing No project
+end
+when kind = builds
+  fetch https://api.expo.dev/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"query":"query($f: String!) { app { byFullName(fullName: $f) { buildsPaginated(first: 30) { edges { node { id platform status createdAt buildProfile appVersion appBuildVersion message gitCommitMessage } } } } } }","variables":{"f":"{rest}"}}
+  section Builds of {rest}
+  each data.app.byFullName.buildsPaginated.edges
+    row {node.message|or:{node.gitCommitMessage|or:{node.appVersion|or:Build}}|line}
+    beside {node.platform|map:IOS=iOS,ANDROID=Android,*=Web} · {node.buildProfile} {node.appVersion|then:{node.appVersion} ({node.appBuildVersion})}
+    note {node.status|replace:_= |lower|capital} · {node.createdAt|ago}
+    icon {node.status|map:FINISHED=check,ERRORED=warning-triangle,*=clock}
+    go build {node.id}
+    label View Build
+    open https://expo.dev/accounts/{rest|before:/|replace:@=}/projects/{rest|after:/}/builds/{node.id}
+    label View on Expo
+    copy {node.id}
+    label Copy ID
+  end
+  nothing No build yet
+end
+when kind = subs
+  fetch https://api.expo.dev/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"query":"query($f: String!) { app { byFullName(fullName: $f) { submissionsPaginated(first: 30) { edges { node { id platform status createdAt submittedBuild { id appVersion } logFiles error { message } } } } } } }","variables":{"f":"{rest}"}}
+  section Submissions of {rest}
+  each data.app.byFullName.submissionsPaginated.edges
+    row {node.platform|map:IOS=iOS,ANDROID=Android,*=Web} {node.submittedBuild.appVersion}
+    beside {node.error.message|line}
+    note {node.status|replace:_= |lower|capital} · {node.createdAt|ago}
+    icon {node.status|map:FINISHED=check,ERRORED=warning-triangle,*=clock}
+    open https://expo.dev/accounts/{rest|before:/|replace:@=}/projects/{rest|after:/}/submissions/{node.id}
+    label View Submission
+    open {node.logFiles.0}
+    label View Logs
+    go build {node.submittedBuild.id}
+    label View Build
+    copy {node.id}
+    label Copy ID
+  end
+  nothing No submission yet
+end
+when kind = updates
+  fetch https://api.expo.dev/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"query":"query($f: String!) { app { byFullName(fullName: $f) { updatesPaginated(first: 30) { edges { node { id group message createdAt platform gitCommitHash runtime { version } branch { name } } } } } } }","variables":{"f":"{rest}"}}
+  section Updates of {rest}
+  each data.app.byFullName.updatesPaginated.edges
+    row {node.message|line|or:Update}
+    beside {node.branch.name} · {node.platform}
+    note {node.runtime.version|then:runtime {node.runtime.version}} · {node.createdAt|ago}
+    icon dot
+    go update {node.id}
+    label View Update
+    open https://expo.dev/accounts/{rest|before:/|replace:@=}/projects/{rest|after:/}/updates/{node.group}
+    label View on Expo
+    copy https://expo.dev/accounts/{rest|before:/|replace:@=}/projects/{rest|after:/}/updates/{node.group}
+    label Copy Link
+  end
+  nothing No update yet
+end
+when kind = update
+  fetch https://api.expo.dev/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"query":"query($id: ID!) { updates { byId(updateId: $id) { id group message createdAt platform gitCommitHash isRollBackToEmbedded runtime { version } branch { name } actor { displayName } } } }","variables":{"id":"{rest}"}}
+  page # {data.updates.byId.message|line|or:Update}
+  page - Branch: {data.updates.byId.branch.name}
+  page - Platform: {data.updates.byId.platform}
+  page - Runtime: {data.updates.byId.runtime.version}
+  page - Commit: {data.updates.byId.gitCommitHash}
+  page - Published by: {data.updates.byId.actor.displayName}
+  page - Published: {data.updates.byId.createdAt|ago}
+  page - ID: `{data.updates.byId.id}`
+  copy {data.updates.byId.id}
+  label Copy ID
+  copy {data.updates.byId.group}
+  label Copy Group ID
+end
+when kind = build
+  fetch https://api.expo.dev/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"query":"query($id: ID!) { builds { byId(buildId: $id) { id platform status distribution buildProfile appVersion appBuildVersion sdkVersion gitRef gitCommitMessage message createdAt completedAt queuePosition logFiles artifacts { applicationArchiveUrl buildArtifactsUrl } metrics { buildDuration buildQueueTime } app { slug ownerAccount { name } } } } }","variables":{"id":"{rest}"}}
+  section Build
+  row {data.builds.byId.platform|map:IOS=iOS,ANDROID=Android,*=Web} {data.builds.byId.appVersion} ({data.builds.byId.appBuildVersion})
+  beside {data.builds.byId.status|replace:_= |lower|capital}
+  note {data.builds.byId.buildProfile} · SDK {data.builds.byId.sdkVersion}
+  icon {data.builds.byId.status|map:FINISHED=check,ERRORED=warning-triangle,*=clock}
+  open https://expo.dev/accounts/{data.builds.byId.app.ownerAccount.name}/projects/{data.builds.byId.app.slug}/builds/{data.builds.byId.id}
+  label View on Expo
+  copy {data.builds.byId.id}
+  label Copy ID
+  when data.builds.byId.artifacts.applicationArchiveUrl
+    row Download Build
+    beside {data.builds.byId.distribution|lower}
+    icon download
+    open {data.builds.byId.artifacts.applicationArchiveUrl}
+    label Download Build
+    copy {data.builds.byId.artifacts.applicationArchiveUrl}
+    label Copy Link
+  end
+  when data.builds.byId.message
+    row {data.builds.byId.message|line}
+    icon note
+    copy {data.builds.byId.message}
+  end
+  when data.builds.byId.gitCommitMessage
+    row {data.builds.byId.gitCommitMessage|line}
+    beside {data.builds.byId.gitRef}
+    icon note
+    copy {data.builds.byId.gitCommitMessage}
+  end
+  when data.builds.byId.metrics.buildDuration
+    row Built in {=data.builds.byId.metrics.buildDuration / 60000|decimal:1} minutes
+    beside {data.builds.byId.completedAt|ago}
+    icon clock
+  end
+  each data.builds.byId.logFiles
+    row Log {nr}
+    icon file-text
+    open {.}
+    label View Logs
+    copy {.}
+    label Copy Link
+  end
+end
+
+[devices]
+fetch https://api.expo.dev/graphql
+method POST
+header Authorization: Bearer {secret:token}
+body {"query":"{ meActor { accounts { id name } } }"}
+each data.meActor.accounts
+  fetch https://api.expo.dev/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"query":"query($a: String!) { account { byName(accountName: $a) { appleDevicesPaginated(first: 100) { edges { node { id identifier name model deviceClass softwareVersion enabled appleTeam { appleTeamName appleTeamIdentifier } } } } appleTeamsPaginated(first: 20) { edges { node { id appleTeamName appleTeamIdentifier } } } } } }","variables":{"a":"{name}"}}
+  as found
+  section {name}
+  each found.data.account.byName.appleDevicesPaginated.edges
+    row {node.name|or:{node.identifier}}
+    beside {node.identifier}
+    note {node.model} · {node.softwareVersion} · {node.appleTeam.appleTeamName}
+    icon dot
+    do rename {node.id}
+    label Edit Device Name
+    question name New Name
+    start {node.name}
+    copy {node.identifier}
+    label Copy
+    ask delete {node.id}
+    label Delete Device
+    open https://expo.dev/accounts/{name}/settings/apple-devices
+    label Open on Expo
+  end
+  each found.data.account.byName.appleTeamsPaginated.edges
+    row Add New Device
+    beside {node.appleTeamName|or:{node.appleTeamIdentifier}}
+    note {name}
+    icon plus
+    do add {node.id} {id}
+    label Add New Device
+  end
+end
+nothing No Apple device or team
+
+[do devices rename]
+fetch https://api.expo.dev/graphql
+method POST
+header Authorization: Bearer {secret:token}
+body {"query":"mutation($id: ID!, $input: AppleDeviceUpdateInput!) { appleDevice { updateAppleDevice(id: $id, appleDeviceUpdateInput: $input) { id } } }","variables":{"id":"{value}","input":{"name":"{answer.name}"}}}
+when errors
+  say {errors.0.message}
+else
+  say Renamed
+end
+
+[do devices delete]
+fetch https://api.expo.dev/graphql
+method POST
+header Authorization: Bearer {secret:token}
+body {"query":"mutation($id: ID!) { appleDevice { deleteAppleDevice(id: $id) { id } } }","variables":{"id":"{value}"}}
+when errors
+  say {errors.0.message}
+else
+  say Deleted
+end
+
+[do devices add]
+fetch https://api.expo.dev/graphql
+method POST
+header Authorization: Bearer {secret:token}
+body {"query":"mutation($t: ID!, $a: ID!) { appleDeviceRegistrationRequest { createAppleDeviceRegistrationRequest(appleTeamId: $t, accountId: $a) { id } } }","variables":{"t":"{value|word:1}","a":"{value|word:2}"}}
+when data.appleDeviceRegistrationRequest.createAppleDeviceRegistrationRequest.id
+  copy https://expo.dev/register-device/{data.appleDeviceRegistrationRequest.createAppleDeviceRegistrationRequest.id}
+else
+  say {errors.0.message|or:Not created}
+end
+
+[env]
+when !value
+  fetch https://api.expo.dev/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"query":"{ meActor { accounts { name appsPaginated(first: 50) { edges { node { id name fullName } } } } } }"}
+  section Projects
+  each data.meActor.accounts
+    each appsPaginated.edges
+      row {node.name}
+      beside {node.fullName}
+      icon box
+      go {node.fullName} {node.id}
+      label View Environment Variables
+    end
+  end
+  nothing No project
+else
+  let full {value|word:1}
+  let app {value|word:2}
+  let scope {filter|or:all}
+  let env null
+  when scope != all
+    set env "{scope}"
+  end
+  fetch https://api.expo.dev/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  body {"query":"query($f: String!, $e: EnvironmentVariableEnvironment) { app { byFullName(fullName: $f) { environmentVariablesIncludingSensitive(environment: $e) { id name current: value environments createdAt } } } }","variables":{"f":"{full}","e":{env|raw}}}
+  section Variables of {full}
+  each data.app.byFullName.environmentVariablesIncludingSensitive
+    row {name}
+    beside {current|or:Secret}
+    note {environments|list|lower}
+    icon lock
+    copy {current}
+    label Copy
+    paste {current}
+    label Paste
+    do edit {id}
+    label Edit
+    question value New Value
+    start {current}
+    ask delete {id}
+    label Delete
+    copy {name}={current}
+    label Copy as NAME=value
+  end
+  section Create
+  row Create Variable
+  beside {full}
+  icon plus
+  do create {app}
+  label Create Variable
+  question name Name
+  question value Value
+  question visibility Visibility
+  kind choice
+  choice PUBLIC Public
+  choice SENSITIVE Sensitive
+  choice SECRET Secret
+  question environment Environment
+  kind choice
+  choice DEVELOPMENT Development
+  choice PREVIEW Preview
+  choice PRODUCTION Production
+end
+
+[do env create]
+fetch https://api.expo.dev/graphql
+method POST
+header Authorization: Bearer {secret:token}
+body {"query":"mutation($input: [CreateEnvironmentVariableInput!]!, $app: ID!) { environmentVariable { createBulkEnvironmentVariablesForApp(environmentVariablesData: $input, appId: $app) { id } } }","variables":{"app":"{value}","input":[{"name":"{answer.name}","value":"{answer.value}","visibility":"{answer.visibility}","environments":["{answer.environment}"],"type":"STRING"}]}}
+when errors
+  say {errors.0.message}
+else
+  say Created
+end
+
+[do env edit]
+fetch https://api.expo.dev/graphql
+method POST
+header Authorization: Bearer {secret:token}
+body {"query":"mutation($input: UpdateEnvironmentVariableInput!) { environmentVariable { updateEnvironmentVariable(environmentVariableData: $input) { id } } }","variables":{"input":{"id":"{value}","value":"{answer.value}"}}}
+when errors
+  say {errors.0.message}
+else
+  say Saved
+end
+
+[do env delete]
+fetch https://api.expo.dev/graphql
+method POST
+header Authorization: Bearer {secret:token}
+body {"query":"mutation($id: ID!) { environmentVariable { deleteEnvironmentVariable(id: $id) { id } } }","variables":{"id":"{value}"}}
+when errors
+  say {errors.0.message}
+else
+  say Deleted
+end
+
+[push]
+let to -
+kept tokens
+each lines
+take 1
+  set to {1}
+end
+row Send a Push Notification
+beside To your app's users
+icon mail
+do send x
+label Send Notification
+question to Expo Push Tokens
+about Separate several with commas
+when to|replace:-=
+  start {to|replace:-=}
+end
+question title Title
+question body Message
+kind long
+question data Data as JSON
+start { }
+
+[do push send]
+let data {answer.data|or:null}
+fetch https://api.expo.dev/v2/push/send
+method POST
+header Content-Type: application/json
+body {"to":["{answer.to|replace: =|replace:,=","}"],"title":"{answer.title}","body":"{answer.body}","sound":"default","data":{data|raw}}
+keep tokens {answer.to}
+when errors
+  say {errors.0.message}
+else
+  when data.0.status = error
+    say {data.0.message}
+  else
+    say Sent
+  end
+end
+
+[login]
+fetch https://api.expo.dev/graphql
+method POST
+header Authorization: Bearer {secret:token}
+body {"query":"{ meActor { __typename id ... on UserActor { username primaryAccount { name } } accounts { name } } }"}
+section Signed In
+row {data.meActor.username|or:{data.meActor.__typename}}
+beside {data.meActor.accounts|list:name}
+icon user
+copy {data.meActor.username}
+row Change or Remove the Token
+beside Log in as someone else
+icon key
+settings token
+label Open Settings

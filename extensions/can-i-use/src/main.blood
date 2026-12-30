@@ -1,0 +1,187 @@
+/// Browser support for HTML, CSS and JavaScript features, from the data of Can I Use.
+namespace caniuse
+
+/// The browsers in the order they stand in a list of support, and the names that the dates are kept under.
+priv const BROWSERS: [str; 14] = ["Chrome", "Safari", "iOS Safari", "Edge", "Firefox", "Samsung Internet", "Android Browser", "Chrome for Android", "Opera", "Firefox for Android", "UC Browser", "Baidu", "KaiOS", "Internet Explorer"]
+priv const KEYS: [str; 14] = ["chrome", "safari", "ios_saf", "edge", "firefox", "samsung", "android", "and_chr", "opera", "and_ff", "and_uc", "baidu", "kaios", "ie"]
+/// Good, soon or partly, and over or no.
+priv const GOOD: str = "dot #30a46c"
+priv const SOON: str = "dot #f5a524"
+priv const OVER: str = "dot #e5484d"
+
+pub struct Feature {
+    pub id: str = ""
+    pub title: str = ""
+    pub status: str = ""
+    pub full: f64 = 0.0
+    pub partial: f64 = 0.0
+    pub codes: Vec<str> = []
+    pub category: str = ""
+    pub spec: str = ""
+    pub keywords: str = ""
+}
+
+/// The features of the data, in the order they were written: the popular ones first, then by section and by name.
+pub fn read_features(text: str) -> Vec<Feature> {
+    let out: Vec<Feature> = []
+    for line in text.lines() {
+        let f = line.split("\t")
+        if f.len() < 9u64 { continue }
+        let codes: Vec<str> = [c.clone() for c in f[5u64].split("|")]
+        out.push(Feature {
+            id: f[0u64].clone()
+            title: f[1u64].clone()
+            status: f[2u64].clone()
+            full: std.num.parse_f64(f[3u64]) ?? 0.0
+            partial: std.num.parse_f64(f[4u64]) ?? 0.0
+            codes: codes
+            category: f[6u64].clone()
+            spec: f[7u64].clone()
+            keywords: f[8u64].clone()
+        })
+    }
+    out
+}
+
+/// How a feature of the data is called in words.
+pub fn status_name(s: str) -> str {
+    match s {
+        "rec" => "W3C Recommendation"
+        "pr" => "W3C Proposed Recommendation"
+        "cr" => "W3C Candidate Recommendation"
+        "wd" => "W3C Working Draft"
+        "ls" => "WHATWG Living Standard"
+        "other" => "Other specification"
+        "unoff" => "Unofficial or note"
+        _ => "Specification"
+    }
+}
+
+/// The share of people whose browser supports the feature, as one compares them.
+pub fn support_note(f: Feature) -> str {
+    if f.full >= 0.05 {
+        let p = kit.decimal(f.full, 1u64)
+        "$p% of users"
+    } else if f.partial >= 0.05 {
+        let p = kit.decimal(f.partial, 1u64)
+        "$p% partial"
+    } else {
+        "Under 0.1% of users"
+    }
+}
+
+/// The sign of a feature by how many people are supported: green, amber or red.
+pub fn usage_tone(f: Feature) -> str {
+    if f.full >= 95.0 { GOOD } else if f.full >= 80.0 { SOON } else { OVER }
+}
+
+/// The day a version of a browser came out, as `Jul 2013`, or `""`.
+pub fn release_date(browser: str, version: str) -> str {
+    for line in DATES.lines() {
+        let colon = std.text.find(line, ":") ?? 0u64
+        if colon > 0u64 && line[0u64..colon] == browser {
+            let list = line[colon + 1u64..].clone()
+            for entry in list.split(",") {
+                let eq = std.text.find(entry, "=") ?? 0u64
+                if eq > 0u64 && entry[0u64..eq] == version { return entry[eq + 1u64..].clone() }
+            }
+            return ""
+        }
+    }
+    ""
+}
+
+priv fn code_at(f: Feature, i: u64) -> str {
+    if i < f.codes.len() { f.codes[i].clone() } else { "" }
+}
+
+priv fn since(what: str, version: str, browser: str) -> str {
+    let date = release_date(browser, version)
+    if date.len() > 0u64 { "$what $version ($date)" } else { "$what $version" }
+}
+
+/// What one browser does with a feature, as the page says it, and no more than the data knows.
+pub fn browser_note(f: Feature, i: u64) -> str {
+    if i >= BROWSERS.len() { return "" }
+    let code = code_at(f, i)
+    if code.len() == 0u64 { return "Not supported" }
+    let head = code[0u64..1u64].clone()
+    let rest = code[1u64..].clone()
+    match head {
+        "u" => "Support unknown"
+        "Y" => "Supported"
+        "X" => "Supported with a prefix"
+        "A" => "Partial support"
+        "B" => "Partial support with a prefix"
+        "n" => "No longer supported"
+        "y" => since("Supported since", rest, KEYS[i])
+        "x" => since("Supported with a prefix since", rest, KEYS[i])
+        "a" => since("Partial support since", rest, KEYS[i])
+        "b" => since("Partial support with a prefix since", rest, KEYS[i])
+        _ => "Not supported"
+    }
+}
+
+/// The sign of one browser: green when it works, amber when partly or soon, red when not.
+pub fn browser_tone(f: Feature, i: u64) -> str {
+    let code = code_at(f, i)
+    if code.len() == 0u64 { return OVER }
+    match code.byte(0u64) {
+        121u8 | 89u8 => GOOD
+        110u8 => OVER
+        _ => SOON
+    }
+}
+
+pub fn find_feature(id: str) -> Option<Feature> {
+    let all = read_features(FEATURES)
+    for f in move all { if f.id == id { return .Some(f) } }
+    .None
+}
+
+priv fn detail_rows(a: kit.Ask) -> kit.Rows {
+    let r = kit.Rows {}
+    let id = a.value[2u64..].clone()
+    let .Some(f) = find_feature(id) else {
+        kit.nothing(mut r, "No feature is called that")
+        return r
+    }
+    let site = "https://caniuse.com/${f.id}"
+    // The answer first: how many people have it.
+    kit.section(mut r, f.title)
+    kit.row(mut r, support_note(f))
+    kit.note(mut r, status_name(f.status))
+    kit.icon(mut r, usage_tone(f))
+    kit.open(mut r, site, "Open on Can I Use")
+    if f.spec.len() > 0u64 { kit.open(mut r, f.spec, "Open Specification") }
+    kit.copy(mut r, f.id, "Copy Feature ID")
+    for i in 0u64..BROWSERS.len() {
+        kit.row(mut r, BROWSERS[i])
+        kit.note(mut r, browser_note(f, i))
+        kit.icon(mut r, browser_tone(f, i))
+        kit.open(mut r, site, "Open on Can I Use")
+    }
+    r
+}
+
+pub fn rows_for(a: kit.Ask) -> kit.Rows {
+    if a.value.starts_with("f/") { return detail_rows(a) }
+    let r = kit.Rows {}
+    let section = ""
+    for f in read_features(FEATURES) {
+        if f.category != section {
+            section = f.category.clone()
+            kit.section(mut r, section)
+        }
+        kit.row(mut r, f.title)
+        if f.id != f.title { kit.beside(mut r, f.id.clone()) }
+        kit.note(mut r, support_note(f))
+        kit.icon(mut r, usage_tone(f))
+        kit.words(mut r, "${f.id} ${f.keywords}")
+        kit.go(mut r, "f/${f.id}", "Show Support")
+        kit.open(mut r, "https://caniuse.com/${f.id}", "Open on Can I Use")
+    }
+    r
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } { kit.answer(rows_for(kit.asked())) }

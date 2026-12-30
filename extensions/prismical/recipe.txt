@@ -1,0 +1,383 @@
+[search]
+when typed
+  fetch https://api.prismical.ai/v1/search?query={typed}&limit=30&offset={more|or:0}
+  header Authorization: Bearer {secret:key}
+  failed 401 The API key is missing, expired or revoked
+  failed 429 Too many requests, wait a moment
+  each results
+    let id {note_id}
+    let text {content_text}
+    use found
+  end
+  let next {={more|or:0} + {results|count}}
+  when =next < total
+    more {next}
+  end
+else
+  fetch https://api.prismical.ai/v1/notes?limit=30&sort=updated_at&order=desc&cursor={more}
+  header Authorization: Bearer {secret:key}
+  failed 401 The API key is missing, expired or revoked
+  failed 429 Too many requests, wait a moment
+  each results
+    let text {excerpt}
+    when !trashed_at
+      use found
+    end
+  end
+  when has_more = true
+    more {next_cursor}
+  end
+end
+nothing No note found
+
+[append]
+when typed
+  fetch https://api.prismical.ai/v1/search?query={typed}&limit=30&offset={more|or:0}
+  header Authorization: Bearer {secret:key}
+  failed 401 The API key is missing, expired or revoked
+  failed 429 Too many requests, wait a moment
+  each results
+    let id {note_id}
+    let text {content_text}
+    use target
+  end
+  let next {={more|or:0} + {results|count}}
+  when =next < total
+    more {next}
+  end
+else
+  fetch https://api.prismical.ai/v1/notes?limit=30&sort=updated_at&order=desc&cursor={more}
+  header Authorization: Bearer {secret:key}
+  failed 401 The API key is missing, expired or revoked
+  failed 429 Too many requests, wait a moment
+  each results
+    let text {excerpt}
+    when !trashed_at
+      use target
+    end
+  end
+  when has_more = true
+    more {next_cursor}
+  end
+end
+nothing No note found
+
+[part found]
+row {title|or:Untitled}
+beside {text|line}
+note {updated_at|ago}
+words {folder_name}
+go note {id}
+label Preview Note
+open https://app.prismical.ai/notes/{id}
+label Open in Prismical
+copy https://app.prismical.ai/notes/{id}
+label Copy Link
+do write {id}
+label Append Text
+question text Text to Append
+kind long
+do clip {id}
+label Append the Clipboard
+do selected {id}
+label Append the Selection
+
+[part target]
+row {title|or:Untitled}
+beside {text|line}
+note {updated_at|ago}
+do write {id}
+label Append Text
+question text Text to Append
+kind long
+do clip {id}
+label Append the Clipboard
+do selected {id}
+label Append the Selection
+open https://app.prismical.ai/notes/{id}
+label Open in Prismical
+
+[search note]
+fetch https://api.prismical.ai/v1/notes/{value}?include_body=1
+header Authorization: Bearer {secret:key}
+failed 401 The API key is missing, expired or revoked
+failed 429 Too many requests, wait a moment
+page # {title|or:Untitled}
+page {body|or:This note is empty.}
+open https://app.prismical.ai/notes/{value}
+label Open in Prismical
+copy {body}
+label Copy Markdown
+copy https://app.prismical.ai/notes/{value}
+label Copy Link
+do write {value}
+label Append to Note
+question text Text to Append
+kind long
+go transcript {value}
+label View Transcript
+
+[search transcript]
+fetch https://api.prismical.ai/v1/notes/{value}/transcript
+header Authorization: Bearer {secret:key}
+failed 401 The API key is missing, expired or revoked
+failed 429 Too many requests, wait a moment
+let all
+each results
+  when !all
+    set all {text}
+  else
+    set all {all}¶¶{text}
+  end
+end
+let all {all|replace:¶=\n}
+when all
+  page ## Transcript
+  page {all}
+  copy {all}
+  label Copy Transcript
+  open https://app.prismical.ai/notes/{value}
+  label Open in Prismical
+end
+nothing This note has no transcript
+
+[new]
+row Create Note
+beside {typed|or:Untitled}
+icon plus
+do create ~{typed|or:Untitled}
+label Create Note
+question text Text
+kind long
+fetch https://api.prismical.ai/v1/folders?limit=100
+header Authorization: Bearer {secret:key}
+failed 401 The API key is missing, expired or revoked
+failed 429 Too many requests, wait a moment
+section Or in a Folder
+each results
+  row {name}
+  icon folder
+  do create {id}~{typed|or:Untitled}
+  label Create Note Here
+  question text Text
+  kind long
+end
+
+[do search create]
+let folder {value|before:~}
+let title {value|after:~}
+when folder
+  fetch https://api.prismical.ai/v1/notes
+  method POST
+  header Authorization: Bearer {secret:key}
+  failed 401 The API key is missing, expired or revoked
+  failed 429 Too many requests, wait a moment
+  header Content-Type: application/json
+  body {"title":"{title}","folder_id":"{folder}"}
+else
+  fetch https://api.prismical.ai/v1/notes
+  method POST
+  header Authorization: Bearer {secret:key}
+  failed 401 The API key is missing, expired or revoked
+  failed 429 Too many requests, wait a moment
+  header Content-Type: application/json
+  body {"title":"{title}"}
+end
+when answer.text
+  fetch https://api.prismical.ai/v1/notes/{id}/content
+  method PUT
+  header Authorization: Bearer {secret:key}
+  failed 401 The API key is missing, expired or revoked
+  failed 429 Too many requests, wait a moment
+  header Content-Type: application/json
+  body {"markdown":"{answer.text}","mode":"append"}
+end
+say Note created
+
+[do search write]
+when !answer.text
+  say There is no text to add
+else
+  fetch https://api.prismical.ai/v1/notes/{value}/content
+  method PUT
+  header Authorization: Bearer {secret:key}
+  failed 401 The API key is missing, expired or revoked
+  failed 429 Too many requests, wait a moment
+  header Content-Type: application/json
+  body {"markdown":"{answer.text}","mode":"append"}
+  say Added to the note
+end
+
+[do search clip]
+when !clipboard
+  say There is no text to add
+else
+  fetch https://api.prismical.ai/v1/notes/{value}/content
+  method PUT
+  header Authorization: Bearer {secret:key}
+  failed 401 The API key is missing, expired or revoked
+  failed 429 Too many requests, wait a moment
+  header Content-Type: application/json
+  body {"markdown":"{clipboard}","mode":"append"}
+  say Added to the note
+end
+
+[do search selected]
+when !selection
+  say There is no text to add
+else
+  fetch https://api.prismical.ai/v1/notes/{value}/content
+  method PUT
+  header Authorization: Bearer {secret:key}
+  failed 401 The API key is missing, expired or revoked
+  failed 429 Too many requests, wait a moment
+  header Content-Type: application/json
+  body {"markdown":"{selection}","mode":"append"}
+  say Added to the note
+end
+
+[do new create]
+let folder {value|before:~}
+let title {value|after:~}
+when folder
+  fetch https://api.prismical.ai/v1/notes
+  method POST
+  header Authorization: Bearer {secret:key}
+  failed 401 The API key is missing, expired or revoked
+  failed 429 Too many requests, wait a moment
+  header Content-Type: application/json
+  body {"title":"{title}","folder_id":"{folder}"}
+else
+  fetch https://api.prismical.ai/v1/notes
+  method POST
+  header Authorization: Bearer {secret:key}
+  failed 401 The API key is missing, expired or revoked
+  failed 429 Too many requests, wait a moment
+  header Content-Type: application/json
+  body {"title":"{title}"}
+end
+when answer.text
+  fetch https://api.prismical.ai/v1/notes/{id}/content
+  method PUT
+  header Authorization: Bearer {secret:key}
+  failed 401 The API key is missing, expired or revoked
+  failed 429 Too many requests, wait a moment
+  header Content-Type: application/json
+  body {"markdown":"{answer.text}","mode":"append"}
+end
+say Note created
+
+[do new write]
+when !answer.text
+  say There is no text to add
+else
+  fetch https://api.prismical.ai/v1/notes/{value}/content
+  method PUT
+  header Authorization: Bearer {secret:key}
+  failed 401 The API key is missing, expired or revoked
+  failed 429 Too many requests, wait a moment
+  header Content-Type: application/json
+  body {"markdown":"{answer.text}","mode":"append"}
+  say Added to the note
+end
+
+[do new clip]
+when !clipboard
+  say There is no text to add
+else
+  fetch https://api.prismical.ai/v1/notes/{value}/content
+  method PUT
+  header Authorization: Bearer {secret:key}
+  failed 401 The API key is missing, expired or revoked
+  failed 429 Too many requests, wait a moment
+  header Content-Type: application/json
+  body {"markdown":"{clipboard}","mode":"append"}
+  say Added to the note
+end
+
+[do new selected]
+when !selection
+  say There is no text to add
+else
+  fetch https://api.prismical.ai/v1/notes/{value}/content
+  method PUT
+  header Authorization: Bearer {secret:key}
+  failed 401 The API key is missing, expired or revoked
+  failed 429 Too many requests, wait a moment
+  header Content-Type: application/json
+  body {"markdown":"{selection}","mode":"append"}
+  say Added to the note
+end
+
+[do append create]
+let folder {value|before:~}
+let title {value|after:~}
+when folder
+  fetch https://api.prismical.ai/v1/notes
+  method POST
+  header Authorization: Bearer {secret:key}
+  failed 401 The API key is missing, expired or revoked
+  failed 429 Too many requests, wait a moment
+  header Content-Type: application/json
+  body {"title":"{title}","folder_id":"{folder}"}
+else
+  fetch https://api.prismical.ai/v1/notes
+  method POST
+  header Authorization: Bearer {secret:key}
+  failed 401 The API key is missing, expired or revoked
+  failed 429 Too many requests, wait a moment
+  header Content-Type: application/json
+  body {"title":"{title}"}
+end
+when answer.text
+  fetch https://api.prismical.ai/v1/notes/{id}/content
+  method PUT
+  header Authorization: Bearer {secret:key}
+  failed 401 The API key is missing, expired or revoked
+  failed 429 Too many requests, wait a moment
+  header Content-Type: application/json
+  body {"markdown":"{answer.text}","mode":"append"}
+end
+say Note created
+
+[do append write]
+when !answer.text
+  say There is no text to add
+else
+  fetch https://api.prismical.ai/v1/notes/{value}/content
+  method PUT
+  header Authorization: Bearer {secret:key}
+  failed 401 The API key is missing, expired or revoked
+  failed 429 Too many requests, wait a moment
+  header Content-Type: application/json
+  body {"markdown":"{answer.text}","mode":"append"}
+  say Added to the note
+end
+
+[do append clip]
+when !clipboard
+  say There is no text to add
+else
+  fetch https://api.prismical.ai/v1/notes/{value}/content
+  method PUT
+  header Authorization: Bearer {secret:key}
+  failed 401 The API key is missing, expired or revoked
+  failed 429 Too many requests, wait a moment
+  header Content-Type: application/json
+  body {"markdown":"{clipboard}","mode":"append"}
+  say Added to the note
+end
+
+[do append selected]
+when !selection
+  say There is no text to add
+else
+  fetch https://api.prismical.ai/v1/notes/{value}/content
+  method PUT
+  header Authorization: Bearer {secret:key}
+  failed 401 The API key is missing, expired or revoked
+  failed 429 Too many requests, wait a moment
+  header Content-Type: application/json
+  body {"markdown":"{selection}","mode":"append"}
+  say Added to the note
+end

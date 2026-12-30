@@ -1,0 +1,296 @@
+[part setup]
+row Connect Karakeep
+settings server
+label Settings
+settings key
+label Add API Key
+
+[search]
+let query {typed}
+when filter = favourites
+  let query is:fav {typed}
+end
+when filter = archive
+  let query is:archived {typed}
+end
+use search
+
+[notes]
+let query type:text {typed}
+use search
+
+[part search]
+when !set.key || !set.server
+  use setup
+else
+  let cursor {more|then:&cursor={more|encode}}
+  when query
+    fetch {set.server|site}/api/v1/bookmarks/search?limit=30&q={query|trim}{cursor|raw}
+    header Authorization: Bearer {secret:key}
+  else
+    fetch {set.server|site}/api/v1/bookmarks?limit=30{cursor|raw}
+    header Authorization: Bearer {secret:key}
+  end
+  use results
+end
+
+[part results]
+each bookmarks
+  let name {title, content.title, content.text, content.url|line}
+  let dashboard {set.server|site}/dashboard/preview/{id}
+  row {name|or:Untitled bookmark}
+  beside {content.url, content.description, note|plain}
+  note {archived|map:true=Archived,*=} · {createdAt|date}
+  when favourited = true
+    icon star
+  end
+  when content.type = text
+    when set.note = copy
+      copy {content.text}
+      label Copy Text
+    end
+    when set.note = edit
+      open {dashboard}
+      label Edit in Karakeep
+    end
+  else
+    when set.link = edit
+      open {dashboard}
+      label Edit in Karakeep
+    else
+      when set.link != detail
+        open {content.url}
+        label Open Link
+      end
+    end
+  end
+  go detail {id}
+  label Show Details
+  copy {content.url, content.text}
+  label Copy
+  open {dashboard}
+  label Open Karakeep
+  when favourited = true
+    do favorite {id} false
+    label Remove from Favorites
+  else
+    do favorite {id} true
+    label Add to Favorites
+  end
+end
+more {nextCursor}
+nothing No matching bookmarks. Try another search
+
+[* detail]
+fetch {set.server|site}/api/v1/bookmarks/{value}
+header Authorization: Bearer {secret:key}
+page # {title, content.title, content.url|or:Note}
+page
+page {content.text, content.description}
+when note
+  page
+  page ## Note
+  page {note}
+end
+when summary
+  page
+  page ## Summary
+  page {summary}
+end
+when tags.0.name
+  page
+  page {tags|list:name}
+end
+copy {content.text, content.url}
+label Copy
+open {content.url}
+label Open Link
+open {set.server|site}/dashboard/preview/{value}
+label Edit in Karakeep
+do edit {value}
+label Edit Note
+question note Note
+kind long
+start {note}
+
+[do * edit]
+fetch {set.server|site}/api/v1/bookmarks/{value}
+method PATCH
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"note":"{answer.note}"}
+say Note updated
+
+[do * favorite]
+fetch {set.server|site}/api/v1/bookmarks/{value.1}
+method PATCH
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"favourited":{value.2}}
+say Updated favorites
+
+[add]
+when !set.key || !set.server
+  use setup
+else
+  let link {typed|or:{clipboard}|trim}
+  when link has https:// || link has http://
+    let scheme {link|before::}
+    when scheme = https || scheme = http
+      row {link|line}
+      do bookmark {link|line}
+      label Save Link
+    end
+  end
+  row Write a Note
+  do create
+  label Compose
+  question text Note Text
+  kind long
+  start {typed}
+  row Create a List
+  do list
+  label Name List
+  question title List Name
+  start {typed}
+end
+
+[do add bookmark]
+fetch {set.server|site}/api/v1/bookmarks
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"type":"link","url":"{value}"}
+say Link saved
+
+[do add create]
+when answer.text
+  fetch {set.server|site}/api/v1/bookmarks
+  method POST
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/json
+  body {"type":"text","text":"{answer.text}"}
+  say Note saved
+else
+  say Enter some text first
+end
+
+[do add list]
+when answer.title
+  fetch {set.server|site}/api/v1/lists
+  method POST
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/json
+  body {"name":"{answer.title}","icon":"📚","type":"manual"}
+  say List created
+else
+  say Enter a list name
+end
+
+[highlights]
+when !set.key || !set.server
+  use setup
+else
+  fetch {set.server|site}/api/v1/highlights?limit=40{more|then:&cursor={more|encode}|raw}
+  header Authorization: Bearer {secret:key}
+  each highlights
+    match {text} {note} {bookmark.title}
+    row {text|line}
+    beside {bookmark.title, note}
+    copy {text}
+    label Copy Highlight
+    go detail {bookmarkId}
+    label Show Bookmark
+  end
+  more {nextCursor}
+  nothing No matching highlights
+end
+
+[stats]
+when !set.key || !set.server
+  use setup
+else
+  fetch {set.server|site}/api/v1/users/me/stats
+  header Authorization: Bearer {secret:key}
+  page # {numBookmarks|plural:bookmark/bookmarks}\n\n{numFavorites|plural:favorite/favorites} · {numArchived} archived\n\n{numTags|plural:tag/tags}
+  open {set.server|site}/dashboard
+  label Open Karakeep
+end
+
+[backups]
+when !set.key || !set.server
+  use setup
+else
+  fetch {set.server|site}/api/v1/backups
+  header Authorization: Bearer {secret:key}
+  each backups
+    sort createdAt down
+    row {createdAt|date} · {createdAt|clock}
+    beside {status|capital}
+    note {bookmarkCount|plural:bookmark/bookmarks} · {size|size}
+    copy {id}
+    label Copy Backup ID
+    open {set.server|site}/api/v1/backups/{id}/download
+    label Download in Browser
+  end
+  row Create Backup
+  ask backup
+  label Back Up
+  row Karakeep Releases
+  open https://github.com/karakeep-app/karakeep/releases
+  label Check for Updates
+end
+
+[do backups backup]
+fetch {set.server|site}/api/v1/backups
+method POST
+header Authorization: Bearer {secret:key}
+say Backup requested
+
+[lists]
+when !set.key || !set.server
+  use setup
+else
+  fetch {set.server|site}/api/v1/lists
+  header Authorization: Bearer {secret:key}
+  each lists
+    match {name}
+    row {name}
+    beside {description}
+    note {numBookmarks|plural:bookmark/bookmarks}
+    go items {id}
+    label Show Bookmarks
+    open {set.server|site}/dashboard/lists/{id}
+    label Open Karakeep
+  end
+  nothing No matching lists
+end
+
+[lists items]
+fetch {set.server|site}/api/v1/lists/{value}/bookmarks?limit=30{more|then:&cursor={more|encode}|raw}
+header Authorization: Bearer {secret:key}
+use results
+
+[tags]
+when !set.key || !set.server
+  use setup
+else
+  fetch {set.server|site}/api/v1/tags
+  header Authorization: Bearer {secret:key}
+  each tags
+    match {name}
+    row {name}
+    beside {description}
+    note {numBookmarks|plural:bookmark/bookmarks}
+    go items {id}
+    label Show Bookmarks
+    open {set.server|site}/dashboard/tags/{id}
+    label Open Karakeep
+  end
+  nothing No matching tags
+end
+
+[tags items]
+fetch {set.server|site}/api/v1/tags/{value}/bookmarks?limit=30{more|then:&cursor={more|encode}|raw}
+header Authorization: Bearer {secret:key}
+use results

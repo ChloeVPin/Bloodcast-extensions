@@ -1,0 +1,154 @@
+[worth]
+when !set.key || !set.server
+  use connect
+else
+  use dashboard
+  row ${net_worth_usd|fixed:2}
+  beside Net worth in USD
+  note {delta_1d_pct|fixed:2}% today
+  copy {net_worth_usd}
+  label Copy Net Worth
+  go details
+  label Show Changes
+  open {set.server|site}/networth
+  label Open Dashboard
+  open {set.server|site}/reports
+  label Open Reports
+  row ${delta_30d_usd|fixed:2}
+  beside Change over 30 days
+  note {delta_30d_pct|fixed:2}%
+  copy {delta_30d_usd}
+  label Copy Change
+  row ${total_assets_usd|fixed:2}
+  beside {asset_count|plural:asset/assets}
+  when unvalued_count > 0
+    note {unvalued_count} without a value
+  end
+  open {set.server|site}/assets
+  label Open Assets
+  copy {total_assets_usd}
+  label Copy Value
+  row ${total_debts_usd|fixed:2}
+  beside {debt_count|plural:debt/debts}
+  open {set.server|site}/debts
+  label Open Debts
+  copy {total_debts_usd}
+  label Copy Balance
+end
+
+[part connect]
+row Connect wlthy
+settings key
+label Settings
+
+[part dashboard]
+fetch {set.server|site}/api/v1/rest/dashboard
+header Authorization: Bearer {secret:key}
+
+[worth details]
+use dashboard
+page # ${net_worth_usd|fixed:2} USD\n\nToday **${delta_1d_usd|fixed:2}** ({delta_1d_pct|fixed:2}%)\n\n30 days **${delta_30d_usd|fixed:2}** ({delta_30d_pct|fixed:2}%)\n\nAssets without a value **{unvalued_count}**
+open {set.server|site}/reports
+label Open Reports
+
+[do worth]
+use dashboard
+when net_worth_usd && !net_worth_usd in last
+  forget last
+  keep last {net_worth_usd}
+  say Net worth changed by {delta_1d_pct|fixed:2}% today
+end
+
+[allocation]
+when !set.key || !set.server
+  use connect
+else
+  fetch {set.server|site}/api/v1/rest/allocation?by={filter|or:class}
+  header Authorization: Bearer {secret:key}
+  each rows
+    match {category}
+    sort value_usd down
+    row {category|replace:_= |capital}
+    beside ${value_usd|fixed:2}
+    note {pct|decimal:1}%
+    copy {value_usd}
+    label Copy Value
+    open {set.server|site}/reports
+    label Open Allocation
+  end
+  nothing No matching category
+end
+
+[country]
+when !set.key || !set.server
+  use connect
+else
+  fetch {set.server|site}/api/v1/rest/holdings/by-country
+  header Authorization: Bearer {secret:key}
+  each rows
+    match {country}
+    sort net_usd down
+    row {country}
+    beside {asset_pct|decimal:1}% of assets
+    note ${net_usd|fixed:2} net
+    copy {net_usd}
+    label Copy Net Value
+    open {set.server|site}/networth
+    label Open Dashboard
+    copy {assets_usd}
+    label Copy Assets
+    copy {debts_usd}
+    label Copy Debts
+  end
+  nothing No matching country
+end
+
+[assets]
+when !set.key || !set.server
+  use connect
+else
+  fetch {set.server|site}/api/v1/rest/assets?limit=50&offset={more|or:0}
+  header Authorization: Bearer {secret:key}
+  each assets
+    match {name} {type} {currency}
+    sort value_usd down
+    row {name}
+    beside {type|replace:_= |capital} · {currency}
+    when valuation_status = ok
+      note ${value_usd|fixed:2}
+      copy {value_usd}
+      label Copy Value
+    else
+      note {valuation_status|replace:_= |capital|or:No valuation}
+    end
+    open {set.server|site}/assets
+    label Open Assets
+  end
+  let offset {more|or:0|plus:50}
+  when =offset < total
+    more {offset}
+  end
+  nothing No matching asset on this page
+end
+
+[debts]
+when !set.key || !set.server
+  use connect
+else
+  fetch {set.server|site}/api/v1/rest/debts
+  header Authorization: Bearer {secret:key}
+  each debts
+    match {name} {type} {currency} {country}
+    sort balance_usd down
+    row {name}
+    beside {type|replace:_= |capital} · {country}
+    note ${balance_usd|fixed:2}
+    copy {balance_usd}
+    label Copy Balance in USD
+    copy {balance_native} {currency}
+    label Copy Original Balance
+    open {set.server|site}/debts
+    label Open Debts
+  end
+  nothing No matching debt
+end

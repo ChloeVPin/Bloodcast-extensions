@@ -1,0 +1,349 @@
+[part turn]
+let tone_ {tone_, set.formality|or:default}
+fetch https://{set.plan|or:api-free}.deepl.com/v2/translate
+  method POST
+  header Authorization: DeepL-Auth-Key {secret:key}
+  header Content-Type: application/json
+  body { "text":[{said_|json}],"target_lang":"{to_}"{from_|then:,"source_lang":"}{from_}{from_|then:"},"formality":"{tone_}"}
+  as one_
+  failed 403 DeepL refuses the key. Is the plan in the settings the right one?
+  failed 413 The text is too long for one translation
+  failed 456 The characters of this month are used up
+  failed * DeepL says: {refusal.message, refusal}
+let text_ {one_.translations.0.text}
+let was_ {one_.translations.0.detected_source_language}
+let same_ {to_|cut:0,2}
+when both_ && was_ = {same_}
+  set to_ {set.other|or:DE}
+  fetch https://{set.plan|or:api-free}.deepl.com/v2/translate
+    method POST
+    header Authorization: DeepL-Auth-Key {secret:key}
+    header Content-Type: application/json
+    body { "text":[{said_|json}],"target_lang":"{to_}","formality":"{tone_}"}
+    as two_
+    failed 403 DeepL refuses the key. Is the plan in the settings the right one?
+    failed 413 The text is too long for one translation
+    failed 456 The characters of this month are used up
+    failed * DeepL says: {refusal.message, refusal}
+  set text_ {two_.translations.0.text}
+end
+
+[part shown]
+let flat_ {said_|replace:\t= }
+let back_ {text_|replace:\t= }
+let name_ {to_|upper|map:EN-US=American English,EN-GB=British English,DE=German,FR=French,ES=Spanish,ES-419=Spanish in Latin America,IT=Italian,PT-BR=Brazilian Portuguese,PT-PT=European Portuguese,NL=Dutch,PL=Polish,SV=Swedish,DA=Danish,NB=Norwegian,FI=Finnish,CS=Czech,SK=Slovak,SL=Slovenian,HU=Hungarian,RO=Romanian,BG=Bulgarian,EL=Greek,TR=Turkish,UK=Ukrainian,RU=Russian,ET=Estonian,LV=Latvian,LT=Lithuanian,JA=Japanese,KO=Korean,ZH-HANS=Simplified Chinese,ZH-HANT=Traditional Chinese,AR=Arabic,HE=Hebrew,ID=Indonesian,VI=Vietnamese,TH=Thai,EN=English,PT=Portuguese,ZH=Chinese}
+let came_ {was_|upper|map:EN-US=American English,EN-GB=British English,DE=German,FR=French,ES=Spanish,ES-419=Spanish in Latin America,IT=Italian,PT-BR=Brazilian Portuguese,PT-PT=European Portuguese,NL=Dutch,PL=Polish,SV=Swedish,DA=Danish,NB=Norwegian,FI=Finnish,CS=Czech,SK=Slovak,SL=Slovenian,HU=Hungarian,RO=Romanian,BG=Bulgarian,EL=Greek,TR=Turkish,UK=Ukrainian,RU=Russian,ET=Estonian,LV=Latvian,LT=Lithuanian,JA=Japanese,KO=Korean,ZH-HANS=Simplified Chinese,ZH-HANT=Traditional Chinese,AR=Arabic,HE=Hebrew,ID=Indonesian,VI=Vietnamese,TH=Thai,EN=English,PT=Portuguese,ZH=Chinese}
+section {name_|or:Translated}
+row {text_|line}
+beside from {came_|or:another language}
+when set.first = copy
+  copy {text_}
+  label Copy
+end
+when set.first = paste
+  paste {text_}
+  label Paste
+end
+when set.first = large
+  large {text_}
+  label Show It Large
+end
+when set.first = paste || set.first = large || !set.first
+  copy {text_}
+  label Copy
+end
+when set.first != paste
+  paste {text_}
+  label Paste
+end
+when set.first != large
+  large {text_}
+  label Show It Large
+end
+page {text_}
+label Read All of It
+do keep {back_|replace:\n= }\t{said_|replace:\t= |replace:\n= |clip:300}\t{name_}
+label Keep It
+section More
+row Into Another Language
+icon globe
+go into {tone_}\t{flat_}
+label Choose the Language
+let formal_ {none}
+when to_ = DE || to_ = FR || to_ = IT || to_ = ES || to_ = ES-419 || to_ = NL || to_ = PL || to_ = PT-BR || to_ = PT-PT || to_ = JA || to_ = RU
+  set formal_ yes
+end
+when formal_
+  when tone_ != prefer_more
+    row More Formal
+    icon briefcase
+    go way {from_|or:-}\t{to_}\tprefer_more\t{flat_}
+    label Translate It Politely
+  end
+  when tone_ != prefer_less
+    row Less Formal
+    icon message-circle
+    go way {from_|or:-}\t{to_}\tprefer_less\t{flat_}
+    label Translate It as to a Friend
+  end
+end
+row Translate It Back
+icon refresh
+go way -\t{home_}\t-\t{back_}
+label See What It Says
+
+[search]
+let said_ {typed, selection}
+let from_ {none}
+let tone_ {none}
+let both_ {none}
+let to_ {filter}
+when !to_ || to_ = mine
+  set to_ {set.into|or:EN-US}
+  set both_ yes
+end
+when said_
+  use turn
+  let home_ {was_|map:EN=EN-US,PT=PT-PT,ZH=ZH-HANS,*=}
+  when !home_
+    set home_ {was_}
+  end
+  use shown
+else
+  kept phrases
+  each lines
+    section Kept
+    row {1}
+    beside {2}
+    note {3}
+    copy {1}
+    paste {1}
+    large {1}
+    label Show It Large
+    copy {2}
+    label Copy the Original
+    do unkeep {1}
+    label Forget It
+  end
+  nothing Type or select what to translate
+end
+
+[* way]
+let said_ {value.4}
+let from_ {none}
+let tone_ {none}
+when value.1 != -
+  set from_ {value.1}
+end
+when value.3 != -
+  set tone_ {value.3}
+end
+let to_ {value.2}
+let both_ {none}
+use turn
+let home_ {was_|map:EN=EN-US,PT=PT-PT,ZH=ZH-HANS,*=}
+when !home_
+  set home_ {was_}
+end
+use shown
+
+[* into]
+let said_ {value.2}
+fetch https://{set.plan|or:api-free}.deepl.com/v3/languages?resource=translate_text
+  header Authorization: DeepL-Auth-Key {secret:key}
+  failed 403 DeepL refuses the key. Is the plan in the settings the right one?
+  failed 413 The text is too long for one translation
+  failed 456 The characters of this month are used up
+  failed * DeepL says: {refusal.message, refusal}
+each .
+  sort name
+  when usable_as_target
+    section Into Which Language?
+    row {name}
+    icon globe
+    go way -\t{lang|upper}\t{value.1}\t{said_}
+    label Translate
+  end
+end
+
+[do replace]
+let said_ {selection}
+let from_ {none}
+let tone_ {none}
+let both_ yes
+let to_ {set.into|or:EN-US}
+when said_
+  use turn
+  paste {text_}
+else
+  say Select some text first
+end
+
+[write]
+let said_ {typed, selection}
+let how_ {filter|or:default}
+let kind_ {how_|map:academic=writing_style,business=writing_style,casual=writing_style,simple=writing_style,*=tone}
+let mood_ prefer_{how_}
+when how_ = default
+  set mood_ default
+end
+when said_
+  fetch https://{set.plan|or:api-free}.deepl.com/v2/write/correct
+    method POST
+    header Authorization: DeepL-Auth-Key {secret:key}
+    header Content-Type: application/json
+    body { "text":[{said_|json}]}
+    as right_
+    failed 403 DeepL refuses it. Writing may need another plan, or the plan in the settings is not the right one
+    failed 413 The text is too long for one translation
+    failed 456 The characters of this month are used up
+    failed * DeepL says: {refusal.message, refusal}
+  also https://{set.plan|or:api-free}.deepl.com/v2/write/rephrase
+    method POST
+    header Authorization: DeepL-Auth-Key {secret:key}
+    header Content-Type: application/json
+    body { "text":[{said_|json}],"{kind_}":"{mood_}"}
+    as new_
+    failed 403 DeepL refuses it. Writing may need another plan, or the plan in the settings is not the right one
+    failed 413 The text is too long for one translation
+    failed 456 The characters of this month are used up
+    failed * DeepL says: {refusal.message, refusal}
+  let text_ {right_.improvements.0.text}
+  when text_
+    section Corrected
+    when text_ = {said_}
+      row No Mistakes Found
+      icon check #30a46c
+      copy {text_}
+      label Copy
+    else
+      row {text_|line}
+      when set.first = copy
+        copy {text_}
+        label Copy
+      end
+      when set.first = paste
+        paste {text_}
+        label Paste
+      end
+      when set.first = large
+        large {text_}
+        label Show It Large
+      end
+      when set.first = paste || set.first = large || !set.first
+        copy {text_}
+        label Copy
+      end
+      when set.first != paste
+        paste {text_}
+        label Paste
+      end
+      when set.first != large
+        large {text_}
+        label Show It Large
+      end
+      page {text_}
+      label Read All of It
+    end
+  end
+  let text_ {new_.improvements.0.text}
+  when text_
+    section Rewritten
+    row {text_|line}
+    when set.first = copy
+      copy {text_}
+      label Copy
+    end
+    when set.first = paste
+      paste {text_}
+      label Paste
+    end
+    when set.first = large
+      large {text_}
+      label Show It Large
+    end
+    when set.first = paste || set.first = large || !set.first
+      copy {text_}
+      label Copy
+    end
+    when set.first != paste
+      paste {text_}
+      label Paste
+    end
+    when set.first != large
+      large {text_}
+      label Show It Large
+    end
+    page {text_}
+    label Read All of It
+  end
+else
+  nothing Type or select what to improve
+end
+
+[do fix]
+let said_ {selection}
+when said_
+  fetch https://{set.plan|or:api-free}.deepl.com/v2/write/correct
+    method POST
+    header Authorization: DeepL-Auth-Key {secret:key}
+    header Content-Type: application/json
+    body { "text":[{said_|json}]}
+    as right_
+    failed 403 DeepL refuses it. Writing may need another plan, or the plan in the settings is not the right one
+    failed 413 The text is too long for one translation
+    failed 456 The characters of this month are used up
+    failed * DeepL says: {refusal.message, refusal}
+  let text_ {right_.improvements.0.text}
+  when text_ = {said_}
+    say No mistakes found
+  else
+    paste {text_}
+  end
+else
+  say Select some text first
+end
+
+[usage]
+fetch https://{set.plan|or:api-free}.deepl.com/v2/usage
+  header Authorization: DeepL-Auth-Key {secret:key}
+  failed 403 DeepL refuses the key. Is the plan in the settings the right one?
+  failed 413 The text is too long for one translation
+  failed 456 The characters of this month are used up
+  failed * DeepL says: {refusal.message, refusal}
+let used_ {=character_count + 0}
+let most_ {=character_limit + 0}
+section This Month
+row {used_|thousands} Characters Used
+when most_ > 0
+  beside of {most_|thousands}
+  note {=used_ / most_ * 100|decimal:1} %
+end
+icon bar-chart
+when most_ > 0
+  let left_ {=max(0, most_ - used_)}
+  row {left_|thousands} Characters Left
+  icon check #30a46c
+  when left_ = 0
+    icon warning-triangle #e5484d
+  end
+end
+each products
+  section By Product
+  row {product_type|replace:_= |capital}
+  icon bar-chart
+  let count_ {account_unit_count, character_count}
+  note {count_|thousands} {billing_unit|or:characters}
+end
+section More
+row Open the Account at DeepL
+icon external-link
+open https://www.deepl.com/your-account/usage
+
+[do * keep]
+keep phrases {value.1}\t{value.2}\t{value.3}
+say Kept. It is there when nothing is typed
+
+[do * unkeep]
+forget phrases {value}
+say Forgotten

@@ -1,0 +1,36 @@
+/// Turns Vietnamese that was typed with Telex on any keyboard into its real letters.
+namespace vn_textify
+
+pub fn skipped(said: str) -> Vec<str> { [w.trim().lower() for w in said.replace("\n", ",").replace(";", ",").split(",") if w.trim().len() > 0u64] }
+
+pub fn rows_for(a: kit.Ask) -> kit.Rows {
+    let r = kit.Rows {}
+    let (skip, new_way) = (skipped(kit.setting(a, "skip")), kit.setting(a, "tone") == "new")
+    if a.does {
+        let g = kit.fact(a, "selection")
+        if g.trim().len() == 0u64 { kit.say(mut r, "Select the text in the app first"); return r }
+        let text = telex(g, skip, new_way)
+        if text == g { kit.say(mut r, "There is no Telex in it"); return r }
+        if kit.setting(a, "after") == "copy" { kit.copy(mut r, text, ""); kit.say(mut r, "Vietnamese copied: ${kit.clipped(text.replace("\n", " "), 60)}") } else { kit.paste(mut r, text, "") }
+        return r
+    }
+    let g = if a.typed.trim().len() > 0u64 { kit.Given { text: a.typed.clone(), from: "Typed" } } else { kit.given_outside(a) }
+    let text = if g.text.len() > 0u64 { telex(g.text, skip, new_way) } else { "" }
+    if g.from == "Typed" || (g.text.len() > 0u64 && text != g.text) {
+        kit.section(mut r, g.from)
+        kit.row(mut r, kit.clipped(text.replace("\n", " "), 200))
+        kit.icon(mut r, "keyboard")
+        let n = turned(g.text, text)
+        kit.note(mut r, if n > 0 { kit.plural(n, "word turned", "words turned") } else { "Stays as it is" })
+        kit.copy(mut r, text, "Copy Vietnamese"); kit.paste(mut r, text, "Paste Vietnamese")
+        kit.large(mut r, text, "Show Large")
+    }
+    if a.typed.trim().len() > 0u64 { return r }
+    kit.section(mut r, "How to Type It")
+    for (keys, about) in KEYS { kit.row(mut r, keys); kit.beside(mut r, telex(keys, [], new_way)); kit.note(mut r, about); kit.icon(mut r, "keyboard"); kit.copy(mut r, telex(keys, [], new_way), "Copy Vietnamese") }
+    r
+}
+
+priv const KEYS: [(str, str); 9] = [("laf", "f falls"), ("las", "s rises"), ("lar", "r asks"), ("lax", "x breaks"), ("laj", "j drops"), ("ddi", "dd is đ"), ("caan been toon", "aa, ee and oo get a roof"), ("awn mowf tuw", "w gives a bow or a horn"), ("tieengs Vieetj ddepj", "All together")]
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } { kit.answer(rows_for(kit.asked())) }

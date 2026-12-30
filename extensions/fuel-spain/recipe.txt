@@ -1,0 +1,192 @@
+[part fuel]
+let kind {filter|or:mine}
+when kind = mine
+  set kind {set.fuel|or:g95}
+end
+let field
+let fuel
+when kind = g95
+  set field Precio Gasolina 95 E5
+  set fuel Gasoline 95 E5
+end
+when kind = g98
+  set field Precio Gasolina 98 E5
+  set fuel Gasoline 98 E5
+end
+when kind = diesel
+  set field Precio Gasoleo A
+  set fuel Diesel A
+end
+when kind = premium
+  set field Precio Gasoleo Premium
+  set fuel Premium Diesel
+end
+when kind = glp
+  set field Precio Gases licuados del petróleo
+  set fuel LPG
+end
+let town {set.municipality|lower}
+let litres {set.liters|or:40|replace:,=.}
+let mylat
+let mylon
+when set.coordinates has ,
+  set mylat {set.coordinates|before:,|trim}
+  set mylon {set.coordinates|after:,|trim}
+end
+let radius {set.radius|or:5}
+fetch https://energia.serviciosmin.gob.es/ServiciosRestCarburantes/PreciosCarburantes/EstacionesTerrestres/FiltroProvincia/{set.province|or:28}
+failed * The price service of the ministry does not answer. Try again later
+let sum 0
+let count 0
+let low
+each ListaEESSPrecio
+  let price
+  let lon
+  each pairs .
+    when key = {field}
+      set price {is|replace:,=.}
+    end
+    when key has Longitud
+      set lon {is|replace:,=.}
+    end
+  end
+  let keep
+  when price
+    set keep yes
+  end
+  when town
+    let at {Municipio|lower}
+    when !at has {town}
+      set keep
+    end
+  end
+  when mylat
+    let lat {Latitud|replace:,=.}
+    let km {=((lat - mylat) * 111) ^ 2 + ((lon - mylon) * 85) ^ 2}
+    when =km > radius * radius
+      set keep
+    end
+  end
+  when keep
+    set sum {=sum + price}
+    set count {=count + 1}
+    when !low
+      set low {price}
+    end
+    when =price < low
+      set low {price}
+    end
+  end
+end
+let average
+when =count > 0
+  let average {=round(sum / count, 3)}
+end
+
+[part stations]
+each ListaEESSPrecio
+  match {Rótulo} {Municipio} {Dirección} {Localidad} {C.P.}
+  sort {field}
+  let price
+  let lon
+  each pairs .
+    when key = {field}
+      set price {is|replace:,=.}
+    end
+    when key has Longitud
+      set lon {is|replace:,=.}
+    end
+  end
+  let lat {Latitud|replace:,=.}
+  let keep
+  when price
+    set keep yes
+  end
+  when town
+    let at {Municipio|lower}
+    when !at has {town}
+      set keep
+    end
+  end
+  let km
+  when mylat
+    let far {=((lat - mylat) * 111) ^ 2 + ((lon - mylon) * 85) ^ 2}
+    when =far > radius * radius
+      set keep
+    else
+      set km {=round(far ^ 0.5, 1)}
+    end
+  end
+  when keep
+    let save {=round((average - price) * litres, 2)}
+    row {price|fixed:3} € {Rótulo}
+    beside {Dirección}, {Municipio}
+    note {km|then: }{km}{km|then: km}
+    words saves {save} €
+    icon dollar
+    open https://maps.apple.com/?daddr={lat},{lon}
+    label Get Directions in Maps
+    go save {price} {Rótulo}
+    label Calculate Savings
+    copy {price}
+    label Copy Price
+  end
+end
+
+[search]
+use fuel
+use stations
+when average
+  row Average of {count|plural:station/stations}
+  beside {fuel}
+  note {average} €
+  icon bar-chart
+  copy {average}
+  label Copy Price
+end
+nothing No station sells this here. Check the province and the town in Settings
+
+[price]
+again 1800
+use fuel
+when low
+  row Cheapest {fuel}: {low|fixed:3} €
+  note average {average} € · {count|plural:station/stations}
+  icon dollar
+  go all
+  label Search Fuel Stations
+  copy {low}
+  label Copy Price
+end
+nothing No price for this fuel here
+
+[* all]
+use fuel
+use stations
+
+[calculate]
+use fuel
+let many {typed|replace:,=.|or:{litres}}
+when =many > 0 && count > 0
+  row {=round(low * many, 2)} € for {many} litres
+  beside at the cheapest, {low} €
+  note saves {=round((average - low) * many, 2)} € against the average
+  icon dollar
+  go all
+  label Search Fuel Stations
+  copy {=round(low * many, 2)}
+  label Copy
+else
+  nothing Type how many litres
+end
+
+[* save]
+let price {value|word:1}
+let name {value|after: }
+use fuel
+page # {name}
+page
+page - Price: {price} € a litre
+page - A fill of {litres} litres: {=round(price * litres, 2)} €
+page - Average here: {average} €
+page - Saved against the average: {=round((average - price) * litres, 2)} €

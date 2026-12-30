@@ -1,0 +1,70 @@
+namespace endoflife
+
+priv const PRODUCTS: str = "{\"schema_version\":\"1.2.1\",\"total\":2,\"result\":[{\"name\":\"nodejs\",\"aliases\":[\"node\"],\"label\":\"Node.js\",\"category\":\"framework\",\"tags\":[\"framework\",\"javascript-runtime\"],\"uri\":\"https://endoflife.date/api/v1/products/nodejs\"},{\"name\":\"ubuntu\",\"aliases\":[],\"label\":\"Ubuntu\",\"category\":\"os\",\"tags\":[\"os\",\"linux\"],\"uri\":\"https://endoflife.date/api/v1/products/ubuntu\"}]}"
+
+priv const NODE: str = "{\"schema_version\":\"1.2.1\",\"result\":{\"name\":\"nodejs\",\"aliases\":[\"node\"],\"label\":\"Node.js\",\"category\":\"framework\",\"tags\":[\"framework\"],\"labels\":{\"eoas\":\"Active Support\",\"discontinued\":null,\"eol\":\"Security Support\",\"eoes\":\"Commercial Support\"},\"links\":{\"icon\":null,\"html\":\"https://endoflife.date/nodejs\",\"releasePolicy\":\"https://nodejs.org/en/about/previous-releases\"},\"releases\":[{\"name\":\"26\",\"codename\":null,\"label\":\"26 (LTS)\",\"releaseDate\":\"2026-05-05\",\"isLts\":true,\"ltsFrom\":\"2026-10-28\",\"isEoas\":false,\"eoasFrom\":\"2027-10-27\",\"isEol\":false,\"eolFrom\":\"2029-04-30\",\"isEoes\":null,\"eoesFrom\":null,\"isMaintained\":true,\"latest\":{\"name\":\"26.15.1\",\"date\":\"2026-12-17\",\"link\":\"https://github.com/nodejs/node/blob/main/doc/changelogs/CHANGELOG_V26.md#26.15.1\"},\"custom\":null},{\"name\":\"25\",\"codename\":null,\"label\":\"25\",\"releaseDate\":\"2025-10-15\",\"isLts\":false,\"ltsFrom\":null,\"isEoas\":true,\"eoasFrom\":\"2026-04-01\",\"isEol\":true,\"eolFrom\":\"2026-06-01\",\"isEoes\":null,\"eoesFrom\":null,\"isMaintained\":false,\"latest\":{\"name\":\"25.9.0\",\"date\":\"2026-04-01\",\"link\":\"https://example.org/25.9.0\"},\"custom\":null}]}}"
+
+priv const NOW: str = "1798502400"
+
+test "days become dates in words" {
+    assert nice_date("2026-05-05") == "5 May 2026" && nice_date("2024-02-29") == "29 Feb 2024"
+    assert nice_date("not a date") == "not a date" && nice_date("") == "" && nice_date("2026-13-01") == "2026-13-01"
+    assert today_start(1798502400, 0i64) == 1798502400 && today_start(1798490000, 3600i64) == 1798416000
+    assert category_name("os") == "Operating system" && category_name("what") == ""
+}
+
+test "a release says when its support ends" {
+    let today = today_start(1798502400, 0i64)
+    assert release_note(Release { is_lts: true, is_eol: .Some(false), is_eoas: .Some(false), eoas_from: "2027-10-27", eol_from: "2029-04-30" }, today) == "LTS until 30 Apr 2029"
+    assert release_note(Release { is_eol: .Some(true), is_maintained: .Some(false), eol_from: "2026-06-01" }, today) == "Ended 1 Jun 2026"
+    assert release_note(Release { is_eol: .Some(true), eol_from: "2027-01-15" }, today) == "Ends 15 Jan 2027"
+    assert release_note(Release { is_discontinued: true, discontinued_from: "2025-03-04" }, today) == "Discontinued 4 Mar 2025"
+    assert release_note(Release { is_discontinued: true }, today) == "Discontinued"
+    assert release_note(Release { is_eoas: .Some(true), is_eoes: .Some(false), eoes_from: "2028-01-01" }, today) == "Extended support until 1 Jan 2028"
+    assert release_note(Release { is_eoas: .Some(false), is_eol: .Some(false), eoas_from: "2027-10-27", eol_from: "2029-04-30" }, today) == "Supported until 30 Apr 2029"
+    assert release_note(Release { is_eol: .Some(true) }, today) == "End of life" && release_note(Release {}, today) == "Supported"
+}
+
+test "the well-known products come first, and a release says what it is" {
+    let today = today_start(1798502400, 0i64)
+    assert release_tone(Release { is_eol: .Some(false), eol_from: "2029-04-30" }, today) == "dot #30a46c"
+    assert release_tone(Release { is_eol: .Some(false), eol_from: "2027-03-01" }, today) == "dot #f5a524"
+    assert release_tone(Release { is_eol: .Some(true), eol_from: "2026-06-01" }, today) == "dot #e5484d"
+    assert release_tone(Release { is_discontinued: true }, today) == "dot #e5484d" && release_tone(Release {}, today) == "dot #30a46c"
+    // The order of the list is the well-known products, in the order they were named, then the rest.
+    let a = Product { name: "ubuntu".clone(), label: "Ubuntu".clone() }
+    let b = Product { name: "zzz".clone(), label: "Zzz".clone() }
+    let c = Product { name: "nodejs".clone(), label: "Node.js".clone() }
+    let sorted = ordered([a, b, c])
+    assert sorted[0u64].name == "nodejs" && sorted[1u64].name == "ubuntu" && sorted[2u64].name == "zzz"
+}
+
+test "products are listed, and each shows its releases" {
+    assert rows_for(kit.Ask {}).text == "fetch https://endoflife.date/api/v1/products\n"
+    let list = rows_for(kit.Ask { came: [.Text(PRODUCTS)] }).text
+    assert list.starts_with("section Popular\nrow Node.js\nbeside Framework\nwords")
+    assert list.contains("row Node.js\nbeside Framework\nwords nodejs node framework javascript runtime\ngo p/nodejs\nlabel Show Releases\nopen https://endoflife.date/nodejs\nlabel Open on endoflife.date\nrow Ubuntu\nbeside Operating system\n")
+    let first = rows_for(kit.Ask { value: "p/nodejs" }).text
+    assert first == "fetch https://endoflife.date/api/v1/products/nodejs\n"
+    let releases = rows_for(kit.Ask { value: "p/nodejs", came: [.Text(NODE)], facts: [("now", NOW), ("zone", "0")] }).text
+    assert releases.starts_with("section Node.js Releases\nrow 26 (LTS)\nnote LTS until 30 Apr 2029\nicon dot #30a46c\ngo r/nodejs/26\nlabel Show Dates\nopen https://endoflife.date/nodejs\nlabel Open on endoflife.date\nopen https://github.com/nodejs/node/blob/main/doc/changelogs/CHANGELOG_V26.md#26.15.1\nlabel Open Latest Release\n")
+    assert releases.contains("row 25\nnote Ended 1 Jun 2026\nicon dot #e5484d\ngo r/nodejs/25\n")
+}
+
+test "a release shows all its dates" {
+    let got = rows_for(kit.Ask { value: "r/nodejs/26", came: [.Text(NODE)], facts: [("now", NOW), ("zone", "0")] }).text
+    assert got.contains("page # Node.js 26 (LTS)\\n\\n- Released 5 May 2026\\n- Long-term support from 28 Oct 2026\\n- Active Support until 27 Oct 2027\\n- Security Support until 30 Apr 2029\\n- Latest version 26.15.1 (17 Dec 2026)\\n")
+    assert got.contains("open https://endoflife.date/nodejs\nlabel Open on endoflife.date\nopen https://github.com/nodejs/node/blob/main/doc/changelogs/CHANGELOG_V26.md#26.15.1\nlabel Open Latest Release\n")
+    assert rows_for(kit.Ask { value: "r/nodejs/99", came: [.Text(NODE)] }).text.contains("nothing That release is not on endoflife.date any more")
+}
+
+test "it says what went wrong" {
+    for (code, words) in [(1i64, "not reachable"), (404, "does not have that"), (500, "problem of its own")] {
+        assert rows_for(kit.Ask { came: [.Failed(code)] }).text.contains(words)
+        assert rows_for(kit.Ask { value: "p/nodejs", came: [.Failed(code)] }).text.contains(words)
+    }
+    assert rows_for(kit.Ask { came: [.Text("<html>")] }).text.contains("something odd")
+    assert rows_for(kit.Ask { came: [.Text("{\"result\":[]}")] }).text.contains("lists no products")
+    assert rows_for(kit.Ask { value: "p/nodejs", came: [.Text("{\"result\":{}}")] }).text.contains("nothing endoflife.date lists no releases")
+    assert rows_for(kit.Ask { value: "r/nodejs", came: [.Text(NODE)] }).text == "nothing That release is not on endoflife.date any more\n"
+}

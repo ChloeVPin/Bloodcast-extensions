@@ -1,0 +1,174 @@
+[search]
+let url {typed|word:1}
+let slug {typed|word:2}
+when !url
+  let c {clipboard|trim}
+  when c has http
+    set url {c}
+  end
+end
+when url
+  row Shorten and Copy
+  beside {url}
+  note {slug}
+  icon plus
+  do make ~~{slug}~~{url}
+  label Shorten and Copy
+  do make ~~{slug}~~{url}
+  label Shorten with Options
+  question title Title
+  about Optional
+  question tags Tags
+  about With commas between them, optional
+  question slug Custom Short Name
+  about Optional
+  question length Short Code Length
+  about 4 or more, 5 if left empty
+  question visits Max Visits
+  about Optional
+  question since Valid Since
+  about A date such as 2027-01-05, optional
+  question until Valid Until
+  about A date such as 2027-02-05, optional
+  question crawl In robots.txt
+  kind choice
+  choice false No
+  choice true Yes
+  question forward Forward Query
+  kind choice
+  choice true Yes
+  choice false No
+  fetch {set.server|site}/rest/v3/domains
+  header X-Api-Key: {secret:key}
+  failed * go on
+  each domains.data
+    when isDefault != true
+      row Shorten on {domain}
+      beside {url}
+      icon globe
+      do make {domain}~~{slug}~~{url}
+      label Shorten and Copy
+    end
+  end
+end
+nothing Type or copy a link to shorten
+
+[do search make]
+let domain {value|before:~~}
+let rest {value|after:~~}
+let slug {rest|before:~~}
+let long {rest|after:~~}
+let slug {answer.slug|or:{slug}}
+let extra
+when answer.title
+  set extra {extra},"title":{answer.title|json}
+end
+when answer.tags
+  let tags {answer.tags|replace:, =,|replace:,=","}
+  set extra {extra},"tags":["{tags|raw}"]
+end
+when slug
+  set extra {extra},"customSlug":"{slug}"
+end
+when domain
+  set extra {extra},"domain":"{domain}"
+end
+when answer.length
+  set extra {extra},"shortCodeLength":{=max(4, {answer.length})}
+end
+when answer.visits
+  set extra {extra},"maxVisits":{=max(1, {answer.visits})}
+end
+when answer.since
+  let since {answer.since|unix|iso}
+  set extra {extra},"validSince":"{since}"
+end
+when answer.until
+  let until {answer.until|unix|iso}
+  set extra {extra},"validUntil":"{until}"
+end
+when answer.crawl = true
+  set extra {extra},"crawlable":true
+end
+when answer.forward = false
+  set extra {extra},"forwardQuery":false
+end
+fetch {set.server|site}/rest/v3/short-urls
+method POST
+header X-Api-Key: {secret:key}
+failed 401 Shlink did not take this API key
+header Content-Type: application/json
+body {"longUrl":"{long}"{extra|raw}}
+failed * {refusal.detail}
+copy {shortUrl}
+say Copied {shortUrl}
+
+[list]
+fetch {set.server|site}/rest/v3/short-urls?page={more|or:1}&itemsPerPage=20&searchTerm={typed}
+header X-Api-Key: {secret:key}
+failed 401 Shlink did not take this API key
+each shortUrls.data
+  row {title|or:{longUrl}}
+  beside {shortUrl}
+  note {visitsSummary.total|thousands} visits · {dateCreated|date}
+  icon globe
+  copy {shortUrl}
+  label Copy Short URL
+  open {shortUrl}
+  label Open Short URL
+  go show {shortCode}~~{domain}
+  label Show Details
+  copy {longUrl}
+  label Copy Long URL
+  ask delete {shortCode}~~{domain}
+  label Delete Shortened URL
+end
+when =shortUrls.pagination.currentPage < shortUrls.pagination.pagesCount
+  more {={more|or:1} + 1}
+end
+nothing No short link was found
+
+[list show]
+let code {value|before:~~}
+let domain {value|after:~~}
+let of
+when domain
+  set of ?domain={domain}
+end
+fetch {set.server|site}/rest/v3/short-urls/{code}{of|raw}
+header X-Api-Key: {secret:key}
+failed 401 Shlink did not take this API key
+page # {title|or:{shortCode}}
+page - **Short URL:** {shortUrl}
+page - **Long URL:** {longUrl}
+page - **Total visits:** {visitsSummary.total|thousands}
+when meta.maxVisits
+  page - **Max visits:** {meta.maxVisits}
+end
+page - **Non-bot visits:** {visitsSummary.nonBots|thousands}
+page - **Bot visits:** {visitsSummary.bots|thousands}
+when tags.0
+  page - **Tags:** {tags|list}
+end
+page - **Valid since:** {meta.validSince|date|or:always}
+page - **Valid until:** {meta.validUntil|date|or:always}
+page - **Crawlable:** {crawlable|map:true=Yes,*=No}
+page - **Forward query:** {forwardQuery|map:true=Yes,*=No}
+page - **Created:** {dateCreated|date} {dateCreated|clock}
+copy {shortUrl}
+label Copy Short URL
+open {shortUrl}
+label Open Short URL
+
+[do list delete]
+let code {value|before:~~}
+let domain {value|after:~~}
+let of
+when domain
+  set of ?domain={domain}
+end
+fetch {set.server|site}/rest/v3/short-urls/{code}{of|raw}
+method DELETE
+header X-Api-Key: {secret:key}
+failed 401 Shlink did not take this API key
+say Link deleted

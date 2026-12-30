@@ -1,0 +1,125 @@
+[search]
+kept boxes
+  as boxes
+each lines boxes
+  row {1}
+  beside Your temporary address
+  icon mail
+  go inbox {1}~{2}
+  label View Messages
+  copy {1}
+  label Copy Email
+  copy {2}
+  label Copy Password
+  open https://mail.tm/
+  label Open in Browser
+  ask delete {1}~{2}~{3}
+  label Delete Account
+  do forget {1}
+  label Logout
+end
+row New Temporary Address
+beside Made at mail.tm
+icon plus
+do create x
+label Create
+
+[search inbox]
+let address {value|before:~}
+let pass {value|after:~}
+fetch https://api.mail.tm/token
+  method POST
+  header Content-Type: application/json
+  body {"address":"{address}","password":"{pass}"}
+  as t
+fetch https://api.mail.tm/messages
+  header Authorization: Bearer {t.token}
+each hydra:member
+  row {subject|or:No subject}
+  beside {from.address}
+  note {createdAt|ago}
+  icon mail
+  go message {address}~{pass}~{id}
+  label View Message
+  ask remove {address}~{pass}~{id}
+  label Delete Message
+  copy {from.address}
+  label Copy Sender
+end
+nothing No message yet, ask again in a moment
+again 10
+
+[search message]
+let address {value|before:~}
+let rest {value|after:~}
+let pass {rest|before:~}
+let id {rest|after:~}
+fetch https://api.mail.tm/token
+  method POST
+  header Content-Type: application/json
+  body {"address":"{address}","password":"{pass}"}
+  as t
+fetch https://api.mail.tm/messages/{id}
+  header Authorization: Bearer {t.token}
+row {subject|or:No subject}
+beside {from.address}
+note {createdAt|date} {createdAt|clock}
+icon mail
+page {text}
+label Read
+copy {text}
+label Copy Text
+
+[do search create]
+fetch https://api.mail.tm/domains
+  as d
+when d.hydra:member.0.domain
+  let name {new.uuid|replace:-=|cut:0,10}
+  let pass {new.uuid.2|replace:-=|cut:0,16}
+  let address {name}@{d.hydra:member.0.domain}
+  fetch https://api.mail.tm/accounts
+    method POST
+    header Content-Type: application/json
+    body {"address":"{address}","password":"{pass}"}
+    as a
+  keep boxes {address}\t{pass}\t{a.id}
+  copy {address}
+  say Copied {address}
+else
+  say Mail.tm has no address to give right now, try again later
+end
+
+[do search forget]
+forget boxes {value}
+say Logged out
+
+[do search delete]
+let address {value|before:~}
+let rest {value|after:~}
+let pass {rest|before:~}
+let id {rest|after:~}
+fetch https://api.mail.tm/token
+  method POST
+  header Content-Type: application/json
+  body {"address":"{address}","password":"{pass}"}
+  as t
+fetch https://api.mail.tm/accounts/{id}
+  method DELETE
+  header Authorization: Bearer {t.token}
+forget boxes {address}
+say Account deleted
+
+[do search remove]
+let address {value|before:~}
+let rest {value|after:~}
+let pass {rest|before:~}
+let id {rest|after:~}
+fetch https://api.mail.tm/token
+  method POST
+  header Content-Type: application/json
+  body {"address":"{address}","password":"{pass}"}
+  as t
+fetch https://api.mail.tm/messages/{id}
+  method DELETE
+  header Authorization: Bearer {t.token}
+say Deleted

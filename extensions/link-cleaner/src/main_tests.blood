@@ -1,0 +1,60 @@
+namespace linkcleaner
+
+test "the host is found in small letters without www" {
+    assert host_of("https://www.google.com/search?q=x") == "google.com"
+    assert host_of("https://Music.163.com/song?id=1") == "music.163.com"
+    assert host_of("http://example.org:8080/a?b=1") == "example.org"
+    assert host_of("https://youtu.be/abc") == "youtu.be" && host_of("nonsense") == ""
+}
+
+test "each site keeps what it needs and drops the rest" {
+    assert clean_url("https://www.google.com/search?q=bloodcast&ie=UTF-8&sca_esv=abc&source=web".clone()) == ("https://www.google.com/search?q=bloodcast&ie=UTF-8", 2i64)
+    assert clean_url("https://www.youtube.com/watch?v=dQw4w9WgXc&t=42s&si=abc&feature=share".clone()) == ("https://www.youtube.com/watch?v=dQw4w9WgXc&t=42s", 2i64)
+    assert clean_url("https://youtu.be/dQw4w9WgXc?si=abc".clone()) == ("https://youtu.be/dQw4w9WgXc", 1i64)
+    assert clean_url("https://youtu.be/dQw4w9WgXc?t=42&si=abc".clone()) == ("https://youtu.be/dQw4w9WgXc?t=42", 1i64)
+    assert clean_url("https://x.com/search?q=blood&f=live&s=20".clone()) == ("https://x.com/search?q=blood&f=live", 1i64)
+    assert clean_url("https://example.org/trips?from=BER&source=a&src=b.png".clone()) == ("https://example.org/trips?from=BER&source=a&src=b.png", 0i64)
+    assert clean_url("https://open.spotify.com/track/123?si=xyz&context=spotify%3Aplaylist%3Aabc&highlight=1".clone()) == ("https://open.spotify.com/track/123?context=spotify%3Aplaylist%3Aabc&highlight=1", 1i64)
+    assert clean_url("https://www.instagram.com/reel/C123/?igsh=abc".clone()) == ("https://www.instagram.com/reel/C123/", 1i64)
+    assert clean_url("https://twitter.com/user/status/1?s=20&t=abc".clone()) == ("https://twitter.com/user/status/1", 2i64)
+    assert clean_url("https://www.bilibili.com/video/BV1xx?p=2&spm_id_from=333&vd_source=x".clone()) == ("https://www.bilibili.com/video/BV1xx?p=2", 2i64)
+    assert clean_url("https://www.bing.com/search?q=bloodcast&form=QBLH".clone()) == ("https://www.bing.com/search?q=bloodcast", 1i64)
+}
+
+test "other sites lose only what tracks" {
+    assert clean_url("https://example.org/page?id=5&utm_source=news&utm_medium=mail&fbclid=xyz".clone()) == ("https://example.org/page?id=5", 3i64)
+    assert clean_url("https://example.org/page?id=5".clone()) == ("https://example.org/page?id=5", 0i64)
+    assert clean_url("https://example.org/page?utm_source=news#top".clone()) == ("https://example.org/page#top", 1i64)
+    assert clean_url("https://example.org/page?utm_source=news&utm_campaign=spring".clone()) == ("https://example.org/page", 2i64)
+    assert clean_url("https://github.com/search?q=json&type=repositories".clone()) == ("https://github.com/search?q=json&type=repositories", 0i64)
+    assert clean_url("hello".clone()) == ("hello", 0i64)
+    assert clean_url("https://example.org/page?".clone()) == ("https://example.org/page", 0i64)
+}
+
+test "addresses are found in a text, without the punctuation around them" {
+    let found = urls_in("See (https://example.org/a?utm_source=x), and https://b.example/y.")
+    assert found.len() == 2u64 && found[0u64] == "https://example.org/a?utm_source=x" && found[1u64] == "https://b.example/y"
+    assert urls_in("no links here").len() == 0u64 && urls_in("").len() == 0u64
+    assert urls_in("https://example.org/a?b=1\nnext").len() == 1u64
+    let (text, gone) = cleaned_text("Read https://example.org/a?utm_source=x now, then https://youtu.be/z?si=1.".clone())
+    assert text == "Read https://example.org/a now, then https://youtu.be/z." && gone == 2i64
+}
+
+test "the rows show the clean link, and the text around it when there is one" {
+    let one = rows_for(kit.Ask { facts: [("clipboard", "https://example.org/page?id=5&utm_source=news&fbclid=xyz")] }).text
+    assert one == "row https://example.org/page?id=5\nnote 2 trackers removed\nicon dot #30a46c\ncopy https://example.org/page?id=5\npaste https://example.org/page?id=5\nopen https://example.org/page?id=5\nlabel Open Link\ncopy https://example.org/page?id=5&utm_source=news&fbclid=xyz\nlabel Copy Original\n"
+    let clean = rows_for(kit.Ask { facts: [("clipboard", "https://example.org/plain")] }).text
+    assert clean == "row https://example.org/plain\nnote Nothing to remove\ncopy https://example.org/plain\npaste https://example.org/plain\nopen https://example.org/plain\nlabel Open Link\n"
+    let sentence = rows_for(kit.Ask { facts: [("clipboard", "Read this https://example.org/a?utm_source=x today")] }).text
+    assert sentence.starts_with("section Links\nrow https://example.org/a\nnote 1 tracker removed\nicon dot #30a46c\n")
+    assert sentence.contains("row Cleaned Text\nbeside With the text around it\nnote 1 tracker removed\nicon dot #30a46c\ncopy Read this https://example.org/a today\nlabel Copy Text\npaste Read this https://example.org/a today\nlabel Paste Text\n")
+    // What is typed is the link, then the selection, then the clipboard.
+    let typed = rows_for(kit.Ask { typed: "https://www.google.com/search?q=x&source=web", facts: [("clipboard", "https://example.org/plain")] }).text
+    assert typed.starts_with("row https://www.google.com/search?q=x\nnote 1 tracker removed\nicon dot #30a46c\n")
+    let selected = rows_for(kit.Ask { facts: [("clipboard", "https://example.org/plain"), ("selection", "https://youtu.be/z?si=1")] }).text
+    assert selected.starts_with("row https://youtu.be/z\n")
+    // Nothing to clean says what to do.
+    assert rows_for(kit.Ask {}).text == "nothing Copy a link first, or type one here\n"
+    assert rows_for(kit.Ask { facts: [("clipboard", "just words")] }).text == "nothing No link in the clipboard or the selection\n"
+    assert rows_for(kit.Ask { typed: "just words" }).text == "nothing Type a link, such as https://example.org/?utm_source=news\n"
+}

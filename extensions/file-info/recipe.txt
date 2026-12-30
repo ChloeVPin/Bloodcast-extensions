@@ -1,0 +1,153 @@
+[details]
+let path {selection.files.0}
+use info
+
+[details file]
+let path {value}
+use info
+
+[part info]
+when path
+  run stat
+    with -f
+    with %z%t%B%t%m%t%a%t%Sp%t%Su%t%Sg%t%HT
+    with {path}
+    as stats
+    failed * Cannot read this file. Select it again in Finder
+  also run file
+    with -b
+    with --mime-type
+    with {path}
+    as mime
+    failed * go on
+  also run mdls
+    with -name
+    with kMDItemPixelWidth
+    with -name
+    with kMDItemPixelHeight
+    with -name
+    with kMDItemDurationSeconds
+    with {path}
+    as media
+    failed * go on
+  let width
+  let height
+  let duration
+  each lines media
+    let key {.|before:=|trim}
+    let amount {.|after:=|trim}
+    when amount > 0
+      when key = kMDItemPixelWidth
+        set width {amount}
+      end
+      when key = kMDItemPixelHeight
+        set height {amount}
+      end
+      when key = kMDItemDurationSeconds
+        set duration {amount|decimal:2} s
+      end
+    end
+  end
+  let name {path|last:/}
+  let dimensions
+  when width && height
+    set dimensions {width} × {height}
+  end
+  each lines stats
+    let all {name}\n{path}\n\n{8} · {mime|trim}\n{1|size} ({1|thousands} bytes)
+    when dimensions
+      set all {all}\n{dimensions} pixels
+    end
+    when duration
+      set all {all}\n{duration}
+    end
+    set all {all}\n\nCreated {2|date} {2|clock}\nModified {3|date} {3|clock}\nAccessed {4|date} {4|clock}\n\n{5} · {6} · {7}
+    row {name}
+    beside {mime|trim|or:{8}}
+    note {1|size}
+    page # {name}\n\n```\n{all}\n```
+    label Details
+    copy {path}
+    label Copy Path
+    copy {all}
+    label Copy All Details
+    show {path}
+    label Show in Finder
+    open {path|raw}
+    with {set.viewer}
+    label Open File
+    section {name}
+    row {1|thousands} bytes
+    beside File size
+    copy {1}
+    label Copy Bytes
+    when dimensions
+      row {dimensions}
+      beside Pixels
+      copy {dimensions}
+    end
+    when duration
+      row {duration}
+      beside Duration
+      copy {duration}
+    end
+    row {3|date} {3|clock}
+    beside Modified
+    copy {3|iso}
+    label Copy Timestamp
+    row {5}
+    beside {6} · {7}
+    copy {5}
+  end
+  each selection.files
+    when . != {path}
+      section Also Selected
+      row {.|last:/}
+      beside {.}
+      go file {.}
+      label Details
+    end
+  end
+else
+  nothing Select one or more files in Finder
+end
+
+[clean]
+each selection.files
+  let ext {.|last:.|lower}
+  let supported ,jpg,jpeg,png,heic,tif,tiff,webp,mp3,mp4,mov,m4a,
+  when supported has ,{ext},
+    row {.|last:/}
+    beside Keep the original
+    ask clean {.}
+    label Make Clean Copy
+    copy brew install exiftool
+    label Copy ExifTool Install Command
+    open https://exiftool.org/
+    label About ExifTool
+  end
+end
+nothing Select a supported photo, video or audio file in Finder
+
+[do clean clean]
+run stat
+  with -f
+  with %HT
+  with {value}
+  failed * Select the file again in Finder
+let type {.|trim}
+when type = Regular File
+  run exiftool
+    with -all=
+    with -tagsFromFile
+    with @
+    with -Orientation
+    with -ICC_Profile
+    with -o
+    with %d%f-clean%+c.%e
+    with {value}
+    failed * Cannot make a copy. Check ExifTool and the folder permissions
+  say Clean copy saved beside {value|last:/}
+else
+  say Choose a regular file, not a folder or link
+end

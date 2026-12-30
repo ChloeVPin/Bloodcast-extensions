@@ -1,0 +1,344 @@
+[search]
+when !set.token
+  row Pair Device
+  beside Hold the power button until its lights blink, then press Return
+  icon key
+  do pair x
+  label Pair Device
+else
+  fetch {set.ip|site}/api/v1/{secret:token}/
+  let now {state.on.value}
+  let custom {typed|replace:#=}
+  when typed
+    let level {=typed + 0}
+    when =level >= 1 && level <= 100
+      section Custom
+      row Brightness {level}%
+      icon sun
+      do brightness {level}
+      label Set Brightness
+      do keepb {level}
+      label Add to My Brightness List
+    end
+    let len {custom|length}
+    when len = 6
+      section Custom
+      row Color #{custom|upper}
+      icon #{custom|lower}
+      do color {custom}
+      label Set Color
+      do keepc {custom}
+      label Add to My Colors
+    end
+  end
+  section {name}
+  row Toggle Power
+  beside {state.on.value|map:true=on,false=off}
+  icon power
+  do toggle x
+  label Toggle Power
+  do on x
+  label Turn On
+  do off x
+  label Turn Off
+  row Identify Device
+  beside Its panels blink
+  icon eye
+  do identify x
+  label Identify Device
+  row Brightness Up
+  beside Now {state.brightness.value}%
+  icon sun
+  do up x
+  label Brightness Up
+  do down x
+  label Brightness Down
+  row Brightness Down
+  beside Now {state.brightness.value}%
+  icon moon
+  do down x
+  label Brightness Down
+  row Next Effect
+  icon next
+  do next x
+  label Next Effect
+  do previous x
+  label Previous Effect
+  row Previous Effect
+  icon previous
+  do previous x
+  label Previous Effect
+  each effects.effectsList
+    section Effects
+    row {.}
+    when . = {effects.select}
+      beside On now
+    end
+    icon sparkles
+    do effect {.}
+    label Select Effect
+  end
+  section Brightness
+  each words 10 25 50 75 100
+    row {.}% Brightness
+    icon sun
+    do brightness {.}
+    label Set Brightness
+  end
+  kept brightness
+    as kb
+  each lines kb
+    row {.}% Brightness
+    beside Yours
+    icon sun
+    do brightness {.}
+    label Set Brightness
+    ask clearb x
+    label Clear My Brightness List
+  end
+  section Colors
+  each words Red:ff0000 Orange:ff8000 Yellow:ffff00 Green:00ff00 Cyan:00ffff Blue:0000ff Purple:8000ff Pink:ff00aa White:ffffff
+    let hex {.|after::}
+    row {.|before::}
+    icon #{hex}
+    do color {hex}
+    label Set Color
+  end
+  kept colors
+    as kc
+  each lines kc
+    row #{.|upper}
+    beside Yours
+    icon #{.|lower}
+    do color {.}
+    label Set Color
+    do dropc {.}
+    label Delete Color
+    ask clearc x
+    label Clear My Colors
+  end
+end
+
+[pair]
+row Pair Device
+beside Hold the power button until its lights blink, then press Return
+icon key
+do pair x
+label Pair Device
+
+[identify]
+row Identify Device
+beside Its panels blink
+icon eye
+do identify x
+label Identify Device
+
+[toggle]
+row Toggle Power
+icon power
+do toggle x
+label Toggle Power
+
+[next]
+row Next Effect
+icon next
+do next x
+label Next Effect
+
+[previous]
+row Previous Effect
+icon previous
+do previous x
+label Previous Effect
+
+[up]
+row Brightness Up
+beside 10 percent brighter
+icon sun
+do up x
+label Brightness Up
+
+[down]
+row Brightness Down
+beside 10 percent darker
+icon moon
+do down x
+label Brightness Down
+
+[do * pair]
+fetch {set.ip|site}/api/v1/new
+  method POST
+  failed * Hold the power button until the lights blink, then try again
+copy-secret {auth_token}
+say Token copied, now paste it in the settings
+
+[do * identify]
+fetch {set.ip|site}/api/v1/{secret:token}/identify
+  method PUT
+  header Content-Type: application/json
+  body {}
+say Blinking
+
+[do * toggle]
+fetch {set.ip|site}/api/v1/{secret:token}/state/on
+  as s
+let next true
+when s.value = true
+  set next false
+end
+fetch {set.ip|site}/api/v1/{secret:token}/state
+  method PUT
+  header Content-Type: application/json
+  body {"on":{"value":{next}}}
+say Switched
+
+[do * on]
+fetch {set.ip|site}/api/v1/{secret:token}/state
+  method PUT
+  header Content-Type: application/json
+  body {"on":{"value":true}}
+say On
+
+[do * off]
+fetch {set.ip|site}/api/v1/{secret:token}/state
+  method PUT
+  header Content-Type: application/json
+  body {"on":{"value":false}}
+say Off
+
+[do * up]
+fetch {set.ip|site}/api/v1/{secret:token}/state
+  method PUT
+  header Content-Type: application/json
+  body {"brightness":{"increment":10}}
+say Brighter
+
+[do * down]
+fetch {set.ip|site}/api/v1/{secret:token}/state
+  method PUT
+  header Content-Type: application/json
+  body {"brightness":{"increment":-10}}
+say Darker
+
+[do * brightness]
+fetch {set.ip|site}/api/v1/{secret:token}/state
+  method PUT
+  header Content-Type: application/json
+  body {"brightness":{"value":{value}}}
+say Brightness {value}%
+
+[do * next]
+fetch {set.ip|site}/api/v1/{secret:token}/effects
+  as e
+let count {e.effectsList|count}
+let at 0
+let i 0
+each e.effectsList
+  when . = {e.select}
+    set at {i}
+  end
+  set i {=i + 1}
+end
+let to {=(at + 1 + count) % count}
+let i 0
+let pick
+each e.effectsList
+  when =i == to
+    set pick {.}
+  end
+  set i {=i + 1}
+end
+fetch {set.ip|site}/api/v1/{secret:token}/effects
+  method PUT
+  header Content-Type: application/json
+  body {"select":"{pick}"}
+say {pick}
+
+[do * previous]
+fetch {set.ip|site}/api/v1/{secret:token}/effects
+  as e
+let count {e.effectsList|count}
+let at 0
+let i 0
+each e.effectsList
+  when . = {e.select}
+    set at {i}
+  end
+  set i {=i + 1}
+end
+let to {=(at + -1 + count) % count}
+let i 0
+let pick
+each e.effectsList
+  when =i == to
+    set pick {.}
+  end
+  set i {=i + 1}
+end
+fetch {set.ip|site}/api/v1/{secret:token}/effects
+  method PUT
+  header Content-Type: application/json
+  body {"select":"{pick}"}
+say {pick}
+
+[do * effect]
+fetch {set.ip|site}/api/v1/{secret:token}/effects
+  method PUT
+  header Content-Type: application/json
+  body {"select":"{value}"}
+say {value}
+
+[do * color]
+let v {value|lower}
+let r {v|cut:0,2|from:16}
+let g {v|cut:2,2|from:16}
+let b {v|cut:4,2|from:16}
+let hi {=max(r, max(g, b))}
+let lo {=min(r, min(g, b))}
+let d {=hi - lo}
+let h 0
+when =d > 0
+  when =hi == r
+    set h {=(60 * (g - b) / d + 360) % 360}
+  else
+    when =hi == g
+      set h {=60 * (b - r) / d + 120}
+    else
+      set h {=60 * (r - g) / d + 240}
+    end
+  end
+end
+let s 0
+when =hi > 0
+  set s {=round(d / hi * 100)}
+end
+let h {=round(h)}
+let level
+when set.keep != on
+  set level ,"brightness":{"value":100}
+end
+fetch {set.ip|site}/api/v1/{secret:token}/state
+  method PUT
+  header Content-Type: application/json
+  body {"hue":{"value":{h}},"sat":{"value":{s}}{level|or:}}
+say Color set
+
+[do * keepb]
+keep brightness {value}
+say Added
+
+[do * clearb]
+forget brightness
+say Cleared
+
+[do * keepc]
+keep colors {value}
+say Added
+
+[do * dropc]
+forget colors {value}
+say Deleted
+
+[do * clearc]
+forget colors
+say Cleared

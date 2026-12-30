@@ -1,0 +1,46 @@
+/// Finds packages in the npm registry, by its public search.
+namespace packages
+
+priv const MOST: u64 = 25
+
+pub struct Package {
+    pub name: str = ""
+    pub version: str = ""
+    pub about: str = ""
+    pub home: str = ""
+    pub weekly: i64 = 0
+}
+
+pub fn read(said: kit.Json) -> Vec<Package> {
+    let out: Vec<Package> = []
+    for one in said.list("objects") {
+        let p = Package { name: one.say("package.name"), version: one.say("package.version"), about: one.say("package.description"), home: one.say("package.links.homepage"), weekly: one.count("downloads.weekly") }
+        if !p.home.starts_with("http") { p.home = "" }
+        if p.name.len() > 0u64 { out.push(p) }
+    }
+    out
+}
+
+pub fn rows_for(a: kit.Ask) -> kit.Rows {
+    let r = kit.Rows {}
+    if a.typed.len() < 2u64 {
+        kit.nothing(mut r, "Type what it does, such as date format")
+        return r
+    }
+    let .Some(said) = kit.get_json(mut r, a, "https://registry.npmjs.org/-/v1/search?size=$MOST&text=${kit.encoded(a.typed)}", "npm") else { return r }
+    let all = read(said)
+    if all.len() == 0u64 { kit.nothing(mut r, "No package is called that") }
+    kit.section(mut r, "Packages")
+    for p in all {
+        kit.row(mut r, p.name)
+        if p.about.len() > 0u64 { kit.beside(mut r, p.about.clone()) }
+        kit.note(mut r, if p.weekly > 0 { "${kit.short(p.weekly)} a week" } else { p.version.clone() })
+        kit.open(mut r, "https://www.npmjs.com/package/${p.name}", "")
+        kit.copy(mut r, "npm install ${p.name}", "Copy Install Line")
+        kit.copy(mut r, "${p.name}@${p.version}", "Copy Name and Version ${p.version}")
+        if p.home.len() > 0u64 { kit.open(mut r, p.home, "Open Homepage") }
+    }
+    r
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } { kit.answer(rows_for(kit.asked())) }

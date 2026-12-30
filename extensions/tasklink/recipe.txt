@@ -1,0 +1,130 @@
+# the text is read letter by letter: what stands before the digits is held back until it is clear what it is
+[part scan]
+let format {set.format|or:jira}
+let text {selection|replace:\n=¶|replace: =␣}
+let all {text}§
+let upper ABCDEFGHIJKLMNOPQRSTUVWXYZ
+let digits 0123456789
+let out
+let found
+let name
+let num
+let state 0
+each letters {all}
+  let c {.}
+  let free yes
+  let without {upper|replace:{c}=|length}
+  when state = 3
+    set free no
+    when digits has {c}
+      set num {num}{c}
+    else
+      let issue {name}-{num}
+      when format = github
+        set issue {num}
+      end
+      let shown {issue}
+      when format = github
+        set shown #{num}
+      end
+      let target {set.url|replace:$1={issue}}
+      when kind = html
+        set out {out}<a href="{target}">{shown}</a>
+      else
+        set out {out}[{shown}]({target})
+      end
+      set found {found}¶{shown}§{target}
+      set state 0
+      set free yes
+    end
+  end
+  when free = yes
+    set free no
+    when state = 2
+      when digits has {c}
+        set num {c}
+        set state 3
+      else
+        set out {out}{name}
+        when format = github
+          set out {out}#
+        else
+          set out {out}-
+        end
+        set state 0
+        set free yes
+      end
+    else
+      when state = 1
+        when without < 26
+          set name {name}{c}
+        else
+          when c = -
+            set name {name}
+            set state 2
+          else
+            set out {out}{name}
+            set state 0
+            set free yes
+          end
+        end
+      else
+        set free yes
+      end
+    end
+  end
+  when free = yes
+    set name
+    when format = github
+      when c = #
+        set state 2
+      else
+        set out {out}{c}
+      end
+    else
+      when without < 26
+        set name {c}
+        set state 1
+      else
+        set out {out}{c}
+      end
+    end
+  end
+end
+let done {out|before:§}
+
+[do html]
+let kind html
+use scan
+when !selection
+  say Select the text first
+else
+  paste {done|replace:␣= |replace:¶=<br />}
+  say Converted
+end
+
+[do markdown]
+let kind markdown
+use scan
+when !selection
+  say Select the text first
+else
+  paste {done|replace:␣= |replace:¶=\n}
+  say Converted
+end
+
+[open]
+let kind list
+use scan
+let table {found|replace:¶=\n|replace:§=\t}
+each lines table
+  once {1}
+  row {1}
+  beside {2}
+  icon globe
+  open {2}
+  label Open Issue
+  copy {2}
+  label Copy Link
+end
+nothing No issue numbers in the selected text

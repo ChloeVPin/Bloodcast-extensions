@@ -1,0 +1,283 @@
+[search]
+when typed
+  fetch https://api.scryfall.com/cards/search?q={typed}&order={filter|or:edhrec}
+  failed 404 No card is called that
+  each data
+    take 40
+    row {name}
+    beside {type_line}
+    note {prices.usd|then:$}{prices.usd} · {set_name}
+    picture {image_uris.small, card_faces.0.image_uris.small}
+    page # {name}\n{type_line} · {mana_cost, card_faces.0.mana_cost}\n\n{oracle_text, card_faces.0.oracle_text}
+    label Read Card
+    open {scryfall_uri}
+    label Open on Scryfall
+    copy {name}
+    label Copy Name
+    open {image_uris.normal, card_faces.0.image_uris.normal}
+    label Open Picture
+    open https://edhrec.com/route/?cc={name}
+    label Open on EDHREC
+    do mark {name}~{set_name}~{scryfall_uri}
+    label Bookmark
+  end
+else
+  nothing Type a card name, or a query such as t:dragon c:r
+end
+
+[do * mark]
+let rest {value|after:~}
+keep cards {value|before:~}\t{rest|before:~}\t{rest|after:~}
+say Bookmarked
+
+[search card]
+fetch https://api.scryfall.com/cards/named?exact={value}
+failed 404 No card is called that
+row {name}
+beside {type_line}
+note {prices.usd|then:$}{prices.usd} · {set_name}
+picture {image_uris.small, card_faces.0.image_uris.small}
+page # {name}\n{type_line} · {mana_cost, card_faces.0.mana_cost}\n\n{oracle_text, card_faces.0.oracle_text}
+label Read Card
+open {scryfall_uri}
+label Open on Scryfall
+copy {name}
+label Copy Name
+open {image_uris.normal, card_faces.0.image_uris.normal}
+label Open Picture
+do mark {name}~{set_name}~{scryfall_uri}
+label Bookmark
+
+[bookmarks]
+kept cards
+each lines
+  match {1} {2}
+  row {1}
+  beside {2}
+  open {3}
+  label Open on Scryfall
+  copy {1}
+  label Copy Name
+  do forget {1}
+  label Remove Bookmark
+end
+nothing No bookmarked card. Bookmark one in Magic Cards
+
+[do bookmarks forget]
+forget cards {value}
+say Removed
+
+[sets]
+fetch https://api.scryfall.com/sets
+each data
+  match {name} {code}
+  let kind {set_type|map:core=main,expansion=main,*=other}
+  when digital = true
+    set kind arena
+  end
+  let show yes
+  when filter
+    when filter != all
+      when filter != {kind}
+        set show no
+      end
+    end
+  end
+  when show = yes
+    row {name}
+    beside {set_type|replace:_= |capital}
+    note {card_count|plural:card/cards} · {released_at|date}
+    go set edhrec~{code}
+    label Show Cards
+    open {scryfall_uri}
+    label Open on Scryfall
+  end
+end
+nothing No set is called that
+
+[sets set]
+let order {value|before:~}
+let code {value|after:~}
+fetch https://api.scryfall.com/cards/search?q=e%3A{code}&order={order}
+failed 404 This set has no cards yet
+when order != usd
+  row Sort by Price
+  icon sliders
+  go set usd~{code}
+end
+when order != name
+  row Sort by Name
+  icon sliders
+  go set name~{code}
+end
+when order != edhrec
+  row Sort by Commander Popularity
+  icon sliders
+  go set edhrec~{code}
+end
+each data
+  take 80
+  row {name}
+  beside {type_line}
+  note {prices.usd|then:$}{prices.usd} · {set_name}
+  picture {image_uris.small, card_faces.0.image_uris.small}
+  page # {name}\n{type_line} · {mana_cost, card_faces.0.mana_cost}\n\n{oracle_text, card_faces.0.oracle_text}
+  label Read Card
+  open {scryfall_uri}
+  label Open on Scryfall
+  copy {name}
+  label Copy Name
+  open {image_uris.normal, card_faces.0.image_uris.normal}
+  label Open Picture
+  do mark {name}~{set_name}~{scryfall_uri}
+  label Bookmark
+end
+
+[decks]
+when typed has archidekt.com/decks/
+  let id {typed|after:/decks/|before:/}
+  row Show This Deck
+  beside {id}
+  icon folder
+  go deck {id}
+else
+  fetch https://archidekt.com/api/decks/v3/?ownerUsername=Archidekt_Precons&orderBy=-createdAt&pageSize=50&name={typed}
+  as found
+  kept decks
+  each lines
+    section Your Decks
+    row {2}
+    icon star
+    go deck {1}
+    label Show Cards
+    open https://archidekt.com/decks/{1}
+    label Open on Archidekt
+    do drop {1}
+    label Remove from Your Decks
+  end
+  let first {clipboard|word:1}
+  when first > 0
+    row Read the Deck List You Copied
+    beside {clipboard|line}
+    icon clipboard
+    go list x
+  end
+  each found.results
+    section Preconstructed Decks
+    row {name}
+    beside {createdAt|date}
+    go deck {id}
+    label Show Cards
+    open https://archidekt.com/decks/{id}
+    label Open on Archidekt
+  end
+  nothing No deck is called that. Paste the address of one from Archidekt
+end
+
+[decks deck]
+fetch https://archidekt.com/api/decks/{value}/
+failed 404 That deck is private or gone
+row Keep in Your Decks
+beside {name}
+icon star
+do keep {id}~{name}
+each cards
+  row {card.oracleCard.name}
+  beside {categories.0}
+  note {quantity}×
+  picture https://cards.scryfall.io/small/front/{card.uid|cut:0,1}/{card.uid|cut:1,1}/{card.uid}.jpg
+  go card {card.oracleCard.name}
+  label Show Card
+  copy {card.oracleCard.name}
+  label Copy Name
+  open https://scryfall.com/search?q=!"{card.oracleCard.name}"
+  label Open on Scryfall
+end
+
+[decks card]
+fetch https://api.scryfall.com/cards/named?exact={value}
+failed 404 No card is called that
+row {name}
+beside {type_line}
+note {prices.usd|then:$}{prices.usd} · {set_name}
+picture {image_uris.small, card_faces.0.image_uris.small}
+page # {name}\n{type_line} · {mana_cost, card_faces.0.mana_cost}\n\n{oracle_text, card_faces.0.oracle_text}
+label Read Card
+open {scryfall_uri}
+label Open on Scryfall
+copy {name}
+label Copy Name
+open {image_uris.normal, card_faces.0.image_uris.normal}
+label Open Picture
+do mark {name}~{set_name}~{scryfall_uri}
+label Bookmark
+
+[decks list]
+each lines clipboard
+  let count {.|word:1|replace:x=}
+  when count > 0
+    let name {.|after: |before: (}
+    row {name}
+    note {count}×
+    go card {name}
+    label Show Card
+    copy {name}
+    label Copy Name
+    open https://scryfall.com/search?q=!"{name}"
+    label Open on Scryfall
+  end
+end
+nothing The clipboard holds no deck list. A line reads like 1 Sol Ring
+
+[do decks keep]
+keep decks {value|before:~}\t{value|after:~}
+say Kept
+
+[do decks drop]
+forget decks {value}
+say Removed
+
+[collection]
+when set.file
+  run cat
+  with {set.file}
+  each lines
+    match {.}
+    let name {.|before:,}
+    let rest {.|after:,}
+    when . has "
+      let first {.|cut:0,1}
+      when first = "
+        set name {.|after:"|before:"}
+        set rest {.|after:",}
+      end
+    end
+    let code {rest|before:,}
+    let rest {rest|after:,}
+    let quoted {rest|cut:0,1}
+    when quoted = "
+      set rest {rest|after:",}
+    else
+      set rest {rest|after:,}
+    end
+    let rest {rest|after:,|after:,|after:,}
+    let count {rest|before:,}
+    let id {rest|after:,|after:,|before:,}
+    when name != Name
+      row {name}
+      beside {code|upper}
+      note {count}×
+      open https://scryfall.com/search?q=!"{name}"
+      label Open on Scryfall
+      copy {name}
+      label Copy Name
+      when id
+        open https://api.scryfall.com/cards/{id}?format=image&version=normal
+        label Open Picture
+      end
+    end
+  end
+  nothing No card of yours is called that
+else
+  nothing Give the path of your ManaBox export under Settings
+end

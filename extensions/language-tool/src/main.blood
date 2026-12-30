@@ -1,0 +1,240 @@
+/// Checks what is typed or selected with LanguageTool, and puts it back corrected.
+namespace languagetool
+
+priv const ANSWER: str = "answer.txt"
+priv const CHOICES: str = "choices.txt"
+priv const WORDS: str = "words.txt"
+priv const RULES: str = "rules.txt"
+priv const RING: str = "M2.5 8a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0-11 0"
+
+priv fn kept(name: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text(name) ?? "" }
+priv fn keep(name: str, text: str) needs { std.sys.Fs } { let _ = try std.sys.Fs.write_atomic(name, std.bytes.of_str(text)) }
+priv fn lines_in(name: str) -> Vec<str> needs { std.sys.Fs } { [l.clone() for l in kept(name).lines() if l.len() > 0u64] }
+priv fn first(line: str) -> str { line.split("\t")[0u64].clone() }
+
+/// The lines of the list `name` without the one about `what`, and with `line` in front.
+priv fn put(name: str, what: str, line: str) needs { std.sys.Fs } {
+    let all: Vec<str> = if line.len() > 0u64 { [line.clone()] } else { [] }
+    for l in lines_in(name) { if first(l) != what && all.len() < 1000u64 { all.push(l.clone()) } }
+    keep(name, std.text.join(all, "\n"))
+}
+
+/// What was chosen for the text `mark`: a number and what stands there, or a number alone for one that stays.
+priv fn choices(mark: str) -> Vec<str> needs { std.sys.Fs } {
+    let all = lines_in(CHOICES)
+    if all.len() == 0u64 || all[0u64] != mark { return [] }
+    [all[i].clone() for i in 1u64..all.len()]
+}
+
+priv fn chosen(all: Vec<Found>, picks: Vec<str>, own: Vec<str>, rules: Vec<str>) -> Vec<Option<str>> {
+    let out: Vec<Option<str>> = []
+    for i in 0u64..all.len() {
+        let f = all[i].clone()
+        let now: Option<str> = if f.all.len() == 0u64 || skipped(f, own, rules) { .None } else { .Some(f.all[0u64].clone()) }
+        for p in picks {
+            if first(p) != "$i" { continue }
+            now = if p.contains("\t") { .Some(p[first(p).len() + 1u64..].clone()) } else { .None }
+        }
+        out.push(now)
+    }
+    out
+}
+
+/// A word of one's own, or a rule that is to be quiet.
+priv fn skipped(f: Found, own: Vec<str>, rules: Vec<str>) -> bool { rules.any(|l| first(l) == f.rule) || (f.spelling && own.any(|w| w == f.old)) }
+
+/// Asks for `text`, or takes what was said about it a moment ago. When there is nothing yet, `r` says what it waits for, or why not.
+priv fn check(mut r: kit.Rows, a: kit.Ask, text: str, mark: str) -> Option<kit.Json> needs { std.sys.Fs } {
+    let old = kept(ANSWER)
+    if a.came.len() == 0u64 && old.starts_with("$mark\n") { return .Some(kit.json(old[mark.len() + 1u64..].clone())) }
+    if a.came.len() == 0u64 {
+        let (name, key) = (kit.setting(a, "name"), kit.setting(a, "key"))
+        let own = kit.setting(a, "server")
+        let paid = name.len() > 0u64 && key.len() > 0u64
+        let base = if own.len() > 0u64 { if own.contains("://") { own.clone() } else { "https://$own" } } else if paid { "https://api.languagetoolplus.com" } else { "https://api.languagetool.org" }
+        if base.ends_with("/") { base = base[0u64..base.len() - 1u64].clone() }
+        kit.fetch(mut r, "$base/v2/check")
+        kit.method(mut r, "POST")
+        kit.header(mut r, "Content-Type", "application/x-www-form-urlencoded")
+        let lang = language(a)
+        let body = "language=$lang&text=${kit.encoded(text)}"
+        let ways = std.text.join([v.clone() for v in [kit.setting(a, "english"), kit.setting(a, "german"), kit.setting(a, "portuguese")] if v.len() > 0u64], ",")
+        if lang == "auto" && ways.len() > 0u64 { body.push("&preferredVariants=$ways") }
+        if kit.setting(a, "level") == "picky" { body.push("&level=picky") }
+        if kit.setting(a, "mother").len() > 0u64 { body.push("&motherTongue=${kit.encoded(kit.setting(a, "mother"))}") }
+        if paid && own.len() == 0u64 { body.push("&username=${kit.encoded(name)}&apiKey={encode:{secret:key}}") }
+        kit.body(mut r, body)
+        return .None
+    }
+    if kit.failed(a, 0u64) == 413 { trouble(mut r, a, "That is too long. LanguageTool takes 20,000 letters at once"); return .None }
+    let .Some(said) = kit.came(a, 0u64) else { trouble(mut r, a, kit.trouble_with(kit.failed(a, 0u64), "LanguageTool", kit.refusal(a, 0u64))); return .None }
+    if !kit.is_json(said) { trouble(mut r, a, "LanguageTool said something odd. Try again in a moment"); return .None }
+    keep(ANSWER, "$mark\n$said")
+    .Some(kit.json(said))
+}
+
+priv fn trouble(mut r: kit.Rows, a: kit.Ask, why: str) { if a.does { kit.say(mut r, why) } else { kit.nothing(mut r, why) } }
+
+priv fn language(a: kit.Ask) -> str { let f = kit.fact(a, "filter"); if f.len() > 0u64 { f } else { "auto" } }
+priv fn mark(a: kit.Ask, text: str) -> str { mark_of("${language(a)} ${kit.setting(a, "level")} ${kit.setting(a, "english")} ${kit.setting(a, "german")} ${kit.setting(a, "portuguese")} ${kit.setting(a, "mother")} ${kit.setting(a, "server")} $text") }
+
+/// How a word stands in a row, where one cannot see a blank.
+priv fn seen(text: str) -> str { let t = text.replace("\n", "↵"); if t.trim().len() == 0u64 { t.replace(" ", "␣") } else { kit.clipped(t, 60u64) } }
+
+priv fn show(mut r: kit.Rows, a: kit.Ask, given: str, from: str) needs { std.sys.Fs } {
+    let text = given.trim().clone()
+    let id = mark(a, text)
+    let .Some(said) = check(mut r, a, text, id) else { return }
+    let all = found(text, said)
+    let (own, rules) = (lines_in(WORDS), lines_in(RULES))
+    let news = chosen(all, choices(id), own, rules)
+    let parts = pieces(text, all, news)
+    let whole = around(given, joined(parts))
+    let (can, done): (u64, u64) = (0, 0)
+    for i in 0u64..all.len() {
+        if all[i].all.len() > 0u64 && !skipped(all[i], own, rules) { can += 1u64 }
+        if news[i] is .Some(_) { done += 1u64 }
+    }
+    kit.section(mut r, if can == 0u64 { "Nothing to Correct" } else { "Corrected" })
+    kit.row(mut r, kit.clipped(joined(parts).replace("\n", " "), 300u64))
+    kit.note(mut r, std.text.join([n.clone() for n in [if can == 0u64 { "" } else if done == can { kit.plural(can.to_i64(), "correction", "") } else { "$done of ${kit.plural(can.to_i64(), "correction", "")}" }, said.say("language.name")] if n.len() > 0u64], " · "))
+    kit.icon(mut r, "check #30a46c")
+    if from == "Selected" {
+        kit.paste(mut r, whole, "Replace What Is Selected")
+        kit.copy(mut r, whole, "Copy It")
+    } else {
+        kit.copy(mut r, whole, "Copy It")
+        kit.paste(mut r, whole, "Paste It")
+    }
+    if done > 0u64 { kit.do_it(mut r, "none $id ${all.len()}", "Take Back All Corrections") }
+    if done < can { kit.do_it(mut r, "all $id", "Correct Everything Again") }
+    kit.copy(mut r, given, "Copy It as It Was")
+    kit.page(mut r, as_page(parts))
+    for i in 0u64..all.len() {
+        let f = all[i].clone()
+        if f.all.len() == 0u64 || skipped(f, own, rules) { continue }
+        let new = if news[i] is .Some(n) { n.clone() } else { "" }
+        kit.section(mut r, "What Changed")
+        if new.len() > 0u64 {
+            kit.row(mut r, "${seen(f.old)} → ${seen(new)}")
+            kit.icon(mut r, "check #30a46c")
+        } else {
+            kit.row(mut r, "${seen(f.old)} stays")
+            kit.icon(mut r, RING)
+        }
+        kit.beside(mut r, f.why)
+        kit.note(mut r, f.kind)
+        if new.len() > 0u64 { kit.do_it(mut r, "leave $id $i", "Leave It as It Was") }
+        for n in 0u64..std.num.min(f.all.len(), 8u64) { if f.all[n] != new { kit.do_it(mut r, "take $id $i\t${f.all[n]}", "Take “${seen(f.all[n])}”") } }
+        if f.spelling { kit.do_it(mut r, "word ${f.old}", "Always Leave “${seen(f.old)}” as It Is") }
+        kit.do_it(mut r, "rule ${f.rule}\t${f.about}", "Never Say This Again")
+        if f.link.len() > 0u64 { kit.open(mut r, f.link, "Read More About It") }
+    }
+    for f in all {
+        if f.all.len() > 0u64 || skipped(f, own, rules) { continue }
+        kit.section(mut r, "Worth a Look")
+        kit.row(mut r, seen(f.old))
+        kit.beside(mut r, f.why)
+        kit.note(mut r, f.kind)
+        kit.icon(mut r, "eye")
+        kit.do_it(mut r, "rule ${f.rule}\t${f.about}", "Never Say This Again")
+        if f.link.len() > 0u64 { kit.open(mut r, f.link, "Read More About It") }
+    }
+}
+
+/// `text` with the blanks and new lines that stood around `given`.
+priv fn around(given: str, text: str) -> str {
+    let core = given.trim()
+    let at = std.text.find(given, core) ?? 0u64
+    "${given[0u64..at]}$text${given[at + core.len()..]}"
+}
+
+/// What the search shows before a text is checked.
+priv fn begin(mut r: kit.Rows, a: kit.Ask) needs { std.sys.Fs } {
+    let typed = a.typed.trim()
+    if typed.len() > 0u64 {
+        kit.row(mut r, typed)
+        kit.icon(mut r, "search")
+        kit.go(mut r, "text $typed", "Check It")
+        return
+    }
+    let given = kit.given_outside(a)
+    if given.text.len() > 0u64 {
+        kit.section(mut r, given.from)
+        kit.row(mut r, kit.clipped(given.text.trim().replace("\n", " "), 200u64))
+        kit.icon(mut r, "file-text")
+        kit.go(mut r, "text ${given.text}", "Check It")
+    }
+    for w in lines_in(WORDS) {
+        kit.section(mut r, "Your Words")
+        kit.row(mut r, w)
+        kit.icon(mut r, "book")
+        kit.do_it(mut r, "unword $w", "Correct It Again")
+    }
+    for l in lines_in(RULES) {
+        kit.section(mut r, "Not Said Any More")
+        kit.row(mut r, if l.contains("\t") { l[first(l).len() + 1u64..].clone() } else { l.clone() })
+        kit.icon(mut r, "volume-off")
+        kit.do_it(mut r, "unrule ${first(l)}", "Say It Again")
+    }
+    if r.text.len() == 0u64 { kit.nothing(mut r, "Type a sentence, or select one first") }
+}
+
+/// What a row wants done.
+priv fn act(mut r: kit.Rows, word: str, rest: str) needs { std.sys.Fs } {
+    match word {
+        "word" => { put(WORDS, rest, rest); kit.say(mut r, "Kept as one of your words") }
+        "unword" => { put(WORDS, rest, ""); kit.say(mut r, "Taken out of your words") }
+        "rule" => { put(RULES, first(rest), rest); kit.say(mut r, "You will not hear that again") }
+        "unrule" => { put(RULES, rest, ""); kit.say(mut r, "It is said again") }
+        _ => {
+            let id = rest.split(" ")[0u64].clone()
+            let pick = if rest.len() > id.len() { rest[id.len() + 1u64..].clone() } else { "" }
+            let all: Vec<str> = [id.clone()]
+            if word == "none" { for i in 0u64..std.num.parse_u64(pick) ?? 0u64 { all.push("$i") } }
+            if word == "leave" || word == "take" {
+                for l in choices(id) { if first(l) != first(pick) { all.push(l.clone()) } }
+                all.push(pick)
+            }
+            keep(CHOICES, std.text.join(all, "\n"))
+            kit.say(mut r, match word { "leave" => "Left as it was", "take" => "Taken", "none" => "Everything is as it was", _ => "Corrected again" })
+        }
+    }
+}
+
+pub fn rows_for(a: kit.Ask) -> kit.Rows needs { std.sys.Fs } {
+    let r = kit.Rows {}
+    if a.does && a.value.len() > 0u64 {
+        let word = a.value.split(" ")[0u64].clone()
+        act(mut r, word, if a.value.len() > word.len() { a.value[word.len() + 1u64..].clone() } else { "" })
+        return r
+    }
+    let given = kit.given_outside(a)
+    if a.command == "fix" {
+        if given.text.len() == 0u64 { kit.say(mut r, "Select a text first"); return r }
+        let text = given.text.trim().clone()
+        let .Some(said) = check(mut r, a, text, mark(a, text)) else { return r }
+        let all = found(text, said)
+        let news = chosen(all, [], lines_in(WORDS), lines_in(RULES))
+        let done: u64 = 0
+        for n in news { if n is .Some(_) { done += 1u64 } }
+        if done == 0u64 { kit.say(mut r, "Nothing to correct"); return r }
+        kit.write(mut r, "paste", around(given.text, joined(pieces(text, all, news))))
+        kit.say(mut r, "${kit.plural(done.to_i64(), "correction", "")} made")
+        return r
+    }
+    if a.command == "selected" {
+        if given.text.len() == 0u64 { kit.nothing(mut r, "Select a text first, or copy one"); return r }
+        show(mut r, a, given.text, given.from)
+        return r
+    }
+    if a.value.starts_with("text ") {
+        let text = a.value[5u64..].clone()
+        show(mut r, a, text, if text.trim() == given.text.trim() { given.from.clone() } else { "" })
+        return r
+    }
+    begin(mut r, a)
+    r
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } { kit.answer(rows_for(kit.asked())) }

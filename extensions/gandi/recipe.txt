@@ -1,0 +1,428 @@
+[part api]
+let api https://api.gandi.net
+when set.sandbox = on
+  let api https://api.sandbox.gandi.net
+end
+
+[part domain]
+match {fqdn} {tld} {owner} {nameserver.current}
+let left {=floor(({dates.registry_ends_at|unix} - now) / 86400)}
+let renew
+when autorenew
+  let renew yes
+end
+let locked
+when is_locked
+  let locked yes
+end
+when status|list has TransferProhibited
+  let locked yes
+end
+let keep yes
+when filter = on
+  when !renew
+    let keep
+  end
+end
+when filter = off
+  when renew
+    let keep
+  end
+end
+when filter = locked
+  when !locked
+    let keep
+  end
+end
+when filter = unlocked
+  when locked
+    let keep
+  end
+end
+when keep
+  row {fqdn}
+  beside {renew|then:Auto-Renew|or:Manual renewal}{locked|then: · Locked}
+  let when expires in {left|plural:day/days}
+  when =left < 0
+    let when expired
+  end
+  note {when} · {dates.registry_ends_at|date}
+  let dot #30a46c
+  when =left < 90
+    let dot #f5a524
+  end
+  when =left < 30
+    let dot #e5484d
+  end
+  icon dot {dot}
+  go info {fqdn}
+  label View Details
+  ask auto {renew|then:false|or:true}/{fqdn}
+  label {renew|then:Disable|or:Enable} Auto-Renewal
+  go records {fqdn}
+  label Manage DNS Records
+  open https://admin.gandi.net/domain/{fqdn}
+  label Open in Gandi Dashboard
+  copy {fqdn}
+  label Copy Domain Name
+end
+
+[domains]
+use api
+fetch {api}/v5/domain/domains?per_page=500
+header Authorization: Bearer {secret:token}
+when filter = latest
+  each .
+    sort dates.registry_ends_at down
+    use domain
+  end
+else
+  when filter = name
+    each .
+      sort fqdn
+      use domain
+    end
+  else
+    each .
+      sort dates.registry_ends_at
+      use domain
+    end
+  end
+end
+nothing No domain like that
+
+[* info]
+use api
+fetch {api}/v5/domain/domains?per_page=500
+header Authorization: Bearer {secret:token}
+each .
+  when fqdn = {value}
+    page # {fqdn}
+    page
+    page - Expires: {dates.registry_ends_at|date}
+    page - Registered: {dates.registry_created_at|date}
+    page - Created in this account: {dates.created_at|date}
+    page - Last changed: {dates.updated_at|date}
+    page - Hold begins: {dates.hold_begins_at|date}
+    page - Hold ends: {dates.hold_ends_at|date}
+    page - Ending: {tld}
+    page - Owner: {owner}
+    page - Sharing ID: {sharing_id}
+    page - Auto-renewal: {autorenew|map:true=On,*=Off}
+    page - Registrar lock: {is_locked|map:true=On,*=Off}
+    page - Can be locked: {can_tld_lock|map:true=Yes,*=No}
+    page - Status: {status|list}
+    page - Nameservers: {nameserver.current} {nameserver.hosts|list}
+    page - Services: {services|list}
+    page - Tags: {tags|list}
+    open https://{fqdn}
+    label Open Website
+    open https://admin.gandi.net/domain/{fqdn}
+    label Open in Gandi Dashboard
+    go records {fqdn}
+    label Manage DNS Records
+    let lock lock
+    let lockname Lock Transfers
+    when is_locked
+      let lock unlock
+      let lockname Unlock Transfers
+    end
+    ask lock {lock}/{fqdn}
+    label {lockname}
+    copy {fqdn}
+    label Copy Domain Name
+    copy {nameserver.hosts|list}
+    label Copy Nameservers
+    open https://admin.gandi.net/domain/{fqdn}/transfer
+    label Domain Transfer Settings
+    open https://admin.gandi.net/domain/{fqdn}/contacts
+    label Domain Contacts
+    open https://admin.gandi.net/domain/{fqdn}/nameservers
+    label Nameserver Management
+    open https://admin.gandi.net/domain/{fqdn}
+    label Domain Tags
+  end
+end
+nothing That domain is not in this account
+
+[do * auto]
+use api
+fetch {api}/v5/domain/domains/{value|after:/}/autorenew
+method PATCH
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"autorenew":{value|before:/}}
+say Auto-renewal is {value|before:/|map:true=on,*=off}
+
+[do * lock]
+use api
+fetch {api}/v5/domain/domains/{value|after:/}/status
+method PATCH
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"status":"{value|before:/}"}
+say {value|before:/|map:lock=Locked,*=Unlocked}
+
+[dns]
+use api
+fetch {api}/v5/domain/domains?per_page=500
+header Authorization: Bearer {secret:token}
+each .
+  match {fqdn}
+  sort fqdn
+  row {fqdn}
+  icon globe
+  go records {fqdn}
+  label Manage DNS Records
+  open https://admin.gandi.net/domain/{fqdn}/dns
+  label Open in Gandi Dashboard
+  copy {fqdn}
+  label Copy Domain Name
+end
+nothing No domain like that
+
+[* records]
+use api
+fetch {api}/v5/livedns/domains/{value}/records
+header Authorization: Bearer {secret:token}
+failed * Gandi has no LiveDNS records for this domain
+let zone {value}
+each .
+  match {rrset_name} {rrset_type} {rrset_values|list}
+  let keep yes
+  let type {filter|or:all}
+  when type != all
+    when rrset_type != {type}
+      let keep
+    end
+  end
+  when keep
+    row {rrset_name} {rrset_type}
+    beside {rrset_values|list}
+    note TTL {rrset_ttl}
+    copy {rrset_values|list}
+    label Copy Value
+    do edit {zone}/{rrset_name}/{rrset_type}
+    label Edit Record
+    question content New value, as in a zone file
+    question second A second value, or nothing
+    question ttl Seconds it may be cached
+    start 10800
+    ask drop {zone}/{rrset_name}/{rrset_type}
+    label Delete Record
+  end
+end
+row Add DNS Record
+beside to {zone}
+icon plus
+do add {zone}
+label Add DNS Record
+question name Record name, or @ for the domain itself
+start @
+question type Type
+kind choice
+choice A A
+choice AAAA AAAA
+choice CNAME CNAME
+choice MX MX
+choice TXT TXT
+choice NS NS
+choice CAA CAA
+choice SRV SRV
+question content Value, as in a zone file
+question ttl Seconds it may be cached
+start 10800
+
+[do * add]
+when answer.content
+  use api
+  fetch {api}/v5/livedns/domains/{value}/records
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"rrset_name":"{answer.name|or:@}","rrset_type":"{answer.type}","rrset_values":["{answer.content}"],"rrset_ttl":{answer.ttl|or:10800}}
+  say Added the record
+end
+
+[do * edit]
+let zone {value|word:1|before:/}
+let rest {value|after:/}
+when answer.content
+  use api
+  when answer.second
+    fetch {api}/v5/livedns/domains/{zone}/records/{rest|before:/|raw}/{rest|after:/}
+    method PUT
+    header Authorization: Bearer {secret:token}
+    header Content-Type: application/json
+    body {"rrset_values":["{answer.content}","{answer.second}"],"rrset_ttl":{answer.ttl|or:10800}}
+  else
+    fetch {api}/v5/livedns/domains/{zone}/records/{rest|before:/|raw}/{rest|after:/}
+    method PUT
+    header Authorization: Bearer {secret:token}
+    header Content-Type: application/json
+    body {"rrset_values":["{answer.content}"],"rrset_ttl":{answer.ttl|or:10800}}
+  end
+  say Changed the record
+end
+
+[do * drop]
+let zone {value|before:/}
+let rest {value|after:/}
+use api
+fetch {api}/v5/livedns/domains/{zone}/records/{rest|before:/|raw}/{rest|after:/}
+method DELETE
+header Authorization: Bearer {secret:token}
+say Deleted the record
+
+[check]
+let name {typed|lower|trim}
+let base {name|before:.}
+when !name has .
+  nothing Type a whole name, such as example.com
+else
+  use api
+  fetch {api}/v5/domain/check?name={name}
+  header Authorization: Bearer {secret:token}
+  also {api}/v5/domain/check?name={base}.com
+  header Authorization: Bearer {secret:token}
+  as com
+  also {api}/v5/domain/check?name={base}.net
+  header Authorization: Bearer {secret:token}
+  as net
+  also {api}/v5/domain/check?name={base}.org
+  header Authorization: Bearer {secret:token}
+  as org
+  let money {currency|map:EUR=€,USD=$,GBP=£}
+  let free
+  let price
+  each products
+    when process = create
+      when status has available
+        set free yes
+      end
+    end
+  end
+  each products
+    let what {process|map:create=Registration,renew=Renewal a year,transfer=Transfer}
+    when free
+     when process = create
+      row {name} is available
+      beside {prices.0.price_after_taxes|fixed:2} {money} the first year, taxes included
+      note {prices.0.price_before_taxes|fixed:2} {money} without
+      icon dot #30a46c
+      open https://shop.gandi.net/domain/suggest?search={name}
+      label Register Domain
+      copy {name}
+      label Copy Domain
+     end
+    end
+  end
+  when !free
+    row {name} is taken
+    icon dot #e5484d
+    open https://{name}
+    label Open Website
+    copy {name}
+    label Copy Domain
+  end
+  section Prices
+  each products
+    let what {process|map:create=Registration,renew=Renewal a year,transfer=Transfer}
+    each prices
+      row {what}: {price_after_taxes|fixed:2} {money}
+      beside {min_duration} to {max_duration} years
+      note {price_before_taxes|fixed:2} {money} without taxes{discount|then: · discounted}
+      icon credit-card
+      copy {price_after_taxes|fixed:2}
+      label Copy Price
+    end
+  end
+  section Alternatives
+  use alt
+end
+
+[part alt]
+let other {base}.com
+when other != {name}
+  set free
+  each com.products
+    when process = create
+      when status has available
+        set free yes
+        row {other}
+        beside available
+        note {prices.0.price_after_taxes|fixed:2} {money}
+        icon dot #30a46c
+        open https://shop.gandi.net/domain/suggest?search={other}
+        label Register Domain
+        copy {other}
+        label Copy Domain
+      end
+    end
+  end
+  when !free
+    row {other}
+    beside taken
+    icon dot #e5484d
+    open https://{other}
+    label Open Website
+    copy {other}
+    label Copy Domain
+  end
+end
+let other {base}.net
+when other != {name}
+  set free
+  each net.products
+    when process = create
+      when status has available
+        set free yes
+        row {other}
+        beside available
+        note {prices.0.price_after_taxes|fixed:2} {money}
+        icon dot #30a46c
+        open https://shop.gandi.net/domain/suggest?search={other}
+        label Register Domain
+        copy {other}
+        label Copy Domain
+      end
+    end
+  end
+  when !free
+    row {other}
+    beside taken
+    icon dot #e5484d
+    open https://{other}
+    label Open Website
+    copy {other}
+    label Copy Domain
+  end
+end
+let other {base}.org
+when other != {name}
+  set free
+  each org.products
+    when process = create
+      when status has available
+        set free yes
+        row {other}
+        beside available
+        note {prices.0.price_after_taxes|fixed:2} {money}
+        icon dot #30a46c
+        open https://shop.gandi.net/domain/suggest?search={other}
+        label Register Domain
+        copy {other}
+        label Copy Domain
+      end
+    end
+  end
+  when !free
+    row {other}
+    beside taken
+    icon dot #e5484d
+    open https://{other}
+    label Open Website
+    copy {other}
+    label Copy Domain
+  end
+end

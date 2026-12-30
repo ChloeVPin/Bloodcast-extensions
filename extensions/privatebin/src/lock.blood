@@ -1,0 +1,41 @@
+/// A paste as PrivateBin wants it: packed, then locked with a key from the link and the password. The site never gets either.
+namespace privatebin
+
+/// What one says about a paste.
+pub struct Paste { pub text: str, pub password: str = "", pub expire: str = "1day", pub format: str = "plaintext", pub burn: bool = false, pub file: str = "", pub data: str = "" }
+
+/// `chance` has 52 bytes that nobody can guess: 32 for the key, 8 for the salt and 12 for the nonce.
+pub fn paste_body(p: Paste, chance: [u8]) -> str {
+    let (key, salt, nonce) = (chance[0u64..32u64], chance[32u64..40u64], chance[40u64..52u64])
+    let whole = [b for b in key]
+    for b in std.bytes.of_str(p.password) { whole.push(b) }
+    let made = std.crypto.pbkdf2_hmac_sha256(whole.view_of(), salt, 100000u32, 32u64) catch { _ => return "" }
+    // This stands beside it unlocked, and has to stay letter for letter as it is here.
+    let beside = "[[\"${kit.base64(nonce)}\",\"${kit.base64(salt)}\",100000,256,128,\"aes\",\"gcm\",\"zlib\"],\"${p.format}\",0,${if p.burn { "1" } else { "0" }}]"
+    let plain = "{\"paste\":${kit.in_json(p.text)}${if p.file.len() > 0u64 { ",\"attachment\":\"${p.data}\",\"attachment_name\":${kit.in_json(p.file)}" } else { "" }}}"
+    let packed = std.compress.deflate.deflate(std.bytes.of_str(plain))
+    let all = kit.sealed(made.view_of(), nonce, std.bytes.of_str(beside), packed.view_of())
+    "{\"v\":2,\"adata\":$beside,\"ct\":\"${kit.base64(all.view_of())}\",\"meta\":{\"expire\":\"${p.expire}\"}}"
+}
+
+priv const LETTERS: str = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+
+/// Base58, as in the links of PrivateBin.
+pub fn base58(all: [u8]) -> str {
+    let digits: Vec<u32> = []
+    for b in all {
+        let carry: u32 = b.to_u32()
+        for i in 0u64..digits.len() { carry += digits[i] * 256u32; digits[i] = carry % 58u32; carry = carry / 58u32 }
+        while carry > 0u32 { digits.push(carry % 58u32); carry = carry / 58u32 }
+    }
+    let out = ""
+    for b in all { if b != 0u8 { break }; out.push("1") }
+    for i in 0u64..digits.len() { let k = digits[digits.len() - 1u64 - i].to_u64(); out.push(LETTERS[k..k + 1u64]) }
+    out
+}
+
+/// A password of 12 letters and digits that can't be mistaken for each other.
+pub fn new_password(chance: [u8]) -> str { let out = ""; for b in chance { if b < 232u8 && out.len() < 12u64 { let k = (b % 58u8).to_u64(); out.push(LETTERS[k..k + 1u64]) } }; out }
+
+/// Whether it looks as if it were written in Markdown.
+pub fn is_markdown(text: str) -> bool { kit.pattern("^#{1,6}\\s+\\S|^[-*+] \\S|^\\d+\\. \\S|\\[[^\\]\\n]+\\]\\([^)\\n]+\\)|\\*\\*[^*\\n]+\\*\\*|```", "m").fits(text) }

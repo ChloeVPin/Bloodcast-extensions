@@ -1,0 +1,192 @@
+[apps]
+fetch {set.base|or:https://api.zinndigital.com|site}/v1/api-keys/current
+header Authorization: Bearer {secret:key}
+header Accept: application/json
+failed 401 The API key was refused: make a new one in the Zinn dashboard under Developers
+failed 403 This API key cannot do that: use one with write access
+failed 402 The account needs attention in billing
+failed 404 Not found: it may be deleted or belong to another organization
+let org {org_id}
+when org
+  fetch {set.base|or:https://api.zinndigital.com|site}/v1/containers?org_id={org}
+  header Authorization: Bearer {secret:key}
+  header Accept: application/json
+  failed 401 The API key was refused: make a new one in the Zinn dashboard under Developers
+  failed 403 This API key cannot do that: use one with write access
+  failed 402 The account needs attention in billing
+  failed 404 Not found: it may be deleted or belong to another organization
+  let total {results|count}
+  each results
+    match {name} {slug} {host} {custom_domains|list}
+    let domain {custom_domains.0|or:{host}|trim}
+    row {name}
+    beside {domain}
+    let rel
+    when current_release
+      set rel release {current_release}
+    end
+    note {rel} · {status} · {status_detail|line}
+    let s {status}
+    use tone
+    open https://{domain|raw}
+    label Open Live App
+    go logs {id}
+    label Show Logs
+    open https://app.zinndigital.com/deploy/{id}
+    label Open in Dashboard
+    copy https://{domain}
+    label Copy Live URL
+    ask rollback {id}
+    label Roll Back to Previous Release
+  end
+  when total = 0
+    row No apps yet
+    note Deploy your first from the dashboard
+    icon globe
+    open https://app.zinndigital.com/deploy
+    label Open Zinn Deploy
+  end
+  nothing No app matches
+else
+  nothing The API did not say which organization this key belongs to
+end
+
+[part tone]
+when s = running || s = active
+  icon dot #30a46c
+else
+  when s = deploying || s = created || s = sleeping || s = provisioning || s = pending
+    icon dot #f5a623
+  else
+    when s = failed || s = suspended || s = error
+      icon dot #e5484d
+    else
+      icon server
+    end
+  end
+end
+
+[apps logs]
+fetch {set.base|or:https://api.zinndigital.com|site}/v1/containers/{value}/logs?lines=200
+header Authorization: Bearer {secret:key}
+header Accept: application/json
+failed 401 The API key was refused: make a new one in the Zinn dashboard under Developers
+failed 403 This API key cannot do that: use one with write access
+failed 402 The account needs attention in billing
+failed 404 Not found: it may be deleted or belong to another organization
+let all
+let n 0
+each pods
+  set n {=n + 1}
+  let head {pod}
+  when ready != true
+    set head {head} (not ready)
+  end
+  when restarts > 0
+    set head {head} · {restarts|plural:restart}
+  end
+  let body {text|replace:```='''|trim|or:(no output yet)}
+  page ### {head}
+  page ```
+  page {body}
+  page ```
+  set all {all}### {head}¶¶```¶{body}¶```¶¶
+end
+when n = 0
+  page No running instance yet, so there are no logs to show.
+else
+  copy {all|replace:¶=\n|trim}
+  label Copy Logs
+end
+
+[do apps rollback]
+fetch {set.base|or:https://api.zinndigital.com|site}/v1/containers/{value}
+header Authorization: Bearer {secret:key}
+header Accept: application/json
+failed 401 The API key was refused: make a new one in the Zinn dashboard under Developers
+failed 403 This API key cannot do that: use one with write access
+failed 402 The account needs attention in billing
+failed 404 Not found: it may be deleted or belong to another organization
+let current {current_release}
+let appname {name}
+when !current
+  say Nothing to roll back to
+else
+  fetch {set.base|or:https://api.zinndigital.com|site}/v1/containers/{value}/releases
+  header Authorization: Bearer {secret:key}
+  header Accept: application/json
+  failed 401 The API key was refused: make a new one in the Zinn dashboard under Developers
+  failed 403 This API key cannot do that: use one with write access
+  failed 402 The account needs attention in billing
+  failed 404 Not found: it may be deleted or belong to another organization
+  let target
+  each results
+    sort number down
+    let made {created_at|unix}
+    let good
+    when made >= 1798426800
+      when status = live
+        set good yes
+      end
+      when status = superseded && !detail
+        set good yes
+      end
+    end
+    when good && number < {current} && !target
+      set target {number}
+    end
+  end
+  when !target
+    say Nothing to roll back to: no earlier release is confirmed to have gone live
+  else
+    fetch {set.base|or:https://api.zinndigital.com|site}/v1/containers/{value}/rollback
+    method POST
+    header Authorization: Bearer {secret:key}
+    header Accept: application/json
+    failed 401 The API key was refused: make a new one in the Zinn dashboard under Developers
+    failed 403 This API key cannot do that: use one with write access
+    failed 402 The account needs attention in billing
+    failed 404 Not found: it may be deleted or belong to another organization
+    header Content-Type: application/json
+    header Idempotency-Key: {new.uuid}
+    body {"release":{target}}
+    say Release {number} is rolling out, from release {target}
+  end
+end
+
+[sites]
+let q {typed|trim}
+let cursor {more}
+fetch {set.base|or:https://api.zinndigital.com|site}/v1/sites?limit=100&search={q}&cursor={cursor}
+header Authorization: Bearer {secret:key}
+header Accept: application/json
+failed 401 The API key was refused: make a new one in the Zinn dashboard under Developers
+failed 403 This API key cannot do that: use one with write access
+failed 402 The account needs attention in billing
+failed 404 Not found: it may be deleted or belong to another organization
+each data
+  row {primary_domain}
+  let other
+  when name && name != {primary_domain}
+    set other {name}
+  end
+  beside {other}
+  note {stack_type} · {status} · {plan_name}
+  let s {status}
+  use tone
+  open https://{primary_domain|trim|raw}
+  label Open Site
+  open https://app.zinndigital.com/sites/{id}
+  label Manage in Dashboard
+  let st {stack_type|lower}
+  when st has wordpress || st has woocommerce
+    open https://{primary_domain|trim|raw}/wp-admin/
+    label Open WordPress Admin
+  end
+  copy {primary_domain}
+  label Copy Domain
+end
+when page.has_more = true && page.next_cursor
+  more {page.next_cursor}
+end
+nothing No site matches

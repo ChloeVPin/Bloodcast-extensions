@@ -1,0 +1,245 @@
+[part login]
+let base {set.url|site}
+fetch {base}/api/greader.php/accounts/ClientLogin
+method POST
+header Content-Type: application/x-www-form-urlencoded
+body Email={set.user|encode}&Passwd={secret:password}
+failed 401 That username or API password is not right. Check them in Settings, and that API access is on in FreshRSS
+failed 403 API access is off. Turn it on in the FreshRSS settings under Authentication
+failed * FreshRSS does not answer. Check its address in Settings
+let auth {.|after:Auth=|line}
+
+[part stream]
+use login
+fetch {base}/api/greader.php/reader/api/0/stream/contents/{stream|raw}?output=json&n=150{extra|raw}
+header Authorization: GoogleLogin auth={auth}
+failed * FreshRSS could not list those articles
+
+[part item]
+match {title|plain} {origin.title} {author}
+let read
+let star
+let flags {categories|list},
+when flags has /state/com.google/read,
+  let read yes
+end
+when flags has /state/com.google/starred
+  let star yes
+end
+row {title|plain}
+beside {origin.title}{author|then: · }{author}
+note {star|map:yes=★ · }{read|map:yes=read · }{published|ago}
+icon dot #8b8d98
+when !read
+  icon dot #2f7cf6
+end
+go article {id}
+label Read Article
+open {canonical.0.href, alternate.0.href}
+label Open in Browser
+do read {id}
+when read
+  do unread {id}
+end
+label {read|then:Mark as Unread|or:Mark as Read}
+do star {id}
+when star
+  do unstar {id}
+end
+label {star|then:Unstar|or:Star}
+copy {canonical.0.href, alternate.0.href}
+label Copy URL
+
+[part list]
+use stream
+each items
+  use item
+end
+
+[browse]
+let how {filter|or:unread}
+let stream user/-/state/com.google/reading-list
+let extra
+when how has unread
+  let extra &xt=user/-/state/com.google/read
+end
+when how = starred
+  let stream user/-/state/com.google/starred
+end
+let days
+when how has today
+  let extra {extra}&ot={=now - (now % 86400)}
+end
+when how has week
+  let extra {extra}&ot={=now - 604800}
+end
+when how has month
+  let extra {extra}&ot={=now - 2592000}
+end
+use list
+nothing No article here
+
+[today]
+let stream user/-/state/com.google/reading-list
+let extra &ot={=now - (now % 86400)}
+use list
+nothing Nothing new today
+
+[starred]
+let stream user/-/state/com.google/starred
+let extra
+use list
+nothing No starred article
+
+[* stream]
+let stream {value|before: }
+let extra
+use list
+nothing No article here
+
+[random]
+let stream user/-/state/com.google/reading-list
+let extra &xt=user/-/state/com.google/read
+use stream
+each items
+  shuffle
+  take 1
+  use item
+  go random
+  label Try Another Random Article
+  do readnext {id}
+  label Mark as Read & Try Another
+end
+nothing Nothing unread. Well done
+
+[* article]
+use login
+fetch {base}/api/greader.php/reader/api/0/stream/items/contents?output=json
+method POST
+header Authorization: GoogleLogin auth={auth}
+header Content-Type: application/x-www-form-urlencoded
+body i={value|encode}
+each items
+  let link {canonical.0.href, alternate.0.href}
+  let flags {categories|list},
+  page # {title|plain}
+  page
+  page {origin.title}{author|then: · }{author} · {published|date}
+  page
+  page {summary.content, content.content|markdown}
+  open {link}
+  label Open in Browser
+  copy {link}
+  label Copy URL
+  let read
+  when flags has /state/com.google/read,
+    let read yes
+  end
+  let star
+  when flags has /state/com.google/starred
+    let star yes
+  end
+  do read {id}
+  when read
+    do unread {id}
+  end
+  label {read|then:Mark as Unread|or:Mark as Read}
+  do star {id}
+  when star
+    do unstar {id}
+  end
+  label {star|then:Unstar|or:Star}
+end
+nothing That article is gone
+
+[part edit]
+use login
+fetch {base}/api/greader.php/reader/api/0/token
+header Authorization: GoogleLogin auth={auth}
+let token {.|line}
+fetch {base}/api/greader.php/reader/api/0/edit-tag
+method POST
+header Authorization: GoogleLogin auth={auth}
+header Content-Type: application/x-www-form-urlencoded
+body i={value|encode}&{change|raw}=user/-/state/com.google/{tag}&T={token|encode}
+failed * FreshRSS did not take the change
+
+[do * read]
+let change a
+let tag read
+use edit
+say Marked as read
+
+[do * unread]
+let change r
+let tag read
+use edit
+say Marked as unread
+
+[do * star]
+let change a
+let tag starred
+use edit
+say Starred
+
+[do * unstar]
+let change r
+let tag starred
+use edit
+say Unstarred
+
+[do * readnext]
+let change a
+let tag read
+use edit
+say Marked as read
+
+[feeds]
+use login
+fetch {base}/api/greader.php/reader/api/0/subscription/list?output=json
+header Authorization: GoogleLogin auth={auth}
+also {base}/api/greader.php/reader/api/0/unread-count?output=json
+header Authorization: GoogleLogin auth={auth}
+failed * go on
+as tally
+also {base}/api/greader.php/reader/api/0/tag/list?output=json
+header Authorization: GoogleLogin auth={auth}
+failed * go on
+as tags
+section Groups
+each tags.tags
+  when id has /label/
+    row {id|after:/label/}
+    icon folder
+    go stream {id}
+    label Browse Group
+    open {base}
+    label Open FreshRSS
+  end
+end
+section Feeds
+each subscriptions
+  sort title
+  let feed {id}
+  let unread
+  each tally.unreadcounts
+    when id = {feed}
+      set unread {count}
+    end
+  end
+  row {title}
+  beside {categories.0.label}
+  note {unread|then:{unread} unread}
+  icon bell
+  go stream {id}
+  label Browse Articles
+  go stream {categories.0.id}
+  label {categories.0.label|then:Open Group}
+  open {htmlUrl}
+  label Open in Browser
+  open {base}
+  label Open FreshRSS
+  copy {url}
+  label Copy URL
+end
+nothing No feed yet

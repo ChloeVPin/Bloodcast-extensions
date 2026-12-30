@@ -1,0 +1,64 @@
+[search]
+row Compress a PDF
+icon file-text
+do compress
+label Compress PDF
+question file Which PDF
+kind file
+question level Quality
+kind choice
+start web
+choice web Small, for reading on screen
+choice print Good enough to print
+choice max Smallest it can be
+settings key
+label Open Extension Preferences
+
+[do search compress]
+let newname {answer.file|last:/|replace:.PDF=.pdf|replace:.pdf=}-compressed.pdf
+fetch https://api.cloudconvert.com/v2/jobs
+  method POST
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/json
+  body {"tasks":{"upload":{"operation":"import/upload"},"small":{"operation":"optimize","input":"upload","input_format":"pdf","profile":{answer.level|json},"filename":{newname|json}},"link":{"operation":"export/url","input":"small"}}}
+  failed * {refusal.message}
+  as job
+let id {job.data.id}
+each job.data.tasks
+  when name = upload
+    let expires {result.form.parameters.expires}
+    let count {result.form.parameters.max_file_count}
+    let size {result.form.parameters.max_file_size}
+    let redirect {result.form.parameters.redirect}
+    let signature {result.form.parameters.signature}
+    fetch {result.form.url|raw}
+      method POST
+      part expires {expires}
+      part max_file_count {count}
+      part max_file_size {size}
+      part redirect {redirect}
+      part signature {signature}
+      attach file {answer.file}
+      failed * The upload failed: {refusal}
+  end
+end
+fetch https://sync.api.cloudconvert.com/v2/jobs/{id}
+  header Authorization: Bearer {secret:key}
+  failed * {refusal.message}
+  as done
+let link {none}
+let why CloudConvert did not give a file back
+each done.data.tasks
+  when name = link
+    set link {result.files.0.url}
+  end
+  when status = error && message
+    set why {message}
+  end
+end
+when link
+  open {link|raw}
+  say Compressed, the browser saves {newname}
+else
+  say Not compressed: {why}
+end

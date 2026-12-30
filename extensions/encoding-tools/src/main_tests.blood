@@ -1,0 +1,20 @@
+namespace encoding_tools
+
+test "Base64 preserves Unicode and rejects a binary or malformed input" {
+    let original = "Glück 😀\nNext line"
+    let b64 = std.enc.base64_str(original, .Standard)
+    assert rows_for(kit.Ask { command: "decode", typed: b64 }).text.contains("copy Glück 😀\\nNext line")
+    for bad in ["***", "YQ", "/w==", "YQ===="] {
+        assert rows_for(kit.Ask { command: "decode", typed: bad.clone() }).text.starts_with("nothing")
+    }
+}
+
+test "a file name stays one argument, typed text takes priority and passwords use stdin" {
+    let a = kit.Ask { command: "sha256", facts: [("file", "/Files/One & two")] }
+    assert rows_for(a).text == "run openssl\nwith dgst\nwith -sha256\nwith /Files/One & two\n"
+    a.typed = "abc"
+    assert rows_for(a).text.contains("copy ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+    let ask = kit.Ask { command: "bcrypt", does: true, facts: [("answer", "text {secret:answer:test}")] }
+    assert rows_for(ask).text.ends_with("input {secret:answer:test}\\n\n")
+    assert !rows_for(ask).text.contains("with {secret:")
+}

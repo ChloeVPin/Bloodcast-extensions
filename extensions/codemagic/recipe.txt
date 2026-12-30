@@ -1,0 +1,110 @@
+[search]
+fetch https://api.codemagic.io/apps
+header x-auth-token: {secret:token}
+row All Builds
+icon list
+go builds all
+each applications
+  match {appName}
+  row {appName}
+  beside Start a build
+  icon rocket
+  go workflows {_id}
+  label Choose Workflow
+  go builds {_id}
+  label Builds
+  open https://codemagic.io/app/{_id}
+  label Open on Codemagic
+end
+nothing No app is called that
+
+[search workflows]
+fetch https://api.codemagic.io/apps/{value}
+header x-auth-token: {secret:token}
+each pairs application.workflows
+  match {is.name}
+  row {is.name}
+  beside Workflow
+  icon play
+  go branches {value} {key}
+  label Choose Branch
+end
+when typed
+  row {typed}
+  beside A workflow of codemagic.yaml, by its ID
+  icon terminal
+  go branches {value} {typed}
+  label Choose Branch
+end
+nothing Type the ID of a workflow of codemagic.yaml
+
+[search branches]
+when typed
+  row {typed}
+  beside This branch
+  icon git-branch
+  do trigger {value} {typed}
+  label Start Build
+end
+fetch https://api.codemagic.io/apps/{value|word:1}
+header x-auth-token: {secret:token}
+each application.branches
+  match {.}
+  row {.}
+  icon git-branch
+  do trigger {value} {.}
+  label Start Build
+end
+nothing Type the name of a branch
+
+[search builds]
+when value = all
+  fetch https://api.codemagic.io/builds
+  header x-auth-token: {secret:token}
+else
+  fetch https://api.codemagic.io/builds?appId={value}
+  header x-auth-token: {secret:token}
+end
+each builds
+  match {branch} {commit.commitMessage} {workflowId} {status}
+  take 30
+  row {commit.commitMessage|line|or:Build}
+  beside {branch} · {fileWorkflowId, workflowId} · {startedAt|ago}
+  note {status}
+  icon {status|map:finished=dot #30a46c,failed=dot #e5484d,building=dot #3e63dd,queued=dot #f5a623,preparing=dot #f5a623,*=dot #8b8d98}
+  open https://codemagic.io/app/{appId}/build/{_id}
+  label Open on Codemagic
+  when status = building
+    do cancel {_id}
+    label Cancel Build
+  end
+  when status = queued
+    do cancel {_id}
+    label Cancel Build
+  end
+  when commit.url
+    open {commit.url}
+    label View Commit
+  end
+  each artefacts
+    open {url}
+    label Download {name}
+  end
+end
+nothing No build yet
+
+[do search trigger]
+fetch https://api.codemagic.io/builds
+method POST
+header x-auth-token: {secret:token}
+header Content-Type: application/json
+body { "appId":"{value|word:1}", "workflowId":"{value|word:2}", "branch":"{value|word:3}" }
+failed * Codemagic did not start the build
+say Build started
+
+[do search cancel]
+fetch https://api.codemagic.io/builds/{value}/cancel
+method POST
+header x-auth-token: {secret:token}
+failed * Codemagic did not cancel it
+say Build canceled

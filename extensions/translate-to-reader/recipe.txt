@@ -1,0 +1,49 @@
+[do send]
+let browser {set.browser|or:Google Chrome}
+when browser = Safari
+  script tell application "Safari"\nset u to URL of current tab of front window\nset t to name of current tab of front window\nset c to do JavaScript "document.body.innerText" in current tab of front window\nend tell\nreturn u & linefeed & t & linefeed & c
+  failed * Safari gave no page. Allow JavaScript from Apple Events in its Developer menu
+else
+  script tell application "{browser}"\nset u to URL of active tab of front window\nset t to title of active tab of front window\nset c to execute active tab of front window javascript "document.body.innerText"\nend tell\nreturn u & linefeed & t & linefeed & c
+  failed * {browser} gave no page. Allow JavaScript from Apple Events in its View menu, Developer
+end
+let page {.}
+let url {page|before:\n}
+let rest {page|after:\n}
+let title {rest|before:\n}
+let text {rest|after:\n}
+when url has http
+  when set.translate != no
+    let language {set.language|or:Chinese}
+    fetch https://api.openai.com/v1/chat/completions
+    method POST
+    header Authorization: Bearer {secret:ai}
+    header Content-Type: application/json
+    body {"model":"{set.model|or:gpt-6-luna}","messages":[{"role":"system","content":"You are a professional translator. Translate the text into {language} without explanations. Be idiomatic and accurate, keep names, product names and acronyms, keep headings and lists as Markdown, and drop timestamps of a transcript."},{"role":"user","content":"{text}"}]}
+    failed 401 The AI key was not accepted
+    failed 429 The AI service is busy or out of credit
+    failed * The page could not be translated
+    as ai
+    let said {ai.choices.0.message.content}
+    let html {said|replace:&=&amp;|replace:<=&lt;|replace:\n\n=</p><p>|replace:\n=<br>}
+    fetch https://readwise.io/api/v3/save/
+    method POST
+    header Authorization: Token {secret:readwise}
+    header Content-Type: application/json
+    body {"url":"{url}","title":"{title}","html":"<p>{html}</p>","should_clean_html":true,"location":"later","category":"article"}
+    failed 401 Reader does not take this access token
+    failed * Reader did not save the page
+    say Translated and saved to Reader
+  else
+    fetch https://readwise.io/api/v3/save/
+    method POST
+    header Authorization: Token {secret:readwise}
+    header Content-Type: application/json
+    body {"url":"{url}","title":"{title}","location":"later","category":"article"}
+    failed 401 Reader does not take this access token
+    failed * Reader did not save the page
+    say Saved to Reader
+  end
+else
+  say There is no web page in front
+end

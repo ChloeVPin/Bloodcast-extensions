@@ -1,0 +1,139 @@
+[apps]
+fetch https://api.heroku.com/apps
+header Accept: application/vnd.heroku+json; version=3
+header Authorization: Bearer {secret:key}
+each .
+sort updated_at down
+row {name}
+beside {web_url}
+note {updated_at|ago}
+open https://dashboard.heroku.com/apps/{name}
+label Open App Dashboard
+open {web_url}
+label Open App
+go builds {id}\t{name}
+label Show Builds
+go logs {id}\t{name}
+label Show App Logs
+go vars {id}\t{name}
+label Environment Variable
+copy {name}
+label Copy App Name
+end
+nothing You have no apps
+
+[apps builds]
+fetch https://api.heroku.com/apps/{value.1}/builds
+header Accept: application/vnd.heroku+json; version=3
+header Authorization: Bearer {secret:key}
+each .
+sort created_at down
+section {value.2} Builds · {created_at|date}
+row {created_at|date} {created_at|clock}
+beside {stack.name, stack}
+note {user.email}
+when status = succeeded
+icon dot #30a46c
+else
+when status = failed
+icon dot #e5484d
+else
+icon dot #3b82f6
+end
+end
+go output {output_stream_url}
+label Open Build Output
+open {output_stream_url}
+label Open Build Output (Web)
+end
+nothing This app has no builds
+
+[apps output]
+fetch {value|raw}
+row Build Log
+page ```
+each lines
+page {.}
+end
+page ```
+copy {.}
+label Copy
+open {value}
+label Open Build Output (Web)
+
+[apps logs]
+fetch https://api.heroku.com/apps/{value.1}/log-sessions
+method POST
+header Accept: application/vnd.heroku+json; version=3
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body { "lines": 150, "tail": false }
+fetch {logplex_url|raw}
+row {value.2} Logs
+beside The last 150 lines
+page ```
+each lines
+page {.}
+end
+page ```
+copy {.}
+label Copy
+open https://dashboard.heroku.com/apps/{value.2}/logs
+label Open in the Dashboard
+
+[apps vars]
+fetch https://api.heroku.com/apps/{value.1}/config-vars
+header Accept: application/vnd.heroku+json; version=3
+header Authorization: Bearer {secret:key}
+let app {value.1}
+each pairs .
+section {value.2} Environment Variables
+row {key}
+beside {is}
+copy {is}
+label Copy Value
+do set {app}\t{key}
+label Edit Variable
+question val Edit Value
+start {is}
+ask delete {app}\t{key}
+label Delete Variable
+copy {key}
+label Copy Name
+end
+section {value.2} Environment Variables
+row New Variable
+do new {app}
+label New Variable
+question name Name
+question val Value
+
+[do apps set]
+fetch https://api.heroku.com/apps/{value.1}/config-vars
+method PATCH
+header Accept: application/vnd.heroku+json; version=3
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body { "{value.2}": "{answer.val}" }
+failed * Heroku did not change the variable
+say Updated {value.2}
+
+[do apps new]
+fetch https://api.heroku.com/apps/{value.1}/config-vars
+method PATCH
+header Accept: application/vnd.heroku+json; version=3
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body { "{answer.name}": "{answer.val}" }
+failed * Heroku did not create the variable
+say Created {answer.name}
+
+[do apps delete]
+fetch https://api.heroku.com/apps/{value.1}/config-vars
+method PATCH
+header Accept: application/vnd.heroku+json; version=3
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body { "{value.2}": null }
+failed * Heroku did not delete the variable
+say Deleted {value.2}

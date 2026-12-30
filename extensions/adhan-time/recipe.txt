@@ -1,0 +1,61 @@
+[times]
+when typed
+  let place {typed}
+else
+  let place {set.city}
+end
+when !place
+  row Set Your City
+  settings city
+else
+  # The city's own day is not known before it answers: start with the earliest that it can be, and go on while that one is over.
+  let t {=now - 43200}
+  let day {t|iso|before:T}
+  let method {set.method|map:auto=,*=}{set.method|map:auto=}
+  fetch https://api.aladhan.com/v1/timingsByAddress/{day|last:-}-{day|after:-|before:-}-{day|before:-}?address={place}&iso8601=true&school={set.asr|or:0}{method|then:&method=}{method}
+  failed * No city found. Try “city, country”
+  let last {data.timings.Isha|unix}
+  when last < {now}
+    let t {=now + 43200}
+    let day {t|iso|before:T}
+    fetch https://api.aladhan.com/v1/timingsByAddress/{day|last:-}-{day|after:-|before:-}-{day|before:-}?address={place}&iso8601=true&school={set.asr|or:0}{method|then:&method=}{method}
+    let last {data.timings.Isha|unix}
+    when last < {now}
+      let t {=now + 129600}
+      let day {t|iso|before:T}
+      fetch https://api.aladhan.com/v1/timingsByAddress/{day|last:-}-{day|after:-|before:-}-{day|before:-}?address={place}&iso8601=true&school={set.asr|or:0}{method|then:&method=}{method}
+    end
+  end
+  let wanted ,Fajr,Sunrise,Dhuhr,Asr,Maghrib,Isha,
+  let found 
+  each pairs data.timings
+    when wanted has ,{key},
+      let at {is|after:T|cut:0,5}
+      when set.hours = 12
+        let h {at|cut:0,2}
+        let half {=floor(h / 12)|map:0=am,*=pm}
+        let at {=(h + 11) % 12 + 1}:{at|cut:3,2} {half}
+      end
+      let moment {is|unix}
+      row {key}
+      note {at}
+      icon {key|map:Sunrise=sun,*=clock}
+      when moment > {now}
+        when !found
+          beside next
+          icon dot #30a46c
+          set found yes
+        end
+      end
+      copy {at}
+      label Copy Time
+      copy {key} {at}
+      label Copy Name and Time
+    end
+  end
+  section Day
+  row {data.date.hijri.day} {data.date.hijri.month.en} {data.date.hijri.year}
+  beside {data.date.readable} · {data.meta.timezone}
+  icon calendar
+  copy {data.date.hijri.day} {data.date.hijri.month.en} {data.date.hijri.year}
+end

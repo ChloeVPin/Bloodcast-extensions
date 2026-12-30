@@ -1,0 +1,303 @@
+[part find]
+let base {set.url|site}
+fetch {base}/api_version
+failed * The Freebox does not answer. Check its address in Settings and your network
+let api {base}{api_base_url|or:/api/}v{api_version|before:.}
+
+[part in]
+use find
+fetch {api|raw}/login/
+failed * The Freebox does not answer
+fetch {api|raw}/login/session/
+method POST
+header Content-Type: application/json
+body {"app_id":"com.bloodcast.freebox","password":"{hmac-sha1:{secret:token}|{result.challenge}}"}
+failed * The Freebox does not accept this computer. Run Pair the Freebox, confirm on the box and put the token in Settings
+let session {result.session_token}
+
+[part line]
+use in
+fetch {api|raw}/connection/
+header X-Fbx-App-Auth: {session}
+failed * The Freebox did not say how the connection is
+
+[status]
+again 60
+use line
+let state {result.state|map:up=Connected,going_up=Connecting,going_down=Disconnecting,down=Offline}
+row Internet: {state}
+beside ↓ {result.rate_down|size}/s ↑ {result.rate_up|size}/s
+let dot #e5484d
+when result.state = up
+  let dot #30a46c
+end
+icon dot {dot}
+go details
+label Connection Details
+copy {result.ipv4}
+label Copy IPv4 Address
+go lan
+label Connected Devices
+go air
+label Freebox Wi-Fi
+go loads
+label Freebox Downloads
+
+[part info]
+let state {result.state|map:up=Connected,going_up=Connecting,going_down=Disconnecting,down=Offline}
+row State: {state}
+icon activity
+copy {state}
+label Copy
+row Line: {result.media|map:ftth=Fibre,ethernet=Ethernet,xdsl=DSL,backup_4g=4G backup}
+icon globe
+copy {result.media}
+label Copy
+row IPv4: {result.ipv4}
+icon globe
+copy {result.ipv4}
+label Copy
+row IPv6: {result.ipv6}
+icon globe
+copy {result.ipv6}
+label Copy
+row Download now: {result.rate_down|size}/s
+icon download
+row Upload now: {result.rate_up|size}/s
+icon upload
+when result.bandwidth_down
+  row Download at most: {=round(result.bandwidth_down / 1000000, 0)} Mb/s
+  icon download
+end
+when result.bandwidth_up
+  row Upload at most: {=round(result.bandwidth_up / 1000000, 0)} Mb/s
+  icon upload
+end
+row Received since the line came up: {result.bytes_down|size}
+icon database
+row Sent since the line came up: {result.bytes_up|size}
+icon database
+
+[details]
+use line
+use info
+
+[status details]
+use line
+use info
+
+[part lan]
+use in
+fetch {api|raw}/lan/browser/pub/
+header X-Fbx-App-Auth: {session}
+failed * The Freebox did not list the devices. The token needs the right to see the network
+each result
+  sort reachable down
+  let ip
+  each l3connectivities
+    when reachable
+      when af = ipv4
+        set ip {addr}
+      end
+    end
+  end
+  row {primary_name|or:Unnamed Device}
+  beside {ip}{vendor_name|then: · }{vendor_name}
+  note {reachable|map:true=Connected,*=Away}
+  let dot #8b8d98
+  when reachable
+    let dot #30a46c
+  end
+  icon dot {dot}
+  copy {ip}
+  label Copy IP Address
+  copy {l2ident.id}
+  label Copy MAC Address
+  open http://{ip}
+  label Open in Browser
+end
+nothing No device
+
+[devices]
+use lan
+
+[status lan]
+use lan
+
+[part air]
+use in
+fetch {api|raw}/wifi/config/
+header X-Fbx-App-Auth: {session}
+failed * The Freebox did not say how the Wi-Fi is
+also {api|raw}/wifi/custom_key/
+header X-Fbx-App-Auth: {session}
+failed * go on
+as keys
+let own {typed|trim}
+when own
+    let net {own|before: }
+    let pass {own|after: }
+    when pass
+      row Copy Guest Wi-Fi Code for {net}
+      beside paste it into a QR code maker
+      icon key
+      copy-secret WIFI:T:WPA;S:{net};P:{pass};;
+      label Copy Wi-Fi Code
+    end
+end
+when result.enabled = true
+  row Wi-Fi: On
+  icon wifi
+  ask wifi false
+  label Turn Off Wi-Fi
+else
+  row Wi-Fi: Off
+  icon wifi
+  ask wifi true
+  label Turn On Wi-Fi
+end
+section Guest Keys
+each keys.result
+  row {comment, description|or:Guest Key}
+  beside {ssid}
+  icon key
+  copy-secret {key}
+  label Copy Password
+  copy-secret WIFI:T:WPA;S:{ssid};P:{key};;
+  label Copy Wi-Fi Code
+  open https://assistance.free.fr/articles/1923
+  label Make a Guest Key with the Free App
+end
+row Make a Guest Key with the Free App
+icon external-link
+open https://assistance.free.fr/articles/1923
+label Open
+
+[wifi]
+use air
+
+[status air]
+use air
+
+[part loads]
+use in
+fetch {api|raw}/downloads/
+header X-Fbx-App-Auth: {session}
+failed * The Freebox did not list the downloads. The token needs the right to manage them
+let link {typed|trim}
+when link has ://
+  row Add Download
+  beside {link}
+  icon download
+  do add {link}
+  label Add Download
+end
+each result
+  when !link
+    row {name}
+    beside {status|map:queued=Waiting,starting=Starting,downloading=Downloading,stopping=Stopping,stopped=Paused,error=Failed,done=Done,seeding=Seeding,checking=Checking,extracting=Unpacking,repairing=Repairing,retry=Retrying}
+    note {=round(rx_pct / 100, 0)} %
+    icon download
+    when status = stopped
+      do resume {id}
+      label Resume Download
+    end
+    when status = downloading
+      do stop {id}
+      label Pause Download
+    end
+    when status = queued
+      do stop {id}
+      label Pause Download
+    end
+    when status = seeding
+      do stop {id}
+      label Pause Download
+    end
+    copy {name}
+    label Copy Name
+  end
+end
+nothing No download. Paste a link to add one
+
+[downloads]
+use loads
+
+[status loads]
+use loads
+
+[do * add]
+use in
+fetch {api|raw}/downloads/add
+method POST
+header X-Fbx-App-Auth: {session}
+header Content-Type: application/x-www-form-urlencoded
+body download_url={value|encode}
+failed * The Freebox did not take that link
+say Download added
+
+[do * resume]
+use in
+fetch {api|raw}/downloads/{value}
+method PUT
+header X-Fbx-App-Auth: {session}
+header Content-Type: application/json
+body {"status":"downloading"}
+say Download resumed
+
+[do * stop]
+use in
+fetch {api|raw}/downloads/{value}
+method PUT
+header X-Fbx-App-Auth: {session}
+header Content-Type: application/json
+body {"status":"stopped"}
+say Download paused
+
+[do * wifi]
+use in
+fetch {api|raw}/wifi/config/
+method PUT
+header X-Fbx-App-Auth: {session}
+header Content-Type: application/json
+body {"enabled":{value}}
+failed * The Freebox did not change the Wi-Fi. The token needs the right to change the settings
+say Wi-Fi is {value|map:true=on,*=off}
+
+[pair]
+row Pair the Freebox
+beside then press the arrow on the screen of the box
+icon key
+do pair now
+label Pair
+
+[do pair pair]
+use find
+fetch {api|raw}/login/authorize/
+method POST
+header Content-Type: application/json
+body {"app_id":"com.bloodcast.freebox","app_name":"Bloodcast","app_version":"0.1.0","device_name":"Bloodcast"}
+failed * The Freebox did not take the request. Pairing works only on your own network
+copy-secret {result.app_token}
+say Token copied. Confirm on the Freebox, then paste it into Application Token in Settings
+
+[reboot]
+row Restart the Freebox
+beside internet, Wi-Fi, phone and television stop for some minutes
+icon power
+ask restart now
+label Restart
+go details
+label Connection Details
+
+[do reboot restart]
+use in
+fetch {api|raw}/system/reboot/
+method POST
+header X-Fbx-App-Auth: {session}
+failed * The Freebox did not restart. The token needs the right to change the settings
+say The Freebox is restarting
+
+[reboot details]
+use line
+use info

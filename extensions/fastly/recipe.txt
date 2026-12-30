@@ -1,0 +1,2472 @@
+
+[services]
+when !set.token
+  row Add Your Fastly API Token
+  beside Made under Account, API tokens
+  icon key
+  settings token
+  label Fill In
+  open https://manage.fastly.com/account/tokens
+  label Make a Token
+else
+fetch https://api.fastly.com/service?per_page=100
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not do that. {refusal.detail, refusal.msg}
+  as services
+each services
+match {name} {id}
+sort name
+  row {name}
+  beside {type|map:wasm=Compute,*=CDN}
+  note changed {updated_at|ago}
+  icon server
+  go service {id}
+  label Show Details
+  open https://manage.fastly.com/configure/services/{id}
+  label Open in Fastly
+  do purgeall {id}
+  label Purge Everything
+  question sure Are you sure?
+  kind choice
+  choice no No
+  choice yes Yes
+  open https://manage.fastly.com/observability/dashboard/system/overview/realtime/{id}
+  label Open Real-time Dashboard
+  open https://manage.fastly.com/observability/logs/explorer/{id}
+  label Open Log Explorer
+  copy {id}
+  label Copy Service ID
+end
+nothing No service like that
+end
+
+[do services purgeall]
+when answer.sure = yes
+  fetch https://api.fastly.com/service/{value}/purge_all
+    method POST
+    header Fastly-Key: {secret:token}
+    header Accept: application/json
+    failed * Fastly said no: {refusal.detail, refusal.msg, refusal.errors.0.detail|or:check the token and what was typed}
+  say Everything of the service is purged
+else
+  say Nothing was changed
+end
+
+[services service]
+let from {=now - 86400|iso}
+let kind -
+let act 0
+let req 0
+let err 0
+let hits 0
+let miss 0
+let c2 0
+let c4 0
+let c5 0
+let bytes 0
+fetch https://api.fastly.com/service/{value}/details
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not do that. {refusal.detail, refusal.msg}
+  as d
+also https://api.fastly.com/stats/service/{value}?from={from}&to={now|iso}&by=hour
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not do that. {refusal.detail, refusal.msg}
+  failed * go on
+  as s
+set kind {d.type}
+set act {d.active_version.number|or:0}
+when kind = wasm
+  set req {s.data|sum:compute_requests}
+  set c2 {s.data|sum:compute_resp_status_2xx}
+  set c4 {s.data|sum:compute_resp_status_4xx}
+  set c5 {s.data|sum:compute_resp_status_5xx}
+  set err {=c4 + c5}
+else
+  set req {s.data|sum:requests}
+  set c2 {s.data|sum:status_2xx}
+  set c4 {s.data|sum:status_4xx}
+  set c5 {s.data|sum:status_5xx}
+  set err {s.data|sum:errors}
+  set hits {s.data|sum:hits}
+  set miss {s.data|sum:miss}
+  set bytes {s.data|sum:bandwidth}
+end
+row {d.name}
+beside {kind|map:wasm=Compute,*=CDN} · version {act} active
+icon server
+open https://manage.fastly.com/configure/services/{value}
+label Open in Fastly
+copy {value}
+label Copy Service ID
+section Last 24 Hours
+row {req|thousands} requests
+beside {err|thousands} errors
+icon activity
+copy {req}
+row {c2|thousands} 2xx, {c4|thousands} 4xx, {c5|thousands} 5xx
+icon bar-chart
+when hits > 0
+  row {=round(hits * 100 / (hits + miss))}% hit ratio
+  beside {hits|thousands} hits, {miss|thousands} misses
+  icon check
+  row {bytes|size} delivered
+  icon download
+end
+section Domains
+each d.active_version.domains
+  row {name}
+  beside {comment}
+  icon globe
+  open https://{name}
+  copy {name}
+end
+section Backends
+each d.active_version.backends
+  row {name}
+  beside {address}:{port}
+  icon link
+  copy {address}
+end
+section Versions
+each d.versions
+reverse
+take 20
+  row Version {number}
+  beside {comment}
+  note {updated_at|ago}
+  when number = {act}
+    icon check
+  else
+    icon file-text
+  end
+  open https://manage.fastly.com/configure/services/{value}/versions/{number}
+  label Open in Fastly
+  when number != {act} && act > 0
+    go diff {value} {act} {number}
+    label Diff with Active Version
+    do activate {value} {number}
+    label Activate This Version
+    question sure Are you sure?
+    kind choice
+    choice no No
+    choice yes Yes
+  end
+  do clone {value} {number}
+  label Clone Version
+end
+
+[services diff]
+fetch https://api.fastly.com/service/{value|word:1}/diff/from/{value|word:2}/to/{value|word:3}?format=text
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not do that. {refusal.detail, refusal.msg}
+  as d
+page ## Version {value|word:2} to {value|word:3}
+page
+page ```
+page {d.diff|or:No differences}
+page ```
+copy {d.diff}
+label Copy the Diff
+open https://manage.fastly.com/configure/services/{value|word:1}/versions/{value|word:3}
+label Open in Fastly
+
+[do services activate]
+when answer.sure = yes
+  fetch https://api.fastly.com/service/{value|word:1}/version/{value|word:2}/activate
+    method PUT
+    header Fastly-Key: {secret:token}
+    header Accept: application/json
+    failed * Fastly said no: {refusal.detail, refusal.msg, refusal.errors.0.detail|or:check the token and what was typed}
+  say Version {value|word:2} is active
+else
+  say Nothing was changed
+end
+
+[do services clone]
+fetch https://api.fastly.com/service/{value|word:1}/version/{value|word:2}/clone
+  method PUT
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed * Fastly said no: {refusal.detail, refusal.msg, refusal.errors.0.detail|or:check the token and what was typed}
+  as made
+say Version {value|word:2} is cloned as version {made.number}
+
+[create]
+when !set.token
+  row Add Your Fastly API Token
+  beside Made under Account, API tokens
+  icon key
+  settings token
+  label Fill In
+  open https://manage.fastly.com/account/tokens
+  label Make a Token
+else
+row Create a CDN Service
+beside A name, a domain and an origin server
+icon plus
+do service
+label Fill In
+question name Service Name
+question domain Domain
+about Such as www.example.com
+question origin Origin Server
+about The host name that holds your content
+question sure This makes and activates a service in your account
+kind choice
+choice yes Create It
+choice no Cancel
+end
+
+[do create service]
+when answer.sure = yes
+  fetch https://api.fastly.com/services
+    method POST
+    header Fastly-Key: {secret:token}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"data":{"type":"service","attributes":{"name":"{answer.name}"}}}
+    failed * Fastly said no: {refusal.detail, refusal.msg, refusal.errors.0.detail|or:check the token and what was typed}
+    as made
+  fetch https://api.fastly.com/service/{made.data.id}/version
+    method POST
+    header Fastly-Key: {secret:token}
+    header Accept: application/json
+    failed * Fastly said no: {refusal.detail, refusal.msg, refusal.errors.0.detail|or:check the token and what was typed}
+    as ver
+  fetch https://api.fastly.com/service/{made.data.id}/version/{ver.number}/backend
+    method POST
+    header Fastly-Key: {secret:token}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"name":"origin","address":"{answer.origin}","port":443,"use_ssl":true,"ssl_check_cert":false,"auto_loadbalance":false}
+    failed * Fastly said no: {refusal.detail, refusal.msg, refusal.errors.0.detail|or:check the token and what was typed}
+    as be
+  fetch https://api.fastly.com/service/{made.data.id}/version/{ver.number}/domain
+    method POST
+    header Fastly-Key: {secret:token}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"name":"{answer.domain}","comment":"Created with Bloodcast"}
+    failed * Fastly said no: {refusal.detail, refusal.msg, refusal.errors.0.detail|or:check the token and what was typed}
+    as dom
+  fetch https://api.fastly.com/service/{made.data.id}/version/{ver.number}/activate
+    method PUT
+    header Fastly-Key: {secret:token}
+    header Accept: application/json
+    failed * Fastly said no: {refusal.detail, refusal.msg, refusal.errors.0.detail|or:check the token and what was typed}
+    as on
+  copy {made.data.id}
+  say {answer.name} is created and active, and its ID is copied
+else
+  say Nothing was created
+end
+
+[invite]
+when !set.token
+  row Add Your Fastly API Token
+  beside Made under Account, API tokens
+  icon key
+  settings token
+  label Fill In
+  open https://manage.fastly.com/account/tokens
+  label Make a Token
+else
+row Invite a Team Member
+beside Send an invitation by email
+icon mail
+do member
+label Fill In
+question email Email Address
+question role Role
+kind choice
+choice user User
+choice billing Billing
+choice engineer Engineer
+choice superuser Super User
+question sure Send the invitation?
+kind choice
+choice yes Send
+choice no Cancel
+end
+
+[do invite member]
+let email {answer.email|trim|lower}
+when answer.sure = yes && email has @
+  fetch https://api.fastly.com/current_customer
+    header Fastly-Key: {secret:token}
+    header Accept: application/json
+    failed 401 The API token was refused.
+    failed 403 This token may not do that. {refusal.detail, refusal.msg}
+    as me
+  fetch https://api.fastly.com/invitations
+    method POST
+    header Fastly-Key: {secret:token}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"data":{"type":"invitation","attributes":{"email":"{email}","limit_services":false,"role":"{answer.role}","status_code":null},"relationships":{"customer":{"data":{"type":"customer","id":"{me.id}"}},"service_invitations":{"data":[]}}}}
+    failed * Fastly said no: {refusal.detail, refusal.msg, refusal.errors.0.detail|or:check the token and what was typed}
+    as inv
+  say {email} is invited
+else
+  say No invitation was sent
+end
+
+[purge]
+when !set.token
+  row Add Your Fastly API Token
+  beside Made under Account, API tokens
+  icon key
+  settings token
+  label Fill In
+  open https://manage.fastly.com/account/tokens
+  label Make a Token
+else
+row Purge a URL
+beside One page or file
+icon link
+do url
+label Fill In
+question url Address
+about Such as www.example.com/styles.css
+question soft Kind of Purge
+kind choice
+choice 0 Hard, remove it
+choice 1 Soft, mark it stale
+fetch https://api.fastly.com/service?per_page=100
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not do that. {refusal.detail, refusal.msg}
+  as services
+section By Service
+each services
+match {name} {id}
+sort name
+  row {name}
+  beside Purge by surrogate keys or everything
+  icon server
+  do keys {id}
+  label Purge Surrogate Keys
+  question keys Surrogate Keys
+  about Separated by spaces
+  question soft Kind of Purge
+  kind choice
+  choice 0 Hard, remove it
+  choice 1 Soft, mark it stale
+  do all {id}
+  label Purge Everything
+  question sure Are you sure?
+  kind choice
+  choice no No
+  choice yes Yes
+end
+end
+
+[do purge url]
+let to {answer.url|trim|after://|or:{answer.url|trim}}
+let soft {answer.soft|map:1=1,*=}
+when to has ..
+  say That address cannot be purged: it has two dots in a row
+else
+  fetch https://api.fastly.com/purge/{to|raw}
+    method POST
+    header Fastly-Key: {secret:token}
+    header Accept: application/json
+    header fastly-soft-purge: {soft}
+    failed * Fastly said no: {refusal.detail, refusal.msg|or:check the address}
+  say {to} is purged
+end
+
+[do purge keys]
+let soft {answer.soft|map:1=1,*=}
+let list
+let sep
+each words {answer.keys}
+  set list {list}{sep}"{.}"
+  set sep ,
+end
+when list
+  fetch https://api.fastly.com/service/{value}/purge
+    method POST
+    header Fastly-Key: {secret:token}
+    header Accept: application/json
+    header Content-Type: application/json
+    header fastly-soft-purge: {soft}
+    body {"surrogate_keys":[{list|raw}]}
+    failed * Fastly said no: {refusal.detail, refusal.msg}
+  say The keys {answer.keys} are purged
+else
+  say No key was typed
+end
+
+[do purge all]
+when answer.sure = yes
+  fetch https://api.fastly.com/service/{value}/purge_all
+    method POST
+    header Fastly-Key: {secret:token}
+    header Accept: application/json
+    failed * Fastly said no: {refusal.detail, refusal.msg, refusal.errors.0.detail|or:check the token and what was typed}
+  say Everything of the service is purged
+else
+  say Nothing was purged
+end
+
+[realtime]
+when !set.token
+  row Add Your Fastly API Token
+  beside Made under Account, API tokens
+  icon key
+  settings token
+  label Fill In
+  open https://manage.fastly.com/account/tokens
+  label Make a Token
+else
+fetch https://api.fastly.com/service?per_page=100
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not do that. {refusal.detail, refusal.msg}
+  as services
+each services
+match {name} {id}
+sort name
+  row {name}
+  beside {type|map:wasm=Compute,*=CDN}
+  note changed {updated_at|ago}
+  icon server
+  go stats {id}
+  label Watch Real-Time Stats
+  open https://manage.fastly.com/observability/dashboard/system/overview/realtime/{id}
+  label Open Real-time Dashboard
+  copy {id}
+  label Copy Service ID
+end
+nothing No service like that
+end
+
+[realtime stats]
+let n 0
+let req 0
+let err 0
+let c4 0
+let c5 0
+let out 0
+let hits 0
+let miss 0
+fetch https://rt.fastly.com/v1/channel/{value}/ts/h
+  header Fastly-Key: {secret:token}
+  failed 401 The API token was refused.
+  failed 403 This token may not read real-time statistics.
+  as rt
+each rt.Data
+  set n {=n + 1}
+  set req {=req + {aggregated.requests|or:0} + {aggregated.compute_requests|or:0}}
+  set err {=err + {aggregated.errors|or:0}}
+  set c4 {=c4 + {aggregated.status_4xx|or:0} + {aggregated.compute_resp_status_4xx|or:0}}
+  set c5 {=c5 + {aggregated.status_5xx|or:0} + {aggregated.compute_resp_status_5xx|or:0}}
+  set out {=out + {aggregated.resp_header_bytes|or:0} + {aggregated.resp_body_bytes|or:0} + {aggregated.compute_resp_header_bytes|or:0} + {aggregated.compute_resp_body_bytes|or:0}}
+  set hits {=hits + {aggregated.hits|or:0}}
+  set miss {=miss + {aggregated.misses|or:0} + {aggregated.miss|or:0}}
+end
+when n = 0
+  row No traffic in the last two minutes
+  icon clock
+else
+  row {=round(req / n)} requests per second
+  beside {req|thousands} in the last {n} seconds
+  icon activity
+  row {err|thousands} errors, {c4|thousands} 4xx, {c5|thousands} 5xx
+  icon warning-triangle
+  row {out|size} sent
+  icon download
+  when hits > 0
+    row {=round(hits * 100 / (hits + miss))}% hit ratio
+    icon check
+  end
+end
+row Refresh
+icon refresh
+go stats {value}
+open https://manage.fastly.com/observability/dashboard/system/overview/realtime/{value}
+label Open Real-time Dashboard
+
+[addons]
+when !set.token
+  row Add Your Fastly API Token
+  beside Made under Account, API tokens
+  icon key
+  settings token
+  label Fill In
+  open https://manage.fastly.com/account/tokens
+  label Make a Token
+else
+fetch https://api.fastly.com/service?per_page=100
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not do that. {refusal.detail, refusal.msg}
+  as services
+each services
+match {name} {id}
+sort name
+  row {name}
+  beside {type|map:wasm=Compute,*=CDN}
+  note changed {updated_at|ago}
+  icon server
+  go service {id}
+  label Show Add-Ons
+  open https://manage.fastly.com/configure/services/{id}
+  label Open in Fastly
+  copy {id}
+  label Copy Service ID
+end
+nothing No service like that
+end
+
+[addons service]
+fetch https://api.fastly.com/enabled-products/v1/bot_management/services/{value}
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed * go on
+  as p0
+also https://api.fastly.com/enabled-products/v1/ddos_protection/services/{value}
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed * go on
+  as p1
+also https://api.fastly.com/enabled-products/v1/image_optimizer/services/{value}
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed * go on
+  as p2
+also https://api.fastly.com/enabled-products/v1/brotli_compression/services/{value}
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed * go on
+  as p3
+also https://api.fastly.com/enabled-products/v1/fanout/services/{value}
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed * go on
+  as p4
+also https://api.fastly.com/enabled-products/v1/websockets/services/{value}
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed * go on
+  as p5
+fetch https://api.fastly.com/enabled-products/v1/origin_inspector/services/{value}
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed * go on
+  as p6
+also https://api.fastly.com/enabled-products/v1/domain_inspector/services/{value}
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed * go on
+  as p7
+also https://api.fastly.com/enabled-products/v1/log_explorer_insights/services/{value}
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed * go on
+  as p8
+when p0.product.id
+  row Bot Management
+  beside Enabled · Detect and challenge bot traffic
+  icon check
+  do off {value} bot_management
+  label Turn Off
+  question sure Are you sure?
+  kind choice
+  choice no No
+  choice yes Yes
+else
+  row Bot Management
+  beside Off · Detect and challenge bot traffic
+  icon close
+  do on {value} bot_management
+  label Turn On
+  question sure Are you sure?
+  kind choice
+  choice no No
+  choice yes Yes
+end
+when p1.product.id
+  row DDoS Protection
+  beside Enabled · Automatic attack detection and mitigation
+  icon check
+  do off {value} ddos_protection
+  label Turn Off
+  question sure Are you sure?
+  kind choice
+  choice no No
+  choice yes Yes
+else
+  row DDoS Protection
+  beside Off · Automatic attack detection and mitigation
+  icon close
+  do on {value} ddos_protection
+  label Turn On
+  question sure Are you sure?
+  kind choice
+  choice no No
+  choice yes Yes
+end
+when p2.product.id
+  row Image Optimizer
+  beside Enabled · Real-time image transformation at the edge
+  icon check
+  do off {value} image_optimizer
+  label Turn Off
+  question sure Are you sure?
+  kind choice
+  choice no No
+  choice yes Yes
+else
+  row Image Optimizer
+  beside Off · Real-time image transformation at the edge
+  icon close
+  do on {value} image_optimizer
+  label Turn On
+  question sure Are you sure?
+  kind choice
+  choice no No
+  choice yes Yes
+end
+when p3.product.id
+  row Brotli Compression
+  beside Enabled · Compress responses with Brotli
+  icon check
+  do off {value} brotli_compression
+  label Turn Off
+  question sure Are you sure?
+  kind choice
+  choice no No
+  choice yes Yes
+else
+  row Brotli Compression
+  beside Off · Compress responses with Brotli
+  icon close
+  do on {value} brotli_compression
+  label Turn On
+  question sure Are you sure?
+  kind choice
+  choice no No
+  choice yes Yes
+end
+when p4.product.id
+  row Fanout
+  beside Enabled · Real-time push messaging
+  icon check
+  do off {value} fanout
+  label Turn Off
+  question sure Are you sure?
+  kind choice
+  choice no No
+  choice yes Yes
+else
+  row Fanout
+  beside Off · Real-time push messaging
+  icon close
+  do on {value} fanout
+  label Turn On
+  question sure Are you sure?
+  kind choice
+  choice no No
+  choice yes Yes
+end
+when p5.product.id
+  row WebSockets
+  beside Enabled · WebSocket passthrough support
+  icon check
+  do off {value} websockets
+  label Turn Off
+  question sure Are you sure?
+  kind choice
+  choice no No
+  choice yes Yes
+else
+  row WebSockets
+  beside Off · WebSocket passthrough support
+  icon close
+  do on {value} websockets
+  label Turn On
+  question sure Are you sure?
+  kind choice
+  choice no No
+  choice yes Yes
+end
+when p6.product.id
+  row Origin Inspector
+  beside Enabled · Detailed metrics about origin traffic
+  icon check
+  do off {value} origin_inspector
+  label Turn Off
+  question sure Are you sure?
+  kind choice
+  choice no No
+  choice yes Yes
+else
+  row Origin Inspector
+  beside Off · Detailed metrics about origin traffic
+  icon close
+  do on {value} origin_inspector
+  label Turn On
+  question sure Are you sure?
+  kind choice
+  choice no No
+  choice yes Yes
+end
+when p7.product.id
+  row Domain Inspector
+  beside Enabled · Detailed metrics per domain
+  icon check
+  do off {value} domain_inspector
+  label Turn Off
+  question sure Are you sure?
+  kind choice
+  choice no No
+  choice yes Yes
+else
+  row Domain Inspector
+  beside Off · Detailed metrics per domain
+  icon close
+  do on {value} domain_inspector
+  label Turn On
+  question sure Are you sure?
+  kind choice
+  choice no No
+  choice yes Yes
+end
+when p8.product.id
+  row Log Explorer & Insights
+  beside Enabled · Store and query request logs
+  icon check
+  do off {value} log_explorer_insights
+  label Turn Off
+  question sure Are you sure?
+  kind choice
+  choice no No
+  choice yes Yes
+else
+  row Log Explorer & Insights
+  beside Off · Store and query request logs
+  icon close
+  do on {value} log_explorer_insights
+  label Turn On
+  question sure Are you sure?
+  kind choice
+  choice no No
+  choice yes Yes
+end
+
+[do addons on]
+when answer.sure = yes
+  fetch https://api.fastly.com/enabled-products/v1/{value|word:2}/services/{value|word:1}
+    method PUT
+    header Fastly-Key: {secret:token}
+    header Accept: application/json
+    failed * Fastly said no: {refusal.detail, refusal.msg, refusal.errors.0.detail|or:check the token and what was typed}
+  say {value|word:2|replace:_= } is on
+else
+  say Nothing was changed
+end
+
+[do addons off]
+when answer.sure = yes
+  fetch https://api.fastly.com/enabled-products/v1/{value|word:2}/services/{value|word:1}
+    method DELETE
+    header Fastly-Key: {secret:token}
+    header Accept: application/json
+    failed * Fastly said no: {refusal.detail, refusal.msg, refusal.errors.0.detail|or:check the token and what was typed}
+  say {value|word:2|replace:_= } is off
+else
+  say Nothing was changed
+end
+
+[tls]
+when !set.token
+  row Add Your Fastly API Token
+  beside Made under Account, API tokens
+  icon key
+  settings token
+  label Fill In
+  open https://manage.fastly.com/account/tokens
+  label Make a Token
+else
+fetch https://api.fastly.com/tls/certificates?page[size]=100
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not do that. {refusal.detail, refusal.msg}
+  as certs
+also https://api.fastly.com/tls/subscriptions?page[size]=100
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not do that. {refusal.detail, refusal.msg}
+  as subs
+when !filter || filter = all || filter = certificates
+  section Certificates
+  each certs.data
+  match {attributes.name} {attributes.issued_to} {relationships.tls_domains.data|list:id}
+    row {attributes.name, attributes.issued_to, id}
+    beside {relationships.tls_domains.data|list:id}
+    note expires {attributes.not_after|date}
+    icon shield
+    open https://manage.fastly.com/network/tls
+    label Open in Fastly
+    copy {id}
+    label Copy Certificate ID
+    copy {attributes.issuer}
+    label Copy Issuer
+    copy {attributes.serial_number}
+    label Copy Serial Number
+  end
+end
+when !filter || filter = all || filter = subscriptions
+  section Subscriptions
+  each subs.data
+  match {relationships.common_name.data.id} {relationships.tls_domains.data|list:id}
+    row {relationships.common_name.data.id, id}
+    beside {attributes.state} · {attributes.certificate_authority}
+    note {relationships.tls_domains.data|list:id}
+    icon lock
+    open https://manage.fastly.com/network/tls
+    label Open in Fastly
+    copy {id}
+    label Copy Subscription ID
+  end
+end
+nothing No TLS certificate or subscription
+end
+
+[alerts]
+when !set.token
+  row Add Your Fastly API Token
+  beside Made under Account, API tokens
+  icon key
+  settings token
+  label Fill In
+  open https://manage.fastly.com/account/tokens
+  label Make a Token
+else
+fetch https://api.fastly.com/alerts/definitions?limit=100
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not do that. {refusal.detail, refusal.msg}
+  as defs
+also https://api.fastly.com/alerts/history?limit=100
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not do that. {refusal.detail, refusal.msg}
+  as hist
+when !filter || filter = definitions
+  each defs.data
+  match {name} {metric} {description}
+    row {name}
+    beside {metric} {evaluation_strategy.type} {evaluation_strategy.threshold}
+    note {source} · {evaluation_strategy.period}
+    icon alarm
+    open https://manage.fastly.com/observability/alerts
+    label Open in Fastly
+    copy {id}
+    label Copy Definition ID
+  end
+else
+  each hist.data
+  match {definition.name} {status} {definition_id}
+    row {definition.name, definition_id}
+    beside {status}
+    note {start|ago}
+    when status = resolved
+      icon check
+    else
+      icon warning-triangle
+    end
+    open https://manage.fastly.com/observability/alerts
+    label Open in Fastly
+    copy {id}
+    label Copy Event ID
+    copy {definition_id}
+    label Copy Definition ID
+  end
+end
+nothing No alerts
+end
+
+[kv]
+when !set.token
+  row Add Your Fastly API Token
+  beside Made under Account, API tokens
+  icon key
+  settings token
+  label Fill In
+  open https://manage.fastly.com/account/tokens
+  label Make a Token
+else
+fetch https://api.fastly.com/resources/stores/kv?limit=200
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not do that. {refusal.detail, refusal.msg}
+  as stores
+each stores.data
+match {name}
+  row {name}
+  beside {id}
+  icon database
+  go keys {id}
+  label Browse Keys
+  copy {id}
+  label Copy Store ID
+  do dropstore {id}
+  label Delete Store
+  question sure Are you sure?
+  kind choice
+  choice no No
+  choice yes Yes
+end
+nothing No KV store
+end
+
+[kv keys]
+let cur {more}
+fetch https://api.fastly.com/resources/stores/kv/{value}/keys?limit=100&cursor={cur}
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not do that. {refusal.detail, refusal.msg}
+  as keys
+each keys.data
+match {.}
+  row {.}
+  icon key
+  go key {value} {.}
+  label Show Value
+  copy {.}
+  label Copy Key
+  do drop {value} {.}
+  label Delete Key
+  question sure Are you sure?
+  kind choice
+  choice no No
+  choice yes Yes
+end
+when !typed && !more
+  row Add a Key
+  icon plus
+  do put {value}
+  label Add
+  question key Key
+  question text Value
+end
+when keys.meta.next_cursor
+  more {keys.meta.next_cursor}
+end
+nothing No key in this store
+
+[kv key]
+let store {value|word:1}
+let key {value|after: }
+fetch https://api.fastly.com/resources/stores/kv/{store}/keys/{key}
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not do that. {refusal.detail, refusal.msg}
+  as v
+row {v|line|or:empty}
+beside {key}
+icon file-text
+copy {v}
+label Copy Value
+page {v}
+do put {store} {key}
+label Change Value
+question text New Value
+do drop {store} {key}
+label Delete Key
+question sure Are you sure?
+kind choice
+choice no No
+choice yes Yes
+
+[do kv put]
+let store {value|word:1}
+let key {value|after: |or:{answer.key}}
+fetch https://api.fastly.com/resources/stores/kv/{store}/keys/{key}
+  method PUT
+  header Fastly-Key: {secret:token}
+  header Content-Type: application/octet-stream
+  body {answer.text|raw}
+  failed * Fastly said no: {refusal.detail, refusal.msg}
+say {key} is saved
+
+[do kv drop]
+when answer.sure = yes
+  fetch https://api.fastly.com/resources/stores/kv/{value|word:1}/keys/{value|after: }
+    method DELETE
+    header Fastly-Key: {secret:token}
+    header Accept: application/json
+    failed * Fastly said no: {refusal.detail, refusal.msg, refusal.errors.0.detail|or:check the token and what was typed}
+  say The key is deleted
+else
+  say Nothing was changed
+end
+
+[do kv dropstore]
+when answer.sure = yes
+  fetch https://api.fastly.com/resources/stores/kv/{value}
+    method DELETE
+    header Fastly-Key: {secret:token}
+    header Accept: application/json
+    failed * Fastly said no: {refusal.detail, refusal.msg, refusal.errors.0.detail|or:check the token and what was typed}
+  say The store is deleted
+else
+  say Nothing was changed
+end
+
+[secrets]
+when !set.token
+  row Add Your Fastly API Token
+  beside Made under Account, API tokens
+  icon key
+  settings token
+  label Fill In
+  open https://manage.fastly.com/account/tokens
+  label Make a Token
+else
+fetch https://api.fastly.com/resources/stores/secret?limit=100
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not do that. {refusal.detail, refusal.msg}
+  as stores
+each stores.data
+match {name}
+  row {name}
+  beside {id}
+  note {created_at|ago}
+  icon lock
+  go store {id}
+  label Show Secrets
+  copy {id}
+  label Copy Store ID
+  do dropstore {id}
+  label Delete Store
+  question sure Are you sure?
+  kind choice
+  choice no No
+  choice yes Yes
+end
+nothing No secret store
+end
+
+[secrets store]
+fetch https://api.fastly.com/resources/stores/secret/{value}/secrets?limit=100
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not do that. {refusal.detail, refusal.msg}
+  as list
+each list.data
+match {name}
+  row {name}
+  beside created {created_at|ago}
+  note {recreated_at|ago}
+  icon key
+  do add {value} {name}
+  label Replace Value
+  question secret New Value
+  kind secret
+  site api.fastly.com
+  copy {name}
+  label Copy Name
+  do drop {value} {name}
+  label Delete Secret
+  question sure Are you sure?
+  kind choice
+  choice no No
+  choice yes Yes
+end
+when !typed
+  row Add a Secret
+  beside A name and a value, which is never shown again
+  icon plus
+  do add {value}
+  label Add
+  question name Name
+  question secret Value
+  kind secret
+  site api.fastly.com
+end
+nothing No secret in this store
+
+[do secrets add]
+let store {value|word:1}
+let name {value|after: |or:{answer.name}}
+let verb {value|after: |then:PATCH|or:POST}
+fetch https://api.fastly.com/resources/stores/secret/{store}/secrets
+  method {verb}
+  header Fastly-Key: {secret:token}
+  header Content-Type: application/json
+  body {"name":"{name}","secret":"{base64:{answer.secret}}"}
+  failed * Fastly said no: {refusal.detail, refusal.msg}
+say {name} is saved
+
+[do secrets drop]
+when answer.sure = yes
+  fetch https://api.fastly.com/resources/stores/secret/{value|word:1}/secrets/{value|after: }
+    method DELETE
+    header Fastly-Key: {secret:token}
+    header Accept: application/json
+    failed * Fastly said no: {refusal.detail, refusal.msg, refusal.errors.0.detail|or:check the token and what was typed}
+  say The secret is deleted
+else
+  say Nothing was changed
+end
+
+[do secrets dropstore]
+when answer.sure = yes
+  fetch https://api.fastly.com/resources/stores/secret/{value}
+    method DELETE
+    header Fastly-Key: {secret:token}
+    header Accept: application/json
+    failed * Fastly said no: {refusal.detail, refusal.msg, refusal.errors.0.detail|or:check the token and what was typed}
+  say The store is deleted
+else
+  say Nothing was changed
+end
+
+[config]
+when !set.token
+  row Add Your Fastly API Token
+  beside Made under Account, API tokens
+  icon key
+  settings token
+  label Fill In
+  open https://manage.fastly.com/account/tokens
+  label Make a Token
+else
+fetch https://api.fastly.com/resources/stores/config
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not do that. {refusal.detail, refusal.msg}
+  as stores
+each stores
+match {name}
+  row {name}
+  beside {id}
+  note {updated_at|ago}
+  icon sliders
+  go store {id}
+  label Show Items
+  copy {id}
+  label Copy Store ID
+  do dropstore {id}
+  label Delete Store
+  question sure Are you sure?
+  kind choice
+  choice no No
+  choice yes Yes
+end
+nothing No config store
+end
+
+[config store]
+fetch https://api.fastly.com/resources/stores/config/{value}/items
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not do that. {refusal.detail, refusal.msg}
+  as items
+each items
+match {item_key} {item_value}
+sort item_key
+  row {item_key}
+  beside {item_value|line}
+  note {updated_at|ago}
+  icon file-text
+  copy {item_value}
+  label Copy Value
+  page {item_value}
+  do set {value} {item_key}
+  label Change Value
+  question text New Value
+  copy {item_key}
+  label Copy Key
+  do drop {value} {item_key}
+  label Delete Item
+  question sure Are you sure?
+  kind choice
+  choice no No
+  choice yes Yes
+end
+when !typed
+  row Add an Item
+  icon plus
+  do add {value}
+  label Add
+  question key Key
+  question text Value
+end
+nothing No item in this store
+
+[do config add]
+fetch https://api.fastly.com/resources/stores/config/{value}/item
+  method POST
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  header Content-Type: application/json
+  body {"item_key":"{answer.key}","item_value":"{answer.text}"}
+  failed * Fastly said no: {refusal.detail, refusal.msg, refusal.errors.0.detail|or:check the token and what was typed}
+say {answer.key} is added
+
+[do config set]
+fetch https://api.fastly.com/resources/stores/config/{value|word:1}/item/{value|after: }
+  method PUT
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  header Content-Type: application/json
+  body {"item_value":"{answer.text}"}
+  failed * Fastly said no: {refusal.detail, refusal.msg, refusal.errors.0.detail|or:check the token and what was typed}
+say {value|after: } is changed
+
+[do config drop]
+when answer.sure = yes
+  fetch https://api.fastly.com/resources/stores/config/{value|word:1}/item/{value|after: }
+    method DELETE
+    header Fastly-Key: {secret:token}
+    header Accept: application/json
+    failed * Fastly said no: {refusal.detail, refusal.msg, refusal.errors.0.detail|or:check the token and what was typed}
+  say The item is deleted
+else
+  say Nothing was changed
+end
+
+[do config dropstore]
+when answer.sure = yes
+  fetch https://api.fastly.com/resources/stores/config/{value}
+    method DELETE
+    header Fastly-Key: {secret:token}
+    header Accept: application/json
+    failed * Fastly said no: {refusal.detail, refusal.msg, refusal.errors.0.detail|or:check the token and what was typed}
+  say The store is deleted
+else
+  say Nothing was changed
+end
+
+[acls]
+when !set.token
+  row Add Your Fastly API Token
+  beside Made under Account, API tokens
+  icon key
+  settings token
+  label Fill In
+  open https://manage.fastly.com/account/tokens
+  label Make a Token
+else
+fetch https://api.fastly.com/resources/acls
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not do that. {refusal.detail, refusal.msg}
+  as acls
+each acls.data
+match {name}
+  row {name}
+  beside {id}
+  icon shield
+  go acl {id}
+  label Show Entries
+  copy {id}
+  label Copy ACL ID
+  do dropacl {id}
+  label Delete ACL
+  question sure Are you sure?
+  kind choice
+  choice no No
+  choice yes Yes
+end
+nothing No ACL
+end
+
+[acls acl]
+let cur {more}
+fetch https://api.fastly.com/resources/acls/{value}/entries?limit=100&cursor={cur}
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not do that. {refusal.detail, refusal.msg}
+  as e
+each e.entries
+match {prefix} {action}
+  row {prefix}
+  beside {action|map:ALLOW=Allow,BLOCK=Block}
+  when action = BLOCK
+    icon close
+  else
+    icon check
+  end
+  copy {prefix}
+  label Copy Address
+  do flip {value} {prefix} {action|map:ALLOW=BLOCK,BLOCK=ALLOW}
+  label Change to {action|map:ALLOW=Block,BLOCK=Allow}
+  do drop {value} {prefix}
+  label Delete Entry
+  question sure Are you sure?
+  kind choice
+  choice no No
+  choice yes Yes
+end
+when !typed && !more
+  row Add Entries
+  beside One or many addresses with their prefix lengths
+  icon plus
+  do add {value}
+  label Add
+  question prefixes Addresses
+  about Such as 192.0.2.0/24, several separated by spaces
+  question action Action
+  kind choice
+  choice BLOCK Block
+  choice ALLOW Allow
+end
+when e.meta.next_cursor
+  more {e.meta.next_cursor}
+end
+nothing No entry in this ACL
+
+[do acls add]
+let list
+let sep
+each words {answer.prefixes|replace:,= }
+  set list {list}{sep}{"op":"create","prefix":"{.}","action":"{answer.action}"}
+  set sep ,
+end
+when list
+  fetch https://api.fastly.com/resources/acls/{value}/entries
+    method PATCH
+    header Fastly-Key: {secret:token}
+    header Content-Type: application/json
+    body {"entries":[{list|raw}]}
+    failed * Fastly said no: {refusal.detail, refusal.msg}
+  say The entries are added
+else
+  say No address was typed
+end
+
+[do acls flip]
+fetch https://api.fastly.com/resources/acls/{value|word:1}/entries
+  method PATCH
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  header Content-Type: application/json
+  body {"entries":[{"op":"update","prefix":"{value|word:2}","action":"{value|word:3}"}]}
+  failed * Fastly said no: {refusal.detail, refusal.msg, refusal.errors.0.detail|or:check the token and what was typed}
+say {value|word:2} is changed
+
+[do acls drop]
+when answer.sure = yes
+  fetch https://api.fastly.com/resources/acls/{value|word:1}/entries
+    method PATCH
+    header Fastly-Key: {secret:token}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"entries":[{"op":"delete","prefix":"{value|word:2}"}]}
+    failed * Fastly said no: {refusal.detail, refusal.msg, refusal.errors.0.detail|or:check the token and what was typed}
+  say The entry is deleted
+else
+  say Nothing was changed
+end
+
+[do acls dropacl]
+when answer.sure = yes
+  fetch https://api.fastly.com/resources/acls/{value}
+    method DELETE
+    header Fastly-Key: {secret:token}
+    header Accept: application/json
+    failed * Fastly said no: {refusal.detail, refusal.msg, refusal.errors.0.detail|or:check the token and what was typed}
+  say The ACL is deleted
+else
+  say Nothing was changed
+end
+
+[audit]
+when !set.token
+  row Add Your Fastly API Token
+  beside Made under Account, API tokens
+  icon key
+  settings token
+  label Fill In
+  open https://manage.fastly.com/account/tokens
+  label Make a Token
+else
+let page {more|or:1}
+let page_next {=page + 1}
+let since 0
+when filter = 24h || !filter
+  set since 86400
+end
+when filter = 7d
+  set since 604800
+end
+when filter = 30d
+  set since 2592000
+end
+let from {=now - since|iso}
+let range
+when since > 0
+  set range &filter[created_at][gte]={from}
+end
+fetch https://api.fastly.com/events?page[size]=50&page[number]={page}{range|raw}
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not do that. {refusal.detail, refusal.msg}
+  as events
+each events.data
+match {attributes.description} {attributes.event_type} {attributes.ip}
+  row {attributes.description, attributes.event_type}
+  beside {attributes.event_type}
+  note {attributes.created_at|ago}
+  icon history
+  go event {id}
+  label Show Details
+  open https://manage.fastly.com/account/audit-log
+  label Open in Fastly
+  copy {id}
+  label Copy Event ID
+  go by type {attributes.event_type}
+  label Only This Kind of Event
+  go by user {attributes.user_id}
+  label Only This User
+  go by service {attributes.service_id}
+  label Only This Service
+end
+when events.links.next
+  more {page_next}
+end
+nothing No event in this time
+end
+
+[audit by]
+let page {more|or:1}
+let page_next {=page + 1}
+let what {value|word:1|map:type=event_type,user=user_id,service=service_id}
+let which {value|word:2}
+fetch https://api.fastly.com/events?page[size]=50&page[number]={page}&filter[{what}]={which}
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not do that. {refusal.detail, refusal.msg}
+  as events
+each events.data
+match {attributes.description} {attributes.event_type} {attributes.ip}
+  row {attributes.description, attributes.event_type}
+  beside {attributes.event_type}
+  note {attributes.created_at|ago}
+  icon history
+  go event {id}
+  label Show Details
+  open https://manage.fastly.com/account/audit-log
+  label Open in Fastly
+  copy {id}
+  label Copy Event ID
+  go by type {attributes.event_type}
+  label Only This Kind of Event
+  go by user {attributes.user_id}
+  label Only This User
+  go by service {attributes.service_id}
+  label Only This Service
+end
+when events.links.next
+  more {page_next}
+end
+nothing No event in this time
+
+[audit event]
+fetch https://api.fastly.com/events/{value}
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not do that. {refusal.detail, refusal.msg}
+  as one
+page # {one.data.attributes.description, one.data.attributes.event_type}
+page
+page - Kind: {one.data.attributes.event_type}
+page - When: {one.data.attributes.created_at|date}
+page - IP address: {one.data.attributes.ip}
+page - User: {one.data.attributes.user_id}
+page - Token: {one.data.attributes.token_id}
+page - Service: {one.data.attributes.service_id}
+page
+page ```
+page {one.data.attributes.metadata|json}
+page ```
+copy {one.data|json}
+label Copy Event JSON
+copy {one.data.id}
+label Copy Event ID
+
+[bots]
+when !set.token
+  row Add Your Fastly API Token
+  beside Made under Account, API tokens
+  icon key
+  settings token
+  label Fill In
+  open https://manage.fastly.com/account/tokens
+  label Make a Token
+else
+fetch https://api.fastly.com/service?per_page=100
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not do that. {refusal.detail, refusal.msg}
+  as services
+also https://api.fastly.com/enabled-products/v1/bot_management/services
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not do that. {refusal.detail, refusal.msg}
+  failed * go on
+  as on
+let ids {on.services|list:id|or:{on.services|list}}
+each services
+match {name}
+sort name
+  let state Off
+  set state Off
+  when ids has {id}
+    set state Enabled
+  end
+  row {name}
+  beside {state}
+  icon shield
+  go service {id}
+  label Show Bot Traffic
+  open https://manage.fastly.com/configure/services/{id}
+  label Open in Fastly
+  copy {id}
+  label Copy Service ID
+end
+nothing No service like that
+end
+
+[bots service]
+let from {=now - 86400|iso}
+fetch https://api.fastly.com/enabled-products/v1/bot_management/services/{value}
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not do that. {refusal.detail, refusal.msg}
+  failed * go on
+  as st
+also https://api.fastly.com/enabled-products/v1/bot_management/services/{value}/configuration
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not do that. {refusal.detail, refusal.msg}
+  failed * go on
+  as cf
+also https://api.fastly.com/stats/service/{value}?from={from}&to={now|iso}&by=hour
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not do that. {refusal.detail, refusal.msg}
+  failed * go on
+  as s
+when st.product.id
+  row Bot Management is on
+  beside ContentGuard {cf.configuration.contentguard|or:off}
+  icon check
+  do off {value}
+  label Turn Off
+  question sure Are you sure?
+  kind choice
+  choice no No
+  choice yes Yes
+else
+  row Bot Management is off
+  icon close
+  do on {value}
+  label Turn On
+  question sure Are you sure?
+  kind choice
+  choice no No
+  choice yes Yes
+end
+section Last 24 Hours
+row {s.data|sum:bot_edge_requests_detected_count|thousands} bot requests
+beside of {s.data|sum:bot_edge_requests_analyzed_count|thousands} analyzed
+icon activity
+row {s.data|sum:bot_challenges_issued|thousands} challenges
+beside {s.data|sum:bot_challenges_succeeded|thousands} passed, {s.data|sum:bot_challenges_failed|thousands} failed
+icon shield
+section By Kind
+let count 0
+set count {s.data|sum:bot_edge_requests_ai_crawler_count}
+when count > 0
+  row AI Crawlers
+  beside {count|thousands}
+end
+set count {s.data|sum:bot_edge_requests_ai_fetcher_count}
+when count > 0
+  row AI Fetchers
+  beside {count|thousands}
+end
+set count {s.data|sum:bot_edge_requests_search_engine_crawler_count}
+when count > 0
+  row Search Engine Crawlers
+  beside {count|thousands}
+end
+set count {s.data|sum:bot_edge_requests_content_fetcher_count}
+when count > 0
+  row Content Fetchers
+  beside {count|thousands}
+end
+set count {s.data|sum:bot_edge_requests_headless_count}
+when count > 0
+  row Headless Browsers
+  beside {count|thousands}
+end
+set count {s.data|sum:bot_edge_requests_monitoring_count}
+when count > 0
+  row Monitoring & Site Tools
+  beside {count|thousands}
+end
+set count {s.data|sum:bot_edge_requests_online_marketing_count}
+when count > 0
+  row Online Marketing
+  beside {count|thousands}
+end
+set count {s.data|sum:bot_edge_requests_page_preview_count}
+when count > 0
+  row Page Previews
+  beside {count|thousands}
+end
+set count {s.data|sum:bot_edge_requests_platform_integrations_count}
+when count > 0
+  row Platform Integrations
+  beside {count|thousands}
+end
+set count {s.data|sum:bot_edge_requests_research_count}
+when count > 0
+  row Research
+  beside {count|thousands}
+end
+set count {s.data|sum:bot_edge_requests_search_engine_optimization_count}
+when count > 0
+  row SEO
+  beside {count|thousands}
+end
+set count {s.data|sum:bot_edge_requests_security_tools_count}
+when count > 0
+  row Security Tools
+  beside {count|thousands}
+end
+set count {s.data|sum:bot_edge_requests_accessibility_count}
+when count > 0
+  row Accessibility
+  beside {count|thousands}
+end
+set count {s.data|sum:bot_edge_requests_verified_count}
+when count > 0
+  row Verified Bots
+  beside {count|thousands}
+end
+
+[do bots on]
+when answer.sure = yes
+  fetch https://api.fastly.com/enabled-products/v1/bot_management/services/{value}
+    method PUT
+    header Fastly-Key: {secret:token}
+    header Accept: application/json
+    failed * Fastly said no: {refusal.detail, refusal.msg, refusal.errors.0.detail|or:check the token and what was typed}
+  say Bot Management is on
+else
+  say Nothing was changed
+end
+
+[do bots off]
+when answer.sure = yes
+  fetch https://api.fastly.com/enabled-products/v1/bot_management/services/{value}
+    method DELETE
+    header Fastly-Key: {secret:token}
+    header Accept: application/json
+    failed * Fastly said no: {refusal.detail, refusal.msg, refusal.errors.0.detail|or:check the token and what was typed}
+  say Bot Management is off
+else
+  say Nothing was changed
+end
+
+[ddos]
+when !set.token
+  row Add Your Fastly API Token
+  beside Made under Account, API tokens
+  icon key
+  settings token
+  label Fill In
+  open https://manage.fastly.com/account/tokens
+  label Make a Token
+else
+fetch https://api.fastly.com/service?per_page=100
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not do that. {refusal.detail, refusal.msg}
+  as services
+also https://api.fastly.com/enabled-products/v1/ddos_protection/services
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not do that. {refusal.detail, refusal.msg}
+  failed * go on
+  as on
+let ids {on.services|list:id|or:{on.services|list}}
+each services
+match {name}
+sort name
+  let state Off
+  set state Off
+  when ids has {id}
+    set state Enabled
+  end
+  row {name}
+  beside {state}
+  icon shield
+  go service {id}
+  label Show Attacks and Mode
+  open https://manage.fastly.com/configure/services/{id}
+  label Open in Fastly
+  copy {id}
+  label Copy Service ID
+end
+nothing No service like that
+end
+
+[ddos service]
+let from {=now - 86400|iso}
+fetch https://api.fastly.com/enabled-products/v1/ddos_protection/services/{value}/configuration
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not do that. {refusal.detail, refusal.msg}
+  failed * go on
+  as cf
+also https://api.fastly.com/ddos-protection/v1/events?service_id={value}&limit=50
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not do that. {refusal.detail, refusal.msg}
+  failed * go on
+  as ev
+also https://api.fastly.com/stats/service/{value}?from={from}&to={now|iso}&by=hour
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not do that. {refusal.detail, refusal.msg}
+  failed * go on
+  as s
+when cf.configuration.mode
+  row Mode: {cf.configuration.mode}
+  beside DDoS Protection is on
+  icon shield
+  do mode {value} {cf.configuration.mode|map:log=block,*=log}
+  label Switch to {cf.configuration.mode|map:log=Block,*=Log} Mode
+  question sure Are you sure?
+  kind choice
+  choice no No
+  choice yes Yes
+  do off {value}
+  label Turn Off
+  question sure Are you sure?
+  kind choice
+  choice no No
+  choice yes Yes
+else
+  row DDoS Protection is off
+  icon close
+  do on {value}
+  label Turn On
+  question sure Are you sure?
+  kind choice
+  choice no No
+  choice yes Yes
+end
+section Last 24 Hours
+row {s.data|sum:ddos_protection_requests_mitigate_count|thousands} requests mitigated
+beside {s.data|sum:ddos_protection_requests_detect_count|thousands} detected, {s.data|sum:ddos_protection_requests_allow_count|thousands} allowed
+icon activity
+section Attacks
+each ev.data
+  row {name, id}
+  beside {requests_detected|thousands} detected
+  note {started_at, created_at|ago}
+  icon warning-triangle
+  go attack {id}
+  label View Mitigation Rules
+  copy {id}
+  label Copy Event ID
+end
+
+[ddos attack]
+fetch https://api.fastly.com/ddos-protection/v1/events/{value}/rules?limit=100
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not do that. {refusal.detail, refusal.msg}
+  as rules
+each rules.data
+match {name} {source_ip} {country_code} {host}
+  row {name, source_ip_prefix, source_ip, id}
+  beside {action} · {traffic_percentage|decimal:1}% of traffic
+  note {source_ip_prefix} {country_code} {host} {asn}
+  icon sliders
+  copy {id}
+  label Copy Rule ID
+  do rule {id}
+  label Set Rule Action
+  question action Action
+  kind choice
+  choice default Default
+  choice block Block
+  choice log Log
+  choice off Off
+end
+nothing No rules for this attack
+
+[do ddos on]
+when answer.sure = yes
+  fetch https://api.fastly.com/enabled-products/v1/ddos_protection/services/{value}
+    method PUT
+    header Fastly-Key: {secret:token}
+    header Accept: application/json
+    failed * Fastly said no: {refusal.detail, refusal.msg, refusal.errors.0.detail|or:check the token and what was typed}
+  say DDoS Protection is on
+else
+  say Nothing was changed
+end
+
+[do ddos off]
+when answer.sure = yes
+  fetch https://api.fastly.com/enabled-products/v1/ddos_protection/services/{value}
+    method DELETE
+    header Fastly-Key: {secret:token}
+    header Accept: application/json
+    failed * Fastly said no: {refusal.detail, refusal.msg, refusal.errors.0.detail|or:check the token and what was typed}
+  say DDoS Protection is off
+else
+  say Nothing was changed
+end
+
+[do ddos mode]
+when answer.sure = yes
+  fetch https://api.fastly.com/enabled-products/v1/ddos_protection/services/{value|word:1}/configuration
+    method PATCH
+    header Fastly-Key: {secret:token}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {"mode":"{value|word:2}"}
+    failed * Fastly said no: {refusal.detail, refusal.msg, refusal.errors.0.detail|or:check the token and what was typed}
+  say The mode is now {value|word:2}
+else
+  say Nothing was changed
+end
+
+[do ddos rule]
+fetch https://api.fastly.com/ddos-protection/v1/rules/{value}
+  method PATCH
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  header Content-Type: application/json
+  body {"action":"{answer.action}"}
+  failed * Fastly said no: {refusal.detail, refusal.msg, refusal.errors.0.detail|or:check the token and what was typed}
+say The rule is now set to {answer.action}
+
+[arckeys]
+when !set.token
+  row Add Your Fastly API Token
+  beside Made under Account, API tokens
+  icon key
+  settings token
+  label Fill In
+  open https://manage.fastly.com/account/tokens
+  label Make a Token
+else
+fetch https://api.fastly.com/ai-runtime-control/v1/keys?limit=100&sort=-created_at
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This account has no AI Runtime Control. See fastly.com/products/ai
+  failed 404 This account has no AI Runtime Control. See fastly.com/products/ai
+  as keys
+each keys.data
+match {name} {model} {provider}
+  row {name}
+  beside {provider} · {model}
+  note used {last_used_at|ago}
+  icon key
+  go key {id}
+  label Show Details
+  copy {id}
+  label Copy Key ID
+  do rotate {id}
+  label Rotate Key
+  question days New key, old one stops in how many days
+  kind choice
+  choice 1 1 day
+  choice 7 7 days
+  choice 30 30 days
+  do drop {id}
+  label Delete Key
+  question sure Are you sure?
+  kind choice
+  choice no No
+  choice yes Yes
+end
+when !typed
+  row Create a Virtual Key
+  beside Choose the provider and model first
+  icon plus
+  go providers
+  label Choose a Model
+end
+nothing No virtual key
+end
+
+[arckeys providers]
+fetch https://api.fastly.com/ai-runtime-control/v1/providers
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This account has no AI Runtime Control. See fastly.com/products/ai
+  failed 404 This account has no AI Runtime Control. See fastly.com/products/ai
+  as p
+each p.data
+sort display_name
+  let prov {id}
+  set prov {id}
+  let pname {display_name}
+  set pname {display_name}
+  each models
+  match {pname} {display_name}
+    row {display_name}
+    beside {pname}
+    icon sparkles
+    do create {prov} {id}
+    label Create a Key
+    question name Key Name
+    question action Security Guardrails
+    kind choice
+    choice log Log
+    choice block Block
+    choice none Off
+    question rpm Requests per Minute, or empty
+    question tpm Tokens per Minute, or empty
+    question days Expires
+    kind choice
+    choice 0 Never
+    choice 30 In 30 days
+    choice 90 In 90 days
+    choice 365 In a year
+    copy {id}
+    label Copy Model ID
+  end
+end
+nothing No model
+
+[do arckeys create]
+let on true
+when answer.action = none
+  set on false
+end
+let extra
+when answer.action != none
+  set extra ,"security_action":"{answer.action}"
+end
+when answer.rpm > 0
+  set extra {extra},"rpm_limit":{=answer.rpm + 0}
+end
+when answer.tpm > 0
+  set extra {extra},"tpm_limit":{=answer.tpm + 0}
+end
+when answer.days > 0
+  set extra {extra},"expires_at":"{=now + answer.days * 86400|iso}"
+end
+fetch https://api.fastly.com/ai-runtime-control/v1/keys
+  method POST
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  header Content-Type: application/json
+  body {"name":"{answer.name}","provider":"{value|word:1}","model":"{value|word:2}","security_enabled":{on}{extra|raw}}
+  failed * Fastly said no: {refusal.detail, refusal.msg, refusal.errors.0.detail|or:check the token and what was typed}
+  as made
+copy-secret {made.access_token}
+say {answer.name} is created, and its token is copied. It is not shown again
+
+[do arckeys rotate]
+fetch https://api.fastly.com/ai-runtime-control/v1/keys/{value}/rotate
+  method POST
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  header Content-Type: application/json
+  body {"expires_at":"{=now + answer.days * 86400|iso}"}
+  failed * Fastly said no: {refusal.detail, refusal.msg, refusal.errors.0.detail|or:check the token and what was typed}
+  as made
+copy-secret {made.access_token}
+say The new token is copied. It is not shown again
+
+[arckeys key]
+fetch https://api.fastly.com/ai-runtime-control/v1/keys?limit=100
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This account has no AI Runtime Control. See fastly.com/products/ai
+  failed 404 This account has no AI Runtime Control. See fastly.com/products/ai
+  as keys
+also https://api.fastly.com/ai-runtime-control/v1/keys/{value}/failover
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed * go on
+  as fo
+also https://api.fastly.com/ai-runtime-control/v1/provider-connections?limit=100
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed * go on
+  as cons
+each keys.data
+  when id = {value}
+    row {name}
+    beside {provider} · {model}
+    icon key
+    copy {id}
+    label Copy Key ID
+    do edit {value}
+    label Change Name or Limits
+    question name Name
+    when name
+      start {name}
+    end
+    question rpm Requests per Minute, or empty
+    when rpm_limit
+      start {rpm_limit}
+    end
+    question tpm Tokens per Minute, or empty
+    start {tpm_limit}
+    row Security Guardrails: {security_action|or:off}
+    icon shield
+    do guard {value}
+    label Change
+    question action Security Guardrails
+    kind choice
+    choice log Log
+    choice block Block
+    choice none Off
+    row Expires: {expires_at|date|or:never}
+    icon clock
+    row Created {created_at|ago}
+    beside last used {last_used_at|ago|or:never}
+    icon history
+  end
+end
+section Failover
+each fo.targets
+  row Falls back to {provider_connection_id}
+  icon refresh
+  do unfail {value} {provider_connection_id}
+  label Stop Failover
+end
+each cons.data
+  row {name}
+  beside Use as a fallback
+  icon link
+  do fail {value} {id}
+  label Fail Over to This
+end
+
+[do arckeys edit]
+let extra
+when answer.rpm > 0
+  set extra ,"rpm_limit":{=answer.rpm + 0}
+else
+  set extra ,"rpm_limit":null
+end
+when answer.tpm > 0
+  set extra {extra},"tpm_limit":{=answer.tpm + 0}
+else
+  set extra {extra},"tpm_limit":null
+end
+fetch https://api.fastly.com/ai-runtime-control/v1/keys/{value}
+  method PATCH
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  header Content-Type: application/json
+  body {"name":"{answer.name}"{extra|raw}}
+  failed * Fastly said no: {refusal.detail, refusal.msg, refusal.errors.0.detail|or:check the token and what was typed}
+say The key is changed
+
+[do arckeys guard]
+let on true
+let extra
+when answer.action = none
+  set on false
+else
+  set extra ,"security_action":"{answer.action}"
+end
+fetch https://api.fastly.com/ai-runtime-control/v1/keys/{value}
+  method PATCH
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  header Content-Type: application/json
+  body {"security_enabled":{on}{extra|raw}}
+  failed * Fastly said no: {refusal.detail, refusal.msg, refusal.errors.0.detail|or:check the token and what was typed}
+say The guardrails are changed
+
+[do arckeys fail]
+fetch https://api.fastly.com/ai-runtime-control/v1/keys/{value|word:1}/failover
+  method PUT
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  header Content-Type: application/json
+  body {"targets":[{"provider_connection_id":"{value|word:2}"}],"timeout_enabled":true,"rate_limit_429_enabled":true,"server_error_5xx_enabled":true}
+  failed * Fastly said no: {refusal.detail, refusal.msg, refusal.errors.0.detail|or:check the token and what was typed}
+say Failover is set, for timeouts, rate limits and server errors
+
+[do arckeys unfail]
+fetch https://api.fastly.com/ai-runtime-control/v1/keys/{value|word:1}/failover
+  method PUT
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  header Content-Type: application/json
+  body {"targets":[],"timeout_enabled":false,"rate_limit_429_enabled":false,"server_error_5xx_enabled":false}
+  failed * Fastly said no: {refusal.detail, refusal.msg, refusal.errors.0.detail|or:check the token and what was typed}
+say Failover is off
+
+[do arckeys drop]
+when answer.sure = yes
+  fetch https://api.fastly.com/ai-runtime-control/v1/keys/{value}
+    method DELETE
+    header Fastly-Key: {secret:token}
+    header Accept: application/json
+    failed * Fastly said no: {refusal.detail, refusal.msg, refusal.errors.0.detail|or:check the token and what was typed}
+  say The key is deleted
+else
+  say Nothing was changed
+end
+
+[arcproviders]
+when !set.token
+  row Add Your Fastly API Token
+  beside Made under Account, API tokens
+  icon key
+  settings token
+  label Fill In
+  open https://manage.fastly.com/account/tokens
+  label Make a Token
+else
+fetch https://api.fastly.com/ai-runtime-control/v1/provider-connections?limit=100
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This account has no AI Runtime Control. See fastly.com/products/ai
+  failed 404 This account has no AI Runtime Control. See fastly.com/products/ai
+  as cons
+each cons.data
+match {name} {models|list}
+  row {name}
+  beside {models|list}
+  note {auth_type}
+  icon link
+  copy {id}
+  label Copy Connection ID
+  do change {id}
+  label Change
+  question models Model IDs
+  when models|list|replace:,=
+    start {models|list|replace:,=}
+  end
+  question base Base URL, or empty
+  when base_url
+    start {base_url}
+  end
+  question key New API Key, or empty
+  kind secret
+  site api.fastly.com
+  do drop {id}
+  label Delete Connection
+  question sure Are you sure?
+  kind choice
+  choice no No
+  choice yes Yes
+end
+when !typed
+  row Add a Provider Connection
+  icon plus
+  do add
+  label Fill In
+  question name Name
+  question models Model IDs
+  about Separated by spaces
+  question base Base URL, or empty
+  question auth Authentication
+  kind choice
+  choice api-key API Key
+  choice aws-iam AWS IAM Role
+  question key API Key, or empty for AWS
+  kind secret
+  site api.fastly.com
+  question role Role ARN, for AWS only
+  question region Region, for AWS only
+end
+nothing No provider connection
+end
+
+[do arcproviders add]
+let list
+let sep
+each words {answer.models|replace:,= }
+  set list {list}{sep}"{.}"
+  set sep ,
+end
+let extra
+when answer.base
+  set extra {extra},"base_url":"{answer.base}"
+end
+when answer.auth = aws-iam
+  set extra {extra},"customer_role_arn":"{answer.role}","region":"{answer.region}"
+else
+  set extra {extra},"api_key":"{answer.key}"
+end
+fetch https://api.fastly.com/ai-runtime-control/v1/provider-connections
+  method POST
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  header Content-Type: application/json
+  body {"name":"{answer.name}","models":[{list|raw}],"auth_type":"{answer.auth}"{extra|raw}}
+  failed * Fastly said no: {refusal.detail, refusal.msg, refusal.errors.0.detail|or:check the token and what was typed}
+say {answer.name} is connected
+
+[do arcproviders change]
+let list
+let sep
+each words {answer.models|replace:,= }
+  set list {list}{sep}"{.}"
+  set sep ,
+end
+let extra
+when answer.base
+  set extra {extra},"base_url":"{answer.base}"
+end
+when answer.key
+  set extra {extra},"api_key":"{answer.key}"
+end
+fetch https://api.fastly.com/ai-runtime-control/v1/provider-connections/{value}
+  method PATCH
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  header Content-Type: application/json
+  body {"models":[{list|raw}]{extra|raw}}
+  failed * Fastly said no: {refusal.detail, refusal.msg, refusal.errors.0.detail|or:check the token and what was typed}
+say The connection is changed
+
+[do arcproviders drop]
+when answer.sure = yes
+  fetch https://api.fastly.com/ai-runtime-control/v1/provider-connections/{value}
+    method DELETE
+    header Fastly-Key: {secret:token}
+    header Accept: application/json
+    failed * Fastly said no: {refusal.detail, refusal.msg, refusal.errors.0.detail|or:check the token and what was typed}
+  say The connection is deleted
+else
+  say Nothing was changed
+end
+
+[arcusage]
+when !set.token
+  row Add Your Fastly API Token
+  beside Made under Account, API tokens
+  icon key
+  settings token
+  label Fill In
+  open https://manage.fastly.com/account/tokens
+  label Make a Token
+else
+let days {filter|or:7}
+let from {=now - days * 86400|iso}
+let rq 0
+let se 0
+let it 0
+let ot 0
+let vi 0
+fetch https://api.fastly.com/ai-runtime-control/v1/usage-metrics?from={from}&limit=1000
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This account has no AI Runtime Control. See fastly.com/products/ai
+  failed 404 This account has no AI Runtime Control. See fastly.com/products/ai
+  as u
+each u.data
+  when usage_type = requests
+    set rq {=rq + quantity}
+  end
+  when usage_type = sessions
+    set se {=se + quantity}
+  end
+  when usage_type = input_tokens
+    set it {=it + quantity}
+  end
+  when usage_type = output_tokens
+    set ot {=ot + quantity}
+  end
+  when usage_type = violations
+    set vi {=vi + quantity}
+  end
+end
+row {rq|thousands} requests
+beside in {days} days
+icon activity
+copy {rq}
+row {it|thousands} input tokens, {ot|thousands} output tokens
+icon bar-chart
+copy {it} {ot}
+row {se|thousands} sessions, {vi|thousands} violations
+icon shield
+section By Day, Key and Model
+each u.data
+sort date down
+  row {quantity|thousands} {usage_type|replace:_= }
+  beside {virtual_key_name} {model}
+  note {date|cut:0,10|date}
+  icon dot
+end
+end
+
+[arcsessions]
+when !set.token
+  row Add Your Fastly API Token
+  beside Made under Account, API tokens
+  icon key
+  settings token
+  label Fill In
+  open https://manage.fastly.com/account/tokens
+  label Make a Token
+else
+fetch https://api.fastly.com/ai-runtime-control/v1/sessions?limit=100&sort=-created_at
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This account has no AI Runtime Control. See fastly.com/products/ai
+  failed 404 This account has no AI Runtime Control. See fastly.com/products/ai
+  as s
+each s.data
+match {virtual_key_name} {model} {provider}
+  row {virtual_key_name, id}
+  beside {model} · {requests} requests
+  note {created_at|ago}
+  icon message-circle
+  go session {id}
+  label Show Session
+  copy {id}
+  label Copy Session ID
+end
+nothing No session
+end
+
+[arcsessions session]
+fetch https://api.fastly.com/ai-runtime-control/v1/sessions?limit=100&sort=-created_at
+  header Fastly-Key: {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This account has no AI Runtime Control. See fastly.com/products/ai
+  failed 404 This account has no AI Runtime Control. See fastly.com/products/ai
+  as s
+each s.data
+  when id = {value}
+    page # {virtual_key_name, id}
+    page
+    page - Model: {model}
+    page - Provider: {provider}
+    page - Requests: {requests}
+    page - Input tokens: {input_tokens|thousands}
+    page - Output tokens: {output_tokens|thousands}
+    page - Started: {created_at|date}
+    each logs
+      page
+      page ## Request
+      page {request}
+      page ## Response
+      page {response}
+    end
+    copy {id}
+    label Copy Session ID
+    copy {.|json}
+    label Copy Session JSON
+  end
+end
+
+[docs]
+data docs
+each lines
+match {1}
+  row {1}
+  icon book
+  open {2}
+  label Open in Browser
+  copy {2}
+  label Copy URL
+end
+nothing No page is called that
+
+[support]
+data support
+each lines
+match {1}
+  row {1}
+  icon info
+  open {2}
+  label Open in Browser
+  copy {2}
+  label Copy URL
+end
+nothing Nothing like that
+
+[data docs]
+Fastly Docs	https://www.fastly.com/documentation/
+Getting Started	https://www.fastly.com/documentation/guides/getting-started/
+Compute	https://www.fastly.com/documentation/guides/compute/
+Full-Site Delivery	https://www.fastly.com/documentation/guides/full-site-delivery/
+Security	https://www.fastly.com/documentation/guides/security/
+Integrations	https://www.fastly.com/documentation/guides/integrations/
+API Reference	https://www.fastly.com/documentation/reference/api/
+CLI Reference	https://www.fastly.com/documentation/reference/cli/
+Product Documentation	https://docs.fastly.com/products/
+
+[data support]
+Create Support Ticket	https://support.fastly.com/hc/en-us/requests/new
+View Support Tickets	https://support.fastly.com/hc/en-us/requests
+Knowledge Base	https://support.fastly.com/s/
+Status Page	https://www.fastlystatus.com/
+Community Forum	https://community.fastly.com

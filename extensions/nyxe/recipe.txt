@@ -1,0 +1,794 @@
+[do code]
+fetch https://convex-site.nyxe.app/api/v1/codes/latest?kind=code&withinMinutes=15
+  header Authorization: Bearer {secret:token}
+  as r
+when !r.match.code
+  say No sign-in code in the last 15 minutes
+else
+  copy-secret {r.match.code}
+  say Copied code from {r.match.from.name, r.match.from.email|or:unknown}{r.match.senderVerified|map:false= (unverified sender),*=}
+end
+
+[do link]
+fetch https://convex-site.nyxe.app/api/v1/codes/latest?kind=link&withinMinutes=15
+  header Authorization: Bearer {secret:token}
+  as r
+when !r.match.link
+  say No sign-in link in the last 15 minutes
+else
+  let start {r.match.link|before:://}
+  when start != https
+    say The newest sign-in link isn't a secure web link, so it wasn't opened
+  else
+    open {r.match.link|raw}
+    say Opened {r.match.link|after:://|before:/} from {r.match.from.name, r.match.from.email}
+  end
+end
+
+[search]
+let q {typed|trim}
+when !q
+  nothing Type a name, subject or words from a message
+else
+  fetch https://convex-site.nyxe.app/api/v1/search?q={q}&limit=30
+    header Authorization: Bearer {secret:token}
+    as r
+  section Results {r.total}
+  each r.results
+    row {subject|or:(no subject)}
+    beside {from.name, from.email}
+    note {hasAttachment|map:true=📎,*=} · {receivedAt|over:1000|ago}
+    icon mail
+    when set.openin = app
+      open nyxe://thread/{threadId}
+    else
+      open https://nyxe.app/m?thread={threadId}
+    end
+    label Open in Nyxe
+    go thread {threadId}
+    label Show Preview
+    do archive {threadId}
+    label Archive
+    do read {threadId}
+    label Mark as Read
+    do unread {threadId}
+    label Mark as Unread
+    go snooze {threadId}
+    label Snooze
+    go tags {threadId}
+    label Tag
+    when from.email
+      copy {from.email}
+      label Copy Sender Address
+    end
+  end
+  nothing No matches
+end
+
+[search thread]
+fetch https://convex-site.nyxe.app/api/v1/threads/{value}
+  header Authorization: Bearer {secret:token}
+  as t
+page # {t.subject|or:(no subject)}
+each t.messages
+  page
+  page **{from.0.name, from.0.email}** · {receivedAt|over:1000|date}
+  page
+  page {text}
+  each attachments
+    page
+    page Attachment: {name|or:file} ({size|size})
+  end
+end
+when t.openUrl
+  open {t.openUrl}
+  label Open in Nyxe
+end
+
+[search snooze]
+let later {=ceil((now + 10800) / 3600) * 3600}
+let day {=now + 86400|iso|before:T}
+let tomorrow {day} 08:00
+let weekday {=(floor(now / 86400) + 4) % 7}
+let ahead {=(8 - weekday) % 7}
+when ahead = 0
+  set ahead 7
+end
+let monday {=now + ahead * 86400|iso|before:T}
+let next {monday} 08:00
+row Later Today
+beside {later|clock}
+icon clock
+do snooze {value} {=later * 1000}
+label Snooze
+row Tomorrow 8:00
+beside {tomorrow|unix|date}
+icon clock
+do snooze {value} {=1000 * {tomorrow|unix}}
+label Snooze
+row Next Week (Mon 8:00)
+beside {next|unix|date}
+icon calendar
+do snooze {value} {=1000 * {next|unix}}
+label Snooze
+
+[search tags]
+fetch https://convex-site.nyxe.app/api/v1/tags
+  header Authorization: Bearer {secret:token}
+  as all
+also https://convex-site.nyxe.app/api/v1/threads/{value}/tags
+  header Authorization: Bearer {secret:token}
+  as mine
+let have {mine.tags|list:id}
+each all.tags
+  row {name}
+  when have has {id}
+    beside Added
+    icon check
+    do untag {value} {id}
+    label Remove Tag
+  else
+    icon tag
+    do tag {value} {id}
+    label Add Tag
+  end
+end
+nothing No Tags yet. Create Them in Nyxe
+
+[do search archive]
+fetch https://convex-site.nyxe.app/api/v1/threads/{value}/archive
+  method POST
+  header Authorization: Bearer {secret:token}
+  as r
+say Archived
+
+[do search read]
+fetch https://convex-site.nyxe.app/api/v1/threads/{value}/read
+  method POST
+  header Authorization: Bearer {secret:token}
+  as r
+say Marked as read
+
+[do search unread]
+fetch https://convex-site.nyxe.app/api/v1/threads/{value}/unread
+  method POST
+  header Authorization: Bearer {secret:token}
+  as r
+say Marked as unread
+
+[do search snooze]
+let id {value|word:1}
+let at {value|word:2}
+fetch https://convex-site.nyxe.app/api/v1/threads/{id}/snooze
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"wakeAt":{at}}
+  as r
+say Snoozed until {at|over:1000|date} {at|over:1000|clock}
+
+[do search tag]
+let id {value|word:1}
+let tag {value|word:2}
+fetch https://convex-site.nyxe.app/api/v1/threads/{id}/tags/{tag}
+  method POST
+  header Authorization: Bearer {secret:token}
+  as r
+say Tagged
+
+[do search untag]
+let id {value|word:1}
+let tag {value|word:2}
+fetch https://convex-site.nyxe.app/api/v1/threads/{id}/tags/{tag}
+  method DELETE
+  header Authorization: Bearer {secret:token}
+  as r
+say Tag removed
+
+[inbox]
+let cursor
+when more
+  set cursor &cursor={more}
+end
+fetch https://convex-site.nyxe.app/api/v1/inbox?limit=25{filter|map:unread=&unread=true,*=}{cursor|raw}
+  header Authorization: Bearer {secret:token}
+  as r
+each r.threads
+match {subject} {lastMessage.from.name} {lastMessage.from.email}
+  row {subject|or:(no subject)}
+  beside {lastMessage.from.name, lastMessage.from.email}
+  let count
+  when messageCount > 1
+    set count {messageCount} messages
+  end
+  note {count} · {lastMessage.hasAttachment|map:true=📎,*=} · {lastMessage.receivedAt|over:1000|ago}
+  when lastMessage.isUnread = true
+    icon message-circle
+  else
+    icon mail
+  end
+  when set.openin = app
+    open nyxe://thread/{threadId}
+  else
+    open https://nyxe.app/m?thread={threadId}
+  end
+  label Open in Nyxe
+  go thread {threadId}
+  label Show Preview
+  do archive {threadId}
+  label Archive
+  when lastMessage.isUnread = true
+    do read {threadId}
+    label Mark as Read
+  else
+    do unread {threadId}
+    label Mark as Unread
+  end
+  go snooze {threadId}
+  label Snooze
+  go tags {threadId}
+  label Tag
+  when lastMessage.from.email
+    copy {lastMessage.from.email}
+    label Copy Sender Address
+  end
+end
+when r.nextCursor
+  more {r.nextCursor}
+end
+nothing {filter|map:unread=Nothing unread,*=Inbox zero}
+
+[inbox thread]
+fetch https://convex-site.nyxe.app/api/v1/threads/{value}
+  header Authorization: Bearer {secret:token}
+  as t
+page # {t.subject|or:(no subject)}
+each t.messages
+  page
+  page **{from.0.name, from.0.email}** · {receivedAt|over:1000|date}
+  page
+  page {text}
+  each attachments
+    page
+    page Attachment: {name|or:file} ({size|size})
+  end
+end
+when t.openUrl
+  open {t.openUrl}
+  label Open in Nyxe
+end
+
+[inbox snooze]
+let later {=ceil((now + 10800) / 3600) * 3600}
+let day {=now + 86400|iso|before:T}
+let tomorrow {day} 08:00
+let weekday {=(floor(now / 86400) + 4) % 7}
+let ahead {=(8 - weekday) % 7}
+when ahead = 0
+  set ahead 7
+end
+let monday {=now + ahead * 86400|iso|before:T}
+let next {monday} 08:00
+row Later Today
+beside {later|clock}
+icon clock
+do snooze {value} {=later * 1000}
+label Snooze
+row Tomorrow 8:00
+beside {tomorrow|unix|date}
+icon clock
+do snooze {value} {=1000 * {tomorrow|unix}}
+label Snooze
+row Next Week (Mon 8:00)
+beside {next|unix|date}
+icon calendar
+do snooze {value} {=1000 * {next|unix}}
+label Snooze
+
+[inbox tags]
+fetch https://convex-site.nyxe.app/api/v1/tags
+  header Authorization: Bearer {secret:token}
+  as all
+also https://convex-site.nyxe.app/api/v1/threads/{value}/tags
+  header Authorization: Bearer {secret:token}
+  as mine
+let have {mine.tags|list:id}
+each all.tags
+  row {name}
+  when have has {id}
+    beside Added
+    icon check
+    do untag {value} {id}
+    label Remove Tag
+  else
+    icon tag
+    do tag {value} {id}
+    label Add Tag
+  end
+end
+nothing No Tags yet. Create Them in Nyxe
+
+[do inbox archive]
+fetch https://convex-site.nyxe.app/api/v1/threads/{value}/archive
+  method POST
+  header Authorization: Bearer {secret:token}
+  as r
+say Archived
+
+[do inbox read]
+fetch https://convex-site.nyxe.app/api/v1/threads/{value}/read
+  method POST
+  header Authorization: Bearer {secret:token}
+  as r
+say Marked as read
+
+[do inbox unread]
+fetch https://convex-site.nyxe.app/api/v1/threads/{value}/unread
+  method POST
+  header Authorization: Bearer {secret:token}
+  as r
+say Marked as unread
+
+[do inbox snooze]
+let id {value|word:1}
+let at {value|word:2}
+fetch https://convex-site.nyxe.app/api/v1/threads/{id}/snooze
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"wakeAt":{at}}
+  as r
+say Snoozed until {at|over:1000|date} {at|over:1000|clock}
+
+[do inbox tag]
+let id {value|word:1}
+let tag {value|word:2}
+fetch https://convex-site.nyxe.app/api/v1/threads/{id}/tags/{tag}
+  method POST
+  header Authorization: Bearer {secret:token}
+  as r
+say Tagged
+
+[do inbox untag]
+let id {value|word:1}
+let tag {value|word:2}
+fetch https://convex-site.nyxe.app/api/v1/threads/{id}/tags/{tag}
+  method DELETE
+  header Authorization: Bearer {secret:token}
+  as r
+say Tag removed
+
+[send]
+fetch https://convex-site.nyxe.app/api/v1/me
+  header Authorization: Bearer {secret:token}
+  as me
+row Write an Email
+beside from {me.addresses.primary}
+icon mail
+question to To, separate several with commas
+question subject Subject
+question text Message
+kind long
+question cc Cc, empty for none
+question bcc Bcc, empty for none
+question file Attach a file, empty for none
+kind file
+question from From
+kind choice
+choice primary {me.addresses.primary}
+each me.addresses.sendAs
+  choice {address} {name} ({address})
+end
+do mail
+label Send Email
+
+[do send mail]
+let extra
+when answer.cc
+  set extra {extra},"cc":["{answer.cc|replace:, =","|replace:,=","}"]
+end
+when answer.bcc
+  set extra {extra},"bcc":["{answer.bcc|replace:, =","|replace:,=","}"]
+end
+when answer.from && answer.from != primary
+  set extra {extra},"from":"{answer.from}"
+end
+when !answer.to || !answer.subject
+  say A recipient and a subject are needed
+else
+  when answer.file
+    fetch https://convex-site.nyxe.app/api/v1/attachments?name={answer.file|last:/}
+      method POST
+      header Authorization: Bearer {secret:token}
+      header Content-Type: application/octet-stream
+      send {answer.file}
+      as up
+    set extra {extra},"attachments":[{up|json|replace:\n= }]
+  end
+  fetch https://convex-site.nyxe.app/api/v1/send
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Content-Type: application/json
+    body {"to":["{answer.to|replace:, =","|replace:,=","}"],"subject":"{answer.subject|replace:\=\\|replace:"=\"|replace:\n=\\n}","text":"{answer.text|replace:\=\\|replace:"=\"|replace:\n=\\n}"{extra|raw}}
+    as r
+  say Sent to {answer.to}
+end
+
+[do self]
+let text {selection}
+when !text
+  set text {clipboard}
+  let words {clipboard|tally:words}
+  let size {clipboard|length}
+  when words = 1 && size < 40
+    set text -
+  end
+end
+when text = -
+  say Your clipboard looks like a code or password. Select the text instead
+else
+when !text
+  say Nothing selected or copied
+else
+  fetch https://convex-site.nyxe.app/api/v1/me
+    header Authorization: Bearer {secret:token}
+    as me
+  when !me.addresses.primary
+    say Your mailbox isn't set up yet
+  else
+    let subject {text|trim|before:\n|clip:80}
+    fetch https://convex-site.nyxe.app/api/v1/send
+      method POST
+      header Authorization: Bearer {secret:token}
+      header Content-Type: application/json
+      body {"to":["{me.addresses.primary}"],"subject":"{subject|replace:\=\\|replace:"=\"|replace:\n=\\n}","text":"{text|replace:\=\\|replace:"=\"|replace:\n=\\n}"}
+      as r
+    say Sent to {me.addresses.primary}
+  end
+end
+end
+
+[address]
+fetch https://convex-site.nyxe.app/api/v1/me
+  header Authorization: Bearer {secret:token}
+  as me
+when me.addresses.primary
+  row {me.addresses.primary}
+  beside Primary
+  icon user
+  copy {me.addresses.primary}
+  label Copy Address
+  paste {me.addresses.primary}
+  label Paste Address
+  question to To, separate several with commas
+  when me.addresses.primary
+    start {me.addresses.primary}
+  end
+  question subject Subject
+  question text Message
+  kind long
+  question cc Cc, empty for none
+  question bcc Bcc, empty for none
+  question file Attach a file, empty for none
+  kind file
+  do mail
+  label Compose Email
+end
+each me.addresses.aliases
+  row {.}
+  beside Alias
+  icon user
+  copy {.}
+  label Copy Address
+  paste {.}
+  label Paste Address
+  question to To, separate several with commas
+  when .
+    start {.}
+  end
+  question subject Subject
+  question text Message
+  kind long
+  question cc Cc, empty for none
+  question bcc Bcc, empty for none
+  question file Attach a file, empty for none
+  kind file
+  do mail
+  label Compose Email
+end
+each me.addresses.sendAs
+  row {address}
+  beside Team address
+  icon user
+  copy {address}
+  label Copy Address
+  paste {address}
+  label Paste Address
+  question to To, separate several with commas
+  when address
+    start {address}
+  end
+  question subject Subject
+  question text Message
+  kind long
+  question cc Cc, empty for none
+  question bcc Bcc, empty for none
+  question file Attach a file, empty for none
+  kind file
+  do mail
+  label Compose Email
+end
+nothing Your mailbox isn't set up yet
+
+[do address mail]
+let extra
+when answer.cc
+  set extra {extra},"cc":["{answer.cc|replace:, =","|replace:,=","}"]
+end
+when answer.bcc
+  set extra {extra},"bcc":["{answer.bcc|replace:, =","|replace:,=","}"]
+end
+when answer.from && answer.from != primary
+  set extra {extra},"from":"{answer.from}"
+end
+when !answer.to || !answer.subject
+  say A recipient and a subject are needed
+else
+  when answer.file
+    fetch https://convex-site.nyxe.app/api/v1/attachments?name={answer.file|last:/}
+      method POST
+      header Authorization: Bearer {secret:token}
+      header Content-Type: application/octet-stream
+      send {answer.file}
+      as up
+    set extra {extra},"attachments":[{up|json|replace:\n= }]
+  end
+  fetch https://convex-site.nyxe.app/api/v1/send
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Content-Type: application/json
+    body {"to":["{answer.to|replace:, =","|replace:,=","}"],"subject":"{answer.subject|replace:\=\\|replace:"=\"|replace:\n=\\n}","text":"{answer.text|replace:\=\\|replace:"=\"|replace:\n=\\n}"{extra|raw}}
+    as r
+  say Sent to {answer.to}
+end
+
+[contacts]
+let q {typed|trim}
+when !q
+  nothing Type the start of a name or address
+else
+  fetch https://convex-site.nyxe.app/api/v1/contacts?prefix={q}
+    header Authorization: Bearer {secret:token}
+    as r
+  each r.contacts
+    row {name, email}
+    beside {email}
+    icon user
+    copy {email}
+    label Copy Address
+    paste {email}
+    label Paste Address
+    question to To, separate several with commas
+    when email
+      start {email}
+    end
+    question subject Subject
+    question text Message
+    kind long
+    question cc Cc, empty for none
+    question bcc Bcc, empty for none
+    question file Attach a file, empty for none
+    kind file
+    do mail
+    label Compose Email
+  end
+  nothing No contact starts with that
+end
+
+[do contacts mail]
+let extra
+when answer.cc
+  set extra {extra},"cc":["{answer.cc|replace:, =","|replace:,=","}"]
+end
+when answer.bcc
+  set extra {extra},"bcc":["{answer.bcc|replace:, =","|replace:,=","}"]
+end
+when answer.from && answer.from != primary
+  set extra {extra},"from":"{answer.from}"
+end
+when !answer.to || !answer.subject
+  say A recipient and a subject are needed
+else
+  when answer.file
+    fetch https://convex-site.nyxe.app/api/v1/attachments?name={answer.file|last:/}
+      method POST
+      header Authorization: Bearer {secret:token}
+      header Content-Type: application/octet-stream
+      send {answer.file}
+      as up
+    set extra {extra},"attachments":[{up|json|replace:\n= }]
+  end
+  fetch https://convex-site.nyxe.app/api/v1/send
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Content-Type: application/json
+    body {"to":["{answer.to|replace:, =","|replace:,=","}"],"subject":"{answer.subject|replace:\=\\|replace:"=\"|replace:\n=\\n}","text":"{answer.text|replace:\=\\|replace:"=\"|replace:\n=\\n}"{extra|raw}}
+    as r
+  say Sent to {answer.to}
+end
+
+[bar]
+fetch https://convex-site.nyxe.app/api/v1/inbox/summary
+  header Authorization: Bearer {secret:token}
+  as r
+section {r.unread} unread
+each r.threads
+  row {subject|or:(no subject)}
+  beside {from.name, from.email}
+  note {receivedAt|over:1000|ago}
+  when isUnread = true
+    icon message-circle
+  else
+    icon mail
+  end
+  when set.openin = app
+    open nyxe://thread/{threadId}
+  else
+    open https://nyxe.app/m?thread={threadId}
+  end
+  label Open in Nyxe
+  go thread {threadId}
+  label Show Preview
+  do archive {threadId}
+  label Archive
+  when isUnread = true
+    do read {threadId}
+    label Mark as Read
+  else
+    do unread {threadId}
+    label Mark as Unread
+  end
+  go snooze {threadId}
+  label Snooze
+  go tags {threadId}
+  label Tag
+  when from.email
+    copy {from.email}
+    label Copy Sender Address
+  end
+end
+nothing Nothing new
+
+[bar thread]
+fetch https://convex-site.nyxe.app/api/v1/threads/{value}
+  header Authorization: Bearer {secret:token}
+  as t
+page # {t.subject|or:(no subject)}
+each t.messages
+  page
+  page **{from.0.name, from.0.email}** · {receivedAt|over:1000|date}
+  page
+  page {text}
+  each attachments
+    page
+    page Attachment: {name|or:file} ({size|size})
+  end
+end
+when t.openUrl
+  open {t.openUrl}
+  label Open in Nyxe
+end
+
+[bar snooze]
+let later {=ceil((now + 10800) / 3600) * 3600}
+let day {=now + 86400|iso|before:T}
+let tomorrow {day} 08:00
+let weekday {=(floor(now / 86400) + 4) % 7}
+let ahead {=(8 - weekday) % 7}
+when ahead = 0
+  set ahead 7
+end
+let monday {=now + ahead * 86400|iso|before:T}
+let next {monday} 08:00
+row Later Today
+beside {later|clock}
+icon clock
+do snooze {value} {=later * 1000}
+label Snooze
+row Tomorrow 8:00
+beside {tomorrow|unix|date}
+icon clock
+do snooze {value} {=1000 * {tomorrow|unix}}
+label Snooze
+row Next Week (Mon 8:00)
+beside {next|unix|date}
+icon calendar
+do snooze {value} {=1000 * {next|unix}}
+label Snooze
+
+[bar tags]
+fetch https://convex-site.nyxe.app/api/v1/tags
+  header Authorization: Bearer {secret:token}
+  as all
+also https://convex-site.nyxe.app/api/v1/threads/{value}/tags
+  header Authorization: Bearer {secret:token}
+  as mine
+let have {mine.tags|list:id}
+each all.tags
+  row {name}
+  when have has {id}
+    beside Added
+    icon check
+    do untag {value} {id}
+    label Remove Tag
+  else
+    icon tag
+    do tag {value} {id}
+    label Add Tag
+  end
+end
+nothing No Tags yet. Create Them in Nyxe
+
+[do bar archive]
+fetch https://convex-site.nyxe.app/api/v1/threads/{value}/archive
+  method POST
+  header Authorization: Bearer {secret:token}
+  as r
+say Archived
+
+[do bar read]
+fetch https://convex-site.nyxe.app/api/v1/threads/{value}/read
+  method POST
+  header Authorization: Bearer {secret:token}
+  as r
+say Marked as read
+
+[do bar unread]
+fetch https://convex-site.nyxe.app/api/v1/threads/{value}/unread
+  method POST
+  header Authorization: Bearer {secret:token}
+  as r
+say Marked as unread
+
+[do bar snooze]
+let id {value|word:1}
+let at {value|word:2}
+fetch https://convex-site.nyxe.app/api/v1/threads/{id}/snooze
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"wakeAt":{at}}
+  as r
+say Snoozed until {at|over:1000|date} {at|over:1000|clock}
+
+[do bar tag]
+let id {value|word:1}
+let tag {value|word:2}
+fetch https://convex-site.nyxe.app/api/v1/threads/{id}/tags/{tag}
+  method POST
+  header Authorization: Bearer {secret:token}
+  as r
+say Tagged
+
+[do bar untag]
+let id {value|word:1}
+let tag {value|word:2}
+fetch https://convex-site.nyxe.app/api/v1/threads/{id}/tags/{tag}
+  method DELETE
+  header Authorization: Bearer {secret:token}
+  as r
+say Tag removed
+
+[do bar]
+fetch https://convex-site.nyxe.app/api/v1/inbox/summary
+  header Authorization: Bearer {secret:token}
+  as r
+let last 0
+kept seen
+each lines
+  set last {2}
+end
+keep seen unread\t{r.unread}
+when r.unread > 0 && =r.unread > last
+  say {r.unread} unread, newest: {r.threads.0.subject|or:(no subject)}
+end

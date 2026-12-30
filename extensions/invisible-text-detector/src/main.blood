@@ -1,0 +1,193 @@
+/// Finds what a text has and nobody sees, and what no keyboard writes. What belongs there stays: the parts of an emoji, and the
+/// joiners between letters of Persian or Hindi.
+namespace invisible_text_detector
+
+/// From, to, the name, and whether it is seen: `0` is nothing, `1` a special space, `2` a sign that a keyboard writes otherwise.
+priv const KINDS: [(u32, u32, str, u8); 33] = [
+    (0xADu32, 0xADu32, "Soft Hyphen", 0u8), (0x34Fu32, 0x34Fu32, "Grapheme Joiner", 0u8), (0x61Cu32, 0x61Cu32, "Arabic Direction Mark", 0u8), (0x115Fu32, 0x1160u32, "Hangul Filler", 0u8), (0x17B4u32, 0x17B5u32, "Khmer Inherent Vowel", 0u8), (0x180Bu32, 0x180Du32, "Mongolian Variation Selector", 0u8)
+    (0x180Eu32, 0x180Eu32, "Mongolian Vowel Separator", 0u8), (0x200Bu32, 0x200Bu32, "Zero Width Space", 0u8), (0x200Cu32, 0x200Cu32, "Zero Width Non-Joiner", 0u8), (0x200Du32, 0x200Du32, "Zero Width Joiner", 0u8), (0x200Eu32, 0x200Eu32, "Left-to-Right Mark", 0u8), (0x200Fu32, 0x200Fu32, "Right-to-Left Mark", 0u8)
+    (0x202Au32, 0x202Eu32, "Direction Override", 0u8), (0x2060u32, 0x2060u32, "Word Joiner", 0u8), (0x2061u32, 0x2064u32, "Invisible Math Sign", 0u8), (0x2066u32, 0x2069u32, "Direction Isolate", 0u8), (0x206Au32, 0x206Fu32, "Old Format Sign", 0u8), (0x3164u32, 0x3164u32, "Hangul Filler", 0u8)
+    (0xFE00u32, 0xFE0Fu32, "Variation Selector", 0u8), (0xFEFFu32, 0xFEFFu32, "Byte Order Mark", 0u8), (0xFFA0u32, 0xFFA0u32, "Half Width Hangul Filler", 0u8), (0xE0000u32, 0xE007Fu32, "Tag Character", 0u8), (0xE0100u32, 0xE01EFu32, "Variation Selector", 0u8), (0u32, 8u32, "Control Character", 0u8), (0xBu32, 0xCu32, "Control Character", 0u8), (0xEu32, 0x1Fu32, "Control Character", 0u8), (0x7Fu32, 0x9Fu32, "Control Character", 0u8)
+    (0xA0u32, 0xA0u32, "No-Break Space", 1u8), (0x2000u32, 0x200Au32, "Space of a Special Width", 1u8), (0x202Fu32, 0x205Fu32, "Special Space", 1u8), (0x3000u32, 0x3000u32, "Ideographic Space", 1u8), (0x2013u32, 0x2015u32, "Dash", 2u8), (0x2018u32, 0x2026u32, "Quotes and Dots", 2u8)
+]
+
+pub struct Seen { pub name: str, pub code: u32, pub look: u8, pub count: u64, pub line: u64 }
+
+priv fn kind_of(c: u32) -> Option<(str, u8)> {
+    if c < 0x7Fu32 && c >= 32u32 { return .None }
+    for (from, to, name, look) in KINDS {
+        if c < from || c > to { continue }
+        if from == 0x202Fu32 && c != 0x202Fu32 && c != 0x205Fu32 { continue }
+        if from == 0x2018u32 { return if c is 0x2018u32 | 0x2019u32 { .Some(("Curly Apostrophe", 2u8)) } else if c is 0x201Cu32 | 0x201Du32 { .Some(("Curly Quote", 2u8)) } else if c == 0x2026u32 { .Some(("Ellipsis", 2u8)) } else { .None } }
+        return .Some((name.clone(), look))
+    }
+    .None
+}
+
+/// Signs with a picture of their own, which joiners and selectors belong to.
+priv fn is_emoji(c: u32) -> bool { c is 0x23u32 | 0x2Au32 | 0xA9u32 | 0xAEu32 || (c >= 0x30u32 && c <= 0x39u32) || (c >= 0x203Cu32 && c <= 0x3299u32 && !(c >= 0x2066u32 && c <= 0x206Fu32)) || (c >= 0x1F000u32 && c <= 0x1FAFFu32) || (c >= 0xE0020u32 && c <= 0xE007Fu32) }
+
+/// Letters that are joined or kept apart by joiners: Arabic, Persian, Hindi and what is written like them.
+priv fn is_joined(c: u32) -> bool { (c >= 0x600u32 && c <= 0x8FFu32) || (c >= 0x900u32 && c <= 0xDFFu32) || (c >= 0x1000u32 && c <= 0x109Fu32) || (c >= 0x1780u32 && c <= 0x17FFu32) || (c >= 0xFB50u32 && c <= 0xFDFFu32) }
+
+priv fn letters(text: str) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for c in text.chars() { let n: u32 = c; out.push(n) }
+    out
+}
+
+/// Whether what stands at `i` does its work there.
+priv fn belongs(all: Vec<u32>, i: u64) -> bool {
+    let c = all[i]
+    if i == 0u64 { return false }
+    let before = all[i - 1u64]
+    let next = if i + 1u64 < all.len() { all[i + 1u64] } else { 0u32 }
+    if c == 0xFE0Fu32 || c == 0xFE0Eu32 { return is_emoji(before) }
+    if c == 0x200Du32 { return (is_emoji(before) || before is 0xFE0Fu32) && is_emoji(next) || (is_joined(before) && is_joined(next)) || (before == 0x94Du32) }
+    if c == 0x200Cu32 { return is_joined(before) && is_joined(next) }
+    if c >= 0xE0020u32 && c <= 0xE007Fu32 { return before == 0x1F3F4u32 || (before >= 0xE0020u32 && before <= 0xE007Fu32) }
+    false
+}
+
+/// All that was found, by its kind, in the order it first comes.
+pub fn found(text: str) -> Vec<Seen> {
+    let out: Vec<Seen> = []
+    let all = letters(text)
+    let line = 1u64
+    for i in 0u64..all.len() {
+        let c = all[i]
+        if c == 10u32 { line += 1u64; continue }
+        let .Some((name, look)) = kind_of(c) else { continue }
+        if look == 0u8 && belongs(all, i) { continue }
+        let known = false
+        for k in 0u64..out.len() { if out[k].code == c { out[k].count += 1u64; known = true; break } }
+        if !known { out.push(Seen { name: name, code: c, look: look, count: 1u64, line: line }) }
+    }
+    out
+}
+
+pub fn invisible_in(all: Vec<Seen>) -> u64 { let n = 0u64; for s in all { if s.look == 0u8 { n += s.count } }; n }
+
+/// Without what is invisible, and nothing else changed.
+pub fn cleaned(text: str) -> str {
+    let all = letters(text)
+    let out = ""
+    for i in 0u64..all.len() { if kind_of(all[i]) is .Some(k) { if k.1 == 0u8 && !belongs(all, i) { continue } }; out.push(std.text.from_scalar(all[i])) }
+    out
+}
+
+priv const BARE: str = "aàáâãäåāăąǎạảấầẩẫậắằẳẵặ cçćĉċč dďđḍ eèéêëēĕėęěẹẻẽếềểễệ gĝğġģǧ hĥħḥ iìíîïĩīĭįıịỉ jĵ kķǩ lĺļľłḷ mṁṃ nñńņňṅṇ oòóôõöøōŏőơọỏốồổỗộớờởỡợ rŕŗřṛ sśŝşšșṣ tţťŧțṭ uùúûüũūŭůűųưụủứừửữự wŵẁẃẅ yýÿŷỳỵỷỹ zźżžẓ"
+
+/// How it is made plain: each can be turned off.
+pub struct How { pub quotes: bool = true, pub dashes: bool = true, pub dots: bool = true, pub spaces: bool = true, pub single: bool = false, pub accents: bool = false, pub ascii: bool = false, pub tab: Option<u64> = .None }
+
+pub fn plain(text: str, h: How) -> str {
+    let t = cleaned(text)
+    if h.quotes { t = t.replace("\u{2018}", "'").replace("\u{2019}", "'").replace("\u{201C}", "\"").replace("\u{201D}", "\"") }
+    if h.dashes { t = t.replace("\u{2013}", "-").replace("\u{2014}", "-").replace("\u{2015}", "-") }
+    if h.dots { t = t.replace("\u{2026}", "...") }
+    if h.tab is .Some(n) { t = t.replace("\t", std.text.repeat(" ", n)) }
+    let out = ""
+    let sets = if h.accents { BARE.split(" ") } else { [] }
+    for c in letters(t) {
+        if h.spaces && (if kind_of(c) is .Some(k) { k.1 == 1u8 } else { false }) { out.push(" "); continue }
+        if c > 127u32 && h.accents {
+            let one = std.text.from_scalar(c)
+            let small = one.lower()
+            let base = ""
+            for s in sets { if s.contains(small) { base = s[0u64..1u64].clone(); break } }
+            if c == 0xDFu32 { base = "ss" }
+            if base.len() > 0u64 { out.push(if small == one { base } else { base.upper() }); continue }
+        }
+        if h.ascii && c > 126u32 { continue }
+        out.push(std.text.from_scalar(c))
+    }
+    if h.single { while out.contains("  ") { out = out.replace("  ", " ") } }
+    out
+}
+
+/// The text with a mark for each: `[U+200B]`, and a dot for a special space.
+pub fn marked(text: str) -> str {
+    let all = letters(text)
+    let out = ""
+    for i in 0u64..all.len() {
+        let c = all[i]
+        if kind_of(c) is .Some(k) { if k.1 == 1u8 || (k.1 == 0u8 && !belongs(all, i)) { out.push("[${code_of(c)}]"); continue } }
+        out.push(std.text.from_scalar(c))
+    }
+    out
+}
+
+pub fn code_of(c: u32) -> str { "U+${std.text.fmt_hex_u64_upper(c.to_u64(), if c > 0xFFFFu32 { 5u64 } else { 4u64 })}" }
+
+priv fn how(a: kit.Ask) -> How {
+    let tab: Option<u64> = try std.num.parse_u64(kit.setting(a, "tab").trim())
+    How { quotes: kit.setting(a, "quotes") != "no", dashes: kit.setting(a, "dashes") != "no", dots: kit.setting(a, "dots") != "no", spaces: kit.setting(a, "spaces") != "no", single: kit.setting(a, "single") == "yes", accents: kit.setting(a, "accents") == "yes", ascii: kit.setting(a, "ascii") == "yes", tab: if tab is .Some(n) { .Some(std.num.min(n, 8u64)) } else { .None } }
+}
+
+priv fn summary(all: Vec<Seen>) -> str {
+    let n = invisible_in(all)
+    if n == 0u64 { return "Nothing invisible is in it" }
+    let kinds: Vec<str> = []
+    for s in all { if s.look == 0u8 { kinds.push("${s.count} × ${s.name}") } }
+    "${kit.plural(n.to_i64(), "invisible character", "")}: ${kit.clipped(std.text.join(kinds, ", "), 100)}"
+}
+
+priv const EXAMPLE: str = "Zero\u{200B}width\u{200B} spaces,\u{A0}a no-break space, a soft\u{AD}hyphen, “curly quotes” – and a dash…\nAn emoji 👨‍👩‍👧 keeps what holds it together\u{2060}."
+
+pub fn rows_for(a: kit.Ask) -> kit.Rows needs { std.sys.Fs } {
+    let r = kit.Rows {}
+    if kit.text_given(a) { return r }
+    if a.does {
+        let g = kit.given_outside(a)
+        if g.text.len() == 0u64 { kit.say(mut r, "Select or copy a text first"); return r }
+        let all = found(g.text)
+        if a.command == "count" { kit.say(mut r, summary(all)); return r }
+        let t = if kit.setting(a, "mode") == "plain" { plain(g.text, how(a)) } else { cleaned(g.text) }
+        if t == g.text { kit.say(mut r, "Nothing had to be cleaned"); return r }
+        if kit.setting(a, "after") == "paste" { kit.paste(mut r, t, "") } else { kit.copy(mut r, t, ""); kit.say(mut r, "Cleaned text copied") }
+        return r
+    }
+    let g = if a.value.ends_with("example") { kit.Given { text: EXAMPLE.clone(), from: "Example" } } else { kit.given(a) }
+    if g.text.len() == 0u64 {
+        kit.given_row(mut r, g, "Text")
+        kit.row(mut r, "Show an Example"); kit.icon(mut r, "eye"); kit.go(mut r, "example", "Show")
+        return r
+    }
+    let all = found(g.text)
+    if a.value.starts_with("page") {
+        kit.page(mut r, "```\n${marked(g.text).replace("```", "'''")}\n```")
+        kit.copy(mut r, cleaned(g.text), "Copy Cleaned Text")
+        return r
+    }
+    let clean = cleaned(g.text)
+    let flat = plain(g.text, how(a))
+    let n = invisible_in(all)
+    kit.section(mut r, g.from)
+    kit.row(mut r, if n > 0u64 { "Remove ${kit.plural(n.to_i64(), "Invisible Character", "")}" } else { "Nothing Invisible Is in It" })
+    kit.icon(mut r, if n > 0u64 { "warning-triangle #f5a524" } else { "check #30a46c" })
+    kit.beside(mut r, kit.clipped(clean, 60))
+    kit.copy(mut r, clean, "Copy Cleaned Text"); kit.paste(mut r, clean, "Paste Cleaned Text")
+    kit.go(mut r, if a.value == "example" { "page example" } else { "page" }, "Show Where They Are")
+    kit.offer_text(mut r, g, "Text")
+    if flat != clean {
+        kit.row(mut r, "Make It Plain"); kit.icon(mut r, "align-left"); kit.beside(mut r, kit.clipped(flat, 60))
+        kit.copy(mut r, flat, "Copy Plain Text"); kit.paste(mut r, flat, "Paste Plain Text"); kit.settings(mut r, "quotes")
+    }
+    for (look, name) in [(0u8, "Invisible"), (1u8, "Special Spaces"), (2u8, "Not on a Keyboard")] {
+        if !all.any(|s| s.look == look) { continue }
+        kit.section(mut r, name)
+        for s in all { if s.look == look {
+            kit.row(mut r, s.name); kit.beside(mut r, "${code_of(s.code)} · first in line ${s.line}"); kit.note(mut r, "${s.count} ×")
+            kit.go(mut r, if a.value == "example" { "page example" } else { "page" }, "Show Where They Are")
+            kit.copy(mut r, "${s.name} ${code_of(s.code)}: ${s.count}", "Copy")
+        } }
+    }
+    kit.section(mut r, "Size")
+    kit.row(mut r, "${kit.plural(std.text.char_count(g.text).to_i64(), "character", "")}, ${kit.plural(std.text.split_whitespace(g.text).len().to_i64(), "word", "")}")
+    kit.icon(mut r, "hash")
+    kit.copy(mut r, summary(all), "Copy What Was Found")
+    r
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } { kit.answer(rows_for(kit.asked())) }

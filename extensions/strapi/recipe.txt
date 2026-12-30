@@ -1,0 +1,106 @@
+[content]
+fetch {set.host|site}/api/content-type-builder/content-types
+header Authorization: Bearer {secret:key}
+failed 401 Strapi did not take this token
+failed * {refusal.error.message}
+each data
+  match {schema.displayName} {uid}
+  when schema.visible
+    let route {schema.pluralName}
+    when schema.kind = singleType
+      set route {schema.singularName}
+    end
+    when plugin
+      set route {plugin}/{route}
+    end
+    when uid = plugin::users-permissions.user
+      set route users
+    end
+    row {schema.pluralName|replace:-= |capital}
+    beside {schema.kind|map:singleType=Single,*=Collection}
+    note {schema.description}
+    go entries {uid} {schema.kind} {route}
+    label List Entries
+    open {set.host|site}/admin/content-manager/{schema.kind|map:singleType=single-types,*=collection-types}/{uid}
+    label Open in Strapi
+    copy {uid}
+    label Copy UID
+  end
+end
+nothing No content type is called that
+
+[content entries]
+let uid {value|word:1}
+let kind {value|word:2}
+let route {value|word:3}
+let state {filter|or:draft}
+let page {more|or:1}
+fetch {set.host|site}/api/{route|raw}?status={state}&sort=updatedAt:desc&pagination[page]={page}&pagination[pageSize]=50
+header Authorization: Bearer {secret:key}
+failed 401 Strapi did not take this token
+failed * {refusal.error.message}
+let type {kind|map:singleType=single-types,*=collection-types}
+when data.documentId
+  row {data.title, data.name, data.subject, data.label, data.key, data.username, data.email, data.slug, data.documentId, data.id}
+  beside {data.updatedAt|ago}
+  note {data.description, data.summary, data.excerpt, data.content, data.body, data.text|line}
+  open {set.host|site}/admin/content-manager/{type}/{uid|raw}/{data.documentId}
+  label Open in Strapi
+  copy {data.documentId}
+  label Copy Document ID
+  copy {set.host|site}/api/{route}/{data.documentId}
+  label Copy API URL
+  copy {data|json}
+  label Copy JSON
+else
+  each data
+    match {title} {name} {subject} {label} {slug} {email} {username} {description}
+    row {title, name, subject, label, key, username, email, slug, documentId, id}
+    beside {updatedAt|ago}
+    note {description, summary, excerpt, content, body, text|line}
+    open {set.host|site}/admin/content-manager/{type}/{uid|raw}/{documentId}
+    label Open in Strapi
+    copy {documentId}
+    label Copy Document ID
+    copy {set.host|site}/api/{route}/{documentId}
+    label Copy API URL
+    copy {.|json}
+    label Copy JSON
+  end
+end
+when meta.pagination.page < 100
+  let last {meta.pagination.pageCount}
+  when page < {last}
+    more {page|plus:1}
+  end
+end
+nothing No entry matches that
+
+[media]
+let page {more|or:0}
+fetch {set.host|site}/api/upload/files?sort=createdAt:desc&start={page}&limit=50&filters[name][$containsi]={typed}
+header Authorization: Bearer {secret:key}
+failed 401 Strapi did not take this token
+failed * {refusal.error.message}
+each .
+  row {name}
+  beside {size|decimal:0} KB
+  note {mime}
+  let at {url}
+  when !url has ://
+    set at {set.host|site}{url}
+  end
+  picture {at|raw}
+  open {at|raw}
+  label Open in Browser
+  copy {at}
+  label Copy URL
+  copy [{alternativeText|or:{name}}]({at})
+  label Copy Markdown
+  copy {documentId, id}
+  label Copy File ID
+end
+when 49.id
+  more {page|plus:50}
+end
+nothing No file is called that

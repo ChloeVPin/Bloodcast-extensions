@@ -1,0 +1,223 @@
+/// The people you know in other places, and what time it is for each. The zones and their summer time are those the system knows.
+namespace timezone_buddy
+
+priv const DAY: i64 = 86400
+
+/// Somebody, and the zone of the place where they are.
+pub struct Buddy { pub name: str, pub zone: str }
+
+priv fn kept(name: str) -> str needs { std.sys.Fs } { std.text.from_utf8_lossy((std.sys.Fs.read(name) catch { _ => return "" }).view_of()) }
+
+priv fn keep(name: str, text: str) needs { std.sys.Fs } { let _ = try std.sys.Fs.write_atomic(name, std.bytes.of_str(text)) }
+
+priv fn line_of(b: Buddy) -> str { "${b.name}\t${b.zone}" }
+
+priv fn buddy_in(line: str) -> Option<Buddy> {
+    let parts = line.split("\t")
+    if parts.len() < 2u64 { return .None }
+    .Some(Buddy { name: parts[0u64].clone(), zone: parts[1u64].clone() })
+}
+
+priv fn buddies() -> Vec<Buddy> needs { std.sys.Fs } {
+    let out: Vec<Buddy> = []
+    for l in kept("buddies.txt").lines() { if buddy_in(l) is .Some(b) { out.push(b) } }
+    out
+}
+
+priv fn save(all: Vec<Buddy>) needs { std.sys.Fs } { keep("buddies.txt", std.text.join([line_of(b) for b in all], "\n")) }
+
+/// Put each in, or give the one of that name its new place.
+pub fn merged(all: Vec<Buddy>, new: Vec<Buddy>) -> Vec<Buddy> {
+    let out: Vec<Buddy> = []
+    for b in all { out.push(b.clone()) }
+    for n in new {
+        if out.find_index(|b| b.name.lower() == n.name.lower()) is .Some(i) { out[i] = n.clone() } else { out.push(n.clone()) }
+    }
+    out
+}
+
+/// `Ada tokyo`, `Ada Lovelace, new york` or `Bob Europe/Berlin`: a name and a place that is known, or nothing.
+pub fn said(text: str, zones: Vec<(str, str)>) -> Option<Buddy> {
+    let comma = text.split(",")
+    if comma.len() == 2u64 {
+        let name = comma[0u64].trim().clone()
+        let found = cities_like(comma[1u64], zones)
+        if name.len() == 0u64 || found.len() == 0u64 { return .None }
+        return .Some(Buddy { name, zone: found[0u64].1.clone() })
+    }
+    let words = [w.clone() for w in text.split(" ") if w.len() > 0u64]
+    // The longest end of it that is a place, so that `New York` is not York.
+    for from in 1u64..words.len() {
+        let place = std.text.join([words[i].clone() for i in from..words.len()], " ")
+        let found = cities_like(place, zones)
+        if found.len() > 0u64 && place.len() > 2u64 {
+            return .Some(Buddy { name: std.text.join([words[i].clone() for i in 0u64..from], " "), zone: found[0u64].1.clone() })
+        }
+    }
+    .None
+}
+
+/// All that is typed, parted by `;`. Nothing when one part names no place.
+pub fn said_all(text: str, zones: Vec<(str, str)>) -> Vec<Buddy> {
+    let out: Vec<Buddy> = []
+    for one in text.split(";") {
+        if one.trim().len() == 0u64 { continue }
+        if said(one.trim(), zones) is .Some(b) { out.push(b) } else { return [] }
+    }
+    out
+}
+
+/// The buddies that lines of a copied text name: `Ada, Asia/Tokyo` or `Ada<tab>Asia/Tokyo`.
+pub fn read_lines(text: str, zones: Vec<(str, str)>) -> Vec<Buddy> {
+    let out: Vec<Buddy> = []
+    for l in text.lines() {
+        if said(l.replace("\t", ", ").trim(), zones) is .Some(b) { out.push(b) }
+    }
+    out
+}
+
+priv fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+/// The time at `at` where it is `off` from UTC.
+pub fn shown(at: i64, off: i64, twelve: bool) -> str {
+    let s = ((at + off) % DAY + DAY) % DAY
+    let (h, m) = (s / 3600, s % 3600 / 60)
+    if !twelve { return "${two(h)}:${two(m)}" }
+    "${if h % 12 == 0 { 12 } else { h % 12 }}:${two(m)} ${if h < 12 { "am" } else { "pm" }}"
+}
+
+priv fn day_at(at: i64, off: i64) -> i64 { let s = at + off; if s >= 0 { s / DAY } else { (s - DAY + 1) / DAY } }
+
+/// `Tomorrow · 8 hours ahead`, seen from where one is `from` off UTC.
+pub fn apart(off: i64, from: i64, at: i64) -> str {
+    let out: Vec<str> = []
+    let days = day_at(at, off) - day_at(at, from)
+    if days != 0 { out.push(if days > 0 { "Tomorrow" } else { "Yesterday" }) }
+    let gap = off - from
+    let long = std.num.max(gap, 0 - gap)
+    if gap == 0 {
+        out.push("Same time as you")
+    } else {
+        let hours = if long % 3600 == 0 { kit.plural(long / 3600, "hour", "") } else { "${long / 3600}:${two(long % 3600 / 60)} hours" }
+        out.push("$hours ${if gap > 0 { "ahead" } else { "behind" }}")
+    }
+    std.text.join(out, " · ")
+}
+
+priv fn sign_of(at: i64, off: i64) -> str {
+    let h = ((at + off) % DAY + DAY) % DAY / 3600
+    if h >= 9 && h < 17 { "sun #30a46c" } else if h >= 7 && h < 22 { "sun #f5a524" } else { "moon #8b8d98" }
+}
+
+priv fn offset_of(zone: str, at: i64) -> i64 needs { std.sys.Fs } { if kit.zone_called(zone) is .Some(z) { z.offset(at) } else { 0 } }
+
+/// How much earlier or later than now is looked at. After ten minutes it is now again.
+priv fn shift(now: i64) -> i64 needs { std.sys.Fs } {
+    let parts = kept("shift.txt").split(" ")
+    if parts.len() < 2u64 { return 0 }
+    let made = std.num.parse_i64(parts[0u64]) ?? 0
+    if now - made > 600 { 0 } else { std.num.parse_i64(parts[1u64]) ?? 0 }
+}
+
+/// By `name`, `time` or `zone`.
+pub fn sorted(all: Vec<Buddy>, by: str, offs: Map<str, i64>) -> Vec<Buddy> {
+    let keyed: Vec<(str, Buddy)> = []
+    for b in all {
+        let key = if by == "name" { b.name.lower() } else if by == "zone" { b.zone.clone() } else { "${1000000 + (offs.get_cloned(b.zone.clone()) ?? 0)}" }
+        keyed.push((key, b.clone()))
+    }
+    keyed.sort_by(|x, y| if x.0 == y.0 { .Equal } else if x.0 < y.0 { .Less } else { .Greater })
+    [pair.1.clone() for pair in keyed]
+}
+
+priv fn done_for(a: kit.Ask) -> kit.Rows needs { std.sys.Fs } {
+    let r = kit.Rows {}
+    let at = std.text.find(a.value, " ") ?? a.value.len()
+    let rest = if at < a.value.len() { a.value[at + 1u64..].clone() } else { "" }
+    let all = buddies()
+    let here = all.find_index(|b| line_of(b) == rest)
+    match a.value[0u64..at].clone() {
+        "add" => { let new: Vec<Buddy> = []; for l in rest.split("\u{1f}") { if buddy_in(l) is .Some(b) { new.push(b) } }; save(merged(all, new)) }
+        "remove" => save([b.clone() for b in all if line_of(b) != rest])
+        "up" | "down" => if here is .Some(i) {
+            let to = if a.value.starts_with("up") { if i > 0u64 { i - 1u64 } else { i } } else { std.num.min(i + 1u64, all.len() - 1u64) }
+            let was = all[to].clone()
+            all[to] = all[i].clone()
+            all[i] = was
+            save(all)
+        }
+        "sort" => {
+            let offs = Map.new<str, i64>()
+            for b in all { offs.insert(b.zone.clone(), offset_of(b.zone, kit.now(a))) }
+            save(sorted(all, rest, offs))
+        }
+        "import" => save(merged(all, read_lines(kit.fact(a, "clipboard"), kit.zone_names())))
+        "shift" => keep("shift.txt", "${kit.now(a)} ${shift(kit.now(a)) + (std.num.parse_i64(rest) ?? 0)}")
+        "now" => keep("shift.txt", "")
+        _ => {}
+    }
+    r
+}
+
+/// The rows that offer to add what was typed.
+priv fn adding(mut r: kit.Rows, a: kit.Ask, new: Vec<Buddy>, all: Vec<Buddy>, at: i64, twelve: bool) needs { std.sys.Fs } {
+    let moves = new.len() == 1u64 && all.find_index(|b| b.name.lower() == new[0u64].name.lower()) is .Some(_)
+    let lines = std.text.join([line_of(b) for b in new], "\u{1f}")
+    let first = new[0u64].clone()
+    let off = offset_of(first.zone, at)
+    kit.row(mut r, if new.len() > 1u64 { "Add ${new.len()} Buddies" } else if moves { "Move ${first.name} to ${city_in(first.zone)}" } else { "Add ${first.name}" })
+    kit.beside(mut r, if new.len() > 1u64 { std.text.join(["${b.name} in ${city_in(b.zone)}" for b in new], ", ") } else { "${first.zone.replace("_", " ")}" })
+    kit.note(mut r, if new.len() > 1u64 { "" } else { shown(at, off, twelve) })
+    kit.icon(mut r, "plus")
+    kit.do_it(mut r, "add $lines", if new.len() > 1u64 { "Add Buddies" } else if moves { "Change City" } else { "Add Buddy" })
+}
+
+pub fn rows_for(a: kit.Ask) -> kit.Rows needs { std.sys.Fs } {
+    if a.does { return done_for(a) }
+    let r = kit.Rows {}
+    let (now, twelve) = (kit.now(a), kit.setting(a, "format") == "12")
+    let at = now + shift(now)
+    let mine = kit.zone(a)
+    let all = buddies()
+    let typed = a.typed.trim().clone()
+    if typed.len() > 0u64 {
+        let new = said_all(typed, kit.zone_names())
+        if new.len() > 0u64 { adding(mut r, a, new, all, at, twelve) }
+    }
+    let want = typed.lower()
+    let found = [b.clone() for b in all if want.len() == 0u64 || b.name.lower().contains(want) || b.zone.lower().replace("_", " ").contains(want)]
+    let copied = std.text.join(["${b.name}, ${b.zone}" for b in all], "\n")
+    if found.len() > 0u64 { kit.section(mut r, if at == now { "Buddies" } else { "Buddies at ${shown(at, mine, twelve)} Your Time" }) }
+    for b in found {
+        let off = offset_of(b.zone, at)
+        kit.row(mut r, b.name)
+        kit.beside(mut r, "${city_in(b.zone)} · ${apart(off, mine, at)}")
+        kit.note(mut r, shown(at, off, twelve))
+        kit.icon(mut r, sign_of(at, off))
+        let line = line_of(b)
+        kit.copy(mut r, shown(at, off, twelve), "Copy Time")
+        kit.copy(mut r, copied, "Copy All Buddies")
+        kit.do_it(mut r, "shift 3600", "Add 1 Hour")
+        kit.do_it(mut r, "shift -3600", "Subtract 1 Hour")
+        if at != now { kit.do_it(mut r, "now", "Back to Now") }
+        kit.do_it(mut r, "up $line", "Move Up")
+        kit.do_it(mut r, "down $line", "Move Down")
+        kit.do_it(mut r, "sort name", "Sort by Name")
+        kit.do_it(mut r, "sort time", "Sort by Local Time")
+        kit.do_it(mut r, "sort zone", "Sort by Timezone")
+        kit.do_it(mut r, "remove $line", "Delete Buddy")
+    }
+    let waiting = if want.len() == 0u64 { read_lines(kit.fact(a, "clipboard"), kit.zone_names()) } else { [] }
+    if waiting.len() > 0u64 && merged(all, waiting).len() > all.len() {
+        kit.section(mut r, "Clipboard")
+        kit.row(mut r, "Import ${kit.plural(waiting.len().to_i64(), "Buddy", "Buddies")}")
+        kit.note(mut r, std.text.join([w.name.clone() for w in waiting], ", "))
+        kit.icon(mut r, "download")
+        kit.do_it(mut r, "import", "Import")
+    }
+    kit.nothing(mut r, if typed.len() > 0u64 { "Type a name and a city, such as Ada Tokyo" } else { "No buddy yet. Type a name and a city, such as Ada Tokyo" })
+    if at == now { kit.again(mut r, 30u64) }
+    r
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } { kit.answer(rows_for(kit.asked())) }

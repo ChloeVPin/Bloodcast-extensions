@@ -1,0 +1,83 @@
+/// Bookmarks in YAML, as Static Marks reads them: groups in groups, and in them a name with its address, or with a list of an address,
+/// a description and more links.
+namespace static_marks_bookmarks
+
+pub struct Mark { pub name: str, pub url: str, pub about: str, pub group: str }
+
+priv fn is_link(text: str) -> bool { (text.starts_with("https://") || text.starts_with("http://")) && !text.contains(" ") }
+
+/// All that is in `one`, whose groups so far are `group`.
+priv fn gather(mut out: Vec<Mark>, one: kit.Json, group: str, deep: u64) {
+    if deep > 12u64 || out.len() > 5000u64 { return }
+    for part in one.list("") { gather(mut out, part, group, deep + 1u64) }
+    for (name, said) in one.pairs("") {
+        let text = said.text()
+        if is_link(text) { out.push(Mark { name: name.clone(), url: text, about: "", group: group.clone() }); continue }
+        let below = if group.len() > 0u64 { "$group › $name" } else { name.clone() }
+        let texts = [x.text() for x in said.list("") if x.text().len() > 0u64]
+        if texts.find_index(|t| is_link(t)) is .Some(i) {
+            let words = texts.filter(|t| !is_link(t))
+            out.push(Mark { name: name.clone(), url: texts[i].clone(), about: std.text.join(words, " "), group: group.clone() })
+            // A second address is a second row.
+            for t in texts { if is_link(t) && t != texts[i] { out.push(Mark { name: t.clone(), url: t.clone(), about: "", group: below.clone() }) } }
+        }
+        gather(mut out, said, below, deep + 1u64)
+    }
+}
+
+pub fn marks_in(text: str, group: str) -> Vec<Mark> {
+    let out: Vec<Mark> = []
+    gather(mut out, kit.yaml(text), group, 0)
+    out
+}
+
+pub fn mark_rows(mut r: kit.Rows, all: Vec<Mark>) {
+    let last = "\n"
+    for m in all {
+        if m.group != last { kit.section(mut r, if m.group.len() > 0u64 { m.group.clone() } else { "Bookmarks" }) }
+        last = m.group.clone()
+        kit.row(mut r, m.name)
+        kit.beside(mut r, m.about)
+        kit.note(mut r, m.url.split("/").get_cloned(2u64) ?? "")
+        kit.words(mut r, "${m.group} ${m.url}")
+        kit.open(mut r, m.url, "")
+        kit.copy(mut r, m.url, "Copy Link")
+        kit.copy(mut r, "[${m.name}](${m.url})", "Copy as Markdown Link")
+    }
+}
+
+priv fn in_folder(folder: str) -> Vec<Mark> needs { std.sys.Fs } {
+    let out: Vec<Mark> = []
+    let listed: Vec<std.sys.DirEntry> = std.sys.Fs.list(folder) ?? []
+    let names = [f.name.clone() for f in listed if f.name.ends_with(".yml") || f.name.ends_with(".yaml")]
+    names.sort()
+    for n in names {
+        let text = std.sys.Fs.read_text("$folder/$n") catch { _ => continue }
+        for m in marks_in(text, if names.len() > 1u64 { n.split(".")[0u64].clone() } else { "" }) { out.push(m.clone()) }
+    }
+    out
+}
+
+pub fn rows_for(a: kit.Ask) -> kit.Rows needs { std.sys.Fs } {
+    let r = kit.Rows {}
+    let (folder, address) = (kit.setting(a, "folder"), kit.setting(a, "address"))
+    if folder.starts_with("~/") { folder = "${kit.fact(a, "home")}${folder[1u64..]}" }
+    if folder.len() == 0u64 && address.len() == 0u64 {
+        kit.row(mut r, "Choose the Folder with Your Bookmarks")
+        kit.icon(mut r, "folder")
+        kit.settings(mut r, "folder")
+        kit.write(mut r, "label", "Choose Folder")
+        return r
+    }
+    let all = if folder.len() > 0u64 { in_folder(folder) } else { [] }
+    if address.len() > 0u64 {
+        let from = if address.starts_with("http") { address.clone() } else { "https://$address" }
+        let .Some(text) = kit.get(mut r, a, from, "The site with your bookmarks") else { return r }
+        for m in marks_in(text, "") { all.push(m.clone()) }
+    }
+    if all.len() == 0u64 { kit.nothing(mut r, "There are no bookmarks in the YAML files there") }
+    mark_rows(mut r, all)
+    r
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } { kit.answer(rows_for(kit.asked())) }

@@ -1,0 +1,834 @@
+# The social set in use: the one chosen as default, or the only one.
+[part account]
+let account
+kept default
+each lines
+  set account {1}
+end
+
+[part no-account]
+fetch https://srvr.postey.ai/v1/accounts
+header X-API-Key: {secret:key}
+header Accept: application/json
+failed 401 Postey refused the key. Make a new one and put it in the settings
+failed * Postey did not answer. {refusal.error.message}
+section Choose a Social Set
+each .
+  row {account_name}
+  beside @{twitter.username, linkedin.vanity_name, instagram.username, tiktok.username, account_owner}
+  icon user
+  do default {account_id}
+  label Make Default
+end
+nothing No social sets. Connect an account in Postey
+
+[part post-row]
+let pid {post_id}
+let page https://app.postey.ai?d={post_id}
+let when {published_at|or:{scheduled_date|or:{updated_at}}}
+let kind {status|lower|capital}
+row {title|or:Untitled draft}
+beside {kind}
+note {when|date} {when|clock}
+words {status|lower}
+when status = PUBLISHED
+  icon check #30a46c
+else
+  when status = SCHEDULED
+    icon calendar
+  else
+    when status = ERROR
+      icon close
+    else
+      icon note
+    end
+  end
+end
+go draft {post_id}
+label Show Draft
+open {page|raw}
+label Open Draft
+when share_id
+  open https://app.postey.ai/s/{share_id}
+  label Open Share URL
+  copy https://app.postey.ai/s/{share_id}
+  label Copy Share URL
+end
+copy {page}
+label Copy Draft Link
+ask delete {account}~{post_id}
+label Delete Draft
+
+[drafts]
+use account
+when !account
+  use no-account
+else
+  let status
+  when filter != all && filter
+    set status &status={filter|upper}
+  end
+  let page {more|or:1}
+  fetch https://srvr.postey.ai/v1/posts?account={account}{status|raw}&size=50&page={page}
+  header X-API-Key: {secret:key}
+  header Accept: application/json
+  failed 401 Postey refused the key. Make a new one and put it in the settings
+  failed * Postey did not answer. {refusal.error.message}
+  each data
+    use post-row
+  end
+  when total_pages > {page}
+    more {=page + 1}
+  end
+  nothing No posts
+end
+
+[scheduled]
+use account
+when !account
+  use no-account
+else
+  let page {more|or:1}
+  fetch https://srvr.postey.ai/v1/posts?account={account}&status=SCHEDULED&size=50&page={page}
+  header X-API-Key: {secret:key}
+  header Accept: application/json
+  failed 401 Postey refused the key. Make a new one and put it in the settings
+  failed * Postey did not answer. {refusal.error.message}
+  each data
+    use post-row
+  end
+  when total_pages > {page}
+    more {=page + 1}
+  end
+  nothing No posts
+end
+
+[published]
+use account
+when !account
+  use no-account
+else
+  let page {more|or:1}
+  fetch https://srvr.postey.ai/v1/posts?account={account}&status=PUBLISHED&size=50&page={page}
+  header X-API-Key: {secret:key}
+  header Accept: application/json
+  failed 401 Postey refused the key. Make a new one and put it in the settings
+  failed * Postey did not answer. {refusal.error.message}
+  each data
+    use post-row
+  end
+  when total_pages > {page}
+    more {=page + 1}
+  end
+  nothing No posts
+end
+
+[drafts draft]
+fetch https://srvr.postey.ai/v1/posts/{value}
+header X-API-Key: {secret:key}
+header Accept: application/json
+failed 401 Postey refused the key. Make a new one and put it in the settings
+failed * Postey did not answer. {refusal.error.message}
+also https://srvr.postey.ai/v1/posts/parsed/content?platform=X&post_id={value}
+header X-API-Key: {secret:key}
+header Accept: application/json
+failed 401 Postey refused the key. Make a new one and put it in the settings
+failed * Postey did not answer. {refusal.error.message}
+  as x
+  failed * go on
+also https://srvr.postey.ai/v1/posts/parsed/content?platform=LINKEDIN&post_id={value}
+header X-API-Key: {secret:key}
+header Accept: application/json
+failed 401 Postey refused the key. Make a new one and put it in the settings
+failed * Postey did not answer. {refusal.error.message}
+  as li
+  failed * go on
+page # {draft_title|or:Untitled draft}
+page
+page - Status: {status|lower|capital}
+let when {published_at|or:{scheduled_date}}
+when when
+  page - When: {when|date} {when|clock}
+end
+when x.text.0
+  page
+  page ## X
+  each x.text
+    page {.}
+    page
+  end
+end
+when li.text.0
+  page
+  page ## LinkedIn
+  each li.text
+    page {.}
+    page
+  end
+end
+let text
+each x.text
+  set text {text}\n\n{.}
+end
+when !x.text.0
+  each li.text
+    set text {text}\n\n{.}
+  end
+end
+when private_url
+  open {private_url|raw}
+  label Open Draft
+end
+when share_url
+  open {share_url|raw}
+  label Open Share URL
+  copy {share_url}
+  label Copy Share URL
+end
+when text
+  copy {text|trim}
+  label Copy Text
+end
+when x_published_url
+  open {x_published_url|raw}
+  label Open on X
+end
+when linkedin_published_url
+  open {linkedin_published_url|raw}
+  label Open on LinkedIn
+end
+when status != published
+  do publishat {social_set_id, account_id}~{id, post_id}
+  label Schedule Draft
+  question at Publish At
+    about Such as 2027-01-31 18:30
+end
+
+[do drafts delete]
+fetch https://srvr.postey.ai/v1/posts?account={value|before:~}
+method DELETE
+header Content-Type: application/json
+header X-API-Key: {secret:key}
+header Accept: application/json
+failed 401 Postey refused the key. Make a new one and put it in the settings
+failed * Postey did not answer. {refusal.error.message}
+body [{value|after:~}]
+say Draft deleted
+
+[do drafts publishat]
+let at {answer.at|unix}
+when !at
+  say Write the time as 2027-01-31 18:30
+else
+  fetch https://srvr.postey.ai/v1/posts/{value|after:~}?account={value|before:~}
+  method PATCH
+  header Content-Type: application/json
+  header X-API-Key: {secret:key}
+  header Accept: application/json
+  failed 401 Postey refused the key. Make a new one and put it in the settings
+  failed * Postey did not answer. {refusal.error.message}
+  body {"publish_at":"{at|iso}"}
+  say Scheduled
+end
+
+[do drafts default]
+forget default
+keep default {value}
+say Default social set chosen
+
+[scheduled draft]
+fetch https://srvr.postey.ai/v1/posts/{value}
+header X-API-Key: {secret:key}
+header Accept: application/json
+failed 401 Postey refused the key. Make a new one and put it in the settings
+failed * Postey did not answer. {refusal.error.message}
+also https://srvr.postey.ai/v1/posts/parsed/content?platform=X&post_id={value}
+header X-API-Key: {secret:key}
+header Accept: application/json
+failed 401 Postey refused the key. Make a new one and put it in the settings
+failed * Postey did not answer. {refusal.error.message}
+  as x
+  failed * go on
+also https://srvr.postey.ai/v1/posts/parsed/content?platform=LINKEDIN&post_id={value}
+header X-API-Key: {secret:key}
+header Accept: application/json
+failed 401 Postey refused the key. Make a new one and put it in the settings
+failed * Postey did not answer. {refusal.error.message}
+  as li
+  failed * go on
+page # {draft_title|or:Untitled draft}
+page
+page - Status: {status|lower|capital}
+let when {published_at|or:{scheduled_date}}
+when when
+  page - When: {when|date} {when|clock}
+end
+when x.text.0
+  page
+  page ## X
+  each x.text
+    page {.}
+    page
+  end
+end
+when li.text.0
+  page
+  page ## LinkedIn
+  each li.text
+    page {.}
+    page
+  end
+end
+let text
+each x.text
+  set text {text}\n\n{.}
+end
+when !x.text.0
+  each li.text
+    set text {text}\n\n{.}
+  end
+end
+when private_url
+  open {private_url|raw}
+  label Open Draft
+end
+when share_url
+  open {share_url|raw}
+  label Open Share URL
+  copy {share_url}
+  label Copy Share URL
+end
+when text
+  copy {text|trim}
+  label Copy Text
+end
+when x_published_url
+  open {x_published_url|raw}
+  label Open on X
+end
+when linkedin_published_url
+  open {linkedin_published_url|raw}
+  label Open on LinkedIn
+end
+when status != published
+  do publishat {social_set_id, account_id}~{id, post_id}
+  label Schedule Draft
+  question at Publish At
+    about Such as 2027-01-31 18:30
+end
+
+[do scheduled delete]
+fetch https://srvr.postey.ai/v1/posts?account={value|before:~}
+method DELETE
+header Content-Type: application/json
+header X-API-Key: {secret:key}
+header Accept: application/json
+failed 401 Postey refused the key. Make a new one and put it in the settings
+failed * Postey did not answer. {refusal.error.message}
+body [{value|after:~}]
+say Draft deleted
+
+[do scheduled publishat]
+let at {answer.at|unix}
+when !at
+  say Write the time as 2027-01-31 18:30
+else
+  fetch https://srvr.postey.ai/v1/posts/{value|after:~}?account={value|before:~}
+  method PATCH
+  header Content-Type: application/json
+  header X-API-Key: {secret:key}
+  header Accept: application/json
+  failed 401 Postey refused the key. Make a new one and put it in the settings
+  failed * Postey did not answer. {refusal.error.message}
+  body {"publish_at":"{at|iso}"}
+  say Scheduled
+end
+
+[do scheduled default]
+forget default
+keep default {value}
+say Default social set chosen
+
+[published draft]
+fetch https://srvr.postey.ai/v1/posts/{value}
+header X-API-Key: {secret:key}
+header Accept: application/json
+failed 401 Postey refused the key. Make a new one and put it in the settings
+failed * Postey did not answer. {refusal.error.message}
+also https://srvr.postey.ai/v1/posts/parsed/content?platform=X&post_id={value}
+header X-API-Key: {secret:key}
+header Accept: application/json
+failed 401 Postey refused the key. Make a new one and put it in the settings
+failed * Postey did not answer. {refusal.error.message}
+  as x
+  failed * go on
+also https://srvr.postey.ai/v1/posts/parsed/content?platform=LINKEDIN&post_id={value}
+header X-API-Key: {secret:key}
+header Accept: application/json
+failed 401 Postey refused the key. Make a new one and put it in the settings
+failed * Postey did not answer. {refusal.error.message}
+  as li
+  failed * go on
+page # {draft_title|or:Untitled draft}
+page
+page - Status: {status|lower|capital}
+let when {published_at|or:{scheduled_date}}
+when when
+  page - When: {when|date} {when|clock}
+end
+when x.text.0
+  page
+  page ## X
+  each x.text
+    page {.}
+    page
+  end
+end
+when li.text.0
+  page
+  page ## LinkedIn
+  each li.text
+    page {.}
+    page
+  end
+end
+let text
+each x.text
+  set text {text}\n\n{.}
+end
+when !x.text.0
+  each li.text
+    set text {text}\n\n{.}
+  end
+end
+when private_url
+  open {private_url|raw}
+  label Open Draft
+end
+when share_url
+  open {share_url|raw}
+  label Open Share URL
+  copy {share_url}
+  label Copy Share URL
+end
+when text
+  copy {text|trim}
+  label Copy Text
+end
+when x_published_url
+  open {x_published_url|raw}
+  label Open on X
+end
+when linkedin_published_url
+  open {linkedin_published_url|raw}
+  label Open on LinkedIn
+end
+when status != published
+  do publishat {social_set_id, account_id}~{id, post_id}
+  label Schedule Draft
+  question at Publish At
+    about Such as 2027-01-31 18:30
+end
+
+[do published delete]
+fetch https://srvr.postey.ai/v1/posts?account={value|before:~}
+method DELETE
+header Content-Type: application/json
+header X-API-Key: {secret:key}
+header Accept: application/json
+failed 401 Postey refused the key. Make a new one and put it in the settings
+failed * Postey did not answer. {refusal.error.message}
+body [{value|after:~}]
+say Draft deleted
+
+[do published publishat]
+let at {answer.at|unix}
+when !at
+  say Write the time as 2027-01-31 18:30
+else
+  fetch https://srvr.postey.ai/v1/posts/{value|after:~}?account={value|before:~}
+  method PATCH
+  header Content-Type: application/json
+  header X-API-Key: {secret:key}
+  header Accept: application/json
+  failed 401 Postey refused the key. Make a new one and put it in the settings
+  failed * Postey did not answer. {refusal.error.message}
+  body {"publish_at":"{at|iso}"}
+  say Scheduled
+end
+
+[do published default]
+forget default
+keep default {value}
+say Default social set chosen
+
+[create]
+use account
+fetch https://srvr.postey.ai/v1/accounts
+header X-API-Key: {secret:key}
+header Accept: application/json
+failed 401 Postey refused the key. Make a new one and put it in the settings
+failed * Postey did not answer. {refusal.error.message}
+section Write For
+each .
+  row {account_name}
+  beside @{twitter.username, linkedin.vanity_name, instagram.username, tiktok.username, account_owner}
+  when account_id = {account}
+    icon star
+    note Default
+  else
+    icon note
+  end
+  go write {account_id}
+  label Write a Post
+  do default {account_id}
+  label Make Default
+end
+nothing No social sets. Connect an account in Postey
+
+[create write]
+fetch https://srvr.postey.ai/v1/tags?account={value}
+header X-API-Key: {secret:key}
+header Accept: application/json
+failed 401 Postey refused the key. Make a new one and put it in the settings
+failed * Postey did not answer. {refusal.error.message}
+  failed * go on
+row Write a Post
+icon note
+do save {value}
+label Write
+question platform Platforms
+  kind choice
+  choice x X
+  choice linkedin LinkedIn
+  choice both X and LinkedIn
+question content Content
+  kind long
+  about --- on a line of its own starts the next post of a thread
+  when clipboard
+    start {clipboard}
+  end
+question title Title
+  about Empty takes the first line
+question mode Publish
+  kind choice
+  choice draft Save as Draft
+  choice now Publish Now
+  choice schedule Schedule
+question at Publish At
+  about Only when scheduling, such as 2027-01-31 18:30
+question tag Tag
+  kind choice
+  choice none No Tag
+  each .
+    choice {tag_id} {tag}
+  end
+  each data
+    choice {tag_id} {tag}
+  end
+  each results
+    choice {tag_id} {tag}
+  end
+
+[do create default]
+forget default
+keep default {value}
+say Default social set chosen
+
+[do create save]
+let platforms "X"
+when answer.platform = linkedin
+  set platforms "LINKEDIN"
+end
+when answer.platform = both
+  set platforms "X","LINKEDIN"
+end
+let title {answer.title|or:{answer.content|line}}
+let extra
+when answer.mode = now
+  set extra ,"publish_now":true
+end
+let ready yes
+when answer.mode = schedule
+  let at {answer.at|unix}
+  when at
+    set extra ,"schedule_at":"{at|iso}"
+  else
+    set ready
+  end
+end
+when answer.tag && answer.tag != none
+  set extra {extra},"tags":[{answer.tag}]
+end
+when !ready
+  say Write the time to publish as 2027-01-31 18:30
+else
+  fetch https://srvr.postey.ai/v1/posts/raw
+  method POST
+  header Content-Type: application/json
+  header X-API-Key: {secret:key}
+  header Accept: application/json
+  failed 401 Postey refused the key. Make a new one and put it in the settings
+  failed * Postey did not answer. {refusal.error.message}
+  body {"account_id":{value},"platforms":[{platforms|raw}],"post_raw_content":{answer.content|json},"draft_title":{title|json}{extra|raw}}
+  when answer.mode = now
+    say Publishing
+  else
+    when answer.mode = schedule
+      say Scheduled
+    else
+      say Draft saved
+    end
+  end
+  then open https://app.postey.ai?d={id, post_id}
+end
+
+[sets]
+use account
+fetch https://srvr.postey.ai/v1/accounts
+header X-API-Key: {secret:key}
+header Accept: application/json
+failed 401 Postey refused the key. Make a new one and put it in the settings
+failed * Postey did not answer. {refusal.error.message}
+each .
+  match {account_name} {account_owner} {twitter.username} {linkedin.vanity_name}
+  row {account_name}
+  beside @{twitter.username, linkedin.vanity_name, instagram.username, tiktok.username, account_owner}
+  let nets
+  when twitter.username
+    set nets {nets} X
+  end
+  when linkedin.vanity_name
+    set nets {nets} LinkedIn
+  end
+  when instagram.username
+    set nets {nets} Instagram
+  end
+  when tiktok.username
+    set nets {nets} TikTok
+  end
+  note {nets|trim}
+  when account_id = {account}
+    icon star
+  else
+    icon user
+  end
+  do default {account_id}
+  label Make Default
+  go write {account_id}
+  label Create Draft
+  go ofset {account_id}
+  label View Drafts
+  copy {account_id}
+  label Copy Social Set ID
+end
+nothing No social sets
+
+[sets write]
+fetch https://srvr.postey.ai/v1/tags?account={value}
+header X-API-Key: {secret:key}
+header Accept: application/json
+failed 401 Postey refused the key. Make a new one and put it in the settings
+failed * Postey did not answer. {refusal.error.message}
+  failed * go on
+row Write a Post
+icon note
+do save {value}
+label Write
+question platform Platforms
+  kind choice
+  choice x X
+  choice linkedin LinkedIn
+  choice both X and LinkedIn
+question content Content
+  kind long
+  when clipboard
+    start {clipboard}
+  end
+question title Title
+question mode Publish
+  kind choice
+  choice draft Save as Draft
+  choice now Publish Now
+  choice schedule Schedule
+question at Publish At
+  about Only when scheduling, such as 2027-01-31 18:30
+
+[do sets default]
+forget default
+keep default {value}
+say Default social set chosen
+
+[do sets save]
+let platforms "X"
+when answer.platform = linkedin
+  set platforms "LINKEDIN"
+end
+when answer.platform = both
+  set platforms "X","LINKEDIN"
+end
+let title {answer.title|or:{answer.content|line}}
+let extra
+when answer.mode = now
+  set extra ,"publish_now":true
+end
+let ready yes
+when answer.mode = schedule
+  let at {answer.at|unix}
+  when at
+    set extra ,"schedule_at":"{at|iso}"
+  else
+    set ready
+  end
+end
+when answer.tag && answer.tag != none
+  set extra {extra},"tags":[{answer.tag}]
+end
+when !ready
+  say Write the time to publish as 2027-01-31 18:30
+else
+  fetch https://srvr.postey.ai/v1/posts/raw
+  method POST
+  header Content-Type: application/json
+  header X-API-Key: {secret:key}
+  header Accept: application/json
+  failed 401 Postey refused the key. Make a new one and put it in the settings
+  failed * Postey did not answer. {refusal.error.message}
+  body {"account_id":{value},"platforms":[{platforms|raw}],"post_raw_content":{answer.content|json},"draft_title":{title|json}{extra|raw}}
+  when answer.mode = now
+    say Publishing
+  else
+    when answer.mode = schedule
+      say Scheduled
+    else
+      say Draft saved
+    end
+  end
+  then open https://app.postey.ai?d={id, post_id}
+end
+
+
+[sets ofset]
+let account {value}
+let page {more|or:1}
+fetch https://srvr.postey.ai/v1/posts?account={account}&size=50&page={page}
+header X-API-Key: {secret:key}
+header Accept: application/json
+failed 401 Postey refused the key. Make a new one and put it in the settings
+failed * Postey did not answer. {refusal.error.message}
+each data
+  use post-row
+end
+when total_pages > {page}
+  more {=page + 1}
+end
+nothing No posts
+
+[sets draft]
+fetch https://srvr.postey.ai/v1/posts/{value}
+header X-API-Key: {secret:key}
+header Accept: application/json
+failed 401 Postey refused the key. Make a new one and put it in the settings
+failed * Postey did not answer. {refusal.error.message}
+also https://srvr.postey.ai/v1/posts/parsed/content?platform=X&post_id={value}
+header X-API-Key: {secret:key}
+header Accept: application/json
+failed 401 Postey refused the key. Make a new one and put it in the settings
+failed * Postey did not answer. {refusal.error.message}
+  as x
+  failed * go on
+also https://srvr.postey.ai/v1/posts/parsed/content?platform=LINKEDIN&post_id={value}
+header X-API-Key: {secret:key}
+header Accept: application/json
+failed 401 Postey refused the key. Make a new one and put it in the settings
+failed * Postey did not answer. {refusal.error.message}
+  as li
+  failed * go on
+page # {draft_title|or:Untitled draft}
+page
+page - Status: {status|lower|capital}
+let when {published_at|or:{scheduled_date}}
+when when
+  page - When: {when|date} {when|clock}
+end
+when x.text.0
+  page
+  page ## X
+  each x.text
+    page {.}
+    page
+  end
+end
+when li.text.0
+  page
+  page ## LinkedIn
+  each li.text
+    page {.}
+    page
+  end
+end
+let text
+each x.text
+  set text {text}\n\n{.}
+end
+when !x.text.0
+  each li.text
+    set text {text}\n\n{.}
+  end
+end
+when private_url
+  open {private_url|raw}
+  label Open Draft
+end
+when share_url
+  open {share_url|raw}
+  label Open Share URL
+  copy {share_url}
+  label Copy Share URL
+end
+when text
+  copy {text|trim}
+  label Copy Text
+end
+when x_published_url
+  open {x_published_url|raw}
+  label Open on X
+end
+when linkedin_published_url
+  open {linkedin_published_url|raw}
+  label Open on LinkedIn
+end
+when status != published
+  do publishat {social_set_id, account_id}~{id, post_id}
+  label Schedule Draft
+  question at Publish At
+    about Such as 2027-01-31 18:30
+end
+
+[do sets delete]
+fetch https://srvr.postey.ai/v1/posts?account={value|before:~}
+method DELETE
+header Content-Type: application/json
+header X-API-Key: {secret:key}
+header Accept: application/json
+failed 401 Postey refused the key. Make a new one and put it in the settings
+failed * Postey did not answer. {refusal.error.message}
+body [{value|after:~}]
+say Draft deleted
+
+[do sets publishat]
+let at {answer.at|unix}
+when !at
+  say Write the time as 2027-01-31 18:30
+else
+  fetch https://srvr.postey.ai/v1/posts/{value|after:~}?account={value|before:~}
+  method PATCH
+  header Content-Type: application/json
+  header X-API-Key: {secret:key}
+  header Accept: application/json
+  failed 401 Postey refused the key. Make a new one and put it in the settings
+  failed * Postey did not answer. {refusal.error.message}
+  body {"publish_at":"{at|iso}"}
+  say Scheduled
+end
+

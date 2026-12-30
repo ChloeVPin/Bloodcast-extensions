@@ -1,0 +1,752 @@
+[instances]
+when !set.org || !set.email || !set.token
+  nothing Add your organization, email and API token
+  settings
+else
+  fetch https://{set.org}.origami.ms/entities/api/entities_list/format/json
+    method POST
+    header Content-Type: application/json
+    body {"username":"{set.email}","api_secret":"{secret:token}"}
+    as ents
+  let entity
+  kept entity
+  each lines
+    when !entity
+      set entity {1}
+    end
+  end
+  each ents.data
+    when !entity && protected_entity != 1
+      set entity {entity_data_name}
+    end
+  end
+  let ename {entity}
+  each ents.data
+    when entity_data_name = {entity}
+      set ename {entity_name}
+    end
+  end
+  let arch 0
+  when filter = all
+    set arch 1
+  end
+  when !entity
+    nothing No entity you may see in this workspace
+  else
+    fetch https://{set.org}.origami.ms/entities/api/instance_data/format/json
+      method POST
+      header Content-Type: application/json
+      body {"username":"{set.email}","api_secret":"{secret:token}","entity_data_name":"{entity}","type":2,"limit":[0,100],"with_archive":{arch},"ui_data":1}
+      as inst
+    about {ename} · {inst.info.total_count|plural:instance/instances}
+    let raw {inst|json|replace:"value":="val":}
+    read found {raw}
+    each found.data
+      let id {instance_data._id}
+      let title {instance_data.ui_data.name, instance_data._id}
+      let hay {title} {id}
+      let first
+      let second
+      each instance_data.field_groups
+        let group {field_group_data.group_name}
+        each fields_data
+          each .
+            let v {val.text, val.formatted_address, val.file_name, val}
+            when val.0
+              set v {val|list}
+            end
+            when val.0.text
+              set v {val|list:text}
+            end
+            when v && v != {title} && field_type_name != input-password
+              set hay {hay} {v}
+              when !second && first
+                set second {v}
+              end
+              when !first
+                set first {v}
+              end
+            end
+          end
+        end
+      end
+      let miss
+      each words {typed}
+        when !hay has {.}
+          set miss yes
+        end
+      end
+      when !miss
+        row {title}
+        let beside {first}
+        when second
+          set beside {first} · {second}
+        end
+        when beside
+          beside {beside}
+        end
+        note {instance_data.insertTimestamp|date}
+        when instance_data.archived = true
+          icon archive #8b8d98
+        else
+          icon file-text
+        end
+        go one {entity} {id}
+        label Show Details
+        open https://{set.org}.origami.ms/{instance_data.ui_data.url|raw}
+        label Edit in Browser
+        go fields {entity}
+        label Filter by Field
+        go entities
+        label Switch Entity
+        copy {id}
+        label Copy Instance ID
+      end
+    end
+    nothing No instance says that. Filter by Field searches the whole entity
+    when !typed
+      row Switch Entity
+      beside {ename}
+      icon database
+      go entities
+      label Choose
+      row Filter by Field
+      icon sliders
+      go fields {entity}
+      label Choose
+      row Open Workspace
+      icon globe
+      open https://{set.org}.origami.ms
+      label Open in Browser
+    end
+  end
+end
+
+[instances entities]
+fetch https://{set.org}.origami.ms/entities/api/entities_list/format/json
+  method POST
+  header Content-Type: application/json
+  body {"username":"{set.email}","api_secret":"{secret:token}"}
+  as ents
+each ents.data
+  match {entity_name}
+  when protected_entity != 1
+    row {entity_name}
+    icon database
+    do pick {entity_data_name}
+    label Show Instances
+  end
+end
+nothing No entity of that name
+
+[do instances pick]
+keep entity {value}
+then instances
+
+[instances one]
+fetch https://{set.org}.origami.ms/entities/api/instance_data/format/json
+  method POST
+  header Content-Type: application/json
+  body {"username":"{set.email}","api_secret":"{secret:token}","entity_data_name":"{value.1}","type":2,"limit":[0,1],"with_archive":1,"ui_data":1,"filter":[["_id","=","{value.2}"]]}
+  as inst
+let raw {inst|json|replace:"value":="val":}
+read found {raw}
+each found.data
+  let id {instance_data._id}
+  let title {instance_data.ui_data.name, instance_data._id}
+  let mail
+  let phone
+  page # {title|markdown}
+  each instance_data.field_groups
+    let group {field_group_data.group_name}
+    each fields_data
+      each .
+        let v {val.text, val.formatted_address, val.file_name, val}
+        when val.0
+          set v {val|list}
+        end
+        when val.0.text
+          set v {val|list:text}
+        end
+        let low {field_name|lower}
+        when v && low has email && !mail
+          set mail {v}
+        end
+        when v && !phone && low has phone
+          set phone {v}
+        end
+        when v && !phone && low has mobile
+          set phone {v}
+        end
+      end
+    end
+  end
+  let shown
+  each instance_data.field_groups
+    let group {field_group_data.group_name}
+    each fields_data
+      each .
+        when group != {shown}
+          set shown {group}
+          page
+          page ## {group|markdown}
+        end
+        let v {val.text, val.formatted_address, val.file_name, val}
+        when val.0
+          set v {val|list}
+        end
+        when val.0.text
+          set v {val|list:text}
+        end
+        when v && field_type_name != input-password && field_type_name != wysiwyg && field_type_name != select-from-entity
+          page
+          page **{field_name|markdown}**: {v|markdown}
+        end
+      end
+    end
+  end
+  page
+  page Created {instance_data.insertTimestamp|date}
+  open https://{set.org}.origami.ms/{instance_data.ui_data.url|raw}
+  label Edit in Browser
+  when mail
+    open mailto:{mail|trim}
+    label Send Email
+    copy {mail}
+    label Copy Email Address
+  end
+  when phone
+    open tel:{phone|replace: =}
+    label Call via iPhone
+    open facetime:{phone|replace: =}
+    label Call via FaceTime
+    open facetime-audio:{phone|replace: =}
+    label Call via FaceTime Audio
+    open sms:{phone|replace: =}
+    label Send Message
+    copy {phone}
+    label Copy Phone Number
+  end
+  copy {id}
+  label Copy Instance ID
+  when instance_data.archived = true
+    do archive {value.1} {id} out
+    label Unarchive Instance
+  else
+    do archive {value.1} {id} in
+    label Archive Instance
+  end
+  ask delete {value.1} {id}
+  label Delete Instance
+end
+nothing This instance is gone
+
+[do instances archive]
+fetch https://{set.org}.origami.ms/entities/api/archive_action
+  method POST
+  header Content-Type: application/json
+  body {"username":"{set.email}","api_secret":"{secret:token}","entity_data_name":"{value.1}","id":"{value.2}","type":"{value.3}"}
+  as done
+when value.3 = in
+  say Instance archived
+else
+  say Instance unarchived
+end
+
+[do instances delete]
+fetch https://{set.org}.origami.ms/entities/api/remove_instance/format/json
+  method POST
+  header Content-Type: application/json
+  body {"username":"{set.email}","api_secret":"{secret:token}","entity_data_name":"{value.1}","_ids":["{value.2}"]}
+  as done
+say Instance moved to the Recycle Bin
+then instances
+
+[instances fields]
+fetch https://{set.org}.origami.ms/entities/api/entity_structure/format/json
+  method POST
+  header Content-Type: application/json
+  body {"username":"{set.email}","api_secret":"{secret:token}","entity_data_name":"{value.1}","type":2}
+  as st
+each st.instance_data
+  let group {field_group_data.group_name, field_group_data.group_data_name}
+  each fields_data
+    match {field_name}
+    row {field_name}
+    beside {group}
+    icon sliders
+    go by {value.1} {field_data_name} {field_type_name}
+    label Filter
+  end
+end
+nothing No field of that name
+
+[instances by]
+let entity {value.1}
+let field {value.2}
+let kind {value.3}
+let path {field}
+when kind = assign-field || kind = user-field
+  set path {field}.text
+end
+when kind = upload-files
+  set path {field}.file_name
+end
+let arch 0
+when filter = all
+  set arch 1
+end
+when !typed
+  nothing Type what the field should say
+else
+  let op like
+  when kind = select-list || kind = multi-value-select-box || kind = api-field || kind = input-checkbox-singel || kind = multi-value-free-type || kind = multi-select-from-entity
+    set op in
+  end
+  when kind = select-from-numbers-range || kind = slider-selector || kind = metadata-field
+    set op number
+  end
+  when kind = user-field
+    set op name
+  end
+  when kind = input-datetime
+    set op day
+  end
+  when op = in
+    fetch https://{set.org}.origami.ms/entities/api/instance_data/format/json
+      method POST
+      header Content-Type: application/json
+      body {"username":"{set.email}","api_secret":"{secret:token}","type":2,"entity_data_name":"{entity}","orderby":["{path}","asc"],"limit":[0,100],"with_archive":{arch},"ui_data":1,"filter":[["{path}","in",["{typed|lower}"]]]}
+      as inst
+  end
+  when op = number
+    let n {=typed + 0}
+    fetch https://{set.org}.origami.ms/entities/api/instance_data/format/json
+      method POST
+      header Content-Type: application/json
+      body {"username":"{set.email}","api_secret":"{secret:token}","type":2,"entity_data_name":"{entity}","orderby":["{path}","asc"],"limit":[0,100],"with_archive":{arch},"ui_data":1,"filter":[["{path}","=",{n}]]}
+      as inst
+  end
+  when op = name
+    fetch https://{set.org}.origami.ms/entities/api/instance_data/format/json
+      method POST
+      header Content-Type: application/json
+      body {"username":"{set.email}","api_secret":"{secret:token}","type":2,"entity_data_name":"{entity}","orderby":["{path}","asc"],"limit":[0,100],"with_archive":{arch},"ui_data":1,"filter":[["{path}","=","{typed|capital:words}"]]}
+      as inst
+  end
+  when op = day
+    let n {typed|unix}
+    fetch https://{set.org}.origami.ms/entities/api/instance_data/format/json
+      method POST
+      header Content-Type: application/json
+      body {"username":"{set.email}","api_secret":"{secret:token}","type":2,"entity_data_name":"{entity}","orderby":["{path}","asc"],"limit":[0,100],"with_archive":{arch},"ui_data":1,"filter":[["{path}","=",{n}]]}
+      as inst
+  end
+  when op = like
+    fetch https://{set.org}.origami.ms/entities/api/instance_data/format/json
+      method POST
+      header Content-Type: application/json
+      body {"username":"{set.email}","api_secret":"{secret:token}","type":2,"entity_data_name":"{entity}","orderby":["{path}","asc"],"limit":[0,100],"with_archive":{arch},"ui_data":1,"filter":[["{path}","like","{typed}"]]}
+      as inst
+  end
+  about {inst.info.total_count|plural:instance/instances}
+  let raw {inst|json|replace:"value":="val":}
+  read found {raw}
+  each found.data
+    let id {instance_data._id}
+    let title {instance_data.ui_data.name, instance_data._id}
+    let hay {title} {id}
+    let first
+    let second
+    each instance_data.field_groups
+      let group {field_group_data.group_name}
+      each fields_data
+        each .
+          let v {val.text, val.formatted_address, val.file_name, val}
+          when val.0
+            set v {val|list}
+          end
+          when val.0.text
+            set v {val|list:text}
+          end
+          when v && v != {title} && field_type_name != input-password
+            set hay {hay} {v}
+            when !second && first
+              set second {v}
+            end
+            when !first
+              set first {v}
+            end
+          end
+        end
+      end
+    end
+    when id
+      row {title}
+      let beside {first}
+      when second
+        set beside {first} · {second}
+      end
+      when beside
+        beside {beside}
+      end
+      note {instance_data.insertTimestamp|date}
+      when instance_data.archived = true
+        icon archive #8b8d98
+      else
+        icon file-text
+      end
+      go one {entity} {id}
+      label Show Details
+      open https://{set.org}.origami.ms/{instance_data.ui_data.url|raw}
+      label Edit in Browser
+      go fields {entity}
+      label Filter by Field
+      go entities
+      label Switch Entity
+      copy {id}
+      label Copy Instance ID
+    end
+  end
+  nothing No instance has that
+end
+
+[create]
+when !set.org || !set.email || !set.token
+  nothing Add your organization, email and API token
+  settings
+else
+  fetch https://{set.org}.origami.ms/entities/api/entities_list/format/json
+    method POST
+    header Content-Type: application/json
+    body {"username":"{set.email}","api_secret":"{secret:token}"}
+    as ents
+  each ents.data
+    match {entity_name}
+    when protected_entity != 1
+      row {entity_name}
+      icon database
+      go form {entity_data_name}
+      label Fill In
+    end
+  end
+  nothing No entity of that name
+end
+
+[create form]
+fetch https://{set.org}.origami.ms/entities/api/entity_structure/format/json
+  method POST
+  header Content-Type: application/json
+  body {"username":"{set.email}","api_secret":"{secret:token}","entity_data_name":"{value.1}","type":2}
+  as st
+let have
+kept draft
+each lines
+  when 2 = {value.1}
+    set have yes
+  end
+end
+let missing
+let raw {st|json|replace:"value":="val":}
+read found {raw}
+each found.instance_data
+  let gid {field_group_data.group_data_name}
+  let group {field_group_data.group_name, field_group_data.group_data_name}
+  each fields_data
+    match {field_name}
+    let f {field_data_name}
+    let title {field_name}
+    let ftype {field_type_name}
+    let need {required}
+    let said
+    kept draft
+    each lines
+      when 2 = {value.1} && 3 = {f}
+        when said
+          set said {said}, {4}
+        else
+          set said {4}
+        end
+      end
+    end
+    when ftype != metadata-field
+      let mark
+      when need = 1
+        set mark required
+        when !said
+          set missing {missing} {title},
+        end
+      end
+      row {title}
+      beside {said, mark}
+      note {group}
+      when said
+        icon check #30a46c
+        set have yes
+      else
+        icon dot #8b8d98
+      end
+      go field {value.1} {gid} {f} {ftype}
+      label Set
+      when have
+        do post {value.1}
+        label Create Instance
+        do clear {value.1}
+        label Clear the Form
+      end
+    end
+  end
+end
+when have
+  section Ready
+  row Create Instance
+  when missing
+    beside still needed: {missing|replace:,$=}
+  end
+  icon plus
+  do post {value.1}
+  label Create
+end
+
+[create field]
+let kind {value.4}
+when kind = select-list || kind = multi-value-select-box || kind = select-from-numbers-range || kind = slider-selector
+  fetch https://{set.org}.origami.ms/entities/api/entity_structure/format/json
+    method POST
+    header Content-Type: application/json
+    body {"username":"{set.email}","api_secret":"{secret:token}","entity_data_name":"{value.1}","type":2}
+    as st
+  let raw {st|json|replace:"value":="val":}
+  read found {raw}
+  let opts
+  let low
+  let high
+  let step 1
+  each found.instance_data
+    each fields_data
+      when field_data_name = {value.3}
+        set opts {possible_values}
+        set low {custom_validation.start_from}
+        set high {custom_validation.to_end}
+        set step {custom_validation.interval|or:1}
+      end
+    end
+  end
+  when opts
+    let clean {opts|replace:"val":="id":|replace:"value":="id":}
+    read options {clean}
+    each options
+      match {title, .}
+      let t {title, .}
+      let o {id, title, .}
+      row {t}
+      icon check
+      do put {value.1} {value.2} {value.3} {value.4} {o}
+      label Choose
+    end
+  end
+  when high
+    let low {low|or:0}
+    each numbers {low} to {high}
+      match {.}
+      when =(. - low) % step = 0
+        row {.}
+        icon check
+        do put {value.1} {value.2} {value.3} {value.4} {.}
+        label Choose
+      end
+    end
+  end
+  nothing No option of that name
+else
+  when kind = input-checkbox-singel
+    row Yes
+    icon check
+    do put {value.1} {value.2} {value.3} {value.4} 1
+    label Choose
+    row No
+    icon close
+    do put {value.1} {value.2} {value.3} {value.4} 0
+    label Choose
+  else
+    when kind = user-field || kind = assign-field
+      fetch https://{set.org}.origami.ms/entities/api/instance_data_protected/format/json
+        method POST
+        header Content-Type: application/json
+        body {"username":"{set.email}","api_secret":"{secret:token}","entity_data_name":"origami_users"}
+        as users
+      let raw {users|json|replace:"value":="val":}
+      read found {raw}
+      each found.data
+        match {instance_data|json}
+        let uid {instance_data._id}
+        let first
+        let last
+        each instance_data.field_groups
+          each fields_data
+            each .
+              when field_data_name = origami_user_first_name
+                set first {val}
+              end
+              when field_data_name = origami_user_last_name
+                set last {val}
+              end
+            end
+          end
+        end
+        let who {first} {last}
+        row {who|trim}
+        icon user
+        do put {value.1} {value.2} {value.3} {value.4} {uid} {who|trim}
+        label Choose
+      end
+      nothing Nobody of that name
+    else
+      when !typed
+        nothing Type the value
+      else
+        when kind = input-datetime && !typed|unix
+          nothing Type a date, such as 2026-05-01 14:00
+        else
+          row Set to “{typed}”
+          icon check
+          do put {value.1} {value.2} {value.3} {value.4}
+          label Set
+        end
+      end
+    end
+  end
+end
+row Leave It Empty
+icon trash
+do empty {value.1} {value.3}
+label Clear
+
+[do create put]
+let entity {value.1}
+let group {value.2}
+let field {value.3}
+let kind {value.4}
+let rest {value|after: |after: |after: |after: }
+let key {entity}|{group}|{field}
+let said {typed|trim}
+when rest != value
+  set said {rest}
+end
+let item "{said|replace:\=\\|replace:"=\"|replace:\n=\\n|replace:\t= }"
+when !value.5
+  let said {typed|trim}
+  set item "{said|replace:\=\\|replace:"=\"|replace:\n=\\n|replace:\t= }"
+else
+  let said {rest}
+  set item "{said|replace:\=\\|replace:"=\"|replace:\n=\\n|replace:\t= }"
+end
+when kind = input-checkbox-singel
+  when said = 1
+    set said Yes
+    set item "1"
+  else
+    set said No
+    set item "0"
+  end
+end
+when kind = input-datetime
+  let at {typed|unix}
+  set item {"timestamp":{at},"text":"{said|replace:\=\\|replace:"=\"|replace:\n=\\n|replace:\t= }"}
+end
+when kind = user-field || kind = assign-field
+  let who {rest|after: }
+  set said {who}
+  set item {"instance_id":"{value.5}","text":"{who|replace:\=\\|replace:"=\"|replace:\n=\\n|replace:\t= }"}
+end
+when kind = multi-value-select-box || kind = assign-field
+  set key {entity}|{group}|{field}|{said}
+end
+kept draft
+when key in draft && kind = multi-value-select-box || key in draft && kind = assign-field
+  forget draft {key}
+  say Removed {said}
+else
+  keep draft {key}\t{entity}\t{field}\t{said}\t{item}\t{group}\t{kind}
+end
+then form {entity}
+
+[do create empty]
+kept draft
+each lines
+  when 2 = {value.1} && 3 = {value.2}
+    forget draft {1}
+  end
+end
+then form {value.1}
+
+[do create clear]
+kept draft
+each lines
+  when 2 = {value}
+    forget draft {1}
+  end
+end
+then form {value}
+
+[do create post]
+let entity {value}
+let form
+let group
+let field
+let close
+let open
+kept draft
+each lines
+  sort 1
+  when 2 = {entity}
+    when 6 != {group}
+      when group
+        set form {form}{close}}]},
+      end
+      set group {6}
+      set field
+      set close
+      set open yes
+    end
+    when 3 != {field}
+      when open
+        set open
+        set form {form}{"group_data_name":"{6}","data":[{"{3}":
+      else
+        set form {form}{close},"{3}":
+      end
+      set field {3}
+      set close
+      when 7 = multi-value-select-box || 7 = assign-field
+        set form {form}[{5}
+        set close ]
+      else
+        set form {form}{5}
+      end
+    else
+      set form {form},{5}
+    end
+  end
+end
+when !form
+  say Fill in something first
+else
+  fetch https://{set.org}.origami.ms/entities/api/create_instance/format/json
+    method POST
+    header Content-Type: application/json
+    body {"username":"{set.email}","api_secret":"{secret:token}","entity_data_name":"{entity}","form_data":[{form|raw}{close|raw}}]}]}
+    as made
+  when made.success = ok
+    kept draft
+    each lines
+      when 2 = {entity}
+        forget draft {1}
+      end
+    end
+    say Instance created
+    then form {entity}
+  else
+    say {made.message|or:Origami did not create the instance}
+  end
+end

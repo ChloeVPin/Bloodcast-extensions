@@ -1,0 +1,93 @@
+[records]
+let home {set.domain|site|replace:.my.salesforce.com=.lightning.force.com}
+let n {typed|length}
+when n < 2
+  nothing Type at least two letters
+else
+  let kinds Account,Contact,Opportunity,Lead
+  when set.more
+    set kinds {kinds},{set.more|replace: =}
+  end
+  when filter
+    when filter != all
+      set kinds {filter}
+    end
+  end
+  let ask
+  each words {kinds|replace:,= }
+    let fields Id,Name
+    when . = Contact
+      set fields Id,Name,Email,Account.Name
+    end
+    when . = Opportunity
+      set fields Id,Name,StageName,Account.Name
+    end
+    when . = Lead
+      set fields Id,Name,Email,Company
+    end
+    when . = Case
+      set fields Id,CaseNumber,Subject
+    end
+    set ask {ask}&sobject={.}&{.}.fields={fields}
+  end
+  fetch {set.domain|site}/services/data/v61.0/parameterizedSearch/?q={typed}&overallLimit=40{ask|raw}
+  header Authorization: Bearer {secret:account}
+  failed 400 {refusal.0.message,refusal.message}
+  failed 403 {refusal.0.message,refusal.message}
+  each searchRecords
+    let type {attributes.type}
+    let name {Name,Subject,CaseNumber,DeveloperName}
+    let at {home}/lightning/r/{type}/{Id}/view
+    row {name}
+    beside {type}
+    note {CaseNumber,Account.Name,Email,StageName,Company}
+    open {at|raw}
+    label Open in Browser
+    copy {name}
+    label Copy Name
+    copy {at}
+    label Copy URL
+  end
+  nothing Salesforce found nothing
+end
+
+[reports]
+let home {set.domain|site|replace:.my.salesforce.com=.lightning.force.com}
+let n {typed|length}
+when n < 2
+  fetch {set.domain|site}/services/data/v61.0/query/?q=SELECT+Id,Name+FROM+Report+ORDER+BY+LastViewedDate+DESC+NULLS+LAST+LIMIT+20
+  header Authorization: Bearer {secret:account}
+  failed 400 {refusal.0.message,refusal.message}
+  failed 403 {refusal.0.message,refusal.message}
+  each records
+    row {Name}
+    beside Report
+    open {home|raw}/lightning/r/Report/{Id}/view
+    label Open in Browser
+    copy {Name}
+    label Copy Name
+    copy {home}/lightning/r/Report/{Id}/view
+    label Copy URL
+  end
+  nothing No reports yet
+else
+  fetch {set.domain|site}/services/data/v61.0/parameterizedSearch/?q={typed}&sobject=Dashboard&Dashboard.fields=Id,Title&sobject=Report&Report.fields=Id,Name
+  header Authorization: Bearer {secret:account}
+  failed 400 {refusal.0.message,refusal.message}
+  failed 403 {refusal.0.message,refusal.message}
+  each searchRecords
+    let type {attributes.type}
+    let name {Name,Title,DeveloperName}
+    let at {home}/lightning/r/{type}/{Id}/view
+    row {name}
+    beside {type}
+    note {Account.Name,Email,StageName,Company}
+    open {at|raw}
+    label Open in Browser
+    copy {name}
+    label Copy Name
+    copy {at}
+    label Copy URL
+  end
+  nothing Salesforce found nothing
+end

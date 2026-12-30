@@ -1,0 +1,87 @@
+[check]
+fetch https://services.surfline.com/kbyg/spots/nearby?spotId={set.spot}
+failed * Surfline did not answer, check the Spot ID
+each data.spots
+  match {name}
+  let low {waveHeight.min}
+  let high {waveHeight.max}
+  when set.surf = m
+    set low {=round(low * 0.3048, 1)}
+    set high {=round(high * 0.3048, 1)}
+  end
+  let water {waterTemp.max}
+  when set.temp = C
+    set water {=round((water - 32) * 5 / 9)}
+  end
+  let gust {=round(wind.speed)}
+  when set.wind = kph
+    set gust {=round(wind.speed * 1.852)}
+  end
+  when set.wind = ms
+    set gust {=round(wind.speed * 0.514444, 1)}
+  end
+  row {name}
+  beside {rating.key|replace:_= |lower|capital} · {low} to {high}{set.surf}
+  note {waveHeight.humanRelation} · wind {gust} {set.wind|map:kph=km/h,ms=m/s,*=kts} · water {water}°{set.temp}
+  icon {rating.key|map:VERY_POOR=dot #e5484d,POOR=dot #f76b15,POOR_TO_FAIR=dot #f5a524,FAIR=dot #30a46c,FAIR_TO_GOOD=dot #30a46c,GOOD=dot #3b82f6,EPIC=dot #8e4ec6,*=dot #8b8d98}
+  go show {_id}
+  label Show Details
+  open https://www.surfline.com/surf-report/{name|slug}/{_id}
+  label Open Surfline Report
+end
+nothing No spot near yours
+
+[check show]
+fetch https://services.surfline.com/kbyg/spots/reports?spotId={value}
+failed * Surfline did not answer
+let low {forecast.waveHeight.min}
+let high {forecast.waveHeight.max}
+when set.surf = m
+  set low {=round(low * 0.3048, 1)}
+  set high {=round(high * 0.3048, 1)}
+end
+let water {forecast.waterTemp.max}
+when set.temp = C
+  set water {=round((water - 32) * 5 / 9)}
+end
+let gust {=round(forecast.wind.speed)}
+when set.wind = kph
+  set gust {=round(forecast.wind.speed * 1.852)}
+end
+when set.wind = ms
+  set gust {=round(forecast.wind.speed * 0.514444, 1)}
+end
+page # {spot.name}
+page {forecast.conditions.value|replace:_= |lower|capital} · waves {low} to {high}{set.surf}, {forecast.waveHeight.humanRelation}
+page
+page Wind {gust} {set.wind|map:kph=km/h,ms=m/s,*=kts} {forecast.wind.directionType} · water {water}°{set.temp}
+page ## Swells
+each forecast.swells
+  when height > 0
+    let lo {height}
+    when set.swell = m
+      set lo {=round(lo * 0.3048, 1)}
+    end
+    page - {lo}{set.swell} every {period} s from {direction|decimal:0}°
+  end
+end
+page ## Tide
+let lo {forecast.tide.previous.height}
+when set.tide = m
+  set lo {=round(lo * 0.3048, 1)}
+end
+page - Before: {lo}{set.tide} {forecast.tide.previous.type|lower} at {forecast.tide.previous.timestamp|clock}
+set lo {forecast.tide.current.height}
+when set.tide = m
+  set lo {=round(lo * 0.3048, 1)}
+end
+page - Now: {lo}{set.tide} {forecast.tide.current.type|lower} at {forecast.tide.current.timestamp|clock}
+set lo {forecast.tide.next.height}
+when set.tide = m
+  set lo {=round(lo * 0.3048, 1)}
+end
+page - Next: {lo}{set.tide} {forecast.tide.next.type|lower} at {forecast.tide.next.timestamp|clock}
+page ## Report by {report.forecaster.name}
+page {report.body|plain}
+open https://www.surfline.com/surf-report/{spot.name|slug}/{value}
+label Open Surfline Report

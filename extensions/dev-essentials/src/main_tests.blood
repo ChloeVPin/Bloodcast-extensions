@@ -1,0 +1,91 @@
+namespace dev_essentials
+
+priv fn verdict(token: str, said: str, how: str) -> str {
+    let t = read_token(token) ?? return "no token"
+    match read_key(said, how, kit.json(t.head).say("kid")) { .Err(why) => "! $why", .Ok(key) => match checked(t, key) { .Err(why) => "! $why", .Ok(good) => if good { "right" } else { "wrong" } } }
+}
+
+/// The token of jwt.io, with the secret that it names.
+priv const KNOWN: str = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c"
+
+test "tokens are read however they are copied" {
+    for t in [KNOWN, "Bearer $KNOWN", "\"$KNOWN\"", "Authorization: Bearer $KNOWN\n", " ${KNOWN[0u64..50u64]}\n${KNOWN[50u64..]} "] { assert (read_token(t) ?? Token { text: "", parts: [], head: "", body: "" }).text == KNOWN }
+    for t in ["", "a.b.c", "www.example.com", "eyJhIjoxfQ.e30.x", "1.2.3.4.5"] { assert read_token(t) is .None }
+}
+
+test "signatures" {
+    assert verdict(KNOWN, "your-256-bit-secret", "text") == "right"
+    assert verdict(KNOWN, "eW91ci0yNTYtYml0LXNlY3JldA", "base64") == "right"
+    assert verdict(KNOWN, "{\"kty\":\"oct\",\"k\":\"eW91ci0yNTYtYml0LXNlY3JldA\"}", "text") == "right"
+    assert verdict(KNOWN, "wrong", "text") == "wrong"
+    for (alg, token, key) in [
+        ("RS256", "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiIxIn0.dBnh5Q-SR8T7j7W2kzKi2CQJsIB0O28sZUTm1zOvUBCy7pL2WLyzXaXeRr_ofkAXXl1PvyLR8p9F_kI77BLtxTbn9Qdslnvg6q6dOOagU-3QwVSB-dcCJ2lEbBY66_G4cxtzxzZQXOQpG8xsYe1FlXeliWEwVSojFHeef-LykU5GtabQXUlhEnDixiIusKchEYGfIHaeAROEq0kyVMeCi_zaGzO0XVbtNPZ6ysMrYNlu3bA-EWQzI7iTg8Xq2vWA99VfrrIEavGWeEubGCdJVXmZ-2uRJ70ZysC2LxEwMxt1wqG8gQtGdr_ISRdaWvc5cHAKAa8bwz6VvcnXE5a9DQ", "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvLNOu4RHxzNPIX7ufK4zPwNQ5RMMv7AdfzyGHVANIpKZNFEXdFoeoB0jvcbSbnw2wPTcS4vYaQNS2UiJ2rXXF6VLA0x4hp/zGxgDBv3T45OSX1yGNGI8PCcfgsUcDeNF9oyomteEMo+9+Rxs77sPBr8L9ziiK6i7U7VofGa0R3DevRsCrHAbrbm4okZaPb8/6AchnfNwzb9nMR+KeXJtoj9N8TT1mBt2LNZEIXUUWHf89lhOcc8IBky3D4kU3RA4g6yCv9nKspAPVOt6beQ/P3NxcAcfOh4FLSV1ubLImchlHGGNRxewqpiCOmPWdY2iQQ0f4LljU0QpN/3kb/1uYwIDAQAB"),
+        ("PS384", "eyJhbGciOiJQUzM4NCJ9.eyJzdWIiOiIxIn0.a9k4o3mc_VIgNkBqQnSJOM_69fyJssvY8oq3w6txhbVHfJ8c1TEICom6daPhzBYWqypcvT58rKfMSjLHTzX-zyjX3ped2NxIPi1TdlgnpSc2HC54clQhdT8TGKTSikTQaPdIoVkMxevqBmVp9w1J-a8DjPeTfLvK4f7U-c1NWaaJT0hRWjSwwF0gF9ZA_Cz5Hfk4LbbrFdfweon0bEj2sCo2_jLyPIGUreSH2F3CHvnTLn1Amd2-YwOsXZ4M3ckiKyON99X_e1YZtNfcoRvVvKyxP2mMWHeNt6pCutjAFlxasuUZc5SNJVvuQil7KY6NNzyUDI-3MW9U_KrHfWaDmw", "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvLNOu4RHxzNPIX7ufK4zPwNQ5RMMv7AdfzyGHVANIpKZNFEXdFoeoB0jvcbSbnw2wPTcS4vYaQNS2UiJ2rXXF6VLA0x4hp/zGxgDBv3T45OSX1yGNGI8PCcfgsUcDeNF9oyomteEMo+9+Rxs77sPBr8L9ziiK6i7U7VofGa0R3DevRsCrHAbrbm4okZaPb8/6AchnfNwzb9nMR+KeXJtoj9N8TT1mBt2LNZEIXUUWHf89lhOcc8IBky3D4kU3RA4g6yCv9nKspAPVOt6beQ/P3NxcAcfOh4FLSV1ubLImchlHGGNRxewqpiCOmPWdY2iQQ0f4LljU0QpN/3kb/1uYwIDAQAB"),
+        ("ES256", "eyJhbGciOiJFUzI1NiJ9.eyJzdWIiOiIxIn0.9NppoRZk0PLou4zB1_AafkUMa3w8qvu8WO7HBD207O0VdlE5J0zLLz28Et7P7xnvj9BaHIaRJnbni3ovV2fBbA", "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEHWv5B3BUuXFOUoB23RF1bUZno+Sa7twiTF2ySbuPdKxRX6VKBvxTMX7yWmFbeZHCgLXRiTsJvNoUa9tztRg/SA=="),
+        ("ES384", "eyJhbGciOiJFUzM4NCJ9.eyJzdWIiOiIxIn0.CWt_oSyu6LQ4HZPgyq3hBizdAd9W1EjU5qmD2dCgnANvM2oZavCsqXFgUhYILXqqLNdyqtr1ny8IOK9zmPoUsltAypBN6qtV2I6k3ZkPr5Jngudg9Lgcxd9BWJJlsBfu", "MHYwEAYHKoZIzj0CAQYFK4EEACIDYgAEGptrdSReGaJmgF8LDhxt3zJlczblnUNRXth3USWthvE7M5dgsQaMfTarkeJIGp5W7pfmWSXYw2cbIYt4pkxp4AcmiB4KUYH2hzm4lJHBQwocUT98LzLgNXHr3iG0Ses7"),
+        ("ES512", "eyJhbGciOiJFUzUxMiJ9.eyJzdWIiOiIxIn0.ATgpoMRMiGI3S6m2bq01JorJTBp_rkylfvMI3ESV3_1_KCggel-xN0NKPRV3ZksmgMwA326mOUxBQpub_bvDrPlhAVUFYcIA9kXAkoY5TtvjxUBOXBU_pCQ4-h3ECEvvDEd6A6I-Ie5j-RFXNZVYAUr82caBjwq-0yVTYJeb-bYgr3mP", "MIGbMBAGByqGSM49AgEGBSuBBAAjA4GGAAQAJHJygZKM33lzYAdHEdQ9tTFNl17piEU/Jw6dYYE742HvkxBbvTAll3r3i1+Aeavzbzj1mSvi0FKRu145bgvOHngAZ97hrXTCSChv7vDw4SYwnZveabhZJMi7U7LQcKKFtHAW8HzMmv22YjcKT6Mn3rSj+HcST8ZMzGzF+6IsvAWap/0=")
+    ] {
+        let pem = "-----BEGIN PUBLIC KEY----- $key -----END PUBLIC KEY-----"
+        assert "$alg ${verdict(token, pem, "text")}" == "$alg right"
+        let t = read_token(token) ?? continue
+        let bad = "${t.parts[0u64]}.${to64("{\"sub\":\"2\"}")}.${t.parts[2u64]}"
+        assert verdict(bad, pem, "text") == "wrong"
+        assert verdict(token, "secret", "text") == "! $alg needs the public key, not a secret"
+        if alg == "ES512" { assert verdict(token, "-----BEGIN CERTIFICATE-----\nMIIBlTCB9wIJAOuLzwR7+5gvMAoGCCqGSM49BAMCMA8xDTALBgNVBAMMBHRlc3QwHhcNMjYxMjMwMTAyODAxWhcNMjcwMTAyMTAyODAxWjAPMQ0wCwYDVQQDDAR0ZXN0MIGbMBAGByqGSM49AgEGBSuBBAAjA4GGAAQAJHJygZKM33lzYAdHEdQ9tTFNl17piEU/Jw6dYYE742HvkxBbvTAll3r3i1+Aeavzbzj1mSvi0FKRu145bgvOHngAZ97hrXTCSChv7vDw4SYwnZveabhZJMi7U7LQcKKFtHAW8HzMmv22YjcKT6Mn3rSj+HcST8ZMzGzF+6IsvAWap/0wCgYIKoZIzj0EAwIDgYwAMIGIAkIBf7yQCSlndI9JZE3zx181BInNInUToPjbM+V7gozmxnKjW1pJmkvhZ9CrXAgLCCOrdBy/7/cys25WImtanX7NR5gCQgFK5HvuqtmItdGlfd1Wzl6Npu4eNIizpCvqB2wlHUFMY2J8Akd85seCEEWoj2Nf2VVBA6ApGJJ2k43EDPT4n8ZTTg==\n-----END CERTIFICATE-----", "text") == "right" }
+    }
+}
+
+test "the pair of RFC 8037 and one of its own" {
+    let private = "{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"d\":\"nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A\",\"x\":\"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo\"}"
+    let public = private.replace("\"d\":\"nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A\",", "")
+    let want = "eyJhbGciOiJFZERTQSJ9.RXhhbXBsZSBvZiBFZDI1NTE5IHNpZ25pbmc.hgyY0il_MGCjP0JzlnLWG1PPOt7-09PGcvMg3AIbQR6dWbhijcNR4ki4iylGjg5BhVsPt9g7sVvpAr_MuM0KAg"
+    if read_key(private, "text", "") is .Ok(key) { assert (match signed("EdDSA", "{\"alg\":\"EdDSA\"}", "Example of Ed25519 signing", key) { .Ok(t) => t.clone(), .Err(why) => why.clone() }) == want }
+    assert verdict(want, public, "text") == "right" && verdict(want, "{\"keys\":[$public]}", "text") == "right"
+    let (a, b) = pair_of(Vec.filled<u8>(32u64, 7u8))
+    let made = match read_key(a.replace("\n", " "), "text", "") { .Ok(key) => match signed("EdDSA", "{\"alg\":\"EdDSA\"}", "{}", key) { .Ok(t) => t.clone(), .Err(why) => why.clone() }, .Err(why) => why.clone() }
+    assert verdict(made, b, "text") == "right" && verdict(want, b, "text") == "wrong"
+}
+
+test "locked tokens open again" {
+    let chance: Vec<u8> = [i.to_u8() for i in 0u64..56u64]
+    for (alg, enc, size) in [("dir", "A256GCM", 32u64), ("dir", "A128GCM", 16u64), ("A256GCMKW", "A128GCM", 32u64), ("A128GCMKW", "A256GCM", 16u64)] {
+        let made = match locked_up(alg, enc, "{\"cty\":\"JWT\"}", "Zoë", Key.Secret { bytes: Vec.filled<u8>(size, 9u8) }, chance.clone()) { .Ok(t) => t.clone(), .Err(why) => why.clone() }
+        let t = read_token(made) ?? continue
+        assert t.locked() && kit.json(t.head).say("cty") == "JWT" && kit.json(t.head).say("alg") == alg
+        assert (match opened(t, Key.Secret { bytes: Vec.filled<u8>(size, 9u8) }) { .Ok(x) => x.clone(), .Err(why) => why.clone() }) == "Zoë"
+        assert (match opened(t, Key.Secret { bytes: Vec.filled<u8>(size, 8u8) }) { .Ok(x) => x.clone(), .Err(why) => why.clone() }) == "This is not its key"
+        assert opened(t, Key.Secret { bytes: [1u8] }) is .Err(_)
+    }
+}
+
+test "keys that can't be used say why" {
+    for t in ["", "{", "{}", "{\"keys\":[]}", "https://example.com/jwks.json", "-----BEGIN PUBLIC KEY-----", "-----BEGIN PUBLIC KEY----- !! -----END", "-----BEGIN PRIVATE KEY----- MAA= -----END PRIVATE KEY-----"] { assert read_key(t, "text", "") is .Err(_) }
+    assert read_key("zz", "hex", "") is .Err(_)
+}
+
+test "spans and moments" {
+    let now: i64 = 1767225600000
+    let spans: Vec<(str, i64)> = [("1 day ago", now - 86400000), ("in 2h30m", now + 9000000), ("+1h", now + 3600000), ("-90s", now - 90000), ("10 minutes", now - 600000), ("a week from now", now + 604800000), ("1 day, 2 hours and 3 min ago", now - 93780000), ("1 month ago", 1764547200000), ("in 1.5 years", 1814400000000)]
+    for (said, want) in spans { assert (spoken(said, now) ?? 0) == want }
+    for said in ["", "ago", "in", "5", "5 cows", "in 5m ago", "hello"] { assert spoken(said, now) is .None }
+    // The last day of a shorter month.
+    assert (spoken("in 1 month", 1769817600000) ?? 0) == 1772236800000
+    let typed: Vec<(str, str, i64)> = [("1767225600", "", now), ("1767225600000", "", now), ("1767225600000000", "auto", now), ("1767225600000000000", "", now), ("1000", "ms", 1000), ("1.5", "", 1500), ("2026-01-01T00:00:00Z", "", now), ("now", "", now), ("-1", "s", -1000)]
+    for (said, unit, want) in typed { assert (match moment_of(said, unit, now, 0) { .Ok(x) => x.0, .Err(_) => 0 }) == want }
+    for said in ["soon", "99999999999999999999", "9999999999999999999", "2026-13-40"] { let _ = moment_of(said, "s", now, 0) }
+    let gaps: Vec<(i64, str)> = [(now, "now"), (now - 7200000, "2 hours ago"), (now + 86400000, "in 1 day"), (now + 31557600000 * 2, "in 2 years")]
+    for (at, want) in gaps { assert away(at, now) == want }
+}
+
+test "a payload that expires" {
+    let now: i64 = 1767225600000
+    assert (match lasting("{\"sub\":\"1\",\"exp\":1}", "1h", now) { .Ok(x) => x.clone(), .Err(why) => why.clone() }) == "{\"sub\":\"1\",\"iat\":1767225600,\"exp\":1767229200}"
+    assert lasting("hello", "1h", now) is .Err(_) && lasting("{}", "soon", now) is .Err(_)
+    assert standing("{\"exp\":1767139200}", now) == ("Expired 1 day ago", false) && standing("{\"nbf\":1767229200}", now) == ("Valid in 1 hour", false) && standing("{}", now) == ("", true)
+    assert (head_with("{\"kid\":\"a\",\"alg\":\"none\"}", [("alg", "HS256")]) ?? "") == "{\"alg\":\"HS256\",\"kid\":\"a\"}"
+}
+
+test "UUIDs" {
+    let chance: Vec<u8> = [(i * 37u64 % 256u64).to_u8() for i in 0u64..16u64]
+    assert uuid(1767225600000, chance.view_of(), false) == "00254a6f-94b9-4e03-884d-7297bce1062b" && uuid(1767225600000, chance.view_of(), true) == "019b76da-a800-7e03-884d-7297bce1062b"
+}

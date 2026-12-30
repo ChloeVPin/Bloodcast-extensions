@@ -1,0 +1,183 @@
+[part color]
+# `n` is a number of days, `tint` its color.
+let tint #30a46c
+when set.colors = traffic
+  when n < 3
+    set tint #0091ff
+  end
+else
+  when n >= 7
+    set tint #0091ff
+  end
+  when n >= 14
+    set tint #8e4ec6
+  end
+  when n < 3
+    set tint #f5d90a
+  end
+end
+when n < 2
+  set tint #f76b15
+end
+when n < 1
+  set tint #e5484d
+end
+
+[part facts]
+# One goal: how far it is above the line.
+let per {rate|or:0}
+when runits = y
+  set per {=rate / 365}
+end
+when runits = m
+  set per {=rate / 30}
+end
+when runits = w
+  set per {=rate / 7}
+end
+when runits = h
+  set per {=rate * 24}
+end
+let above none
+when per != 0
+  set above {=floor(delta / per + 1)}
+end
+
+[part goal]
+let slug {slug}
+use facts
+let n {safebuf}
+when set.sort = yes && above != none
+  set n {above}
+end
+use color
+let left {safebuf}d
+let diff {=max(0, losedate - now)}
+when safebuf < 1
+  let h {=floor(diff / 3600) % 24}
+  let m {=floor(diff / 60) % 60}
+  when h != 0
+    set left {left}{h}h
+  end
+  when m != 0
+    set left {left}{m}m
+  end
+end
+let extra
+when set.days = yes && above != none
+  set extra {above}d delta
+end
+let pin
+when slug in pinned
+  set pin Pinned
+end
+row {slug}
+words {title}
+beside Pledged ${pledge}
+note {pin} · {baremin} {gunits} due · {left} · {extra}
+let data
+when last_datapoint.timestamp >= {midnight}
+  set data yes
+end
+when data = yes
+  icon check {tint}
+else
+  icon dot {tint}
+end
+do point {slug}
+label Enter Datapoint
+question value Datapoint
+about Last datapoint: {last_datapoint.value}
+question comment Comment
+start Sent from Bloodcast
+open https://www.beeminder.com/{set.user}/{slug}
+label Open in Beeminder
+when slug in pinned
+  do unpin {slug}
+  label Unpin Goal
+else
+  do pin {slug}
+  label Pin Goal
+end
+do again now
+label Refresh Data
+copy {slug}
+label Copy Name
+
+[goals]
+let zero 00:00
+let midnight {zero|unix}
+fetch https://www.beeminder.com/api/v1/users/{set.user}/goals.json?auth_token={secret:token}
+failed 401 Beeminder refused the token
+failed * {errors.message, errors.auth_token|or:Beeminder did not answer}
+as goals
+when set.sort = yes
+  each goals
+    when slug in pinned
+      use goal
+    end
+  end
+  each goals
+    use facts
+    when !slug in pinned && above != none && above < 0
+      use goal
+    end
+  end
+  each numbers 0 to 60
+    let want {.}
+    each goals
+      use facts
+      when !slug in pinned && above = {want}
+        use goal
+      end
+    end
+  end
+  each goals
+    use facts
+    when !slug in pinned && above != none && above > 60
+      use goal
+    end
+  end
+  each goals
+    use facts
+    when !slug in pinned && above = none
+      use goal
+    end
+  end
+else
+  each goals
+    when slug in pinned
+      use goal
+    end
+  end
+  each goals
+    when !slug in pinned
+      use goal
+    end
+  end
+end
+nothing No goals yet
+
+[do goals point]
+let number {=answer.value + 0}
+when !number
+  say The datapoint has to be a number
+else
+  fetch https://www.beeminder.com/api/v1/users/{set.user}/goals/{value}/datapoints.json
+  method POST
+  header Content-Type: application/x-www-form-urlencoded
+  body auth_token={secret:token}&value={answer.value|trim|encode}&comment={answer.comment|encode}
+  failed * {errors|or:Beeminder did not take the datapoint}
+  say Datapoint submitted
+end
+
+[do goals pin]
+keep pinned {value}
+say Pinned
+
+[do goals unpin]
+forget pinned {value}
+say Unpinned
+
+[do goals again]
+say Asked again

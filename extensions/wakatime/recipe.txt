@@ -1,0 +1,1040 @@
+[part base]
+let base_ {set.server|or:https://api.wakatime.com/api/v1|site}
+let own_ yes
+when base_ has wakatime.com
+  set own_ {none}
+end
+
+[part length]
+# {long_} seconds as a text
+let hours_ {=floor(long_ / 3600)}
+let mins_ {=floor((long_ % 3600) / 60)}
+let time_ {mins_} min
+when hours_ > 0
+  set time_ {hours_} h {mins_} min
+  when mins_ = 0
+    set time_ {hours_} h
+  end
+end
+
+[time]
+when !set.key
+  row Add Your WakaTime Token
+  icon key
+  beside It takes a minute: open the page, make a token, paste it
+  settings key
+  label Paste It
+  open https://wakatime.com/oauth
+  label Open the Page That Makes One
+else
+  use base
+  let line_ ━
+  let range_ {filter|or:today}
+  when range_ = today || range_ = yesterday
+    when own_
+      fetch {base_}/users/current/summaries?range={range_|map:today=Today,*=Yesterday}
+        header Authorization: Basic {base64:{secret:key}}
+        as it
+        failed 403 WakaTime does not allow this. Your token needs the right for it, or your plan does not reach so far back
+        failed 404 WakaTime finds nothing here
+        failed * WakaTime says: {refusal.error, refusal.errors.0, refusal}
+      also {base_}/users/current/summaries?range=Yesterday
+        header Authorization: Basic {base64:{secret:key}}
+        as before
+        failed * go on
+      also {base_}/users/current/goals
+        header Authorization: Basic {base64:{secret:key}}
+        as goals
+        failed * go on
+    else
+      fetch {base_}/users/current/summaries?range={range_|map:today=Today,*=Yesterday}
+        header Authorization: Bearer {secret:key}
+        as it
+        failed 403 WakaTime does not allow this. Your token needs the right for it, or your plan does not reach so far back
+        failed 404 WakaTime finds nothing here
+        failed * WakaTime says: {refusal.error, refusal.errors.0, refusal}
+      also {base_}/users/current/summaries?range=Yesterday
+        header Authorization: Bearer {secret:key}
+        as before
+        failed * go on
+      also {base_}/users/current/goals
+        header Authorization: Bearer {secret:key}
+        as goals
+        failed * go on
+    end
+    let total_ {it.cumulative_total.text|or:0 secs}
+    let now_ {it.cumulative_total.seconds|or:0}
+    let old_ {before.cumulative_total.seconds}
+    let than_ {none}
+    when range_ = today && old_ > 0
+      let long_ {=abs(now_ - old_)}
+      use length
+      set than_ {time_} less than yesterday
+      when =now_ > old_
+        set than_ {time_} more than yesterday
+      end
+      when long_ < 60
+        set than_ As much as yesterday
+      end
+    end
+    section {range_|map:today=Today,*=Yesterday}
+    row {total_}
+    beside {than_}
+    icon clock
+    page # {range_|map:today=Today,*=Yesterday}
+    page {total_}
+    when it.data.0.projects.0.name
+      page
+      page ## Projects
+      each it.data.0.projects
+        take 8
+        page - {name}, {text}
+      end
+    end
+    when it.data.0.languages.0.name
+      page
+      page ## Languages
+      each it.data.0.languages
+        take 8
+        page - {name}, {text}
+      end
+    end
+    when it.data.0.categories.0.name
+      page
+      page ## What You Did
+      each it.data.0.categories
+        take 8
+        page - {name}, {text}
+      end
+    end
+    when it.data.0.editors.0.name
+      page
+      page ## Apps
+      each it.data.0.editors
+        take 8
+        page - {name}, {text}
+      end
+    end
+    label Read It as a Page
+    go day {it.data.0.range.date}
+    label Show When You Coded
+    open https://wakatime.com/dashboard
+    label Open the Dashboard
+    copy {total_}
+    label Copy the Time
+    when range_ = today
+      each goals.data
+        take 4
+        when is_enabled != false
+          use goal
+        end
+      end
+    end
+    each it.data.0.projects
+      take 12
+      when total_seconds > 0
+        section Projects
+        row {name|or:Unknown}
+        note {text} · {percent|decimal:0} %
+        icon folder
+        go project {name}
+        label Show This Project
+        copy {name}: {text}
+        label Copy the Time
+        open https://wakatime.com/dashboard
+        label Open the Dashboard
+      end
+    end
+    each it.data.0.languages
+      take 12
+      when total_seconds > 0
+        section Languages
+        row {name|or:Unknown}
+        note {text} · {percent|decimal:0} %
+        icon code
+        copy {name}: {text}
+        label Copy the Time
+        open https://wakatime.com/dashboard
+        label Open the Dashboard
+      end
+    end
+    each it.data.0.categories
+      take 6
+      when total_seconds > 0
+        section What You Did
+        row {name|or:Unknown}
+        note {text} · {percent|decimal:0} %
+        icon activity
+        copy {name}: {text}
+        label Copy the Time
+        open https://wakatime.com/dashboard
+        label Open the Dashboard
+      end
+    end
+    each it.data.0.editors
+      take 6
+      when total_seconds > 0
+        section Apps
+        row {name|or:Unknown}
+        note {text} · {percent|decimal:0} %
+        icon terminal
+        copy {name}: {text}
+        label Copy the Time
+        open https://wakatime.com/dashboard
+        label Open the Dashboard
+      end
+    end
+    each it.data.0.machines
+      take 6
+      when total_seconds > 0
+        section Computers
+        row {name|or:Unknown}
+        note {text} · {percent|decimal:0} %
+        icon cpu
+        copy {name}: {text}
+        label Copy the Time
+        open https://wakatime.com/dashboard
+        label Open the Dashboard
+      end
+    end
+    each it.data.0.operating_systems
+      take 4
+      when total_seconds > 0
+        section Systems
+        row {name|or:Unknown}
+        note {text} · {percent|decimal:0} %
+        icon cpu
+        copy {name}: {text}
+        label Copy the Time
+        open https://wakatime.com/dashboard
+        label Open the Dashboard
+      end
+    end
+    let more_ {it.data.0.grand_total.ai_additions}
+    when more_ > 0
+      section Lines
+      row Written by AI
+      icon sparkles
+      note +{it.data.0.grand_total.ai_additions|thousands} −{it.data.0.grand_total.ai_deletions|thousands}
+      let cost_ {it.data.0.grand_total.ai_model_total_cost}
+      when cost_ > 0
+        beside For about ${cost_|fixed:2}
+      end
+      copy {it.data.0.grand_total.ai_additions}
+      row Written by You
+      icon user
+      note +{it.data.0.grand_total.human_additions|thousands} −{it.data.0.grand_total.human_deletions|thousands}
+      copy {it.data.0.grand_total.human_additions}
+    end
+  else
+    let few_ {range_|map:last_7_days=Last 7 Days,last_30_days=Last 30 Days,*=}
+    when few_
+      when own_
+        fetch {base_}/users/current/stats/{range_}
+          header Authorization: Basic {base64:{secret:key}}
+          as it
+          failed 403 WakaTime does not allow this. Your token needs the right for it, or your plan does not reach so far back
+          failed 404 WakaTime finds nothing here
+          failed * WakaTime says: {refusal.error, refusal.errors.0, refusal}
+        also {base_}/users/current/summaries?range={few_}
+          header Authorization: Basic {base64:{secret:key}}
+          as week
+          failed * go on
+      else
+        fetch {base_}/users/current/stats/{range_}
+          header Authorization: Bearer {secret:key}
+          as it
+          failed 403 WakaTime does not allow this. Your token needs the right for it, or your plan does not reach so far back
+          failed 404 WakaTime finds nothing here
+          failed * WakaTime says: {refusal.error, refusal.errors.0, refusal}
+        also {base_}/users/current/summaries?range={few_}
+          header Authorization: Bearer {secret:key}
+          as week
+          failed * go on
+      end
+    else
+      when own_
+        fetch {base_}/users/current/stats/{range_}
+          header Authorization: Basic {base64:{secret:key}}
+          as it
+          failed 403 WakaTime does not allow this. Your token needs the right for it, or your plan does not reach so far back
+          failed 404 WakaTime finds nothing here
+          failed * WakaTime says: {refusal.error, refusal.errors.0, refusal}
+      else
+        fetch {base_}/users/current/stats/{range_}
+          header Authorization: Bearer {secret:key}
+          as it
+          failed 403 WakaTime does not allow this. Your token needs the right for it, or your plan does not reach so far back
+          failed 404 WakaTime finds nothing here
+          failed * WakaTime says: {refusal.error, refusal.errors.0, refusal}
+      end
+    end
+    let total_ {it.data.human_readable_total_including_other_language, it.data.human_readable_total}
+    let head_ {range_|map:last_7_days=Last 7 Days,last_30_days=Last 30 Days,last_6_months=Last 6 Months,last_year=Last Year,*=All Time}
+    when total_
+      section {head_}
+      row {total_}
+      beside {it.data.human_readable_daily_average_including_other_language, it.data.human_readable_daily_average} a day
+      when it.data.is_up_to_date = false
+        note Still being counted
+      end
+      icon clock
+      page # {head_}
+      page {total_}
+      when it.data.projects.0.name
+        page
+        page ## Projects
+        each it.data.projects
+          take 8
+          page - {name}, {text}
+        end
+      end
+      when it.data.languages.0.name
+        page
+        page ## Languages
+        each it.data.languages
+          take 8
+          page - {name}, {text}
+        end
+      end
+      when it.data.categories.0.name
+        page
+        page ## What You Did
+        each it.data.categories
+          take 8
+          page - {name}, {text}
+        end
+      end
+      when it.data.editors.0.name
+        page
+        page ## Apps
+        each it.data.editors
+          take 8
+          page - {name}, {text}
+        end
+      end
+      label Read It as a Page
+      open https://wakatime.com/dashboard
+      label Open the Dashboard
+      copy {total_}
+      label Copy the Time
+      when it.data.best_day.total_seconds > 0
+        row Best Day
+        beside {it.data.best_day.date|date}
+        note {it.data.best_day.text}
+        icon trophy
+        go day {it.data.best_day.date}
+        label Show This Day
+      end
+    end
+    let most_ 1
+    each week.data
+      when =grand_total.total_seconds > most_
+        set most_ {grand_total.total_seconds}
+      end
+    end
+    each week.data
+      reverse
+      section Days
+      row {range.date|date}
+      icon calendar
+      let many_ {=ceil(grand_total.total_seconds / most_ * 20)}
+      when many_ > 0
+        beside {line_|repeat:{many_}}
+        note {grand_total.text}
+      else
+        note Nothing
+      end
+      go day {range.date}
+      label Show This Day
+      copy {range.date}: {grand_total.text}
+      label Copy the Time
+    end
+    each it.data.projects
+      take 12
+      when total_seconds > 0
+        section Projects
+        row {name|or:Unknown}
+        note {text} · {percent|decimal:0} %
+        icon folder
+        go project {name}
+        label Show This Project
+        copy {name}: {text}
+        label Copy the Time
+        open https://wakatime.com/dashboard
+        label Open the Dashboard
+      end
+    end
+    each it.data.languages
+      take 12
+      when total_seconds > 0
+        section Languages
+        row {name|or:Unknown}
+        note {text} · {percent|decimal:0} %
+        icon code
+        copy {name}: {text}
+        label Copy the Time
+        open https://wakatime.com/dashboard
+        label Open the Dashboard
+      end
+    end
+    each it.data.categories
+      take 6
+      when total_seconds > 0
+        section What You Did
+        row {name|or:Unknown}
+        note {text} · {percent|decimal:0} %
+        icon activity
+        copy {name}: {text}
+        label Copy the Time
+        open https://wakatime.com/dashboard
+        label Open the Dashboard
+      end
+    end
+    each it.data.editors
+      take 6
+      when total_seconds > 0
+        section Apps
+        row {name|or:Unknown}
+        note {text} · {percent|decimal:0} %
+        icon terminal
+        copy {name}: {text}
+        label Copy the Time
+        open https://wakatime.com/dashboard
+        label Open the Dashboard
+      end
+    end
+    each it.data.machines
+      take 6
+      when total_seconds > 0
+        section Computers
+        row {name|or:Unknown}
+        note {text} · {percent|decimal:0} %
+        icon cpu
+        copy {name}: {text}
+        label Copy the Time
+        open https://wakatime.com/dashboard
+        label Open the Dashboard
+      end
+    end
+    each it.data.operating_systems
+      take 4
+      when total_seconds > 0
+        section Systems
+        row {name|or:Unknown}
+        note {text} · {percent|decimal:0} %
+        icon cpu
+        copy {name}: {text}
+        label Copy the Time
+        open https://wakatime.com/dashboard
+        label Open the Dashboard
+      end
+    end
+    let more_ {it.data.ai_additions}
+    when more_ > 0
+      section Lines
+      row Written by AI
+      icon sparkles
+      note +{it.data.ai_additions|thousands} −{it.data.ai_deletions|thousands}
+      let cost_ {it.data.ai_model_total_cost}
+      when cost_ > 0
+        beside For about ${cost_|fixed:2}
+      end
+      copy {it.data.ai_additions}
+      row Written by You
+      icon user
+      note +{it.data.human_additions|thousands} −{it.data.human_deletions|thousands}
+      copy {it.data.human_additions}
+    end
+  end
+  nothing Nothing was counted in this time
+end
+
+[* day]
+when !set.key
+  row Add Your WakaTime Token
+  icon key
+  beside It takes a minute: open the page, make a token, paste it
+  settings key
+  label Paste It
+  open https://wakatime.com/oauth
+  label Open the Page That Makes One
+else
+  use base
+  let line_ ━
+  when own_
+    fetch {base_}/users/current/summaries?start={value}&end={value}
+      header Authorization: Basic {base64:{secret:key}}
+      as it
+      failed 403 WakaTime does not allow this. Your token needs the right for it, or your plan does not reach so far back
+      failed 404 WakaTime finds nothing here
+      failed * WakaTime says: {refusal.error, refusal.errors.0, refusal}
+    also {base_}/users/current/durations?date={value}
+      header Authorization: Basic {base64:{secret:key}}
+      as parts
+      failed * go on
+  else
+    fetch {base_}/users/current/summaries?start={value}&end={value}
+      header Authorization: Bearer {secret:key}
+      as it
+      failed 403 WakaTime does not allow this. Your token needs the right for it, or your plan does not reach so far back
+      failed 404 WakaTime finds nothing here
+      failed * WakaTime says: {refusal.error, refusal.errors.0, refusal}
+    also {base_}/users/current/durations?date={value}
+      header Authorization: Bearer {secret:key}
+      as parts
+      failed * go on
+  end
+  let total_ {it.cumulative_total.text|or:0 secs}
+  section {value|date}
+  row {total_}
+  icon clock
+  page # {value|date}
+  page {total_}
+  when it.data.0.projects.0.name
+    page
+    page ## Projects
+    each it.data.0.projects
+      take 8
+      page - {name}, {text}
+    end
+  end
+  when it.data.0.languages.0.name
+    page
+    page ## Languages
+    each it.data.0.languages
+      take 8
+      page - {name}, {text}
+    end
+  end
+  when it.data.0.categories.0.name
+    page
+    page ## What You Did
+    each it.data.0.categories
+      take 8
+      page - {name}, {text}
+    end
+  end
+  when it.data.0.editors.0.name
+    page
+    page ## Apps
+    each it.data.0.editors
+      take 8
+      page - {name}, {text}
+    end
+  end
+  label Read It as a Page
+  copy {total_}
+  label Copy the Time
+  each parts.data
+    when duration >= 60
+      section When
+      let from_ {.time}
+      set from_ {=floor(from_)}
+      let to_ {=from_ + floor(duration)}
+      let long_ {duration}
+      use length
+      row {from_|clock} to {to_|clock}
+      beside {project}
+      note {time_}
+      icon clock
+      go project {project}
+      label Show This Project
+      copy {from_|clock} to {to_|clock}, {project}
+      label Copy It
+    end
+  end
+  each it.data.0.projects
+    take 12
+    when total_seconds > 0
+      section Projects
+      row {name|or:Unknown}
+      note {text} · {percent|decimal:0} %
+      icon folder
+      go project {name}
+      label Show This Project
+      copy {name}: {text}
+      label Copy the Time
+      open https://wakatime.com/dashboard
+      label Open the Dashboard
+    end
+  end
+  each it.data.0.languages
+    take 12
+    when total_seconds > 0
+      section Languages
+      row {name|or:Unknown}
+      note {text} · {percent|decimal:0} %
+      icon code
+      copy {name}: {text}
+      label Copy the Time
+      open https://wakatime.com/dashboard
+      label Open the Dashboard
+    end
+  end
+  each it.data.0.categories
+    take 6
+    when total_seconds > 0
+      section What You Did
+      row {name|or:Unknown}
+      note {text} · {percent|decimal:0} %
+      icon activity
+      copy {name}: {text}
+      label Copy the Time
+      open https://wakatime.com/dashboard
+      label Open the Dashboard
+    end
+  end
+  each it.data.0.editors
+    take 6
+    when total_seconds > 0
+      section Apps
+      row {name|or:Unknown}
+      note {text} · {percent|decimal:0} %
+      icon terminal
+      copy {name}: {text}
+      label Copy the Time
+      open https://wakatime.com/dashboard
+      label Open the Dashboard
+    end
+  end
+  each it.data.0.machines
+    take 6
+    when total_seconds > 0
+      section Computers
+      row {name|or:Unknown}
+      note {text} · {percent|decimal:0} %
+      icon cpu
+      copy {name}: {text}
+      label Copy the Time
+      open https://wakatime.com/dashboard
+      label Open the Dashboard
+    end
+  end
+  each it.data.0.operating_systems
+    take 4
+    when total_seconds > 0
+      section Systems
+      row {name|or:Unknown}
+      note {text} · {percent|decimal:0} %
+      icon cpu
+      copy {name}: {text}
+      label Copy the Time
+      open https://wakatime.com/dashboard
+      label Open the Dashboard
+    end
+  end
+  let more_ {it.data.0.grand_total.ai_additions}
+  when more_ > 0
+    section Lines
+    row Written by AI
+    icon sparkles
+    note +{it.data.0.grand_total.ai_additions|thousands} −{it.data.0.grand_total.ai_deletions|thousands}
+    let cost_ {it.data.0.grand_total.ai_model_total_cost}
+    when cost_ > 0
+      beside For about ${cost_|fixed:2}
+    end
+    copy {it.data.0.grand_total.ai_additions}
+    row Written by You
+    icon user
+    note +{it.data.0.grand_total.human_additions|thousands} −{it.data.0.grand_total.human_deletions|thousands}
+    copy {it.data.0.grand_total.human_additions}
+  end
+  nothing Nothing was counted on this day
+end
+
+[projects]
+when !set.key
+  row Add Your WakaTime Token
+  icon key
+  beside It takes a minute: open the page, make a token, paste it
+  settings key
+  label Paste It
+  open https://wakatime.com/oauth
+  label Open the Page That Makes One
+else
+  use base
+  when own_
+    fetch {base_}/users/current/projects
+      header Authorization: Basic {base64:{secret:key}}
+      failed 403 WakaTime does not allow this. Your token needs the right for it, or your plan does not reach so far back
+      failed 404 WakaTime finds nothing here
+      failed * WakaTime says: {refusal.error, refusal.errors.0, refusal}
+  else
+    fetch {base_}/users/current/projects
+      header Authorization: Bearer {secret:key}
+      failed 403 WakaTime does not allow this. Your token needs the right for it, or your plan does not reach so far back
+      failed 404 WakaTime finds nothing here
+      failed * WakaTime says: {refusal.error, refusal.errors.0, refusal}
+  end
+  each data
+    sort last_heartbeat_at down
+    section Last Worked On
+    row {name}
+    note {last_heartbeat_at|ago}
+    icon folder {color}
+    go project {name}
+    label Show Its Time
+    open https://wakatime.com/projects/{name|encode|raw}
+    label Open in WakaTime
+    open {repository.html_url}
+    label Open Its Repository
+    copy {name}
+    label Copy Its Name
+  end
+  nothing No project was counted yet
+end
+
+[* project]
+when !set.key
+  row Add Your WakaTime Token
+  icon key
+  beside It takes a minute: open the page, make a token, paste it
+  settings key
+  label Paste It
+  open https://wakatime.com/oauth
+  label Open the Page That Makes One
+else
+  use base
+  let line_ ━
+  when own_
+    fetch {base_}/users/current/summaries?range=Last%207%20Days&project={value}
+      header Authorization: Basic {base64:{secret:key}}
+      as it
+      failed 403 WakaTime does not allow this. Your token needs the right for it, or your plan does not reach so far back
+      failed 404 WakaTime finds nothing here
+      failed * WakaTime says: {refusal.error, refusal.errors.0, refusal}
+    also {base_}/users/current/all_time_since_today?project={value}
+      header Authorization: Basic {base64:{secret:key}}
+      as ever
+      failed * go on
+  else
+    fetch {base_}/users/current/summaries?range=Last%207%20Days&project={value}
+      header Authorization: Bearer {secret:key}
+      as it
+      failed 403 WakaTime does not allow this. Your token needs the right for it, or your plan does not reach so far back
+      failed 404 WakaTime finds nothing here
+      failed * WakaTime says: {refusal.error, refusal.errors.0, refusal}
+    also {base_}/users/current/all_time_since_today?project={value}
+      header Authorization: Bearer {secret:key}
+      as ever
+      failed * go on
+  end
+  section {value}
+  row {it.cumulative_total.text|or:0 secs}
+  beside In the last 7 days
+  icon clock
+  copy {it.cumulative_total.text|or:0 secs}
+  label Copy the Time
+  open https://wakatime.com/projects/{value|encode|raw}
+  label Open in WakaTime
+  when ever.data.text
+    row {ever.data.text}
+    beside Since {ever.data.range.start_date|date}
+    icon history
+    copy {ever.data.text}
+    label Copy the Time
+  end
+  let most_ 1
+  each it.data
+    when =grand_total.total_seconds > most_
+      set most_ {grand_total.total_seconds}
+    end
+  end
+  each it.data
+    reverse
+    section Days
+    row {range.date|date}
+    icon calendar
+    let many_ {=ceil(grand_total.total_seconds / most_ * 20)}
+    when many_ > 0
+      beside {line_|repeat:{many_}}
+      note {grand_total.text}
+    else
+      note Nothing
+    end
+    go day {range.date}
+    label Show This Day
+    copy {range.date}: {grand_total.text}
+    label Copy the Time
+  end
+end
+
+[part goal]
+let last_ {none}
+let need_ {none}
+let state_ {.status}
+each chart_data
+  set last_ {actual_seconds}
+  set need_ {goal_seconds}
+  set state_ {range_status}
+end
+section Goals
+row {custom_title, .title}
+when need_ > 0
+  let long_ {last_}
+  use length
+  let did_ {time_}
+  set long_ {need_}
+  use length
+  note {did_} of {time_}
+end
+icon choice {state_|or:x|map:success=#30a46c,fail=#e5484d,pending=#0090ff,*=#8b8d98}
+when state_ = success
+  icon check #30a46c
+end
+page # {custom_title, .title}
+page {range_text}
+page
+each chart_data
+  reverse
+  page - {range.text}: {actual_seconds_text}, {range_status|map:success=reached,fail=missed,pending=not over yet,*=does not count}
+end
+label Show the Days
+open https://wakatime.com/goals
+label Open in WakaTime
+
+[goals]
+when !set.key
+  row Add Your WakaTime Token
+  icon key
+  beside It takes a minute: open the page, make a token, paste it
+  settings key
+  label Paste It
+  open https://wakatime.com/oauth
+  label Open the Page That Makes One
+else
+  use base
+  when own_
+    fetch {base_}/users/current/goals
+      header Authorization: Basic {base64:{secret:key}}
+      failed 403 WakaTime does not allow this. Your token needs the right for it, or your plan does not reach so far back
+      failed 404 WakaTime finds nothing here
+      failed * WakaTime says: {refusal.error, refusal.errors.0, refusal}
+  else
+    fetch {base_}/users/current/goals
+      header Authorization: Bearer {secret:key}
+      failed 403 WakaTime does not allow this. Your token needs the right for it, or your plan does not reach so far back
+      failed 404 WakaTime finds nothing here
+      failed * WakaTime says: {refusal.error, refusal.errors.0, refusal}
+  end
+  each data
+    when is_enabled != false
+      use goal
+    end
+  end
+  nothing You have no goal yet. Make one at wakatime.com/goals
+end
+
+[part me]
+when current_user.rank > 0 && !more
+  section You
+  row Number {current_user.rank|thousands}
+  icon star
+  note {current_user.running_total.human_readable_total}
+  open https://wakatime.com/leaders
+  label Open the Leaderboard
+  copy {current_user.rank}
+  label Copy the Rank
+end
+
+[leaders]
+use base
+let kind_ {filter|or:time}
+let head_ {filter|or:time|map:time=Most Hours in 7 Days,manual=Most Hours Without AI in 7 Days,ai=Most Lines by AI in 7 Days,*=Most Spent on AI in 7 Days}
+when set.key
+  when own_
+    fetch {base_}/leaders?page={more|or:1}&board_type={kind_}
+      header Authorization: Basic {base64:{secret:key}}
+      failed 403 WakaTime does not allow this. Your token needs the right for it, or your plan does not reach so far back
+      failed 404 WakaTime finds nothing here
+      failed * WakaTime says: {refusal.error, refusal.errors.0, refusal}
+  else
+    fetch {base_}/leaders?page={more|or:1}&board_type={kind_}
+      header Authorization: Bearer {secret:key}
+      failed 403 WakaTime does not allow this. Your token needs the right for it, or your plan does not reach so far back
+      failed 404 WakaTime finds nothing here
+      failed * WakaTime says: {refusal.error, refusal.errors.0, refusal}
+  end
+else
+  fetch {base_}/leaders?page={more|or:1}&board_type={kind_}
+    failed 403 WakaTime does not allow this. Your token needs the right for it, or your plan does not reach so far back
+    failed 404 WakaTime finds nothing here
+    failed * WakaTime says: {refusal.error, refusal.errors.0, refusal}
+end
+use me
+each data
+  section {head_}
+  row {user.display_name}
+  words {rank} {user.username} {user.city.title} {running_total.languages|list:name}
+  let first_ {running_total.languages.0.name}
+  let second_ {running_total.languages.1.name}
+  beside #{rank}{first_|then: · }{first_}{second_|then:, }{second_}
+  let said_ {running_total.human_readable_total}
+  when kind_ = ai
+    set said_ {running_total.ai_line_changes_total|short} lines
+  end
+  when kind_ = spend
+    let cost_ {running_total.ai_model_total_cost}
+    set said_ ${=round(cost_)|thousands}
+  end
+  note {said_}
+  icon user
+  when user.is_photo_public = true
+    picture {user.photo}
+  end
+  page # {user.display_name}
+  page Number {rank}{user.city.title|then:, }{user.city.title}
+  page
+  page - {running_total.human_readable_total} in the last 7 days
+  page - {running_total.human_readable_daily_average} a day
+  let lines_ {running_total.ai_line_changes_total}
+  let cost_ {running_total.ai_model_total_cost}
+  when lines_ > 0
+    page - {lines_|thousands} lines by AI, for about ${=round(cost_)|thousands}
+  end
+  when first_
+    page
+    page ## Languages
+    each running_total.languages
+      take 12
+      let long_ {total_seconds}
+      use length
+      page - {name}, {time_}
+    end
+  end
+  label Read About Them
+  when user.username
+    open https://wakatime.com/@{user.username}
+    label Open Their Profile
+  end
+  open {user.website}
+  label Open Their Website
+  copy {user.display_name}
+  label Copy the Name
+end
+when =page < total_pages
+  more {=page + 1}
+end
+nothing Nobody is on the leaderboard
+
+[boards]
+when !set.key
+  row Add Your WakaTime Token
+  icon key
+  beside It takes a minute: open the page, make a token, paste it
+  settings key
+  label Paste It
+  open https://wakatime.com/oauth
+  label Open the Page That Makes One
+else
+  use base
+  when own_
+    fetch {base_}/users/current/leaderboards
+      header Authorization: Basic {base64:{secret:key}}
+      failed 403 WakaTime does not allow this. Your token needs the right for it, or your plan does not reach so far back
+      failed 404 WakaTime finds nothing here
+      failed * WakaTime says: {refusal.error, refusal.errors.0, refusal}
+  else
+    fetch {base_}/users/current/leaderboards
+      header Authorization: Bearer {secret:key}
+      failed 403 WakaTime does not allow this. Your token needs the right for it, or your plan does not reach so far back
+      failed 404 WakaTime finds nothing here
+      failed * WakaTime says: {refusal.error, refusal.errors.0, refusal}
+  end
+  each data
+    section Private Leaderboards
+    row {name}
+    note {members_count|plural:member/members}
+    icon users
+    go board {.id}\t{name}
+    label Show It
+    open https://wakatime.com/leaders
+    label Open in WakaTime
+    copy {name}
+    label Copy Its Name
+  end
+  nothing You are on no private leaderboard
+end
+
+[* board]
+when !set.key
+  row Add Your WakaTime Token
+  icon key
+  beside It takes a minute: open the page, make a token, paste it
+  settings key
+  label Paste It
+  open https://wakatime.com/oauth
+  label Open the Page That Makes One
+else
+  use base
+  let kind_ {filter|or:time}
+  let head_ {value.2}
+  when own_
+    fetch {base_}/users/current/leaderboards/{value.1}?page={more|or:1}
+      header Authorization: Basic {base64:{secret:key}}
+      failed 403 WakaTime does not allow this. Your token needs the right for it, or your plan does not reach so far back
+      failed 404 WakaTime finds nothing here
+      failed * WakaTime says: {refusal.error, refusal.errors.0, refusal}
+  else
+    fetch {base_}/users/current/leaderboards/{value.1}?page={more|or:1}
+      header Authorization: Bearer {secret:key}
+      failed 403 WakaTime does not allow this. Your token needs the right for it, or your plan does not reach so far back
+      failed 404 WakaTime finds nothing here
+      failed * WakaTime says: {refusal.error, refusal.errors.0, refusal}
+  end
+  each data
+    section {head_}
+    row {user.display_name}
+    words {rank} {user.username} {user.city.title} {running_total.languages|list:name}
+    let first_ {running_total.languages.0.name}
+    let second_ {running_total.languages.1.name}
+    beside #{rank}{first_|then: · }{first_}{second_|then:, }{second_}
+    let said_ {running_total.human_readable_total}
+    when kind_ = ai
+      set said_ {running_total.ai_line_changes_total|short} lines
+    end
+    when kind_ = spend
+      let cost_ {running_total.ai_model_total_cost}
+      set said_ ${=round(cost_)|thousands}
+    end
+    note {said_}
+    icon user
+    when user.is_photo_public = true
+      picture {user.photo}
+    end
+    page # {user.display_name}
+    page Number {rank}{user.city.title|then:, }{user.city.title}
+    page
+    page - {running_total.human_readable_total} in the last 7 days
+    page - {running_total.human_readable_daily_average} a day
+    let lines_ {running_total.ai_line_changes_total}
+    let cost_ {running_total.ai_model_total_cost}
+    when lines_ > 0
+      page - {lines_|thousands} lines by AI, for about ${=round(cost_)|thousands}
+    end
+    when first_
+      page
+      page ## Languages
+      each running_total.languages
+        take 12
+        let long_ {total_seconds}
+        use length
+        page - {name}, {time_}
+      end
+    end
+    label Read About Them
+    when user.username
+      open https://wakatime.com/@{user.username}
+      label Open Their Profile
+    end
+    open {user.website}
+    label Open Their Website
+    copy {user.display_name}
+    label Copy the Name
+  end
+  when =page < total_pages
+    more {=page + 1}
+  end
+  nothing Nobody is on this leaderboard
+end

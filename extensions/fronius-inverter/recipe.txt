@@ -1,0 +1,451 @@
+[part all]
+let base {set.url|site}
+fetch {base}/solar_api/v1/GetPowerFlowRealtimeData.fcgi
+failed * The inverter does not answer. Check its address in Settings and that you are on the same network
+also {base}/solar_api/v1/GetInverterInfo.cgi
+failed * go on
+as info
+also {base}/solar_api/v1/GetInverterRealtimeData.cgi?Scope=System
+failed * go on
+as inv
+also {base}/solar_api/v1/GetStorageRealtimeData.cgi?Scope=System
+failed * go on
+as store
+also {base}/solar_api/v1/GetMeterRealtimeData.cgi?Scope=System
+failed * go on
+as meter
+also {base}/solar_api/GetAPIVersion.cgi
+failed * go on
+as api
+let code {Head.Status.Code}
+when code != 0
+  row The inverter says: {Head.Status.Reason, Head.Status.UserMessage, Head.Status.Code}
+  icon warning-triangle
+  open {base}
+  label Open Inverter Web Interface
+end
+let site_pv {Body.Data.Site.P_PV}
+
+[part inverters]
+section Inverters
+each pairs info.Body.Data
+  let name {is.CustomName|unescape|or:Inverter {key}}
+  row {name}
+  beside {is.InverterState} · {is.PVPower} W of panels
+  let bad {is.ErrorCode}
+  when bad > 0
+    note Error {bad}
+    icon warning-triangle
+  else
+    note OK
+    icon check
+  end
+  open {base}
+  label Open Inverter Web Interface
+end
+
+[part live]
+section Live Power
+let w {Body.Data.Site.P_PV}
+when w|then:yes
+  let size {=abs(w)}
+  let said {=round(w, 0)} W
+  when =size >= 1000
+    let said {=round(w / 1000, 2)} kW
+  end
+
+  row Solar Power: {said}
+  icon sun
+  copy {said}
+  label Copy
+  open {base}
+  label Open Inverter Web Interface
+end
+let w {Body.Data.Site.P_Load}
+when w|then:yes
+  let size {=abs(w)}
+  let said {=round(w, 0)} W
+  when =size >= 1000
+    let said {=round(w / 1000, 2)} kW
+  end
+  let way fed by the house
+  when =w < 0
+    let way used by the house
+  end
+  when =w == 0
+    let way nothing just now
+  end
+  let said {said|replace:-=}
+
+  row Home Power: {said}
+  icon home
+  beside {way}
+  copy {said}
+  label Copy
+  open {base}
+  label Open Inverter Web Interface
+end
+let w {Body.Data.Site.P_Grid}
+when w|then:yes
+  let size {=abs(w)}
+  let said {=round(w, 0)} W
+  when =size >= 1000
+    let said {=round(w / 1000, 2)} kW
+  end
+  let way taken from the grid
+  when =w < 0
+    let way fed into the grid
+  end
+  when =w == 0
+    let way nothing just now
+  end
+  let said {said|replace:-=}
+
+  row Grid Power: {said}
+  icon activity
+  beside {way}
+  copy {said}
+  label Copy
+  open {base}
+  label Open Inverter Web Interface
+end
+let w {Body.Data.Site.P_Akku}
+when w|then:yes
+  let size {=abs(w)}
+  let said {=round(w, 0)} W
+  when =size >= 1000
+    let said {=round(w / 1000, 2)} kW
+  end
+  let way discharging
+  when =w < 0
+    let way charging
+  end
+  when =w == 0
+    let way nothing just now
+  end
+  let said {said|replace:-=}
+
+  row Battery Power: {said}
+  icon power
+  beside {way}
+  copy {said}
+  label Copy
+  open {base}
+  label Open Inverter Web Interface
+end
+
+[part energy]
+section Energy
+let day 0
+each pairs inv.Body.Data.DAY_ENERGY.Values
+  set day {=day + is}
+end
+when day = 0
+  set day {Body.Data.Site.E_Day}
+end
+let year 0
+each pairs inv.Body.Data.YEAR_ENERGY.Values
+  set year {=year + is}
+end
+when year = 0
+  set year {Body.Data.Site.E_Year}
+end
+let total 0
+each pairs inv.Body.Data.TOTAL_ENERGY.Values
+  set total {=total + is}
+end
+when total = 0
+  set total {Body.Data.Site.E_Total}
+end
+let w {day}
+when w|then:yes
+  let said {=round(w, 0)} Wh
+  when =w >= 1000000
+    let said {=round(w / 1000000, 2)} MWh
+  else
+    when =w >= 1000
+      let said {=round(w / 1000, 2)} kWh
+    end
+  end
+  row Energy Today: {said}
+  icon bar-chart
+  copy {said}
+  label Copy
+end
+let w {year}
+when w|then:yes
+  let said {=round(w, 0)} Wh
+  when =w >= 1000000
+    let said {=round(w / 1000000, 2)} MWh
+  else
+    when =w >= 1000
+      let said {=round(w / 1000, 2)} kWh
+    end
+  end
+  row Energy This Year: {said}
+  icon bar-chart
+  copy {said}
+  label Copy
+end
+let w {total}
+when w|then:yes
+  let said {=round(w, 0)} Wh
+  when =w >= 1000000
+    let said {=round(w / 1000000, 2)} MWh
+  else
+    when =w >= 1000
+      let said {=round(w / 1000, 2)} kWh
+    end
+  end
+  row Total Energy: {said}
+  icon bar-chart
+  copy {said}
+  label Copy
+end
+
+[part battery]
+section Battery
+each pairs store.Body.Data
+  let v {is.Controller.StateOfCharge_Relative}
+  when v|then:yes
+    row Battery Charge: {v} %
+    icon power
+    copy {v} %
+    label Copy
+  end
+  let v {is.Controller.Voltage_DC}
+  when v|then:yes
+    row Voltage: {v} V
+    icon activity
+    copy {v} V
+    label Copy
+  end
+  let v {is.Controller.Current_DC}
+  when v|then:yes
+    row Current: {v} A
+    icon activity
+    copy {v} A
+    label Copy
+  end
+  let v {is.Controller.Temperature_Cell}
+  when v|then:yes
+    row Temperature: {v} °C
+    icon thermometer
+    copy {v} °C
+    label Copy
+  end
+  let w {is.Controller.Capacity_Maximum}
+  when w|then:yes
+    let said {=round(w, 0)} Wh
+    when =w >= 1000000
+      let said {=round(w / 1000000, 2)} MWh
+    else
+      when =w >= 1000
+        let said {=round(w / 1000, 2)} kWh
+      end
+    end
+    row Available Capacity: {said}
+    icon database
+    copy {said}
+    label Copy
+  end
+end
+
+[part meters]
+section Smart Meter
+each pairs meter.Body.Data
+  let w {is.PowerReal_P_Sum}
+  when w|then:yes
+    let size {=abs(w)}
+    let said {=round(w, 0)} W
+    when =size >= 1000
+      let said {=round(w / 1000, 2)} kW
+    end
+    let way taken from the grid
+    when =w < 0
+      let way fed into the grid
+    end
+    when =w == 0
+      let way nothing just now
+    end
+    let said {said|replace:-=}
+  
+    row Meter Power: {said}
+    icon activity
+    beside {way}
+    copy {said}
+    label Copy
+    open {base}
+    label Open Inverter Web Interface
+  end
+  let v {is.Frequency_Phase_Average}
+  when v|then:yes
+    row Grid Frequency: {v} Hz
+    icon activity
+    copy {v} Hz
+    label Copy
+  end
+  let v {=round((is.Voltage_AC_Phase_1 + is.Voltage_AC_Phase_2 + is.Voltage_AC_Phase_3) / 3, 1)}
+  when v|then:yes
+    row Average Phase Voltage: {v} V
+    icon activity
+  end
+end
+
+[part hot]
+section Ohmpilot
+each pairs Body.Data.Smartloads.Ohmpilots
+  let w {is.P_AC_Total}
+  when w|then:yes
+    let size {=abs(w)}
+    let said {=round(w, 0)} W
+    when =size >= 1000
+      let said {=round(w / 1000, 2)} kW
+    end
+  
+    row Heater Power: {said}
+    icon thermometer
+    copy {said}
+    label Copy
+    open {base}
+    label Open Inverter Web Interface
+  end
+  let v {is.Temperature}
+  when v|then:yes
+    row Water Temperature: {v} °C
+    icon thermometer
+    copy {v} °C
+    label Copy
+  end
+end
+each pairs Body.Data.Ohmpilots
+  let w {is.PowerReal_PAC_Sum}
+  when w|then:yes
+    let size {=abs(w)}
+    let said {=round(w, 0)} W
+    when =size >= 1000
+      let said {=round(w / 1000, 2)} kW
+    end
+  
+    row Heater Power: {said}
+    icon thermometer
+    copy {said}
+    label Copy
+    open {base}
+    label Open Inverter Web Interface
+  end
+  let v {is.Temperature_Channel_1}
+  when v|then:yes
+    row Water Temperature: {v} °C
+    icon thermometer
+    copy {v} °C
+    label Copy
+  end
+  let w {is.EnergyReal_WAC_Sum_Consumed}
+  when w|then:yes
+    let said {=round(w, 0)} Wh
+    when =w >= 1000000
+      let said {=round(w / 1000000, 2)} MWh
+    else
+      when =w >= 1000
+        let said {=round(w / 1000, 2)} kWh
+      end
+    end
+    row Heater Energy: {said}
+    icon thermometer
+    copy {said}
+    label Copy
+  end
+end
+
+[part system]
+section System
+let v {Body.Data.Site.rel_Autonomy|decimal:0}
+when v|then:yes
+  row Autonomy: {v} %
+  icon home
+  copy {v} %
+  label Copy
+end
+let v {Body.Data.Site.rel_SelfConsumption|decimal:0}
+when v|then:yes
+  row Self Consumption: {v} %
+  icon home
+  copy {v} %
+  label Copy
+end
+let v {Body.Data.Site.BackupMode}
+when v|then:yes
+  row Backup Mode: {v|map:true=Enabled,*=Disabled}
+  icon shield
+end
+let v {Body.Data.Site.BatteryStandby}
+when v|then:yes
+  row Battery Standby: {v|map:true=Active,*=Inactive}
+  icon power
+end
+let v {api.APIVersion}
+when v|then:yes
+  row Solar API: version {v}
+  beside {api.CompatibilityRange}
+  icon info
+end
+
+[dashboard]
+use all
+use live
+use inverters
+use energy
+use battery
+use meters
+use hot
+use system
+section Actions
+row Open Inverter Web Interface
+beside {base}
+icon external-link
+open {base}
+label Open
+
+[watch]
+again 30
+use all
+let pv {Body.Data.Site.P_PV|or:0}
+let load {Body.Data.Site.P_Load|or:0}
+let grid {Body.Data.Site.P_Grid|or:0}
+row Solar {=round(pv / 1000, 2)} kW · House {=round(abs(load) / 1000, 2)} kW
+let way from
+when =grid < 0
+  let way to
+end
+beside {=round(abs(grid) / 1000, 2)} kW {way} the grid
+let soc {Body.Data.Inverters.1.SOC}
+when soc
+  note battery {soc} %
+end
+icon sun
+go all
+label Show Dashboard
+open {base}
+label Open Inverter Web Interface
+copy Solar {=round(pv / 1000, 2)} kW
+label Copy
+
+[* all]
+use all
+use live
+use inverters
+use energy
+use battery
+use system
+
+[test]
+use all
+row Connected to the inverter
+beside {base}
+note Solar API {api.APIVersion|or:1}
+icon check
+go all
+label Show Dashboard
+open {base}
+label Open Inverter Web Interface

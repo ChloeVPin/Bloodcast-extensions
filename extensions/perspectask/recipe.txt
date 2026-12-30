@@ -1,0 +1,1245 @@
+[tasks]
+when !set.key
+  nothing Add your PerspecTask API key
+  settings
+else
+  fetch https://api.perspectask.com/v1/tasks?showCompleted=true
+    header Authorization: Bearer {secret:key}
+    as t
+  also https://api.perspectask.com/v1/timers/status
+    header Authorization: Bearer {secret:key}
+    as st
+  nothing No tasks here
+  let running {st.running.task_id}
+  each words d w m q y l none
+    let p {.}
+    section {p|map:d=Day,w=Week,m=Month,q=Quarter,y=Year,l=Lifetime,none=No Deadline}
+    each t
+      match {title}
+      sort deadline_date
+      let s {status|or:ACTIVE}
+      let done
+      when s = COMPLETED || s = CANCELLED
+        set done yes
+      end
+      let at
+      let late
+      when deadline_date && !done
+        set at {deadline_date|unix}
+        when =at < now
+          set late yes
+        end
+      end
+      let kind {deadline|before:-|or:none}
+      let show
+      when !done && !filter || !done && filter = open || filter = all
+        set show yes
+      end
+      when filter = scheduled && !done && deadline || filter = overdue && late || filter = done && done || filter = {s}
+        set show yes
+      end
+      when show && !encrypted && kind = {p}
+        row {title|line|or:Untitled task}
+        let c {deadline|replace:-= }
+        let k {c|word:1}
+        let n1 {c|word:2}
+        let n2 {c|word:3}
+        let n3 {c|word:4}
+        let when
+        when k = d
+          set when {n2|map:1=Jan,2=Feb,3=Mar,4=Apr,5=May,6=Jun,7=Jul,8=Aug,9=Sep,10=Oct,11=Nov,12=Dec} {n1}, {n3}
+        end
+        when k = w
+          set when Week {n1}, {n2}
+        end
+        when k = m
+          set when {n1|map:1=January,2=February,3=March,4=April,5=May,6=June,7=July,8=August,9=September,10=October,11=November,12=December} {n2}
+        end
+        when k = q
+          set when Q{n1} {n2}
+        end
+        when k = y
+          set when {n1}
+        end
+        when k = l
+          set when Lifetime
+        end
+        beside {s|map:ACTIVE=,ACTIVE=Active,READY=Ready,IN_PROGRESS=In Progress,WAITING=Waiting,DELEGATED=Delegated,COMPLETED=Completed,CANCELLED=Canceled}
+        let at {when}
+        when late
+          set at {when} · overdue
+        end
+        when id = {running}
+          set at timer running
+        end
+        note {at}
+        icon dot {s|map:ACTIVE=#8b8d98,READY=#3b82f6,IN_PROGRESS=#f5a524,WAITING=#a855f7,DELEGATED=#14b8a6,COMPLETED=#30a46c,CANCELLED=#e5484d}
+        when id = {running}
+          icon clock #30a46c
+        end
+        open https://app.perspectask.com/kanban?tasks={id}
+        label Open in PerspecTask
+        go task {id}
+        label Show Details and Actions
+        when !done
+          do complete {id}
+          label Mark as Completed
+          when id = {running}
+            do stop
+            label Stop Timer
+          else
+            do start {id}
+            label Start Timer
+          end
+        end
+        copy https://app.perspectask.com/kanban?tasks={id}
+        label Copy Task Link
+      end
+    end
+  end
+  row Create a Task
+  icon M8 3V13M3 8H13
+  do new
+  label Create
+  question title What needs doing
+  question description Description
+  kind long
+  question deadline Deadline
+  kind choice
+  choice none No Deadline
+  choice today Today
+  choice tomorrow Tomorrow
+  choice this-week This Week
+  choice next-week Next Week
+  choice this-month This Month
+  choice next-month Next Month
+  choice this-quarter This Quarter
+  choice next-quarter Next Quarter
+  choice this-year This Year
+  choice next-year Next Year
+  choice lifetime Lifetime
+  question date Or a Date
+  about Such as 2027-01-15. It stands instead of the choice above
+  question period The Date Means
+  kind choice
+  choice day That Day
+  choice week Its Week
+  choice month Its Month
+  choice quarter Its Quarter
+  choice year Its Year
+  question priority Priority
+  kind choice
+  choice 0 No Priority
+  choice 1 High
+  choice 2 Medium
+  choice 3 Low
+  row Open PerspecTask
+  icon M9 3H13V7M13 3L7 9M11 10V13H3V5H6
+  open https://app.perspectask.com
+end
+
+[tasks task]
+fetch https://api.perspectask.com/v1/tasks/{value}?showCreatedDate=true
+  header Authorization: Bearer {secret:key}
+  as x
+also https://api.perspectask.com/v1/timers/status
+  header Authorization: Bearer {secret:key}
+  as st
+also https://api.perspectask.com/v1/tasks?showCompleted=true
+  header Authorization: Bearer {secret:key}
+  as all
+let s {x.status|or:ACTIVE}
+page # {x.title|or:Untitled task}
+page **Status** {s|map:ACTIVE=Active,READY=Ready,IN_PROGRESS=In Progress,WAITING=Waiting,DELEGATED=Delegated,COMPLETED=Completed,CANCELLED=Canceled}
+page - **Priority** {x.priority|or:0|map:1=High,2=Medium,3=Low,0=None}
+let c {x.deadline|replace:-= }
+let k {c|word:1}
+let n1 {c|word:2}
+let n2 {c|word:3}
+let n3 {c|word:4}
+let when
+when k = d
+  set when {n2|map:1=Jan,2=Feb,3=Mar,4=Apr,5=May,6=Jun,7=Jul,8=Aug,9=Sep,10=Oct,11=Nov,12=Dec} {n1}, {n3}
+end
+when k = w
+  set when Week {n1}, {n2}
+end
+when k = m
+  set when {n1|map:1=January,2=February,3=March,4=April,5=May,6=June,7=July,8=August,9=September,10=October,11=November,12=December} {n2}
+end
+when k = q
+  set when Q{n1} {n2}
+end
+when k = y
+  set when {n1}
+end
+when k = l
+  set when Lifetime
+end
+when when
+  page - **Deadline** {when}
+end
+let done {x.completion}
+when done
+  page - **Subtasks done** {done}
+end
+let worked {x.worked_time|or:0}
+let running no
+when st.running.task_id = {value}
+  set running yes
+  let from {st.running.started_at|unix}
+  set worked {=worked + now - from}
+end
+let h {=floor(worked / 3600)}
+let mm {=floor(worked / 60) % 60}
+let spent {mm} min
+when h > 0
+  set spent {h} h {mm} min
+end
+when worked > 0
+  page - **Time tracked** {spent}
+end
+when running = yes
+  page - **Timer is running**
+end
+each x.parents
+  let p {.}
+  each all
+    when id = {p}
+      page - **Part of** {title}
+    end
+  end
+end
+each x.blocked_by
+  let p {.}
+  each all
+    when id = {p}
+      page - **Blocked by** {title}
+    end
+  end
+end
+let kids {x.children|count}
+when kids > 0
+  page - **Subtasks** {kids}
+end
+when x.pr_token
+  page - **PR token** `{x.pr_token}`
+end
+when x.description
+  page
+  page {x.description}
+end
+open https://app.perspectask.com/kanban?tasks={value}
+label Open in PerspecTask
+when s != COMPLETED
+  do complete {value}
+  label Mark as Completed
+end
+when running = yes
+  do stop
+  label Stop Timer
+else
+  do start {value}
+  label Start Timer
+end
+do status {value}
+label Set Status
+question status Status
+kind choice
+choice ACTIVE Active
+choice READY Ready
+choice IN_PROGRESS In Progress
+choice WAITING Waiting
+choice DELEGATED Delegated
+choice COMPLETED Completed
+choice CANCELLED Canceled
+start {s}
+do priority {value}
+label Set Priority
+question priority Priority
+kind choice
+choice 1 High
+choice 2 Medium
+choice 3 Low
+choice 0 No Priority
+do deadline {value}
+label Set Deadline
+question deadline Deadline
+kind choice
+choice none No Deadline
+choice today Today
+choice tomorrow Tomorrow
+choice this-week This Week
+choice next-week Next Week
+choice this-month This Month
+choice next-month Next Month
+choice this-quarter This Quarter
+choice next-quarter Next Quarter
+choice this-year This Year
+choice next-year Next Year
+choice lifetime Lifetime
+question date Or a Date
+about Such as 2027-01-15. It stands instead of the choice above
+question period The Date Means
+kind choice
+choice day That Day
+choice week Its Week
+choice month Its Month
+choice quarter Its Quarter
+choice year Its Year
+do edit {value}
+label Edit Title and Description
+question title Title
+start {x.title}
+question description Description
+kind long
+start {x.description}
+do subtask {value}
+label Add Subtask
+question title What needs doing
+go parent {value}
+label Add Parent Task
+each x.parents
+  let p {.}
+  let name {p}
+  each all
+    when id = {p}
+      set name {title}
+    end
+  end
+  do unparent {value} {p}
+  label Remove Parent {name}
+end
+when kids > 0
+  go subtasks {value}
+  label Show Subtasks
+end
+go history {value}
+label Show History
+go kpis {value}
+label Show KPIs
+go prs {value}
+label Show Pull Requests
+copy https://app.perspectask.com/kanban?tasks={value}
+label Copy Task Link
+copy {value}
+label Copy Task ID
+when x.pr_token
+  copy-secret {x.pr_token}
+  label Copy PR Token
+end
+when s != CANCELLED
+  ask cancel {value}
+  label Cancel Task
+end
+
+[tasks parent]
+fetch https://api.perspectask.com/v1/tasks?showCompleted=false
+  header Authorization: Bearer {secret:key}
+  as all
+nothing No other open task
+section Put it under
+each all
+  match {title}
+  let s {status|or:ACTIVE}
+  when id != {value} && !encrypted && s != COMPLETED && s != CANCELLED
+    row {title|line|or:Untitled task}
+    icon plus
+    do addparent {value} {id}
+    label Add as Parent
+  end
+end
+
+[tasks subtasks]
+fetch https://api.perspectask.com/v1/tasks?showCompleted=true
+  header Authorization: Bearer {secret:key}
+  as all
+nothing No subtasks to show
+each all
+  match {title}
+  let ps {parents|list}
+  when ps has {value} && !encrypted
+    let s {status|or:ACTIVE}
+    row {title|line|or:Untitled task}
+    beside {s|map:ACTIVE=Active,READY=Ready,IN_PROGRESS=In Progress,WAITING=Waiting,DELEGATED=Delegated,COMPLETED=Completed,CANCELLED=Canceled}
+    icon dot {s|map:ACTIVE=#8b8d98,READY=#3b82f6,IN_PROGRESS=#f5a524,WAITING=#a855f7,DELEGATED=#14b8a6,COMPLETED=#30a46c,CANCELLED=#e5484d}
+    go task {id}
+    label Show Details and Actions
+    open https://app.perspectask.com/kanban?tasks={id}
+    label Open in PerspecTask
+    when s != COMPLETED
+      do complete {id}
+      label Mark as Completed
+    end
+  end
+end
+
+[tasks history]
+fetch https://api.perspectask.com/v1/tasks/{value}/history?limit=100
+  header Authorization: Bearer {secret:key}
+  as h
+nothing No changes recorded
+each h
+  match {action} {reason}
+  let what {action}
+  when action = created
+    set what Created
+  end
+  when action = status
+    let a {old|or:ACTIVE}
+    let b {new|or:ACTIVE}
+    set what Status: {a|map:ACTIVE=Active,READY=Ready,IN_PROGRESS=In Progress,WAITING=Waiting,DELEGATED=Delegated,COMPLETED=Completed,CANCELLED=Canceled} → {b|map:ACTIVE=Active,READY=Ready,IN_PROGRESS=In Progress,WAITING=Waiting,DELEGATED=Delegated,COMPLETED=Completed,CANCELLED=Canceled}
+  end
+  when action = priority
+    let a {old|or:0}
+    let b {new|or:0}
+    set what Priority: {a|map:1=High,2=Medium,3=Low,0=None} → {b|map:1=High,2=Medium,3=Low,0=None}
+  end
+  when action = scheduled
+    let oc {old|or:none}
+    let nc {new|or:none}
+    let c {oc|replace:-= }
+    let k {c|word:1}
+    let n1 {c|word:2}
+    let n2 {c|word:3}
+    let n3 {c|word:4}
+    let was
+    when k = d
+      set was {n2|map:1=Jan,2=Feb,3=Mar,4=Apr,5=May,6=Jun,7=Jul,8=Aug,9=Sep,10=Oct,11=Nov,12=Dec} {n1}, {n3}
+    end
+    when k = w
+      set was Week {n1}, {n2}
+    end
+    when k = m
+      set was {n1|map:1=January,2=February,3=March,4=April,5=May,6=June,7=July,8=August,9=September,10=October,11=November,12=December} {n2}
+    end
+    when k = q
+      set was Q{n1} {n2}
+    end
+    when k = y
+      set was {n1}
+    end
+    when k = l
+      set was Lifetime
+    end
+    let c {nc|replace:-= }
+    let k {c|word:1}
+    let n1 {c|word:2}
+    let n2 {c|word:3}
+    let n3 {c|word:4}
+    let is
+    when k = d
+      set is {n2|map:1=Jan,2=Feb,3=Mar,4=Apr,5=May,6=Jun,7=Jul,8=Aug,9=Sep,10=Oct,11=Nov,12=Dec} {n1}, {n3}
+    end
+    when k = w
+      set is Week {n1}, {n2}
+    end
+    when k = m
+      set is {n1|map:1=January,2=February,3=March,4=April,5=May,6=June,7=July,8=August,9=September,10=October,11=November,12=December} {n2}
+    end
+    when k = q
+      set is Q{n1} {n2}
+    end
+    when k = y
+      set is {n1}
+    end
+    when k = l
+      set is Lifetime
+    end
+    set what Deadline: {was|or:none} → {is|or:none}
+  end
+  when action = parent_added
+    set what Added to a parent task
+  end
+  when action = parent_removed
+    set what Removed from a parent task
+  end
+  when action = title
+    set what Title changed
+  end
+  when action = description
+    set what Description changed
+  end
+  when encrypted
+    set what Encrypted change
+  end
+  row {what}
+  beside {reason|line}
+  note {at|date}
+  icon clock
+  copy {what}
+  label Copy
+end
+
+[tasks kpis]
+fetch https://api.perspectask.com/v1/tasks/{value}/kpis
+  header Authorization: Bearer {secret:key}
+  as k
+let task {value}
+section Entries
+each k
+  let title {kind|map:target=Target,actual=Reading} {.value|thousands}
+  when encrypted
+    set title Encrypted entry
+  end
+  row {title}
+  note {at|date}
+  when kind = target
+    icon star #f5a524
+  else
+    icon dot #3b82f6
+  end
+  copy {.value}
+  label Copy Value
+  ask delkpi {task} {id}
+  label Delete Entry
+end
+section Add
+row Add a Reading
+icon plus
+do kpi {value} actual
+label Add Reading
+question number Value
+about Such as 42000
+question at Measured On
+about Such as 2027-01-15. Empty for now
+row Add a Target
+icon plus
+do kpi {value} target
+label Add Target
+question number Value
+about Such as 42000
+question at Reach By
+about Such as 2027-03-31
+
+[tasks prs]
+fetch https://api.perspectask.com/v1/tasks/{value}/pull-requests
+  header Authorization: Bearer {secret:key}
+  as p
+let task {value}
+section Linked
+each p
+  match {title} {repo}
+  row {title|line}
+  beside {repo}#{number}
+  let state {state}
+  when draft = true
+    set state draft
+  end
+  note {checks|map:pending=checks running,success=checks passed,failure=checks failed} · {review|map:approved=approved,changes_requested=changes requested} · {state}
+  icon dot {state|map:open=#30a46c,merged=#a855f7,closed=#e5484d,draft=#8b8d98}
+  open {url}
+  label Open Pull Request
+  when preview_url
+    open {preview_url}
+    label Open Preview
+  end
+  copy {url}
+  label Copy Address
+  ask unlink {task} {id}
+  label Unlink Pull Request
+end
+section Add
+row Link a Pull Request
+icon plus
+do link {task}
+label Link
+question url Address of the Pull Request
+about Such as https://github.com/owner/repo/pull/1
+
+[do tasks complete]
+fetch https://api.perspectask.com/v1/tasks/{value}
+  method PATCH
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/json
+  body {"status":"COMPLETED"}
+say Marked as completed
+
+[do tasks cancel]
+fetch https://api.perspectask.com/v1/tasks/{value}
+  method PATCH
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/json
+  body {"status":"CANCELLED"}
+say Task canceled
+
+[do tasks status]
+fetch https://api.perspectask.com/v1/tasks/{value}
+  method PATCH
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/json
+  body {"status":"{answer.status}"}
+say Status: {answer.status|map:ACTIVE=Active,READY=Ready,IN_PROGRESS=In Progress,WAITING=Waiting,DELEGATED=Delegated,COMPLETED=Completed,CANCELLED=Canceled}
+
+[do tasks priority]
+fetch https://api.perspectask.com/v1/tasks/{value}
+  method PATCH
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/json
+  body {"priority":{answer.priority|or:0}}
+say Priority: {answer.priority|map:1=High,2=Medium,3=Low,0=None}
+
+[do tasks deadline]
+let dl {answer.deadline}
+let typedDate {answer.date|trim}
+when typedDate
+  let parts {typedDate|replace:-= }
+  let y {parts|word:1|times:1}
+  let m {parts|word:2|times:1}
+  let d {parts|word:3|times:1}
+  let t {typedDate} 12:00
+  let noon {t|unix}
+  when !noon
+    let bad yes
+  end
+  set dl d-{d}-{m}-{y}
+  when answer.period = month
+    set dl m-{m}-{y}
+  end
+  when answer.period = quarter
+    set dl q-{=floor((m - 1) / 3) + 1}-{y}
+  end
+  when answer.period = year
+    set dl y-{y}
+  end
+  when answer.period = week
+    let day {=floor(noon / 86400)}
+    let monday {=day - (day + 3) % 7}
+    let sunday {=(monday + 6) * 86400 + 43200}
+    let wy {sunday|iso|before:-}
+    let jan {wy}-01-01 12:00
+    let jday {=floor({jan|unix} / 86400)}
+    let first {=jday - (jday + 3) % 7}
+    set dl w-{=round((monday - first) / 7, 0) + 1}-{wy}
+  end
+end
+when bad
+  say That is not a date such as 2027-01-15
+else
+  when dl = none
+    fetch https://api.perspectask.com/v1/tasks/{value}
+      method PATCH
+      header Authorization: Bearer {secret:key}
+      header Content-Type: application/json
+      body {"deadline":null}
+  else
+    fetch https://api.perspectask.com/v1/tasks/{value}
+      method PATCH
+      header Authorization: Bearer {secret:key}
+      header Content-Type: application/json
+      body {"deadline":"{dl}"}
+  end
+  say Deadline set
+end
+
+[do tasks edit]
+let t {answer.title|trim}
+let d {answer.description|trim}
+when d
+  fetch https://api.perspectask.com/v1/tasks/{value}
+    method PATCH
+    header Authorization: Bearer {secret:key}
+    header Content-Type: application/json
+    body {"title":"{t}","description":"{d}"}
+else
+  fetch https://api.perspectask.com/v1/tasks/{value}
+    method PATCH
+    header Authorization: Bearer {secret:key}
+    header Content-Type: application/json
+    body {"title":"{t}"}
+end
+say Task saved
+
+[do tasks subtask]
+fetch https://api.perspectask.com/v1/tasks
+  method POST
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/json
+  body {"title":"{answer.title}","parent_id":"{value}"}
+say Subtask added
+
+[do tasks addparent]
+fetch https://api.perspectask.com/v1/tasks/{value|word:1}
+  method PATCH
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/json
+  body {"add_parent":"{value|word:2}"}
+say Added to the parent task
+
+[do tasks unparent]
+fetch https://api.perspectask.com/v1/tasks/{value|word:1}
+  method PATCH
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/json
+  body {"remove_parent":"{value|word:2}"}
+say Removed from the parent task
+
+[do tasks kpi]
+let id {value|word:1}
+let kind {value|word:2}
+let num {answer.number|replace:,=|trim|times:1}
+let at {answer.at|trim}
+when !num && num != 0
+  say Type the value as a number
+else
+  when at
+    fetch https://api.perspectask.com/v1/tasks/{id}/kpis
+      method POST
+      header Authorization: Bearer {secret:key}
+      header Content-Type: application/json
+      body {"kind":"{kind}","value":{num},"at":"{at}"}
+  else
+    fetch https://api.perspectask.com/v1/tasks/{id}/kpis
+      method POST
+      header Authorization: Bearer {secret:key}
+      header Content-Type: application/json
+      body {"kind":"{kind}","value":{num}}
+  end
+  say Added
+end
+
+[do tasks delkpi]
+fetch https://api.perspectask.com/v1/tasks/{value|word:1}/kpis/{value|word:2}
+  method DELETE
+  header Authorization: Bearer {secret:key}
+say Entry deleted
+
+[do tasks link]
+fetch https://api.perspectask.com/v1/tasks/{value}/pull-requests
+  method POST
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/json
+  body {"url":"{answer.url}"}
+say Pull request linked
+
+[do tasks unlink]
+fetch https://api.perspectask.com/v1/tasks/{value|word:1}/pull-requests/{value|word:2}
+  method DELETE
+  header Authorization: Bearer {secret:key}
+say Pull request unlinked
+
+[do tasks start]
+fetch https://api.perspectask.com/v1/tasks/{value}/timers
+  method POST
+  header Authorization: Bearer {secret:key}
+say Timer started
+
+[do tasks stop]
+fetch https://api.perspectask.com/v1/timers/stop
+  method POST
+  header Authorization: Bearer {secret:key}
+say Timer stopped
+
+[do tasks new]
+let t {answer.title|trim|or:{value}}
+let dl {answer.deadline}
+let typedDate {answer.date|trim}
+when typedDate
+  let parts {typedDate|replace:-= }
+  let y {parts|word:1|times:1}
+  let m {parts|word:2|times:1}
+  let d {parts|word:3|times:1}
+  let t {typedDate} 12:00
+  let noon {t|unix}
+  when !noon
+    let bad yes
+  end
+  set dl d-{d}-{m}-{y}
+  when answer.period = month
+    set dl m-{m}-{y}
+  end
+  when answer.period = quarter
+    set dl q-{=floor((m - 1) / 3) + 1}-{y}
+  end
+  when answer.period = year
+    set dl y-{y}
+  end
+  when answer.period = week
+    let day {=floor(noon / 86400)}
+    let monday {=day - (day + 3) % 7}
+    let sunday {=(monday + 6) * 86400 + 43200}
+    let wy {sunday|iso|before:-}
+    let jan {wy}-01-01 12:00
+    let jday {=floor({jan|unix} / 86400)}
+    let first {=jday - (jday + 3) % 7}
+    set dl w-{=round((monday - first) / 7, 0) + 1}-{wy}
+  end
+end
+let d {answer.description|trim}
+let pr {answer.priority|or:0}
+when bad
+  say That is not a date such as 2027-01-15
+else
+  let json "title":"{t|replace:\=\\|replace:"=\"|replace:\n=\n|replace:\t= }","priority":{pr}
+  when d
+    set json {json},"description":"{d|replace:\=\\|replace:"=\"|replace:\n=\n|replace:\t= }"
+  end
+  when dl && dl != none
+    set json {json},"deadline":"{dl}"
+  end
+  fetch https://api.perspectask.com/v1/tasks
+    method POST
+    header Authorization: Bearer {secret:key}
+    header Content-Type: application/json
+    body {{nothing}{json|raw}}
+  say Task created
+end
+
+[create]
+when !set.key
+  nothing Add your PerspecTask API key
+  settings
+else
+  let t {typed|trim}
+  when !t
+    nothing Type what needs doing
+  else
+    row Create “{t}”
+    icon plus
+    do new {t}
+    label Create
+    row Create for Today
+    beside {t}
+    icon M3 4H13V13H3ZM3 7H13M6 2V5M10 2V5
+    do quick today {t}
+    label Create
+    row Create for Tomorrow
+    beside {t}
+    icon M3 4H13V13H3ZM3 7H13M6 2V5M10 2V5
+    do quick tomorrow {t}
+    label Create
+    row Create for This Week
+    beside {t}
+    icon M3 4H13V13H3ZM3 7H13M6 2V5M10 2V5
+    do quick this-week {t}
+    label Create
+    row Create for Next Week
+    beside {t}
+    icon M3 4H13V13H3ZM3 7H13M6 2V5M10 2V5
+    do quick next-week {t}
+    label Create
+    row Create With Details…
+    beside deadline, priority, description
+    icon note
+    do new
+    label Create
+    question title What needs doing
+    start {t}
+    question description Description
+    kind long
+    question deadline Deadline
+    kind choice
+    choice none No Deadline
+    choice today Today
+    choice tomorrow Tomorrow
+    choice this-week This Week
+    choice next-week Next Week
+    choice this-month This Month
+    choice next-month Next Month
+    choice this-quarter This Quarter
+    choice next-quarter Next Quarter
+    choice this-year This Year
+    choice next-year Next Year
+    choice lifetime Lifetime
+    question date Or a Date
+    about Such as 2027-01-15. It stands instead of the choice above
+    question period The Date Means
+    kind choice
+    choice day That Day
+    choice week Its Week
+    choice month Its Month
+    choice quarter Its Quarter
+    choice year Its Year
+    question priority Priority
+    kind choice
+    choice 0 No Priority
+    choice 1 High
+    choice 2 Medium
+    choice 3 Low
+  end
+end
+
+[do create new]
+let t {answer.title|trim|or:{value}}
+let dl {answer.deadline}
+let typedDate {answer.date|trim}
+when typedDate
+  let parts {typedDate|replace:-= }
+  let y {parts|word:1|times:1}
+  let m {parts|word:2|times:1}
+  let d {parts|word:3|times:1}
+  let t {typedDate} 12:00
+  let noon {t|unix}
+  when !noon
+    let bad yes
+  end
+  set dl d-{d}-{m}-{y}
+  when answer.period = month
+    set dl m-{m}-{y}
+  end
+  when answer.period = quarter
+    set dl q-{=floor((m - 1) / 3) + 1}-{y}
+  end
+  when answer.period = year
+    set dl y-{y}
+  end
+  when answer.period = week
+    let day {=floor(noon / 86400)}
+    let monday {=day - (day + 3) % 7}
+    let sunday {=(monday + 6) * 86400 + 43200}
+    let wy {sunday|iso|before:-}
+    let jan {wy}-01-01 12:00
+    let jday {=floor({jan|unix} / 86400)}
+    let first {=jday - (jday + 3) % 7}
+    set dl w-{=round((monday - first) / 7, 0) + 1}-{wy}
+  end
+end
+let d {answer.description|trim}
+let pr {answer.priority|or:0}
+when bad
+  say That is not a date such as 2027-01-15
+else
+  let json "title":"{t|replace:\=\\|replace:"=\"|replace:\n=\n|replace:\t= }","priority":{pr}
+  when d
+    set json {json},"description":"{d|replace:\=\\|replace:"=\"|replace:\n=\n|replace:\t= }"
+  end
+  when dl && dl != none
+    set json {json},"deadline":"{dl}"
+  end
+  fetch https://api.perspectask.com/v1/tasks
+    method POST
+    header Authorization: Bearer {secret:key}
+    header Content-Type: application/json
+    body {{nothing}{json|raw}}
+  say Task created
+end
+
+[do create quick]
+let key {value|word:1}
+let t {value|after: |trim}
+fetch https://api.perspectask.com/v1/tasks
+  method POST
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/json
+  body {"title":"{t}","deadline":"{key}"}
+say Task created
+
+[timer]
+when !set.key
+  nothing Add your PerspecTask API key
+  settings
+else
+  let mid 00:00
+  fetch https://api.perspectask.com/v1/timers/status?day_start={mid|unix|iso}
+    header Authorization: Bearer {secret:key}
+    as st
+  also https://api.perspectask.com/v1/timers?limit=200
+    header Authorization: Bearer {secret:key}
+    as tm
+  also https://api.perspectask.com/v1/tasks?showCompleted=false
+    header Authorization: Bearer {secret:key}
+    as t
+  let run {st.running.task_id}
+  when run
+    let from {st.running.started_at|unix}
+    let sec {=max(now - from, 0)}
+    let name Running timer
+    each t
+      when id = {run}
+        set name {title}
+        let before {worked_time|or:0}
+        set sec {=sec + before}
+      end
+    end
+    let h {=floor(sec / 3600)}
+    let mm {=floor(sec / 60) % 60}
+    let spent {mm} min
+    when h > 0
+      set spent {h} h {mm} min
+    end
+    section Running
+    row {name|line}
+    note {spent}
+    icon clock #30a46c
+    again 30
+    do stop
+    label Stop Timer
+    open https://app.perspectask.com/kanban?tasks={run}
+    label Open in PerspecTask
+  end
+  section Start a Timer
+  each tm
+    once {task_id}
+    take 20
+    let tid {task_id}
+    each t
+      when id = {tid} && tid != {run} && !encrypted
+        row {title|line|or:Untitled task}
+        let c {deadline|replace:-= }
+        let k {c|word:1}
+        let n1 {c|word:2}
+        let n2 {c|word:3}
+        let n3 {c|word:4}
+        let when
+        when k = d
+          set when {n2|map:1=Jan,2=Feb,3=Mar,4=Apr,5=May,6=Jun,7=Jul,8=Aug,9=Sep,10=Oct,11=Nov,12=Dec} {n1}, {n3}
+        end
+        when k = w
+          set when Week {n1}, {n2}
+        end
+        when k = m
+          set when {n1|map:1=January,2=February,3=March,4=April,5=May,6=June,7=July,8=August,9=September,10=October,11=November,12=December} {n2}
+        end
+        when k = q
+          set when Q{n1} {n2}
+        end
+        when k = y
+          set when {n1}
+        end
+        when k = l
+          set when Lifetime
+        end
+        note {when}
+        icon play
+        do start {id}
+        label Start Timer
+        open https://app.perspectask.com/kanban?tasks={id}
+        label Open in PerspecTask
+      end
+    end
+  end
+  section Today
+  let today {st.worked_today|or:0}
+  let h {=floor(today / 3600)}
+  let mm {=floor(today / 60) % 60}
+  let sum {mm} min
+  when h > 0
+    set sum {h} h {mm} min
+  end
+  row Tracked Today
+  note {sum}
+  icon clock
+  copy {sum}
+  label Copy
+end
+
+[do timer start]
+fetch https://api.perspectask.com/v1/tasks/{value}/timers
+  method POST
+  header Authorization: Bearer {secret:key}
+say Timer started
+
+[do timer stop]
+fetch https://api.perspectask.com/v1/timers/stop
+  method POST
+  header Authorization: Bearer {secret:key}
+say Timer stopped
+
+[timers]
+when !set.key
+  nothing Add your PerspecTask API key
+  settings
+else
+  fetch https://api.perspectask.com/v1/timers?limit=100
+    header Authorization: Bearer {secret:key}
+    as tm
+  also https://api.perspectask.com/v1/tasks?showCompleted=true
+    header Authorization: Bearer {secret:key}
+    as t
+  nothing No timers yet. Start one from Tasks
+  each tm
+    let tid {task_id}
+    let name Task {task_id}
+    each t
+      when id = {tid}
+        set name {title|or:Encrypted task}
+      end
+    end
+    let from {started_at|unix}
+    let to {ended_at|unix|or:{now}}
+    let sec {=max(to - from, 0)}
+    when duration && !running
+      set sec {duration}
+    end
+    let h {=floor(sec / 3600)}
+    let mm {=floor(sec / 60) % 60}
+    let spent {mm} min
+    when h > 0
+      set spent {h} h {mm} min
+    end
+    let a {from|clock}
+    let b {to|clock}
+    when !ended_at
+      set b now
+    end
+    section {started_at|date}
+    row {name|line}
+    beside {a} to {b}
+    note {spent}
+    when running
+      icon clock #30a46c
+    else
+      icon clock
+    end
+    open https://app.perspectask.com/kanban?tasks={task_id}
+    label Open in PerspecTask
+    do edit {id}
+    label Edit Timer
+    question started Started
+    about Such as 2027-01-05 09:30. Empty keeps it
+    question ended Ended
+    about Empty keeps it
+    when running
+      do stop
+      label Stop Timer
+    end
+    copy {task_id}
+    label Copy Task ID
+  end
+end
+
+[do timers edit]
+let a {answer.started|trim}
+let b {answer.ended|trim}
+when !a && !b
+  say Nothing to change
+else
+  let json
+  when a
+    set json "started_at":"{a|unix|iso}"
+  end
+  when a && b
+    set json {json},
+  end
+  when b
+    set json {json}"ended_at":"{b|unix|iso}"
+  end
+  fetch https://api.perspectask.com/v1/timers/{value}
+    method PATCH
+    header Authorization: Bearer {secret:key}
+    header Content-Type: application/json
+    body {{nothing}{json|raw}}
+  say Timer saved
+end
+
+[do timers stop]
+fetch https://api.perspectask.com/v1/timers/stop
+  method POST
+  header Authorization: Bearer {secret:key}
+say Timer stopped
+
+[changes]
+when !set.key
+  nothing Add your PerspecTask API key
+  settings
+else
+  let from {=now - 604800}
+  fetch https://api.perspectask.com/v1/tasks/history?since={from|iso}&limit=200
+    header Authorization: Bearer {secret:key}
+    as h
+  also https://api.perspectask.com/v1/tasks?showCompleted=true
+    header Authorization: Bearer {secret:key}
+    as t
+  nothing No changes in the last 7 days
+  each h
+    let tid {task_id}
+    let name Task {task_id}
+    each t
+      when id = {tid}
+        set name {title|or:Encrypted task}
+      end
+    end
+    let what {action}
+    when action = created
+      set what Created
+    end
+    when action = status
+      let a {old|or:ACTIVE}
+      let b {new|or:ACTIVE}
+      set what Status: {a|map:ACTIVE=Active,READY=Ready,IN_PROGRESS=In Progress,WAITING=Waiting,DELEGATED=Delegated,COMPLETED=Completed,CANCELLED=Canceled} → {b|map:ACTIVE=Active,READY=Ready,IN_PROGRESS=In Progress,WAITING=Waiting,DELEGATED=Delegated,COMPLETED=Completed,CANCELLED=Canceled}
+    end
+    when action = priority
+      let a {old|or:0}
+      let b {new|or:0}
+      set what Priority: {a|map:1=High,2=Medium,3=Low,0=None} → {b|map:1=High,2=Medium,3=Low,0=None}
+    end
+    when action = scheduled
+      let oc {old|or:none}
+      let nc {new|or:none}
+      let c {oc|replace:-= }
+      let k {c|word:1}
+      let n1 {c|word:2}
+      let n2 {c|word:3}
+      let n3 {c|word:4}
+      let was
+      when k = d
+        set was {n2|map:1=Jan,2=Feb,3=Mar,4=Apr,5=May,6=Jun,7=Jul,8=Aug,9=Sep,10=Oct,11=Nov,12=Dec} {n1}, {n3}
+      end
+      when k = w
+        set was Week {n1}, {n2}
+      end
+      when k = m
+        set was {n1|map:1=January,2=February,3=March,4=April,5=May,6=June,7=July,8=August,9=September,10=October,11=November,12=December} {n2}
+      end
+      when k = q
+        set was Q{n1} {n2}
+      end
+      when k = y
+        set was {n1}
+      end
+      when k = l
+        set was Lifetime
+      end
+      let c {nc|replace:-= }
+      let k {c|word:1}
+      let n1 {c|word:2}
+      let n2 {c|word:3}
+      let n3 {c|word:4}
+      let is
+      when k = d
+        set is {n2|map:1=Jan,2=Feb,3=Mar,4=Apr,5=May,6=Jun,7=Jul,8=Aug,9=Sep,10=Oct,11=Nov,12=Dec} {n1}, {n3}
+      end
+      when k = w
+        set is Week {n1}, {n2}
+      end
+      when k = m
+        set is {n1|map:1=January,2=February,3=March,4=April,5=May,6=June,7=July,8=August,9=September,10=October,11=November,12=December} {n2}
+      end
+      when k = q
+        set is Q{n1} {n2}
+      end
+      when k = y
+        set is {n1}
+      end
+      when k = l
+        set is Lifetime
+      end
+      set what Deadline: {was|or:none} → {is|or:none}
+    end
+    when action = parent_added
+      set what Added to a parent task
+    end
+    when action = parent_removed
+      set what Removed from a parent task
+    end
+    when action = title
+      set what Title changed
+    end
+    when action = description
+      set what Description changed
+    end
+    when encrypted
+      set what Encrypted change
+    end
+    section {at|date}
+    row {name|line}
+    beside {what}
+    note {at|ago}
+    words {reason}
+    icon clock
+    open https://app.perspectask.com/kanban?tasks={task_id}
+    label Open in PerspecTask
+    copy {task_id}
+    label Copy Task ID
+  end
+end

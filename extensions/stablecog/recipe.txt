@@ -1,0 +1,274 @@
+[imagine]
+when typed
+  row Imagine
+    note {typed}
+    do make {typed}
+    label Imagine
+end
+row Imagine (Advanced)
+  do advanced {typed|or:-}
+  label Imagine
+  question prompt Prompt
+  when typed
+    start {typed}
+  end
+  question model Model
+  kind choice
+  start 0a99668b-45bd-4f7e-aa9c-f9aaa41ef13b
+  choice 0a99668b-45bd-4f7e-aa9c-f9aaa41ef13b FLUX.1
+  choice 986d447d-c38b-4218-a2c8-6e0b691f47ec Stable Diffusion 3
+  choice 9fa49c00-109d-430f-9ddd-449f02e2c71a Kandinsky 2.2
+  choice 8002bc51-7260-468f-8840-cf1e6dbe3f8a SDXL
+  question size Aspect Ratio
+  kind choice
+  start 1024x1024
+  choice 1024x1024 Square (1:1)
+  choice 832x1248 Portrait (2:3)
+  choice 1248x832 Landscape (3:2)
+  choice 720x1280 Mobile (9:16)
+  choice 1280x720 Desktop (16:9)
+  choice 896x1120 Squarish (4:5)
+  question count Number of Outputs
+  kind choice
+  start 1
+  choice 1 1
+  choice 2 2
+  choice 4 4
+row Subscribe at stablecog.com
+  open https://stablecog.com/pricing
+  label Subscribe at stablecog.com
+kept made
+section Made Here
+each lines
+  match {2}
+  row {2}
+  beside {3|ago}
+  picture {1|raw}
+  open {1|raw}
+  label Save Image
+  do picture {1}
+  label Copy Image
+  do upscale {1}
+  label Upscale Image
+end
+
+[do imagine make]
+let w {set.size|before:x}
+let h {set.size|after:x}
+fetch https://api.stablecog.com/v1/image/generation/create
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+failed 401 Stablecog did not take this key
+failed 402 Not enough credits, see stablecog.com/pricing
+failed * {refusal.error}
+body {"prompt":"{value}","model_id":"{set.model}","width":{w},"height":{h},"num_outputs":{set.count}}
+when error
+  say {error}
+else
+  each outputs
+    keep made {url}\t{value}\t{now}
+  end
+  say Made, {remaining_credits} credits left
+end
+
+[do imagine advanced]
+let w {answer.size|before:x}
+let h {answer.size|after:x}
+fetch https://api.stablecog.com/v1/image/generation/create
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+failed 401 Stablecog did not take this key
+failed 402 Not enough credits, see stablecog.com/pricing
+failed * {refusal.error}
+body {"prompt":"{answer.prompt}","model_id":"{answer.model}","width":{w},"height":{h},"num_outputs":{answer.count}}
+when error
+  say {error}
+else
+  each outputs
+    keep made {url}\t{answer.prompt}\t{now}
+  end
+  say Made, {remaining_credits} credits left
+end
+
+[do imagine picture]
+fetch {value|raw}
+save art.jpg
+failed * The image could not be fetched
+copy-picture art.jpg
+
+[do imagine upscale]
+fetch https://api.stablecog.com/v1/image/upscale/create
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+failed 401 Stablecog did not take this key
+failed 402 Not enough credits, see stablecog.com/pricing
+failed * {refusal.error}
+body {"input":"{value}"}
+when error
+  say {error}
+else
+  keep made {outputs.0.url}\tUpscaled\t{now}
+  copy {outputs.0.url}
+end
+
+[upscale]
+row Upscale an Image File
+  ask file
+  label Upscale Image
+  question file Image
+  kind file
+  about PNG, JPEG or WEBP, at most 1024 by 1024
+
+[do upscale file]
+fetch https://api.stablecog.com/v1/image/upscale/create
+method POST
+header Authorization: Bearer {secret:key}
+attach file {answer.file}
+failed * {refusal.error}
+when error
+  say {error}
+else
+  keep made {outputs.0.url}\tUpscaled\t{now}
+  copy {outputs.0.url}
+end
+
+[history]
+let fav
+when filter = favorites
+  set fav &is_favorited=true
+end
+fetch https://api.stablecog.com/v1/image/generation/outputs?per_page=50&score_threshold=50&search={typed}{fav|raw}&cursor={more}
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+failed 401 Stablecog did not take this key
+failed 402 Not enough credits, see stablecog.com/pricing
+failed * {refusal.error}
+each outputs
+  row {generation.prompt.text|line}
+  beside {generation.width}×{generation.height}
+  picture {image_url|raw}
+  open {upscaled_image_url, image_url|raw}
+  label Save Image
+  do picture {image_url}
+  label Copy Image
+  do upscale {image_url}
+  label Upscale Image
+  copy {generation.prompt.text}
+  label Copy Prompt
+  go details {id}
+  label Show Details
+end
+when next
+  more {next}
+end
+nothing No picture matches that
+
+[history details]
+fetch https://api.stablecog.com/v1/image/generation/outputs?per_page=50&score_threshold=50&search={fav|raw}
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+failed 401 Stablecog did not take this key
+failed 402 Not enough credits, see stablecog.com/pricing
+failed * {refusal.error}
+each outputs
+  when id = {value}
+    page [See the Picture]({image_url})
+    page
+    page {generation.prompt.text}
+    page - Size: {generation.width} × {generation.height}\n- Guidance: {generation.guidance_scale}\n- Model: {generation.model_id|map:0a99668b-45bd-4f7e-aa9c-f9aaa41ef13b=FLUX.1,986d447d-c38b-4218-a2c8-6e0b691f47ec=Stable Diffusion 3,9fa49c00-109d-430f-9ddd-449f02e2c71a=Kandinsky 2.2,8002bc51-7260-468f-8840-cf1e6dbe3f8a=SDXL,*=Another model}
+    copy {generation.prompt.text}
+    label Copy Prompt
+  end
+end
+
+[do history picture]
+fetch {value|raw}
+save art.jpg
+failed * The image could not be fetched
+copy-picture art.jpg
+
+[do history upscale]
+fetch https://api.stablecog.com/v1/image/upscale/create
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+failed 401 Stablecog did not take this key
+failed 402 Not enough credits, see stablecog.com/pricing
+failed * {refusal.error}
+body {"input":"{value}"}
+when error
+  say {error}
+else
+  keep made {outputs.0.url}\tUpscaled\t{now}
+  copy {outputs.0.url}
+end
+
+[gallery]
+fetch https://api.stablecog.com/v1/gallery?per_page=50&score_threshold=50&search={typed}&cursor={more}
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+failed 401 Stablecog did not take this key
+failed 402 Not enough credits, see stablecog.com/pricing
+failed * {refusal.error}
+each outputs
+  row {generation.prompt.text|line}
+  beside {generation.width}×{generation.height}
+  picture {image_url|raw}
+  open {upscaled_image_url, image_url|raw}
+  label Save Image
+  do picture {image_url}
+  label Copy Image
+  do upscale {image_url}
+  label Upscale Image
+  copy {generation.prompt.text}
+  label Copy Prompt
+  go details {id}
+  label Show Details
+end
+when next
+  more {next}
+end
+nothing No picture matches that
+
+[gallery details]
+fetch https://api.stablecog.com/v1/gallery?per_page=50&score_threshold=50&search=
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+failed 401 Stablecog did not take this key
+failed 402 Not enough credits, see stablecog.com/pricing
+failed * {refusal.error}
+each outputs
+  when id = {value}
+    page [See the Picture]({image_url})
+    page
+    page {generation.prompt.text}
+    page - Size: {generation.width} × {generation.height}\n- Guidance: {generation.guidance_scale}\n- Model: {generation.model_id|map:0a99668b-45bd-4f7e-aa9c-f9aaa41ef13b=FLUX.1,986d447d-c38b-4218-a2c8-6e0b691f47ec=Stable Diffusion 3,9fa49c00-109d-430f-9ddd-449f02e2c71a=Kandinsky 2.2,8002bc51-7260-468f-8840-cf1e6dbe3f8a=SDXL,*=Another model}
+    copy {generation.prompt.text}
+    label Copy Prompt
+  end
+end
+
+[do gallery picture]
+fetch {value|raw}
+save art.jpg
+failed * The image could not be fetched
+copy-picture art.jpg
+
+[do gallery upscale]
+fetch https://api.stablecog.com/v1/image/upscale/create
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+failed 401 Stablecog did not take this key
+failed 402 Not enough credits, see stablecog.com/pricing
+failed * {refusal.error}
+body {"input":"{value}"}
+when error
+  say {error}
+else
+  keep made {outputs.0.url}\tUpscaled\t{now}
+  copy {outputs.0.url}
+end

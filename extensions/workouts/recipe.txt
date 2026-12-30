@@ -1,0 +1,274 @@
+[search]
+fetch https://www.strava.com/api/v3/athlete/activities?per_page=50&page={more|or:1}
+  header Authorization: Bearer {secret:account}
+  as got
+each got
+  match {name} {sport_type}
+  let moving_time {moving_time}
+  row {name}
+  beside {sport_type|or:{type}}
+  let far {=distance / (set.unit = miles ? 1609.344 : 1000)}
+  note {far|fixed:1} {set.unit|map:miles=mi,*=km|or:km} · {moving_time|clock} · {start_date_local|date}
+  icon next
+  open https://www.strava.com/activities/{id}
+  label View on Strava
+  go activity {id}
+  label View Splits
+  copy {name}
+  label Copy Activity Name
+  copy https://www.strava.com/activities/{id}
+  label Copy Strava Link
+end
+when got|count >= 50
+  more {=more + 2}
+end
+nothing No workout
+
+[search activity]
+fetch https://www.strava.com/api/v3/activities/{value}
+  header Authorization: Bearer {secret:account}
+  as a
+page # {a.name}
+page - Distance: {=a.distance / 1000|fixed:2} km
+page - Moving time: {=floor(a.moving_time / 60)} min
+page - Elevation gain: {a.total_elevation_gain} m
+page - Average heart rate: {a.average_heartrate}
+page - Kudos: {a.kudos_count}
+page ## Splits
+each a.splits_metric
+  page - km {split}: {=floor(elapsed_time / 60)}:{=elapsed_time % 60|pad:2} ({elevation_difference} m)
+end
+open https://www.strava.com/activities/{a.id}
+label View on Strava
+open https://www.strava.com/activities/{a.id}/export_gpx
+label Download GPX
+open https://www.strava.com/activities/{a.id}/export_tcx
+label Download TCX
+
+[create]
+row Add a Workout by Hand
+icon plus
+do create
+label Submit Activity
+question name Name
+question sport Sport Type
+kind choice
+start {set.sport|or:Run}
+choice Run Run
+choice Ride Ride
+choice Swim Swim
+choice Walk Walk
+choice Hike Hike
+choice Workout Workout
+choice WeightTraining Weight Training
+choice Yoga Yoga
+question date Start
+about As 2026-12-31 07:30
+question minutes Minutes
+question distance Distance
+about In your unit
+start
+question note Description
+start
+
+[routes]
+fetch https://www.strava.com/api/v3/athlete
+  header Authorization: Bearer {secret:account}
+  as me
+fetch https://www.strava.com/api/v3/athletes/{me.id}/routes?per_page=50
+  header Authorization: Bearer {secret:account}
+  as got
+each got
+  match {name}
+  row {name}
+  let far {=distance / (set.unit = miles ? 1609.344 : 1000)}
+  note {far|fixed:1} {set.unit|map:miles=mi,*=km|or:km} · {=round(elevation_gain)} m up
+  icon globe
+  open https://www.strava.com/routes/{id_str}
+  label View on Strava
+  copy https://www.strava.com/routes/{id_str}
+  label Copy Strava Link
+  open https://www.strava.com/routes/{id_str}/export_gpx
+  label Download GPX
+  open https://www.strava.com/routes/{id_str}/export_tcx
+  label Download TCX
+  open https://www.strava.com/routes/{id_str}/edit
+  label Edit Route
+end
+nothing No route
+
+[totals]
+fetch https://www.strava.com/api/v3/athlete
+  header Authorization: Bearer {secret:account}
+  as me
+fetch https://www.strava.com/api/v3/athletes/{me.id}/stats
+  header Authorization: Bearer {secret:account}
+  as t
+let kind {set.sport|map:Ride=ride,Swim=swim,*=run|or:run}
+let per {set.unit|map:miles=1609.344,*=1000|or:1000}
+when kind = run
+  row Last Four Weeks
+  note {=t.recent_run_totals.distance / per|fixed:1} {set.unit|map:miles=mi,*=km|or:km} · {t.recent_run_totals.count} runs
+  icon calendar
+  row This Year
+  note {=t.ytd_run_totals.distance / per|fixed:1} {set.unit|map:miles=mi,*=km|or:km} · {t.ytd_run_totals.count} runs
+  icon calendar
+  row All Time
+  note {=t.all_run_totals.distance / per|fixed:1} {set.unit|map:miles=mi,*=km|or:km} · {t.all_run_totals.count} runs
+  icon trophy
+end
+when kind = ride
+  row Last Four Weeks
+  note {=t.recent_ride_totals.distance / per|fixed:1} {set.unit|map:miles=mi,*=km|or:km} · {t.recent_ride_totals.count} rides
+  icon calendar
+  row This Year
+  note {=t.ytd_ride_totals.distance / per|fixed:1} {set.unit|map:miles=mi,*=km|or:km} · {t.ytd_ride_totals.count} rides
+  icon calendar
+  row All Time
+  note {=t.all_ride_totals.distance / per|fixed:1} {set.unit|map:miles=mi,*=km|or:km} · {t.all_ride_totals.count} rides
+  icon trophy
+end
+when kind = swim
+  row Last Four Weeks
+  note {=t.recent_swim_totals.distance / per|fixed:1} {set.unit|map:miles=mi,*=km|or:km} · {t.recent_swim_totals.count} swims
+  icon calendar
+  row This Year
+  note {=t.ytd_swim_totals.distance / per|fixed:1} {set.unit|map:miles=mi,*=km|or:km} · {t.ytd_swim_totals.count} swims
+  icon calendar
+  row All Time
+  note {=t.all_swim_totals.distance / per|fixed:1} {set.unit|map:miles=mi,*=km|or:km} · {t.all_swim_totals.count} swims
+  icon trophy
+end
+
+[board]
+fetch https://www.strava.com/api/v3/athlete/clubs
+  header Authorization: Bearer {secret:account}
+each .
+  match {name}
+  row {name}
+  note {member_count|plural:member/members}
+  icon users
+  go club {id}
+  label Show Leaderboard
+  open https://www.strava.com/clubs/{id}
+  label View Club on Strava
+end
+nothing You are in no club
+
+[* club]
+# Since Monday 00:00 of this week.
+let zero_ 2000-01-01
+let zero_ {zero_|unix}
+let off_ {=946684800 - zero_}
+let day_ {=floor((now + off_) / 86400)}
+let back {=(day_ + 4 + 6) % 7}
+let monday {=(day_ - back) * 86400|iso|before:T}
+let since {monday|unix}
+fetch https://www.strava.com/api/v3/clubs/{value}/activities?per_page=200&after={since}
+  header Authorization: Bearer {secret:account}
+  as got
+let list
+each got
+  once {athlete.firstname} {athlete.lastname}
+  let who {athlete.firstname} {athlete.lastname}
+  let sum {=0}
+  let spent {=0}
+  let times {=0}
+  each got
+    let other {athlete.firstname} {athlete.lastname}
+    when other = {who}
+      set sum {=sum + distance}
+      set spent {=spent + moving_time}
+      set times {=times + 1}
+    end
+  end
+  set list {list}{sum}~{who}~{times}~{spent};
+end
+let place {=0}
+let ranked {list|replace:;=\n|replace:~=\t}
+each lines ranked
+  sort 1 down
+  when 2
+    set place {=place + 1}
+    section This Week
+    row {=place}. {2}
+    note {={1} / (set.unit = miles ? 1609.344 : 1000)|fixed:1} {set.unit|map:miles=mi,*=km|or:km} · {=floor({4} / 3600)} h {=floor({4} / 60) % 60} min · {3|plural:workout/workouts}
+    icon trophy
+    open https://www.strava.com/clubs/{value}
+    label View Club on Strava
+  end
+end
+nothing Nobody moved this week
+
+[part clock]
+# 52, 25min, 52:30, 1:00:00 or 5h4m23s
+let text {tm|lower|replace:h=:|replace:min=|replace:m=:|replace:s=}
+let a {text|before::}
+let rest {text|after::}
+let b {rest|before::}
+let c {rest|after::|before::}
+let secs {=a * 60}
+when b
+  set secs {=a * 60 + b}
+end
+when c
+  set secs {=a * 3600 + b * 60 + c}
+end
+when tm has h
+  when !b
+    set secs {=a * 3600}
+  else
+    when !c
+      set secs {=a * 3600 + b * 60}
+    end
+  end
+end
+
+[pace]
+let unit {set.unit|map:miles=mi,*=km|or:km}
+let w {typed|word:1|lower|replace:,=.}
+when w = marathon
+  set w {unit|map:mi=26.219,*=42.195}
+end
+when w = half || w = half-marathon
+  set w {unit|map:mi=13.1095,*=21.0975}
+end
+when w = 5k
+  set w {unit|map:mi=3.107,*=5}
+end
+when w = 10k
+  set w {unit|map:mi=6.214,*=10}
+end
+let tm {typed|word:2}
+use clock
+when w > 0 && secs > 0
+  let each {=round(secs / w)}
+  when each >= 120
+    row {=floor(each / 60)}:{=each % 60|pad:2} per {unit}
+    note Pace for {w} {unit} in {tm}
+    icon clock
+    copy {=floor(each / 60)}:{=each % 60|pad:2}
+    label Copy
+  end
+  when secs <= 1200
+    let total {=round(secs * w)}
+    row {=floor(total / 3600)}:{=floor(total / 60) % 60|pad:2}:{=total % 60|pad:2}
+    note Time for {w} {unit} at {tm} per {unit}
+    icon clock
+    copy {=floor(total / 3600)}:{=floor(total / 60) % 60|pad:2}:{=total % 60|pad:2}
+    label Copy
+  end
+else
+  nothing Type a distance (or marathon, half, 5k) and a time or pace, such as 10 52:30
+end
+
+[do create create]
+let per {set.unit|map:miles=1609.344,*=1000|or:1000}
+let start {answer.date|unix}
+fetch https://www.strava.com/api/v3/activities
+  method POST
+  header Authorization: Bearer {secret:account}
+  header Content-Type: application/json
+  body {"name":"{answer.name}","sport_type":"{answer.sport}","start_date_local":"{start|iso}","elapsed_time":"{=answer.minutes * 60}","distance":"{=round(answer.distance * per)}","description":"{answer.note}"}
+  failed * {refusal.message}
+say Workout added

@@ -1,0 +1,312 @@
+[activities]
+let offset 0
+use acts
+
+[activities older]
+let offset {value}
+use acts
+
+[part acts]
+fetch https://app.koyeb.com/v1/activities?limit=20&offset={offset}
+header Authorization: Bearer {secret:key}
+each activities
+let type {object.type}
+let verb {verb}
+let title {verb} {type}
+when actor.type = credential
+set title {actor.name}
+else
+when type = session
+set title {actor.name}
+end
+when type = app
+set title {actor.name}
+when verb = deleted
+set title deleted all services within {object.name}
+end
+when verb = paused
+set title paused all services within {object.name}
+end
+end
+when type = service
+set title {actor.name}
+when verb = deleted
+set title deleted service
+end
+when verb = paused
+set title paused service
+end
+end
+when type = domain
+when verb = created
+set title {actor.name}
+end
+when verb = deleted
+set title Deleted domain
+end
+when verb = updated
+set title Updated domain
+end
+end
+when type = subscription
+when verb = created
+set title {actor.name}
+end
+when verb = canceled
+set title A subscription was canceled
+end
+when verb = payment_succeeded
+set title A payment succeeded
+end
+end
+when type = organization
+set title {actor.name}
+when metadata.event = plan_updated
+set title Updated organization plan
+end
+when metadata.event = payment_method_refreshed
+set title Updated organization {object.name}
+end
+when metadata.event = payment_method_updated
+set title Updated organization {object.name}
+end
+when verb = deactivating
+set title deactivating organization {object.name}
+end
+when verb = deactivated
+set title deactivated organization {object.name}
+end
+end
+when type = deployment
+when verb = succeeded
+set title Deployment {object.id|before:-} succeeded
+end
+when verb = autoscaled
+when metadata.count = 0
+set title Went to sleep
+end
+end
+end
+end
+let sub
+when type = domain
+when verb = created
+set sub Created domain
+end
+end
+when type = secret
+when verb = created
+set sub Created secret
+end
+end
+when type = session
+when verb = created
+set sub Logged in
+end
+end
+when type = app
+when verb = created
+set sub Created app {object.name}
+end
+end
+when type = service
+when verb = created
+set sub Created service
+end
+end
+when type = subscription
+when verb = created
+set sub A new subscription was created
+end
+end
+when type = organization
+when verb = created
+set sub Created organization {object.name}
+end
+when verb = updated
+set sub Updated organization {object.name}
+end
+end
+let what
+when type = domain
+set what {object.name}
+end
+when type = secret
+set what {object.name}
+end
+when type = deployment
+set what {object.metadata.app_name}/{object.metadata.definition.name} {metadata.region|upper}
+end
+when type = service
+set what {object.metadata.app_name}/{object.name} · {object.metadata.service_type}
+end
+row {title}
+beside {sub}
+note {what} · {created_at|ago}
+when verb = deleted
+icon dot #e5484d
+else
+when verb = created
+icon dot #30a46c
+else
+when verb = succeeded
+icon dot #30a46c
+else
+when verb = paused
+icon dot #f5a623
+else
+icon dot #3b82f6
+end
+end
+end
+end
+open https://app.koyeb.com/activity
+label Open Activity
+end
+when has_next = true
+row Older Activities
+go older {=offset + 20}
+label Show
+end
+nothing No activities
+
+[apps]
+fetch https://app.koyeb.com/v1/apps
+header Authorization: Bearer {secret:key}
+as apps
+fetch https://app.koyeb.com/v1/services
+header Authorization: Bearer {secret:key}
+as found
+each apps.apps
+let appid {id}
+let appname {name}
+let domain {domains.0.name}
+each found.services
+when app_id = {appid}
+section {appname}
+row {name}
+beside {domain}
+note {type}
+when type = WEB
+icon dot #30a46c
+end
+page # {name}
+page Type: {type}
+page
+page Domain: {domain}
+open https://{domain}
+label Open Domain
+open https://app.koyeb.com/services/{id}
+label Open in Koyeb
+copy {domain}
+label Copy Domain
+end
+end
+end
+nothing You have no apps yet
+
+[secrets]
+fetch https://app.koyeb.com/v1/secrets
+header Authorization: Bearer {secret:key}
+each secrets
+row {name}
+note {updated_at|ago}
+do reveal {id}\t{name}
+label Copy to Clipboard
+ask remove {id}\t{name}
+label Remove
+end
+section New
+row Create Secret
+do create now
+label Create Secret
+question name Name
+question secretvalue Value
+kind secret
+nothing You don't have any secrets yet
+
+[do secrets reveal]
+fetch https://app.koyeb.com/v1/secrets/{value.1}/reveal
+method POST
+header Authorization: Bearer {secret:key}
+failed * Koyeb did not show the secret
+as got
+copy-secret {got.value}
+
+[do secrets remove]
+fetch https://app.koyeb.com/v1/secrets/{value.1}
+method DELETE
+header Authorization: Bearer {secret:key}
+failed * Koyeb did not remove the secret
+say Removed {value.2}
+
+[do secrets create]
+fetch https://app.koyeb.com/v1/secrets
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body { "name": "{answer.name}", "value": "{answer.secretvalue}", "type": "SIMPLE" }
+failed * Koyeb did not create the secret
+say Created {answer.name}
+
+[domains]
+fetch https://app.koyeb.com/v1/domains
+header Authorization: Bearer {secret:key}
+each domains
+row {name}
+note {status} · {updated_at|ago}
+when status = ACTIVE
+icon dot #30a46c
+else
+when status = ERROR
+icon dot #e5484d
+else
+icon dot #f5a623
+end
+end
+open https://{name}
+label Open Domain
+copy {name}
+label Copy Domain
+when type = AUTOASSIGNED
+ask remove {id}\t{name}
+label Remove
+end
+end
+section New
+row Add Domain
+go add new
+label Add Domain
+nothing You don't have any domains yet
+
+[domains add]
+fetch https://app.koyeb.com/v1/apps
+header Authorization: Bearer {secret:key}
+each apps
+section Assign to Koyeb app
+row {name}
+do create {id}
+label Add Domain
+question domain Domain name
+question type Type
+kind choice
+choice AUTOASSIGNED AUTOASSIGNED
+choice CUSTOM CUSTOM
+end
+nothing Make an app first
+
+[do domains create]
+fetch https://app.koyeb.com/v1/domains
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body { "name": "{answer.domain}", "type": "{answer.type}", "app_id": "{value}" }
+failed * Koyeb did not add the domain
+say Added {answer.domain}
+
+[do domains remove]
+fetch https://app.koyeb.com/v1/domains/{value.1}
+method DELETE
+header Authorization: Bearer {secret:key}
+failed * Koyeb did not remove the domain
+say Removed {value.2}

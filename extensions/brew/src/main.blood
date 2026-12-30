@@ -1,0 +1,599 @@
+/// Homebrew without a terminal: search, install, upgrade, services, taps and cleaning up.
+namespace brew
+
+/// What is shown, and the list to keep for the next time.
+pub struct Reply {
+    pub rows: kit.Rows
+    pub keep: str = ""
+}
+
+/// What stands behind `start` in a text that begins with it.
+priv fn behind(text: str, start: str) -> Option<str> { if text.starts_with(start) { .Some(text[start.len()..].clone()) } else { .None } }
+
+priv fn letter(cask: bool) -> str { if cask { "c" } else { "f" } }
+priv fn flag(cask: bool) -> str { if cask { "--cask" } else { "--formula" } }
+
+/// `c firefox` as the kind and the name. Nothing that begins with a dash: that would be an option of `brew`.
+priv fn named(text: str) -> Option<(bool, str)> {
+    let kind = text.starts_with("c ")
+    if text.len() < 3u64 || !(kind || text.starts_with("f ")) { return .None }
+    let name = text[2u64..].trim().clone()
+    if name.len() == 0u64 || name.starts_with("-") || name.contains(" ") { return .None }
+    .Some((kind, name))
+}
+
+priv fn page_of(token: str, cask: bool) -> str { "$SITE/${if cask { "cask" } else { "formula" }}/${kit.encoded(token)}" }
+/// Whether it is one of Homebrew's own, and not `user/tap/name`.
+priv fn is_own(token: str) -> bool { !token.contains("/") }
+
+// --- The catalog
+
+priv fn want_catalog(mut r: kit.Rows) {
+    kit.fetch(mut r, "$SITE/formula/")
+    kit.fetch(mut r, "$SITE/cask/")
+    kit.fetch(mut r, "$SITE/api/analytics/install-on-request/homebrew-core/30d.json")
+    kit.fetch(mut r, "$SITE/api/analytics/cask-install/homebrew-cask/30d.json")
+}
+
+/// The catalog made of what came, or `""` when the site did not answer.
+priv fn made(a: kit.Ask) -> str {
+    let all: Vec<Package> = []
+    for i in 0u64..2u64 {
+        let .Some(text) = kit.came(a, i) else { return "" }
+        all.append_cloned(table(text, i == 1u64, counts_in(kit.came(a, i + 2u64) ?? "")))
+    }
+    if all.len() == 0u64 { "" } else { written(all, kit.now(a)) }
+}
+
+priv fn install_acts(mut r: kit.Rows, token: str, cask: bool) {
+    kit.ask_and_do(mut r, "install ${letter(cask)} $token", "Install")
+}
+
+priv fn installed_acts(mut r: kit.Rows, token: str, cask: bool) {
+    kit.ask_and_do(mut r, "uninstall ${letter(cask)} $token", "Uninstall")
+    if cask { kit.ask_and_do(mut r, "zap c $token", "Completely Uninstall") }
+    kit.ask_and_do(mut r, "reinstall ${letter(cask)} $token", "Reinstall")
+}
+
+priv fn more_acts(mut r: kit.Rows, token: str, cask: bool, installed: bool) {
+    if is_own(token) { kit.open(mut r, page_of(token, cask), "Open on Homebrew") }
+    kit.copy(mut r, "brew ${if installed { "uninstall" } else { "install" }}${if cask { " --cask" } else { "" }} $token", if installed { "Copy Uninstall Command" } else { "Copy Install Command" })
+    kit.copy(mut r, token, "Copy Name")
+}
+
+priv fn search_rows(a: kit.Ask, h: Here) -> Reply {
+    let r = kit.Rows {}
+    let catalog = h.catalog.clone()
+    let keep = ""
+    if !is_new(catalog, kit.now(a)) {
+        if a.came.len() == 0u64 { want_catalog(mut r); return Reply { rows: r } }
+        keep = made(a)
+        if keep.len() > 0u64 { catalog = keep.clone() }
+    }
+    if catalog.len() == 0u64 {
+        kit.nothing(mut r, "Homebrew’s site is not reachable. Try again in a moment")
+        return Reply { rows: r }
+    }
+    let have: Set<str> = Set.new()
+    for i in h.installed { let _ = have.insert("${letter(i.cask)} ${i.token}") }
+    let found = search(catalog, a.typed, kit.fact(a, "filter"), 50u64)
+    if found.len() == 0u64 { kit.nothing(mut r, "No app or tool is called that") }
+    if a.typed.trim().len() == 0u64 { kit.section(mut r, "Installed Most This Month") }
+    for p in found {
+        let there = have.contains("${letter(p.cask)} ${p.token}")
+        kit.row(mut r, called(p))
+        kit.beside(mut r, p.about)
+        kit.words(mut r, p.token)
+        kit.icon(mut r, if there { "check #30a46c" } else if p.cask { "windows" } else { "terminal" })
+        kit.note(mut r, if there { "Installed" } else if p.installs > 0 { "${kit.short(p.installs)} ${if p.installs == 1 { "install" } else { "installs" }}" } else { p.version.clone() })
+        if !there { install_acts(mut r, p.token, p.cask) }
+        kit.go(mut r, "info ${letter(p.cask)} ${p.token}", "Show Details")
+        if there { installed_acts(mut r, p.token, p.cask) }
+        more_acts(mut r, p.token, p.cask, there)
+    }
+    Reply { rows: r, keep }
+}
+
+// --- One package
+
+priv fn fact_line(mut out: str, name: str, said: str) { if said.len() > 0u64 { out.push("- **$name** $said\n") } }
+
+priv fn names_at(j: kit.Json, path: str) -> str { std.text.join([n.text() for n in j.list(path)], ", ") }
+
+/// The page about a package, from what the site says of it.
+pub fn about_page(j: kit.Json, cask: bool, installed: str) -> str {
+    let title = if cask { j.say("name.0") } else { j.say("name") }
+    let out = "# $title\n${j.say("desc")}\n\n"
+    if j.is("disabled") { out.push("**It can’t be installed any more**${if j.say("disable_reason").len() > 0u64 { ": ${j.say("disable_reason").replace("_", " ")}" } else { "" }}\n\n") } else if j.is("deprecated") { out.push("**It is on its way out**${if j.say("deprecation_reason").len() > 0u64 { ": ${j.say("deprecation_reason").replace("_", " ")}" } else { "" }}\n\n") }
+    fact_line(mut out, "Installed", installed)
+    fact_line(mut out, "Newest", if cask { j.say("version") } else { j.say("versions.stable") })
+    let month: i64 = 0
+    for (_, n) in j.pairs(if cask { "analytics.install.30d" } else { "analytics.install_on_request.30d" }) { month += std.num.parse_i64(n.text()) ?? 0 }
+    if month > 0 { fact_line(mut out, "Installs this month", kit.thousands(month)) }
+    fact_line(mut out, "License", j.say("license"))
+    if j.is("auto_updates") { fact_line(mut out, "Updates", "by itself") }
+    fact_line(mut out, "Needs", names_at(j, "dependencies"))
+    fact_line(mut out, "Needs", names_at(j, "depends_on.formula"))
+    fact_line(mut out, "Conflicts with", names_at(j, if cask { "conflicts_with.cask" } else { "conflicts_with" }))
+    fact_line(mut out, "Commands", names_at(j, "executables"))
+    fact_line(mut out, "Homepage", j.say("homepage"))
+    let holes = j.list("vulnerabilities.open")
+    if holes.len() > 0u64 {
+        out.push("\n## Known Vulnerabilities\n")
+        for v in holes {
+            let id = if v.say("upstream.0").len() > 0u64 { v.say("upstream.0") } else { v.say("id") }
+            out.push("- **$id** ${v.say("severity")}: ${v.say("summary")}\n")
+        }
+    }
+    let caveats = j.say("caveats").trim().clone()
+    if caveats.len() > 0u64 { out.push("\n## Good to Know\n$caveats\n") }
+    out
+}
+
+priv fn info_rows(a: kit.Ask, h: Here, what: str) -> kit.Rows {
+    let r = kit.Rows {}
+    let .Some((cask, token)) = named(what) else { kit.nothing(mut r, "There is no such package"); return r }
+    let at = h.installed.find_index(|i| i.token == token && i.cask == cask)
+    let version = if at is .Some(i) { h.installed[i].version.clone() } else { "" }
+    let .Some(j) = kit.get_json(mut r, a, "$SITE/api/${if cask { "cask" } else { "formula" }}/${kit.encoded(token)}.json", "Homebrew’s site") else {
+        // One of another tap is not on the site.
+        if a.came.len() > 0u64 && kit.failed(a, 0u64) == 404 {
+            r = kit.Rows {}
+            kit.page(mut r, "# $token\nIt comes from a tap, so Homebrew’s site says nothing about it\n${if version.len() > 0u64 { "\n- **Installed** $version\n" } else { "" }}")
+            if version.len() > 0u64 { installed_acts(mut r, token, cask) } else { install_acts(mut r, token, cask) }
+            more_acts(mut r, token, cask, version.len() > 0u64)
+        }
+        return r
+    }
+    kit.page(mut r, about_page(j, cask, version))
+    let home = j.say("homepage")
+    if version.len() == 0u64 && !j.is("disabled") { install_acts(mut r, token, cask) }
+    if home.starts_with("http") { kit.open(mut r, home, "Open Homepage") }
+    if version.len() > 0u64 { installed_acts(mut r, token, cask) }
+    more_acts(mut r, token, cask, version.len() > 0u64)
+    r
+}
+
+// --- What is installed
+
+priv fn installed_rows(a: kit.Ask, h: Here) -> kit.Rows {
+    let r = kit.Rows {}
+    let all = h.installed.clone()
+    if !h.found {
+        if a.came.len() == 0u64 {
+            for cask in [true, false] { kit.run(mut r, "brew", ["list".clone(), flag(cask), "--versions".clone()]) }
+            return r
+        }
+        if kit.came(a, 0u64) is .None && kit.came(a, 1u64) is .None { return no_brew(move r) }
+        all = listed(kit.came(a, 0u64) ?? "", true)
+        all.append_cloned(listed(kit.came(a, 1u64) ?? "", false))
+    }
+    let only = kit.fact(a, "filter")
+    let names: Set<str> = Set.new()
+    for i in all { let _ = names.insert(i.token.clone()) }
+    let about = known(h.catalog, names)
+    let shown: u64 = 0
+    for part in 0u64..3u64 {
+        let first = true
+        for i in all {
+            let of = if i.cask { 0u64 } else if i.needed { 2u64 } else { 1u64 }
+            if of != part || (only == "cask" && !i.cask) || (only == "formula" && i.cask) { continue }
+            if first { kit.section(mut r, if part == 0u64 { "Apps" } else if part == 1u64 { "Tools" } else { "Needed by Others" }) }
+            first = false
+            shown += 1u64
+            let p = about.lookup("${letter(i.cask)} ${i.token}") ?? Package {}
+            kit.row(mut r, if p.token.len() > 0u64 { called(p) } else { i.token.clone() })
+            kit.beside(mut r, p.about)
+            kit.words(mut r, i.token)
+            kit.icon(mut r, if i.cask { "windows" } else { "terminal" })
+            // The version of an app can have a build number behind a comma.
+            kit.note(mut r, i.version[0u64..std.text.find(i.version, ",") ?? i.version.len()].clone())
+            kit.go(mut r, "info ${letter(i.cask)} ${i.token}", "Show Details")
+            installed_acts(mut r, i.token, i.cask)
+            if i.path.len() > 0u64 { kit.show(mut r, i.path, "") }
+            more_acts(mut r, i.token, i.cask, true)
+        }
+    }
+    if shown == 0u64 { kit.nothing(mut r, "Homebrew has not installed anything yet") }
+    r
+}
+
+priv fn no_brew(move r: kit.Rows) -> kit.Rows {
+    kit.row(mut r, "Homebrew did not answer")
+    kit.beside(mut r, "See how to install it")
+    kit.icon(mut r, "warning-triangle #f5a524")
+    kit.open(mut r, "https://brew.sh", "Open brew.sh")
+    r
+}
+
+// --- Upgrades
+
+priv fn upgrade_rows(a: kit.Ask, h: Here) -> kit.Rows {
+    let r = kit.Rows {}
+    let greedy = kit.setting(a, "greedy") == "yes"
+    if a.came.len() == 0u64 {
+        let args: Vec<str> = ["outdated".clone(), "--json=v2".clone()]
+        if greedy { args.push("--greedy") }
+        kit.run(mut r, "brew", args)
+        return r
+    }
+    let .Some(text) = kit.came(a, 0u64) else { return no_brew(move r) }
+    let j = kit.json(text)
+    let names: Set<str> = Set.new()
+    for path in ["casks", "formulae"] { for one in j.list(path) { let _ = names.insert(one.say("name")) } }
+    let about = known(h.catalog, names)
+    let free: u64 = 0
+    for path in ["casks", "formulae"] { for one in j.list(path) { if !one.is("pinned") { free += 1u64 } } }
+    if names.len() == 0u64 {
+        kit.nothing(mut r, "Everything is up to date")
+        return r
+    }
+    if free > 0u64 {
+        kit.row(mut r, "Everything")
+        kit.beside(mut r, kit.plural(free.to_i64(), "package", ""))
+        kit.icon(mut r, "upload #30a46c")
+        kit.ask_and_do(mut r, if greedy { "upgrade-all greedy" } else { "upgrade-all" }, "Upgrade")
+        kit.copy(mut r, "brew upgrade${if greedy { " --greedy" } else { "" }}", "Copy Command")
+    }
+    for pinned in [false, true] {
+        let first = true
+        for path in ["casks", "formulae"] { for one in j.list(path) {
+            if one.is("pinned") != pinned { continue }
+            if first { kit.section(mut r, if pinned { "Kept at Their Version" } else { "New Versions" }) }
+            first = false
+            let cask = path == "casks"
+            let name = one.say("name")
+            let p = about.lookup("${letter(cask)} $name") ?? Package {}
+            let versions = one.list("installed_versions")
+            let from = if versions.len() > 0u64 { versions[versions.len() - 1u64].text() } else { one.say("installed_versions") }
+            kit.row(mut r, if p.token.len() > 0u64 { called(p) } else { name.clone() })
+            kit.beside(mut r, p.about)
+            kit.words(mut r, name)
+            kit.icon(mut r, if cask { "windows" } else { "terminal" })
+            kit.note(mut r, "$from → ${one.say("current_version")}")
+            if pinned { kit.do_it(mut r, "unpin ${letter(cask)} $name", "Let It Upgrade") } else { kit.ask_and_do(mut r, "upgrade ${letter(cask)} $name", "Upgrade") }
+            kit.go(mut r, "info ${letter(cask)} $name", "Show Details")
+            if !pinned && !cask { kit.do_it(mut r, "pin f $name", "Keep This Version") }
+            kit.ask_and_do(mut r, "uninstall ${letter(cask)} $name", "Uninstall")
+            kit.copy(mut r, "brew upgrade ${flag(cask)} $name", "Copy Upgrade Command")
+        } }
+    }
+    r
+}
+
+// --- Services
+
+priv fn service_rows(a: kit.Ask) -> kit.Rows {
+    let r = kit.Rows {}
+    if a.came.len() == 0u64 {
+        kit.run(mut r, "brew", ["services".clone(), "list".clone(), "--json".clone()])
+        return r
+    }
+    let .Some(text) = kit.came(a, 0u64) else { return no_brew(move r) }
+    let all = kit.json(text).list("")
+    if all.len() == 0u64 { kit.nothing(mut r, "Nothing that Homebrew installed runs in the background") }
+    for running in [true, false] {
+        let first = true
+        for s in all {
+            let status = s.say("status")
+            let on = status == "started" || status == "scheduled" || status == "error"
+            if on != running { continue }
+            if first { kit.section(mut r, if running { "Running" } else { "Stopped" }) }
+            first = false
+            let name = s.say("name")
+            let file = s.say("file")
+            kit.row(mut r, name)
+            kit.icon(mut r, if status == "started" || status == "scheduled" { "dot #30a46c" } else if status == "error" { "dot #e5484d" } else { "dot #8b8d98" })
+            kit.note(mut r, match status {
+                "started" => "Running"
+                "scheduled" => "Scheduled"
+                "error" => if s.count("exit_code") != 0 { "Failed with ${s.count("exit_code")}" } else { "Failed" }
+                _ => "Stopped"
+            })
+            if on {
+                kit.ask_and_do(mut r, "service restart $name", "Restart")
+                kit.ask_and_do(mut r, "service stop $name", "Stop")
+            } else {
+                kit.do_it(mut r, "service start $name", "Start Now and at Login")
+                kit.do_it(mut r, "service run $name", "Start Once")
+            }
+            if file.starts_with("/") { kit.show(mut r, file, "Show Its File") }
+            kit.copy(mut r, "brew services ${if on { "restart" } else { "start" }} $name", "Copy Command")
+        }
+    }
+    r
+}
+
+// --- Cleaning up
+
+/// `/opt/homebrew/Cellar/caddy/2.11.4 (37 files, 46.5MB)` as a name, what it is, and its size.
+pub fn waste(line: str) -> Option<(str, str, str, str)> {
+    let rest = ""
+    for start in ["Would remove: ", "Would remove (broken link): ", "Would remove (empty directory): "] { if behind(line, start) is .Some(t) { rest = t.clone() } }
+    if !rest.starts_with("/") { return .None }
+    let open = if rest.ends_with(")") { std.text.find(rest, " (") ?? rest.len() } else { rest.len() }
+    let path = rest[0u64..open].clone()
+    let inside = if open < rest.len() { rest[open + 2u64..rest.len() - 1u64].clone() } else { "" }
+    let sizes = inside.split(", ")
+    let size = sizes[sizes.len() - 1u64].clone()
+    let parts = path.split("/")
+    let last = parts[parts.len() - 1u64].clone()
+    if path.contains("/Cellar/") && parts.len() > 2u64 { return .Some((parts[parts.len() - 2u64].clone(), "Old version $last", size, path)) }
+    if last.contains("--") { return .Some((last.split("--")[0u64].replace("_bottle_manifest", ""), "Download", size, path)) }
+    .Some((last, if line.contains("(broken link)") { "Broken link" } else if line.contains("(empty directory)") { "Empty folder" } else { "Cache" }, size, path))
+}
+
+priv fn cleanup_rows(a: kit.Ask) -> kit.Rows {
+    let r = kit.Rows {}
+    if a.came.len() == 0u64 {
+        kit.run(mut r, "brew", ["cleanup".clone(), "--dry-run".clone()])
+        return r
+    }
+    let .Some(text) = kit.came(a, 0u64) else { return no_brew(move r) }
+    let found: Vec<(str, str, str, str)> = []
+    let unused: Vec<str> = []
+    let left: u64 = 0
+    let freed = ""
+    for line in text.lines() {
+        if left > 0u64 && line.len() > 0u64 { unused.push(line.trim().clone()); left -= 1u64; continue }
+        if behind(line, "==> Would autoremove ") is .Some(t) { left = std.num.parse_u64(t.split(" ")[0u64]) ?? 0u64 }
+        if behind(line, "==> This operation would free approximately ") is .Some(t) { freed = t.split(" ")[0u64].clone() }
+        if waste(line) is .Some(w) { found.push(w) }
+    }
+    let count = found.len() + unused.len()
+    if count > 0u64 {
+        kit.row(mut r, "Old Versions and Downloads")
+        kit.beside(mut r, kit.plural(count.to_i64(), "thing", ""))
+        kit.icon(mut r, "trash #30a46c")
+        if freed.len() > 0u64 { kit.note(mut r, "Frees ${spaced(freed)}") }
+        kit.ask_and_do(mut r, "cleanup", "Remove")
+        kit.copy(mut r, "brew cleanup", "Copy Command")
+    }
+    kit.row(mut r, "All Downloads")
+    kit.beside(mut r, if count > 0u64 { "Also those of what is installed" } else { "All else is clean" })
+    kit.icon(mut r, "archive")
+    kit.ask_and_do(mut r, "cleanup all", "Remove")
+    kit.copy(mut r, "brew cleanup --prune=all", "Copy Command")
+    if unused.len() > 0u64 {
+        kit.section(mut r, "Not Needed Any More")
+        for u in unused {
+            kit.row(mut r, u)
+            kit.icon(mut r, "terminal")
+            kit.go(mut r, "info f $u", "Show Details")
+            kit.copy(mut r, u, "Copy Name")
+        }
+    }
+    if found.len() > 0u64 { kit.section(mut r, "Will Be Removed") }
+    for (name, what, size, path) in found {
+        kit.row(mut r, name)
+        kit.beside(mut r, what)
+        if size.len() > 0u64 { kit.note(mut r, spaced(size)) }
+        kit.icon(mut r, if what == "Download" { "download" } else { "archive" })
+        kit.show(mut r, path, "")
+        kit.copy(mut r, path, "Copy Path")
+    }
+    r
+}
+
+/// `46.5MB` as `46.5 MB`.
+pub fn spaced(size: str) -> str {
+    for i in 0u64..size.len() { if size.byte(i) >= 65u8 { return "${size[0u64..i]} ${size[i..]}" } }
+    size.clone()
+}
+
+// --- Apps that nobody keeps up to date
+
+pub fn adopt_rows(a: kit.Ask, h: Here) -> Reply {
+    let r = kit.Rows {}
+    let catalog = h.catalog.clone()
+    let keep = ""
+    if !is_new(catalog, kit.now(a)) {
+        if a.came.len() == 0u64 { want_catalog(mut r); return Reply { rows: r } }
+        keep = made(a)
+        if keep.len() > 0u64 { catalog = keep.clone() }
+    }
+    let have: Set<str> = Set.new()
+    for i in h.installed { if i.cask { let _ = have.insert(i.token.clone()) } }
+    let wanted: Set<str> = Set.new()
+    for app in h.apps { let _ = wanted.insert(std.text.ascii_lower_str(app.clone())) }
+    let by: Map<str, Package> = Map.new()
+    for line in catalog.lines() {
+        if !line.contains("\tc\t") { continue }
+        let .Some(p) = package_in(line) else { continue }
+        let title = std.text.ascii_lower_str(p.title.clone())
+        // The most installed stands first. `firefox@beta` is another one with the same name.
+        if p.token.contains("@") || !wanted.contains(title) || by.contains(title) { continue }
+        by.insert(title, p)
+    }
+    let shown: u64 = 0
+    for app in h.apps {
+        let .Some(p) = by.lookup(std.text.ascii_lower_str(app.clone())) else { continue }
+        if have.contains(p.token) { continue }
+        if shown == 0u64 { kit.section(mut r, "Installed by Hand") }
+        shown += 1u64
+        kit.row(mut r, app)
+        kit.beside(mut r, p.about)
+        kit.words(mut r, p.token)
+        kit.note(mut r, p.version[0u64..std.text.find(p.version, ",") ?? p.version.len()].clone())
+        kit.icon(mut r, "windows")
+        kit.ask_and_do(mut r, "adopt c ${p.token}", "Adopt")
+        kit.go(mut r, "info c ${p.token}", "Show Details")
+        kit.show(mut r, "/Applications/$app.app", "")
+        kit.copy(mut r, "brew install --cask --adopt ${p.token}", "Copy Adopt Command")
+    }
+    if shown == 0u64 { kit.nothing(mut r, if catalog.len() == 0u64 { "Homebrew’s site is not reachable. Try again in a moment" } else { "Homebrew keeps all apps that it knows already" }) }
+    Reply { rows: r, keep }
+}
+
+// --- Taps
+
+priv fn tap_rows(a: kit.Ask) -> kit.Rows {
+    let r = kit.Rows {}
+    if a.came.len() == 0u64 {
+        kit.run(mut r, "brew", ["tap-info".clone(), "--json=v1".clone(), "--installed".clone()])
+        return r
+    }
+    let .Some(text) = kit.came(a, 0u64) else { return no_brew(move r) }
+    let all = kit.json(text).list("")
+    if all.len() > 0u64 { kit.section(mut r, "Taps") }
+    for t in all {
+        let name = t.say("name")
+        let casks = t.list("cask_tokens").len().to_i64()
+        let tools = t.list("formula_names").len().to_i64()
+        let has = ""
+        if casks > 0 { has = kit.plural(casks, "app", "") }
+        if tools > 0 { has = "$has${if casks > 0 { ", " } else { "" }}${kit.plural(tools, "tool", "")}" }
+        kit.row(mut r, name)
+        if t.is("official") { kit.beside(mut r, "Homebrew’s own") }
+        kit.note(mut r, if has.len() > 0u64 { has } else { "Empty" })
+        kit.icon(mut r, "database")
+        if casks + tools > 0 { kit.go(mut r, "tap $name", "Show What It Has") }
+        if t.say("remote").starts_with("https://") { kit.open(mut r, t.say("remote"), "Open Its Page") }
+        kit.ask_and_do(mut r, "untap $name", "Remove Tap")
+        kit.copy(mut r, "brew tap $name", "Copy Command")
+    }
+    kit.section(mut r, "New")
+    kit.row(mut r, "Add a Tap")
+    kit.beside(mut r, "Another source of apps and tools")
+    kit.icon(mut r, "plus")
+    kit.do_it(mut r, "tap", "Add a Tap")
+    kit.question(mut r, "tap", "Which one, as user/name", "text", "")
+    r
+}
+
+priv fn in_tap_rows(a: kit.Ask, h: Here, name: str) -> kit.Rows {
+    let r = kit.Rows {}
+    if a.came.len() == 0u64 {
+        kit.run(mut r, "brew", ["tap-info".clone(), "--json=v1".clone(), name.clone()])
+        return r
+    }
+    let .Some(text) = kit.came(a, 0u64) else { return no_brew(move r) }
+    let t = kit.json(text).at("0")
+    let have: Set<str> = Set.new()
+    for i in h.installed { let _ = have.insert("${letter(i.cask)} ${i.token}") }
+    let shown: u64 = 0
+    for cask in [true, false] {
+        let all = t.list(if cask { "cask_tokens" } else { "formula_names" })
+        if all.len() > 0u64 { kit.section(mut r, if cask { "Apps" } else { "Tools" }) }
+        for one in all {
+            if shown >= 500u64 { break }
+            shown += 1u64
+            let full = one.text()
+            let parts = full.split("/")
+            let short = parts[parts.len() - 1u64].clone()
+            let there = have.contains("${letter(cask)} $short")
+            kit.row(mut r, short)
+            kit.icon(mut r, if there { "check #30a46c" } else if cask { "windows" } else { "terminal" })
+            if there {
+                kit.note(mut r, "Installed")
+                kit.ask_and_do(mut r, "uninstall ${letter(cask)} $full", "Uninstall")
+            } else { install_acts(mut r, full, cask) }
+            more_acts(mut r, full, cask, there)
+        }
+    }
+    if shown == 0u64 { kit.nothing(mut r, "This tap is empty") }
+    r
+}
+
+// --- Is all well
+
+priv fn doctor_rows(a: kit.Ask) -> kit.Rows {
+    let r = kit.Rows {}
+    if a.came.len() == 0u64 {
+        kit.run(mut r, "brew", ["--version".clone()])
+        kit.run(mut r, "brew", ["doctor".clone()])
+        return r
+    }
+    let .Some(version) = kit.came(a, 0u64) else { return no_brew(move r) }
+    let well = kit.came(a, 1u64) is .Some(_)
+    kit.row(mut r, if well { "Homebrew is ready" } else { "Homebrew found something to look at" })
+    kit.beside(mut r, if well { "It found no problems" } else { "Run this in Terminal to read it" })
+    kit.icon(mut r, if well { "check #30a46c" } else { "warning-triangle #f5a524" })
+    kit.note(mut r, version.trim().split("\n")[0u64].replace("Homebrew ", ""))
+    kit.copy(mut r, "brew doctor", "Copy brew doctor")
+    kit.open(mut r, "https://docs.brew.sh/Troubleshooting", "Open Help")
+    r
+}
+
+// --- Having something done
+
+/// What `brew` is given for `what`, and what to say when it worked and when it did not.
+pub fn errand(what: str, tap: str) -> Option<(Vec<str>, str, str)> {
+    if what == "upgrade-all" { return .Some((["upgrade".clone()], "Everything is up to date", "Homebrew could not upgrade everything")) }
+    if what == "upgrade-all greedy" { return .Some((["upgrade".clone(), "--greedy".clone()], "Everything is up to date", "Homebrew could not upgrade everything")) }
+    if what == "cleanup" { return .Some((["cleanup".clone()], "Cleaned up", "Homebrew could not remove everything")) }
+    if what == "cleanup all" { return .Some((["cleanup".clone(), "--prune=all".clone()], "Cleaned up", "Homebrew could not remove everything")) }
+    if what == "tap" {
+        let name = tap.trim().clone()
+        if name.starts_with("-") || name.contains(" ") || name.split("/").len() != 2u64 { return .None }
+        return .Some((["tap".clone(), name.clone()], "Added $name", "Homebrew could not add $name"))
+    }
+    let at = std.text.find(what, " ") ?? what.len()
+    let verb = what[0u64..at].clone()
+    let rest = if at < what.len() { what[at + 1u64..].clone() } else { "" }
+    if verb == "untap" && rest.len() > 0u64 && !rest.starts_with("-") { return .Some((["untap".clone(), rest.clone()], "Removed $rest", "Homebrew could not remove $rest. Something from it may be installed")) }
+    if verb == "service" {
+        let parts = rest.split(" ")
+        if parts.len() != 2u64 || parts[1u64].len() == 0u64 || parts[1u64].starts_with("-") { return .None }
+        let name = parts[1u64].clone()
+        let (well, ill) = match parts[0u64].clone() {
+            "start" | "run" => ("Started $name", "Homebrew could not start $name")
+            "stop" => ("Stopped $name", "Homebrew could not stop $name")
+            "restart" => ("Restarted $name", "Homebrew could not restart $name")
+            _ => return .None
+        }
+        return .Some((["services".clone(), parts[0u64].clone(), name], well, ill))
+    }
+    let (cask, name) = named(rest)?
+    let kind = flag(cask)
+    match verb {
+        "install" => .Some((["install".clone(), kind, name.clone()], "Installed $name", if cask { "Homebrew could not install $name. If it needs your password, install it in Terminal" } else { "Homebrew could not install $name" }))
+        "adopt" => .Some((["install".clone(), "--cask".clone(), "--adopt".clone(), name.clone()], "Homebrew keeps $name from now on", "Homebrew could not adopt $name. It may be another version"))
+        "uninstall" => .Some((["uninstall".clone(), kind, name.clone()], "Uninstalled $name", "Homebrew could not uninstall $name. Something else may need it"))
+        "zap" => .Some((["uninstall".clone(), "--cask".clone(), "--zap".clone(), name.clone()], "Uninstalled $name with its files", "Homebrew could not uninstall $name"))
+        "reinstall" => .Some((["reinstall".clone(), kind, name.clone()], "Installed $name again", "Homebrew could not install $name again"))
+        "upgrade" => .Some((["upgrade".clone(), kind, name.clone()], "Upgraded $name", "Homebrew could not upgrade $name"))
+        "pin" => .Some((["pin".clone(), name.clone()], "$name stays at its version", "Homebrew could not keep $name at its version"))
+        "unpin" => .Some((["unpin".clone(), name.clone()], "$name upgrades again", "Homebrew could not let $name upgrade"))
+        _ => .None
+    }
+}
+
+priv fn done(a: kit.Ask) -> kit.Rows {
+    let r = kit.Rows {}
+    let .Some((args, well, ill)) = errand(a.value, kit.answered(a, "tap")) else {
+        kit.say(mut r, if a.value == "tap" { "A tap is written as user/name" } else { "There is nothing to do" })
+        return r
+    }
+    if a.came.len() == 0u64 { kit.run(mut r, "brew", args) } else { kit.say(mut r, if kit.came(a, 0u64) is .Some(_) { well } else { ill }) }
+    r
+}
+
+pub fn rows_for(a: kit.Ask, h: Here) -> Reply {
+    if a.does { return Reply { rows: done(a) } }
+    if behind(a.value, "info ") is .Some(what) { return Reply { rows: info_rows(a, h, what.clone()) } }
+    if behind(a.value, "tap ") is .Some(name) { return Reply { rows: in_tap_rows(a, h, name.clone()) } }
+    match a.command {
+        "installed" => Reply { rows: installed_rows(a, h) }
+        "upgrade" => Reply { rows: upgrade_rows(a, h) }
+        "services" => Reply { rows: service_rows(a) }
+        "cleanup" => Reply { rows: cleanup_rows(a) }
+        "adopt" => adopt_rows(a, h)
+        "taps" => Reply { rows: tap_rows(a) }
+        "doctor" => Reply { rows: doctor_rows(a) }
+        _ => search_rows(a, h)
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } {
+    let a = kit.asked()
+    let h = Here {}
+    if !a.does {
+        h.catalog = std.sys.Fs.read_text("catalog.txt") ?? ""
+        for prefix in ["/opt/homebrew", "/usr/local", "/home/linuxbrew/.linuxbrew"] { if read_prefix(prefix, mut h.installed) { h.found = true } }
+        if a.command == "adopt" { h.apps = apps_in("/Applications") }
+    }
+    let said = rows_for(a, h)
+    if said.keep.len() > 0u64 { let _ = try std.sys.Fs.write("catalog.txt", std.bytes.of_str(said.keep)) }
+    kit.answer(said.rows)
+}

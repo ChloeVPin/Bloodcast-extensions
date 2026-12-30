@@ -1,0 +1,81 @@
+/// What is installed, read from the folders of Homebrew: that takes a moment where `brew list` takes a second.
+namespace brew
+
+pub struct Installed {
+    pub token: str = ""
+    pub version: str = ""
+    pub cask: bool = false
+    /// Nobody asked for it: something else needs it.
+    pub needed: bool = false
+    pub path: str = ""
+}
+
+/// What the program finds on this computer before it answers.
+pub struct Here {
+    pub catalog: str = ""
+    pub installed: Vec<Installed> = []
+    /// Whether the folders of Homebrew could be read. Without them `brew list` is asked.
+    pub found: bool = false
+    /// The names of the apps in the folder of apps, without those from the App Store.
+    pub apps: Vec<str> = []
+}
+
+/// Whether version `a` comes after `b`, number by number.
+pub fn newer(a: str, b: str) -> bool {
+    let x = a.replace("_", ".").replace("-", ".").split(".")
+    let y = b.replace("_", ".").replace("-", ".").split(".")
+    for i in 0u64..std.num.min(x.len(), y.len()) {
+        if x[i] == y[i] { continue }
+        let (m, n) = (std.num.parse_u64(x[i]) ?? 0u64, std.num.parse_u64(y[i]) ?? 0u64)
+        return if m == n { x[i] > y[i] } else { m > n }
+    }
+    x.len() > y.len()
+}
+
+priv fn versions_in(folder: str) -> Vec<str> needs { std.sys.Fs } {
+    let entries = std.sys.Fs.list(folder) ?? []
+    [e.name.clone() for e in entries if e.kind is .Dir && !e.name.starts_with(".")]
+}
+
+/// All in `Cellar` and `Caskroom` below `prefix`.
+pub fn read_prefix(prefix: str, mut out: Vec<Installed>) -> bool needs { std.sys.Fs } {
+    let found = false
+    for cask in [true, false] {
+        let root = "$prefix/${if cask { "Caskroom" } else { "Cellar" }}"
+        let listed = try std.sys.Fs.list(root)
+        let .Ok(entries) = listed else { continue }
+        found = true
+        for e in entries {
+            if !(e.kind is .Dir) || e.name.starts_with(".") { continue }
+            let path = "$root/${e.name}"
+            let versions = versions_in(path)
+            if versions.len() == 0u64 { continue }
+            let newest = versions[0u64].clone()
+            for v in versions { if newer(v, newest) { newest = v.clone() } }
+            let needed = false
+            if !cask { needed = (std.sys.Fs.read_text("$path/$newest/INSTALL_RECEIPT.json") ?? "").replace(" ", "").contains("\"installed_on_request\":false") }
+            out.push(Installed { token: e.name.clone(), version: newest, cask, needed, path })
+        }
+    }
+    found
+}
+
+pub fn apps_in(folder: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    for e in std.sys.Fs.list(folder) ?? [] {
+        if !(e.kind is .Dir) || !e.name.ends_with(".app") || (std.sys.Fs.exists("$folder/${e.name}/Contents/_MASReceipt") ?? false) { continue }
+        out.push(e.name[0u64..e.name.len() - 4u64].clone())
+    }
+    out
+}
+
+/// What `brew list --versions` prints.
+pub fn listed(text: str, cask: bool) -> Vec<Installed> {
+    let out: Vec<Installed> = []
+    for line in text.lines() {
+        let parts: Vec<str> = [p.clone() for p in line.trim().split(" ") if p.len() > 0u64]
+        if parts.len() < 2u64 { continue }
+        out.push(Installed { token: parts[0u64].clone(), version: parts[parts.len() - 1u64].clone(), cask })
+    }
+    out
+}

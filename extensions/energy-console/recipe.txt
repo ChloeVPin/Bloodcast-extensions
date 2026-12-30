@@ -1,0 +1,1984 @@
+[devices]
+let pre -
+let nonce {now|cut:4,6}
+let time {now}000
+when !value
+  let watched -
+  kept watched
+  each lines
+  take 1
+    set watched {1}
+  end
+  fetch https://api.ecoflow.com/iot-open/sign/device/list
+  header accessKey: {secret:access}
+  header nonce: {nonce}
+  header timestamp: {time}
+  header sign: {hmac-sha256:{secret:secret}|accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+  failed * EcoFlow did not take the two keys: {refusal.message}
+  as found
+  when found.code != 0
+    nothing EcoFlow says: {found.message}
+  end
+  section Devices
+  let state -
+  let a -
+  let bat -
+  let win -
+  let wout -
+  each found.data
+    set state {online|map:1=Online,*=Offline}
+    set a -
+    set bat -
+    set win -
+    set wout -
+    when state = Online
+      fetch https://api.ecoflow.com/iot-open/sign/device/quota/all?sn={sn}
+      header accessKey: {secret:access}
+      header nonce: {nonce}
+      header timestamp: {time}
+      header sign: {hmac-sha256:{secret:secret}|sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+      failed * go on
+      as live
+      each pairs live.data
+        when key = bmsMaster.soc || key = bms_bmsStatus.soc || key = bms_emsStatus.lcdShowSoc || key = bms_emsStatus.f32LcdShowSoc || key = pd.soc || key = pd.bpPowerSoc || key = 20_1.batSoc || key = batSoc || key = bpSoc || key = cmsBattSoc || key = cms_batt_soc || key = backupIncreInfo.backupBatPer || key = powerPbLevel || key = totalSoc || key = backupBatPer || key = pd.batPct
+          set bat {is}
+        end
+        when key = pd.wattsInSum || key = wattsInSum || key = bmsMaster.inputWatts || key = inputWatts || key = wattInfo.gridWatt || key = powInSumW || key = pow_in_sum_w || key = totalInWatts || key = sysGridPwr
+          set win {is}
+        end
+        when key = pd.wattsOutSum || key = wattsOutSum || key = bmsMaster.outputWatts || key = outputWatts || key = 20_1.invOutputWatts || key = invOutputWatts || key = wattInfo.allHallWatt || key = sysLoadPwr || key = powOutSumW || key = pow_out_sum_w || key = totalOutWatts || key = 2_1.watts
+          set wout {is}
+        end
+      end
+    end
+    let show yes
+    when filter = online && state = Offline
+      set show no
+    end
+    when show = yes
+      row {deviceName|or:{productName|or:{sn}}}
+      beside {sn}
+      set a {state}
+      when bat != -
+        set a {bat} % · in {win} W · out {wout} W
+      end
+      note {a}
+      icon dot {state|map:Online=#30a46c,*=#8b8d98}
+      when sn = {watched}
+        icon check
+      end
+      go dev {sn} {productName|or:EcoFlow}
+      label Open Device
+      do watch {sn}
+      label Watch This Device
+      copy {sn}
+      label Copy Serial Number
+    end
+  end
+  when watched != -
+    section Watched
+    row Stop Watching {watched}
+    icon clock
+    do unwatch x
+    label Clear Watched Device
+  end
+  section EcoFlow
+  row Developer Documentation
+  icon globe
+  open https://developer.ecoflow.com/us/document/introduction
+  label Open EcoFlow Documentation
+  nothing No device
+end
+when value
+  let kind {value|word:1}
+  when kind = dev
+    let sn {value|word:2}
+    set pre {sn|cut:0,4|upper}
+    fetch https://api.ecoflow.com/iot-open/sign/device/quota/all?sn={sn}
+    header accessKey: {secret:access}
+    header nonce: {nonce}
+    header timestamp: {time}
+    header sign: {hmac-sha256:{secret:secret}|sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+    failed * EcoFlow did not answer for this device: {refusal.message}
+    let bat -
+    let win -
+    let wout -
+    let solar -
+    let left -
+    let full -
+    let temp -
+    let xboost -
+    let freq -
+    let lower -
+    let high -
+    each pairs data
+      when key = bmsMaster.soc || key = bms_bmsStatus.soc || key = bms_emsStatus.lcdShowSoc || key = bms_emsStatus.f32LcdShowSoc || key = pd.soc || key = pd.bpPowerSoc || key = 20_1.batSoc || key = batSoc || key = bpSoc || key = cmsBattSoc || key = cms_batt_soc || key = backupIncreInfo.backupBatPer || key = powerPbLevel || key = totalSoc || key = backupBatPer || key = pd.batPct
+        when bat = -
+          set bat {is}
+        end
+      end
+      when key = pd.wattsInSum || key = wattsInSum || key = bmsMaster.inputWatts || key = inputWatts || key = wattInfo.gridWatt || key = powInSumW || key = pow_in_sum_w || key = totalInWatts || key = sysGridPwr
+        when win = -
+          set win {is}
+        end
+      end
+      when key = pd.wattsOutSum || key = wattsOutSum || key = bmsMaster.outputWatts || key = outputWatts || key = 20_1.invOutputWatts || key = invOutputWatts || key = wattInfo.allHallWatt || key = sysLoadPwr || key = powOutSumW || key = pow_out_sum_w || key = totalOutWatts || key = 2_1.watts
+        when wout = -
+          set wout {is}
+        end
+      end
+      when key = mppt.inWatts || key = pd.mpptInWatts || key = solarInputWatts || key = pvInWatts || key = powGetPv || key = pow_get_pv || key = mpptPwr || key = powGetPvSum || key = pd.mpptPwr || key = pd.pvPower
+        when solar = -
+          set solar {is}
+        end
+      end
+      when key = bms_emsStatus.dsgRemainTime || key = dsgRemainTime || key = cmsDsgRemTime || key = cms_dsg_rem_time || key = totalRemainTime || key = pd.batDsgRemain || key = bms.bmsDsgTime || key = bmsMaster.remainTime || key = bms_bmsStatus.remainTime
+        when left = -
+          set left {is}
+        end
+      end
+      when key = bms_emsStatus.chgRemainTime || key = chgRemainTime || key = cmsChgRemTime || key = cms_chg_rem_time || key = pd.batChgRemain || key = bms.bmsChgTime
+        when full = -
+          set full {is}
+        end
+      end
+      when key = pd.temp || key = bmsMaster.temp || key = bms_bmsStatus.temp || key = 20_1.llcTemp || key = 2_1.temp
+        when temp = -
+          set temp {is}
+        end
+      end
+      when key = hs_yj751_pd_app_set_info_addr.acXboost || key = acXboost
+        when xboost = -
+          set xboost {is}
+        end
+      end
+      when key = hs_yj751_pd_app_set_info_addr.acOutFreq || key = acOutFreq
+        when freq = -
+          set freq {is}
+        end
+      end
+      when key = backupChaDiscCfg.discLower || key = discLower
+        when lower = -
+          set lower {is}
+        end
+      end
+      when key = backupChaDiscCfg.forceChargeHigh || key = forceChargeHigh
+        when high = -
+          set high {is}
+        end
+      end
+    end
+    section Now
+    when bat != -
+      row {bat} %
+      beside Battery
+      icon check
+      copy {bat} %
+      label Copy Reading
+      copy {bat}
+      label Copy Value
+    end
+    when win != -
+      row {win} W
+      beside Input
+      icon download
+      copy {win} W
+      label Copy Reading
+      copy {win}
+      label Copy Value
+    end
+    when wout != -
+      row {wout} W
+      beside Output
+      icon globe
+      copy {wout} W
+      label Copy Reading
+      copy {wout}
+      label Copy Value
+    end
+    when solar != -
+      row {solar} W
+      beside Solar
+      icon sun
+      copy {solar} W
+      label Copy Reading
+      copy {solar}
+      label Copy Value
+    end
+    when temp != -
+      row {temp} °C
+      beside Temperature
+      icon dot
+      copy {temp} °C
+      label Copy Reading
+      copy {temp}
+      label Copy Value
+    end
+    when left > 0 && left < 5940
+      row {=floor(left / 60)} h {=left % 60} min
+      beside Until empty
+      icon clock
+    end
+    when full > 0 && full < 5940
+      row {=floor(full / 60)} h {=full % 60} min
+      beside Until full
+      icon clock
+    end
+    section Controls
+    when pre = DCAB || pre = DAEB || pre = DAAB || pre = EFAB
+      row Turn AC Output On
+      icon dot
+      do c1 {sn} {xboost} {freq} {lower} {high}
+      label Turn AC Output On
+      row Turn AC Output Off
+      icon dot
+      ask c2 {sn} {xboost} {freq} {lower} {high}
+      label Turn AC Output Off
+      row Turn DC Output On
+      icon dot
+      do c3 {sn} {xboost} {freq} {lower} {high}
+      label Turn DC Output On
+      row Turn DC Output Off
+      icon dot
+      ask c4 {sn} {xboost} {freq} {lower} {high}
+      label Turn DC Output Off
+      row Set Charge Limit
+      icon plus
+      do c5 {sn} {xboost} {freq} {lower} {high}
+      label Set Charge Limit
+      question v Charge Limit, 50 to 100 %
+      row Set Discharge Limit
+      icon plus
+      do c6 {sn} {xboost} {freq} {lower} {high}
+      label Set Discharge Limit
+      question v Discharge Limit, 0 to 30 %
+      row Turn Buzzer On
+      icon dot
+      do c7 {sn} {xboost} {freq} {lower} {high}
+      label Turn Buzzer On
+      row Turn Buzzer Off
+      icon dot
+      ask c8 {sn} {xboost} {freq} {lower} {high}
+      label Turn Buzzer Off
+    end
+    when pre = R331 || pre = R351 || pre = R611 || pre = R631 || pre = R621
+      row Turn AC Output On
+      icon dot
+      do c9 {sn} {xboost} {freq} {lower} {high}
+      label Turn AC Output On
+      row Turn AC Output Off
+      icon dot
+      ask c10 {sn} {xboost} {freq} {lower} {high}
+      label Turn AC Output Off
+      row Turn 12V Output On
+      icon dot
+      do c11 {sn} {xboost} {freq} {lower} {high}
+      label Turn 12V Output On
+      row Turn 12V Output Off
+      icon dot
+      ask c12 {sn} {xboost} {freq} {lower} {high}
+      label Turn 12V Output Off
+      row Set Charge Limit
+      icon plus
+      do c13 {sn} {xboost} {freq} {lower} {high}
+      label Set Charge Limit
+      question v Charge Limit, 50 to 100 %
+      row Set Discharge Limit
+      icon plus
+      do c14 {sn} {xboost} {freq} {lower} {high}
+      label Set Discharge Limit
+      question v Discharge Limit, 0 to 30 %
+    end
+    when pre = D3M1
+      row Turn AC Output On
+      icon dot
+      do c15 {sn} {xboost} {freq} {lower} {high}
+      label Turn AC Output On
+      row Turn AC Output Off
+      icon dot
+      ask c16 {sn} {xboost} {freq} {lower} {high}
+      label Turn AC Output Off
+      row Turn AC 2 Output On
+      icon dot
+      do c17 {sn} {xboost} {freq} {lower} {high}
+      label Turn AC 2 Output On
+      row Turn AC 2 Output Off
+      icon dot
+      ask c18 {sn} {xboost} {freq} {lower} {high}
+      label Turn AC 2 Output Off
+      row Turn 12V Output On
+      icon dot
+      do c19 {sn} {xboost} {freq} {lower} {high}
+      label Turn 12V Output On
+      row Turn 12V Output Off
+      icon dot
+      ask c20 {sn} {xboost} {freq} {lower} {high}
+      label Turn 12V Output Off
+      row Set Charge Limit
+      icon plus
+      do c21 {sn} {xboost} {freq} {lower} {high}
+      label Set Charge Limit
+      question v Charge Limit, 50 to 100 %
+      row Set Discharge Limit
+      icon plus
+      do c22 {sn} {xboost} {freq} {lower} {high}
+      label Set Discharge Limit
+      question v Discharge Limit, 0 to 30 %
+      row Turn Buzzer On
+      icon dot
+      do c23 {sn} {xboost} {freq} {lower} {high}
+      label Turn Buzzer On
+      row Turn Buzzer Off
+      icon dot
+      ask c24 {sn} {xboost} {freq} {lower} {high}
+      label Turn Buzzer Off
+    end
+    when pre = D3N1
+      row Turn AC Output On
+      icon dot
+      do c15 {sn} {xboost} {freq} {lower} {high}
+      label Turn AC Output On
+      row Turn AC Output Off
+      icon dot
+      ask c16 {sn} {xboost} {freq} {lower} {high}
+      label Turn AC Output Off
+      row Turn 12V Output On
+      icon dot
+      do c19 {sn} {xboost} {freq} {lower} {high}
+      label Turn 12V Output On
+      row Turn 12V Output Off
+      icon dot
+      ask c20 {sn} {xboost} {freq} {lower} {high}
+      label Turn 12V Output Off
+      row Set Charge Limit
+      icon plus
+      do c21 {sn} {xboost} {freq} {lower} {high}
+      label Set Charge Limit
+      question v Charge Limit, 50 to 100 %
+      row Set Discharge Limit
+      icon plus
+      do c22 {sn} {xboost} {freq} {lower} {high}
+      label Set Discharge Limit
+      question v Discharge Limit, 0 to 30 %
+      row Turn Buzzer On
+      icon dot
+      do c23 {sn} {xboost} {freq} {lower} {high}
+      label Turn Buzzer On
+      row Turn Buzzer Off
+      icon dot
+      ask c24 {sn} {xboost} {freq} {lower} {high}
+      label Turn Buzzer Off
+    end
+    when pre = Y711
+      row Turn AC Output On
+      icon dot
+      do c25 {sn} {xboost} {freq} {lower} {high}
+      label Turn AC Output On
+      row Turn AC Output Off
+      icon dot
+      ask c26 {sn} {xboost} {freq} {lower} {high}
+      label Turn AC Output Off
+      row Turn DC Output On
+      icon dot
+      do c27 {sn} {xboost} {freq} {lower} {high}
+      label Turn DC Output On
+      row Turn DC Output Off
+      icon dot
+      ask c28 {sn} {xboost} {freq} {lower} {high}
+      label Turn DC Output Off
+      row Set Charge Limit
+      icon plus
+      do c29 {sn} {xboost} {freq} {lower} {high}
+      label Set Charge Limit
+      question v Charge Limit, 50 to 100 %
+      row Set Discharge Limit
+      icon plus
+      do c30 {sn} {xboost} {freq} {lower} {high}
+      label Set Discharge Limit
+      question v Discharge Limit, 0 to 30 %
+    end
+    when pre = MR51
+      row Turn High-Voltage AC Output On
+      icon dot
+      do c31 {sn} {xboost} {freq} {lower} {high}
+      label Turn High-Voltage AC Output On
+      row Turn High-Voltage AC Output Off
+      icon dot
+      ask c32 {sn} {xboost} {freq} {lower} {high}
+      label Turn High-Voltage AC Output Off
+      row Turn Low-Voltage AC Output On
+      icon dot
+      do c33 {sn} {xboost} {freq} {lower} {high}
+      label Turn Low-Voltage AC Output On
+      row Turn Low-Voltage AC Output Off
+      icon dot
+      ask c34 {sn} {xboost} {freq} {lower} {high}
+      label Turn Low-Voltage AC Output Off
+      row Turn 12V Output On
+      icon dot
+      do c19 {sn} {xboost} {freq} {lower} {high}
+      label Turn 12V Output On
+      row Turn 12V Output Off
+      icon dot
+      ask c20 {sn} {xboost} {freq} {lower} {high}
+      label Turn 12V Output Off
+      row Set Charge Limit
+      icon plus
+      do c21 {sn} {xboost} {freq} {lower} {high}
+      label Set Charge Limit
+      question v Charge Limit, 50 to 100 %
+      row Set Discharge Limit
+      icon plus
+      do c35 {sn} {xboost} {freq} {lower} {high}
+      label Set Discharge Limit
+      question v Discharge Limit, 0 to 30 %
+      row Turn Buzzer On
+      icon dot
+      do c23 {sn} {xboost} {freq} {lower} {high}
+      label Turn Buzzer On
+      row Turn Buzzer Off
+      icon dot
+      ask c24 {sn} {xboost} {freq} {lower} {high}
+      label Turn Buzzer Off
+    end
+    when pre = HW52
+      row Turn Smart Plug On
+      icon dot
+      do c36 {sn} {xboost} {freq} {lower} {high}
+      label Turn Smart Plug On
+      row Turn Smart Plug Off
+      icon dot
+      ask c37 {sn} {xboost} {freq} {lower} {high}
+      label Turn Smart Plug Off
+      row Set Indicator Brightness
+      icon plus
+      do c38 {sn} {xboost} {freq} {lower} {high}
+      label Set Indicator Brightness
+      question v Indicator Brightness, 0 to 1023 
+    end
+    when pre = HW51
+      row Set Supply Priority
+      icon check
+      do c39 {sn} {xboost} {freq} {lower} {high}
+      label Set Supply Priority
+      question v Supply Priority
+      kind choice
+      choice 0 Power Supply First
+      choice 1 Battery Charging First
+      row Set Custom Load Power
+      icon plus
+      do c40 {sn} {xboost} {freq} {lower} {high}
+      label Set Custom Load Power
+      question v Custom Load Power, 0 to 600 W
+      row Set Battery Charge Limit
+      icon plus
+      do c41 {sn} {xboost} {freq} {lower} {high}
+      label Set Battery Charge Limit
+      question v Battery Charge Limit, 70 to 100 %
+      row Set Battery Discharge Limit
+      icon plus
+      do c42 {sn} {xboost} {freq} {lower} {high}
+      label Set Battery Discharge Limit
+      question v Battery Discharge Limit, 1 to 30 %
+    end
+    when pre = BK11
+      row Turn AC 1 On
+      icon dot
+      do c43 {sn} {xboost} {freq} {lower} {high}
+      label Turn AC 1 On
+      row Turn AC 1 Off
+      icon dot
+      ask c44 {sn} {xboost} {freq} {lower} {high}
+      label Turn AC 1 Off
+      row Turn AC 2 On
+      icon dot
+      do c45 {sn} {xboost} {freq} {lower} {high}
+      label Turn AC 2 On
+      row Turn AC 2 Off
+      icon dot
+      ask c46 {sn} {xboost} {freq} {lower} {high}
+      label Turn AC 2 Off
+    end
+    when pre = BK41
+      row Turn AC On
+      icon dot
+      do c43 {sn} {xboost} {freq} {lower} {high}
+      label Turn AC On
+      row Turn AC Off
+      icon dot
+      ask c44 {sn} {xboost} {freq} {lower} {high}
+      label Turn AC Off
+    end
+    when pre = SP10
+      row Turn EPS Mode On
+      icon dot
+      do c47 {sn} {xboost} {freq} {lower} {high}
+      label Turn EPS Mode On
+      row Turn EPS Mode Off
+      icon dot
+      ask c48 {sn} {xboost} {freq} {lower} {high}
+      label Turn EPS Mode Off
+      row Set Backup Charge Limit
+      icon plus
+      do c49 {sn} {xboost} {freq} {lower} {high}
+      label Set Backup Charge Limit
+      question v Backup Charge Limit, 0 to 100 %
+      row Set Backup Discharge Limit
+      icon plus
+      do c50 {sn} {xboost} {freq} {lower} {high}
+      label Set Backup Discharge Limit
+      question v Backup Discharge Limit, 0 to 100 %
+    end
+    when pre = M106
+      row Set Charge Limit
+      icon plus
+      do c51 {sn} {xboost} {freq} {lower} {high}
+      label Set Charge Limit
+      question v Charge Limit, 50 to 100 %
+      row Set Discharge Limit
+      icon plus
+      do c52 {sn} {xboost} {freq} {lower} {high}
+      label Set Discharge Limit
+      question v Discharge Limit, 0 to 50 %
+    end
+    when pre = KT21 || pre = KT10
+      row Set Power State
+      icon check
+      do c53 {sn} {xboost} {freq} {lower} {high}
+      label Set Power State
+      question v Power State
+      kind choice
+      choice 1 Start
+      choice 2 Standby
+      choice 3 Shut Down
+      row Set Mode
+      icon check
+      do c54 {sn} {xboost} {freq} {lower} {high}
+      label Set Mode
+      question v Mode
+      kind choice
+      choice 0 Cool
+      choice 1 Heat
+      choice 2 Fan
+      row Set Sub-Mode
+      icon check
+      do c55 {sn} {xboost} {freq} {lower} {high}
+      label Set Sub-Mode
+      question v Sub-Mode
+      kind choice
+      choice 0 Max
+      choice 1 Sleep
+      choice 2 Eco
+      choice 3 Manual
+      row Set Fan Speed
+      icon check
+      do c56 {sn} {xboost} {freq} {lower} {high}
+      label Set Fan Speed
+      question v Fan Speed
+      kind choice
+      choice 0 Low
+      choice 1 Medium
+      choice 2 High
+      row Set Temperature
+      icon plus
+      do c57 {sn} {xboost} {freq} {lower} {high}
+      label Set Temperature
+      question v Temperature, 16 to 30 °C
+      row Set Light Strip
+      icon check
+      do c58 {sn} {xboost} {freq} {lower} {high}
+      label Set Light Strip
+      question v Light Strip
+      kind choice
+      choice 0 Follow Screen
+      choice 1 Always On
+      choice 2 Always Off
+      row Turn Buzzer On
+      icon dot
+      do c59 {sn} {xboost} {freq} {lower} {high}
+      label Turn Buzzer On
+      row Turn Buzzer Off
+      icon dot
+      ask c60 {sn} {xboost} {freq} {lower} {high}
+      label Turn Buzzer Off
+    end
+    when pre = BX11
+      row Set All-Zone Temperature
+      icon plus
+      do c61 {sn} {xboost} {freq} {lower} {high}
+      label Set All-Zone Temperature
+      question v All-Zone Temperature, -25 to 10 °C
+      row Turn Eco Mode On
+      icon dot
+      do c62 {sn} {xboost} {freq} {lower} {high}
+      label Turn Eco Mode On
+      row Turn Eco Mode Off
+      icon dot
+      ask c63 {sn} {xboost} {freq} {lower} {high}
+      label Turn Eco Mode Off
+      row Start Small Ice
+      icon dot
+      do c64 {sn} {xboost} {freq} {lower} {high}
+      label Start Small Ice
+      row Start Large Ice
+      icon dot
+      do c65 {sn} {xboost} {freq} {lower} {high}
+      label Start Large Ice
+      row Stop Ice Making
+      icon dot
+      ask c66 {sn} {xboost} {freq} {lower} {high}
+      label Stop Ice Making
+      row Turn Buzzer On
+      icon dot
+      do c67 {sn} {xboost} {freq} {lower} {high}
+      label Turn Buzzer On
+      row Turn Buzzer Off
+      icon dot
+      ask c68 {sn} {xboost} {freq} {lower} {high}
+      label Turn Buzzer Off
+    end
+    section All Readings
+    each pairs data
+      row {key}
+      beside {is}
+      icon dot
+      copy {is}
+      label Copy Value
+      copy {key}: {is}
+      label Copy Reading
+    end
+  end
+end
+
+[do devices watch]
+keep watched {value}\tnow
+say Watched devices are marked in the list
+
+[do devices unwatch]
+forget watched
+say Not watching any more
+
+[do devices c1]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+fetch https://api.ecoflow.com/iot-open/sign/device/quota
+method PUT
+header Content-Type: application/json;charset=UTF-8
+header accessKey: {secret:access}
+header nonce: {nonce}
+header timestamp: {time}
+header sign: {hmac-sha256:{secret:secret}|operateType=TCP&params.cmdSet=32&params.enabled=1&params.id=66&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+body {"sn":"{sn}","operateType":"TCP","params":{"cmdSet":32,"id":66,"enabled":1}}
+when code = 0
+  say Done
+else
+  say EcoFlow says: {message}
+end
+
+[do devices c2]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+fetch https://api.ecoflow.com/iot-open/sign/device/quota
+method PUT
+header Content-Type: application/json;charset=UTF-8
+header accessKey: {secret:access}
+header nonce: {nonce}
+header timestamp: {time}
+header sign: {hmac-sha256:{secret:secret}|operateType=TCP&params.cmdSet=32&params.enabled=0&params.id=66&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+body {"sn":"{sn}","operateType":"TCP","params":{"cmdSet":32,"id":66,"enabled":0}}
+when code = 0
+  say Done
+else
+  say EcoFlow says: {message}
+end
+
+[do devices c3]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+fetch https://api.ecoflow.com/iot-open/sign/device/quota
+method PUT
+header Content-Type: application/json;charset=UTF-8
+header accessKey: {secret:access}
+header nonce: {nonce}
+header timestamp: {time}
+header sign: {hmac-sha256:{secret:secret}|operateType=TCP&params.cmdSet=32&params.enabled=1&params.id=81&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+body {"sn":"{sn}","operateType":"TCP","params":{"cmdSet":32,"id":81,"enabled":1}}
+when code = 0
+  say Done
+else
+  say EcoFlow says: {message}
+end
+
+[do devices c4]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+fetch https://api.ecoflow.com/iot-open/sign/device/quota
+method PUT
+header Content-Type: application/json;charset=UTF-8
+header accessKey: {secret:access}
+header nonce: {nonce}
+header timestamp: {time}
+header sign: {hmac-sha256:{secret:secret}|operateType=TCP&params.cmdSet=32&params.enabled=0&params.id=81&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+body {"sn":"{sn}","operateType":"TCP","params":{"cmdSet":32,"id":81,"enabled":0}}
+when code = 0
+  say Done
+else
+  say EcoFlow says: {message}
+end
+
+[do devices c5]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+when =answer.v >= 50 && answer.v <= 100 && answer.v == round(answer.v)
+  fetch https://api.ecoflow.com/iot-open/sign/device/quota
+  method PUT
+  header Content-Type: application/json;charset=UTF-8
+  header accessKey: {secret:access}
+  header nonce: {nonce}
+  header timestamp: {time}
+  header sign: {hmac-sha256:{secret:secret}|operateType=TCP&params.cmdSet=32&params.id=49&params.maxChgSoc={answer.v}&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+  body {"sn":"{sn}","operateType":"TCP","params":{"cmdSet":32,"id":49,"maxChgSoc":{answer.v}}}
+  when code = 0
+    say Done
+  else
+    say EcoFlow says: {message}
+  end
+else
+  say A whole number from 50 to 100
+end
+
+[do devices c6]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+when =answer.v >= 0 && answer.v <= 30 && answer.v == round(answer.v)
+  fetch https://api.ecoflow.com/iot-open/sign/device/quota
+  method PUT
+  header Content-Type: application/json;charset=UTF-8
+  header accessKey: {secret:access}
+  header nonce: {nonce}
+  header timestamp: {time}
+  header sign: {hmac-sha256:{secret:secret}|operateType=TCP&params.cmdSet=32&params.id=51&params.minDsgSoc={answer.v}&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+  body {"sn":"{sn}","operateType":"TCP","params":{"cmdSet":32,"id":51,"minDsgSoc":{answer.v}}}
+  when code = 0
+    say Done
+  else
+    say EcoFlow says: {message}
+  end
+else
+  say A whole number from 0 to 30
+end
+
+[do devices c7]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+fetch https://api.ecoflow.com/iot-open/sign/device/quota
+method PUT
+header Content-Type: application/json;charset=UTF-8
+header accessKey: {secret:access}
+header nonce: {nonce}
+header timestamp: {time}
+header sign: {hmac-sha256:{secret:secret}|operateType=TCP&params.cmdSet=32&params.enabled=1&params.id=38&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+body {"sn":"{sn}","operateType":"TCP","params":{"cmdSet":32,"id":38,"enabled":1}}
+when code = 0
+  say Done
+else
+  say EcoFlow says: {message}
+end
+
+[do devices c8]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+fetch https://api.ecoflow.com/iot-open/sign/device/quota
+method PUT
+header Content-Type: application/json;charset=UTF-8
+header accessKey: {secret:access}
+header nonce: {nonce}
+header timestamp: {time}
+header sign: {hmac-sha256:{secret:secret}|operateType=TCP&params.cmdSet=32&params.enabled=0&params.id=38&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+body {"sn":"{sn}","operateType":"TCP","params":{"cmdSet":32,"id":38,"enabled":0}}
+when code = 0
+  say Done
+else
+  say EcoFlow says: {message}
+end
+
+[do devices c9]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+fetch https://api.ecoflow.com/iot-open/sign/device/quota
+method PUT
+header Content-Type: application/json;charset=UTF-8
+header accessKey: {secret:access}
+header nonce: {nonce}
+header timestamp: {time}
+header sign: {hmac-sha256:{secret:secret}|moduleType=5&operateType=acOutCfg&params.enabled=1&params.out_freq=255&params.out_voltage=-1&params.xboost=255&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+body {"sn":"{sn}","operateType":"acOutCfg","moduleType":5,"params":{"enabled":1,"out_voltage":-1,"out_freq":255,"xboost":255}}
+when code = 0
+  say Done
+else
+  say EcoFlow says: {message}
+end
+
+[do devices c10]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+fetch https://api.ecoflow.com/iot-open/sign/device/quota
+method PUT
+header Content-Type: application/json;charset=UTF-8
+header accessKey: {secret:access}
+header nonce: {nonce}
+header timestamp: {time}
+header sign: {hmac-sha256:{secret:secret}|moduleType=5&operateType=acOutCfg&params.enabled=0&params.out_freq=255&params.out_voltage=-1&params.xboost=255&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+body {"sn":"{sn}","operateType":"acOutCfg","moduleType":5,"params":{"enabled":0,"out_voltage":-1,"out_freq":255,"xboost":255}}
+when code = 0
+  say Done
+else
+  say EcoFlow says: {message}
+end
+
+[do devices c11]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+fetch https://api.ecoflow.com/iot-open/sign/device/quota
+method PUT
+header Content-Type: application/json;charset=UTF-8
+header accessKey: {secret:access}
+header nonce: {nonce}
+header timestamp: {time}
+header sign: {hmac-sha256:{secret:secret}|moduleType=5&operateType=mpptCar&params.enabled=1&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+body {"sn":"{sn}","operateType":"mpptCar","moduleType":5,"params":{"enabled":1}}
+when code = 0
+  say Done
+else
+  say EcoFlow says: {message}
+end
+
+[do devices c12]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+fetch https://api.ecoflow.com/iot-open/sign/device/quota
+method PUT
+header Content-Type: application/json;charset=UTF-8
+header accessKey: {secret:access}
+header nonce: {nonce}
+header timestamp: {time}
+header sign: {hmac-sha256:{secret:secret}|moduleType=5&operateType=mpptCar&params.enabled=0&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+body {"sn":"{sn}","operateType":"mpptCar","moduleType":5,"params":{"enabled":0}}
+when code = 0
+  say Done
+else
+  say EcoFlow says: {message}
+end
+
+[do devices c13]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+when =answer.v >= 50 && answer.v <= 100 && answer.v == round(answer.v)
+  fetch https://api.ecoflow.com/iot-open/sign/device/quota
+  method PUT
+  header Content-Type: application/json;charset=UTF-8
+  header accessKey: {secret:access}
+  header nonce: {nonce}
+  header timestamp: {time}
+  header sign: {hmac-sha256:{secret:secret}|moduleType=2&operateType=upsConfig&params.maxChgSoc={answer.v}&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+  body {"sn":"{sn}","operateType":"upsConfig","moduleType":2,"params":{"maxChgSoc":{answer.v}}}
+  when code = 0
+    say Done
+  else
+    say EcoFlow says: {message}
+  end
+else
+  say A whole number from 50 to 100
+end
+
+[do devices c14]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+when =answer.v >= 0 && answer.v <= 30 && answer.v == round(answer.v)
+  fetch https://api.ecoflow.com/iot-open/sign/device/quota
+  method PUT
+  header Content-Type: application/json;charset=UTF-8
+  header accessKey: {secret:access}
+  header nonce: {nonce}
+  header timestamp: {time}
+  header sign: {hmac-sha256:{secret:secret}|moduleType=2&operateType=dsgCfg&params.minDsgSoc={answer.v}&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+  body {"sn":"{sn}","operateType":"dsgCfg","moduleType":2,"params":{"minDsgSoc":{answer.v}}}
+  when code = 0
+    say Done
+  else
+    say EcoFlow says: {message}
+  end
+else
+  say A whole number from 0 to 30
+end
+
+[do devices c15]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+fetch https://api.ecoflow.com/iot-open/sign/device/quota
+method PUT
+header Content-Type: application/json;charset=UTF-8
+header accessKey: {secret:access}
+header nonce: {nonce}
+header timestamp: {time}
+header sign: {hmac-sha256:{secret:secret}|cmdFunc=254&cmdId=17&dest=2&dirDest=1&dirSrc=1&needAck=true&params.cfgAcOutOpen=true&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+body {"sn":"{sn}","cmdId":17,"cmdFunc":254,"dest":2,"dirDest":1,"dirSrc":1,"needAck":true,"params":{"cfgAcOutOpen":true}}
+when code = 0
+  say Done
+else
+  say EcoFlow says: {message}
+end
+
+[do devices c16]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+fetch https://api.ecoflow.com/iot-open/sign/device/quota
+method PUT
+header Content-Type: application/json;charset=UTF-8
+header accessKey: {secret:access}
+header nonce: {nonce}
+header timestamp: {time}
+header sign: {hmac-sha256:{secret:secret}|cmdFunc=254&cmdId=17&dest=2&dirDest=1&dirSrc=1&needAck=true&params.cfgAcOutOpen=false&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+body {"sn":"{sn}","cmdId":17,"cmdFunc":254,"dest":2,"dirDest":1,"dirSrc":1,"needAck":true,"params":{"cfgAcOutOpen":false}}
+when code = 0
+  say Done
+else
+  say EcoFlow says: {message}
+end
+
+[do devices c17]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+fetch https://api.ecoflow.com/iot-open/sign/device/quota
+method PUT
+header Content-Type: application/json;charset=UTF-8
+header accessKey: {secret:access}
+header nonce: {nonce}
+header timestamp: {time}
+header sign: {hmac-sha256:{secret:secret}|cmdFunc=254&cmdId=17&dest=2&dirDest=1&dirSrc=1&needAck=true&params.cfgAc2OutOpen=true&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+body {"sn":"{sn}","cmdId":17,"cmdFunc":254,"dest":2,"dirDest":1,"dirSrc":1,"needAck":true,"params":{"cfgAc2OutOpen":true}}
+when code = 0
+  say Done
+else
+  say EcoFlow says: {message}
+end
+
+[do devices c18]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+fetch https://api.ecoflow.com/iot-open/sign/device/quota
+method PUT
+header Content-Type: application/json;charset=UTF-8
+header accessKey: {secret:access}
+header nonce: {nonce}
+header timestamp: {time}
+header sign: {hmac-sha256:{secret:secret}|cmdFunc=254&cmdId=17&dest=2&dirDest=1&dirSrc=1&needAck=true&params.cfgAc2OutOpen=false&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+body {"sn":"{sn}","cmdId":17,"cmdFunc":254,"dest":2,"dirDest":1,"dirSrc":1,"needAck":true,"params":{"cfgAc2OutOpen":false}}
+when code = 0
+  say Done
+else
+  say EcoFlow says: {message}
+end
+
+[do devices c19]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+fetch https://api.ecoflow.com/iot-open/sign/device/quota
+method PUT
+header Content-Type: application/json;charset=UTF-8
+header accessKey: {secret:access}
+header nonce: {nonce}
+header timestamp: {time}
+header sign: {hmac-sha256:{secret:secret}|cmdFunc=254&cmdId=17&dest=2&dirDest=1&dirSrc=1&needAck=true&params.cfgDc12vOutOpen=true&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+body {"sn":"{sn}","cmdId":17,"cmdFunc":254,"dest":2,"dirDest":1,"dirSrc":1,"needAck":true,"params":{"cfgDc12vOutOpen":true}}
+when code = 0
+  say Done
+else
+  say EcoFlow says: {message}
+end
+
+[do devices c20]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+fetch https://api.ecoflow.com/iot-open/sign/device/quota
+method PUT
+header Content-Type: application/json;charset=UTF-8
+header accessKey: {secret:access}
+header nonce: {nonce}
+header timestamp: {time}
+header sign: {hmac-sha256:{secret:secret}|cmdFunc=254&cmdId=17&dest=2&dirDest=1&dirSrc=1&needAck=true&params.cfgDc12vOutOpen=false&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+body {"sn":"{sn}","cmdId":17,"cmdFunc":254,"dest":2,"dirDest":1,"dirSrc":1,"needAck":true,"params":{"cfgDc12vOutOpen":false}}
+when code = 0
+  say Done
+else
+  say EcoFlow says: {message}
+end
+
+[do devices c21]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+when =answer.v >= 50 && answer.v <= 100 && answer.v == round(answer.v)
+  fetch https://api.ecoflow.com/iot-open/sign/device/quota
+  method PUT
+  header Content-Type: application/json;charset=UTF-8
+  header accessKey: {secret:access}
+  header nonce: {nonce}
+  header timestamp: {time}
+  header sign: {hmac-sha256:{secret:secret}|cmdFunc=254&cmdId=17&dest=2&dirDest=1&dirSrc=1&needAck=true&params.cfgMaxChgSoc={answer.v}&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+  body {"sn":"{sn}","cmdId":17,"cmdFunc":254,"dest":2,"dirDest":1,"dirSrc":1,"needAck":true,"params":{"cfgMaxChgSoc":{answer.v}}}
+  when code = 0
+    say Done
+  else
+    say EcoFlow says: {message}
+  end
+else
+  say A whole number from 50 to 100
+end
+
+[do devices c22]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+when =answer.v >= 0 && answer.v <= 30 && answer.v == round(answer.v)
+  fetch https://api.ecoflow.com/iot-open/sign/device/quota
+  method PUT
+  header Content-Type: application/json;charset=UTF-8
+  header accessKey: {secret:access}
+  header nonce: {nonce}
+  header timestamp: {time}
+  header sign: {hmac-sha256:{secret:secret}|cmdFunc=254&cmdId=17&dest=2&dirDest=1&dirSrc=1&needAck=false&params.cfgMinDsgSoc={answer.v}&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+  body {"sn":"{sn}","cmdId":17,"cmdFunc":254,"dest":2,"dirDest":1,"dirSrc":1,"needAck":false,"params":{"cfgMinDsgSoc":{answer.v}}}
+  when code = 0
+    say Done
+  else
+    say EcoFlow says: {message}
+  end
+else
+  say A whole number from 0 to 30
+end
+
+[do devices c23]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+fetch https://api.ecoflow.com/iot-open/sign/device/quota
+method PUT
+header Content-Type: application/json;charset=UTF-8
+header accessKey: {secret:access}
+header nonce: {nonce}
+header timestamp: {time}
+header sign: {hmac-sha256:{secret:secret}|cmdFunc=254&cmdId=17&dest=2&dirDest=1&dirSrc=1&needAck=true&params.cfgBeepEn=true&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+body {"sn":"{sn}","cmdId":17,"cmdFunc":254,"dest":2,"dirDest":1,"dirSrc":1,"needAck":true,"params":{"cfgBeepEn":true}}
+when code = 0
+  say Done
+else
+  say EcoFlow says: {message}
+end
+
+[do devices c24]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+fetch https://api.ecoflow.com/iot-open/sign/device/quota
+method PUT
+header Content-Type: application/json;charset=UTF-8
+header accessKey: {secret:access}
+header nonce: {nonce}
+header timestamp: {time}
+header sign: {hmac-sha256:{secret:secret}|cmdFunc=254&cmdId=17&dest=2&dirDest=1&dirSrc=1&needAck=true&params.cfgBeepEn=false&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+body {"sn":"{sn}","cmdId":17,"cmdFunc":254,"dest":2,"dirDest":1,"dirSrc":1,"needAck":true,"params":{"cfgBeepEn":false}}
+when code = 0
+  say Done
+else
+  say EcoFlow says: {message}
+end
+
+[do devices c25]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+let xboost {value|word:2}
+let freq {value|word:3}
+when xboost = - || freq = -
+  say The device has not said its X-Boost and frequency yet
+else
+  fetch https://api.ecoflow.com/iot-open/sign/device/quota
+  method PUT
+  header Content-Type: application/json;charset=UTF-8
+  header accessKey: {secret:access}
+  header nonce: {nonce}
+  header timestamp: {time}
+  header sign: {hmac-sha256:{secret:secret}|cmdCode=YJ751_PD_AC_DSG_SET&params.enable=1&params.outFreq={freq}&params.xboost={xboost}&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+  body {"sn":"{sn}","cmdCode":"YJ751_PD_AC_DSG_SET","params":{"enable":1,"xboost":{xboost},"outFreq":{freq}}}
+  when code = 0
+    say Done
+  else
+    say EcoFlow says: {message}
+  end
+end
+
+[do devices c26]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+let xboost {value|word:2}
+let freq {value|word:3}
+when xboost = - || freq = -
+  say The device has not said its X-Boost and frequency yet
+else
+  fetch https://api.ecoflow.com/iot-open/sign/device/quota
+  method PUT
+  header Content-Type: application/json;charset=UTF-8
+  header accessKey: {secret:access}
+  header nonce: {nonce}
+  header timestamp: {time}
+  header sign: {hmac-sha256:{secret:secret}|cmdCode=YJ751_PD_AC_DSG_SET&params.enable=0&params.outFreq={freq}&params.xboost={xboost}&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+  body {"sn":"{sn}","cmdCode":"YJ751_PD_AC_DSG_SET","params":{"enable":0,"xboost":{xboost},"outFreq":{freq}}}
+  when code = 0
+    say Done
+  else
+    say EcoFlow says: {message}
+  end
+end
+
+[do devices c27]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+fetch https://api.ecoflow.com/iot-open/sign/device/quota
+method PUT
+header Content-Type: application/json;charset=UTF-8
+header accessKey: {secret:access}
+header nonce: {nonce}
+header timestamp: {time}
+header sign: {hmac-sha256:{secret:secret}|cmdCode=YJ751_PD_DC_SWITCH_SET&params.enable=1&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+body {"sn":"{sn}","cmdCode":"YJ751_PD_DC_SWITCH_SET","params":{"enable":1}}
+when code = 0
+  say Done
+else
+  say EcoFlow says: {message}
+end
+
+[do devices c28]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+fetch https://api.ecoflow.com/iot-open/sign/device/quota
+method PUT
+header Content-Type: application/json;charset=UTF-8
+header accessKey: {secret:access}
+header nonce: {nonce}
+header timestamp: {time}
+header sign: {hmac-sha256:{secret:secret}|cmdCode=YJ751_PD_DC_SWITCH_SET&params.enable=0&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+body {"sn":"{sn}","cmdCode":"YJ751_PD_DC_SWITCH_SET","params":{"enable":0}}
+when code = 0
+  say Done
+else
+  say EcoFlow says: {message}
+end
+
+[do devices c29]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+when =answer.v >= 50 && answer.v <= 100 && answer.v == round(answer.v)
+  fetch https://api.ecoflow.com/iot-open/sign/device/quota
+  method PUT
+  header Content-Type: application/json;charset=UTF-8
+  header accessKey: {secret:access}
+  header nonce: {nonce}
+  header timestamp: {time}
+  header sign: {hmac-sha256:{secret:secret}|cmdCode=YJ751_PD_CHG_SOC_MAX_SET&params.maxChgSoc={answer.v}&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+  body {"sn":"{sn}","cmdCode":"YJ751_PD_CHG_SOC_MAX_SET","params":{"maxChgSoc":{answer.v}}}
+  when code = 0
+    say Done
+  else
+    say EcoFlow says: {message}
+  end
+else
+  say A whole number from 50 to 100
+end
+
+[do devices c30]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+when =answer.v >= 0 && answer.v <= 30 && answer.v == round(answer.v)
+  fetch https://api.ecoflow.com/iot-open/sign/device/quota
+  method PUT
+  header Content-Type: application/json;charset=UTF-8
+  header accessKey: {secret:access}
+  header nonce: {nonce}
+  header timestamp: {time}
+  header sign: {hmac-sha256:{secret:secret}|cmdCode=YJ751_PD_DSG_SOC_MIN_SET&params.minDsgSoc={answer.v}&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+  body {"sn":"{sn}","cmdCode":"YJ751_PD_DSG_SOC_MIN_SET","params":{"minDsgSoc":{answer.v}}}
+  when code = 0
+    say Done
+  else
+    say EcoFlow says: {message}
+  end
+else
+  say A whole number from 0 to 30
+end
+
+[do devices c31]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+fetch https://api.ecoflow.com/iot-open/sign/device/quota
+method PUT
+header Content-Type: application/json;charset=UTF-8
+header accessKey: {secret:access}
+header nonce: {nonce}
+header timestamp: {time}
+header sign: {hmac-sha256:{secret:secret}|cmdFunc=254&cmdId=17&dest=2&dirDest=1&dirSrc=1&needAck=true&params.cfgHvAcOutOpen=true&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+body {"sn":"{sn}","cmdId":17,"cmdFunc":254,"dest":2,"dirDest":1,"dirSrc":1,"needAck":true,"params":{"cfgHvAcOutOpen":true}}
+when code = 0
+  say Done
+else
+  say EcoFlow says: {message}
+end
+
+[do devices c32]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+fetch https://api.ecoflow.com/iot-open/sign/device/quota
+method PUT
+header Content-Type: application/json;charset=UTF-8
+header accessKey: {secret:access}
+header nonce: {nonce}
+header timestamp: {time}
+header sign: {hmac-sha256:{secret:secret}|cmdFunc=254&cmdId=17&dest=2&dirDest=1&dirSrc=1&needAck=true&params.cfgHvAcOutOpen=false&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+body {"sn":"{sn}","cmdId":17,"cmdFunc":254,"dest":2,"dirDest":1,"dirSrc":1,"needAck":true,"params":{"cfgHvAcOutOpen":false}}
+when code = 0
+  say Done
+else
+  say EcoFlow says: {message}
+end
+
+[do devices c33]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+fetch https://api.ecoflow.com/iot-open/sign/device/quota
+method PUT
+header Content-Type: application/json;charset=UTF-8
+header accessKey: {secret:access}
+header nonce: {nonce}
+header timestamp: {time}
+header sign: {hmac-sha256:{secret:secret}|cmdFunc=254&cmdId=17&dest=2&dirDest=1&dirSrc=1&needAck=true&params.cfgLvAcOutOpen=true&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+body {"sn":"{sn}","cmdId":17,"cmdFunc":254,"dest":2,"dirDest":1,"dirSrc":1,"needAck":true,"params":{"cfgLvAcOutOpen":true}}
+when code = 0
+  say Done
+else
+  say EcoFlow says: {message}
+end
+
+[do devices c34]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+fetch https://api.ecoflow.com/iot-open/sign/device/quota
+method PUT
+header Content-Type: application/json;charset=UTF-8
+header accessKey: {secret:access}
+header nonce: {nonce}
+header timestamp: {time}
+header sign: {hmac-sha256:{secret:secret}|cmdFunc=254&cmdId=17&dest=2&dirDest=1&dirSrc=1&needAck=true&params.cfgLvAcOutOpen=false&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+body {"sn":"{sn}","cmdId":17,"cmdFunc":254,"dest":2,"dirDest":1,"dirSrc":1,"needAck":true,"params":{"cfgLvAcOutOpen":false}}
+when code = 0
+  say Done
+else
+  say EcoFlow says: {message}
+end
+
+[do devices c35]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+when =answer.v >= 0 && answer.v <= 30 && answer.v == round(answer.v)
+  fetch https://api.ecoflow.com/iot-open/sign/device/quota
+  method PUT
+  header Content-Type: application/json;charset=UTF-8
+  header accessKey: {secret:access}
+  header nonce: {nonce}
+  header timestamp: {time}
+  header sign: {hmac-sha256:{secret:secret}|cmdFunc=254&cmdId=17&dest=2&dirDest=1&dirSrc=1&needAck=true&params.cfgMinDsgSoc={answer.v}&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+  body {"sn":"{sn}","cmdId":17,"cmdFunc":254,"dest":2,"dirDest":1,"dirSrc":1,"needAck":true,"params":{"cfgMinDsgSoc":{answer.v}}}
+  when code = 0
+    say Done
+  else
+    say EcoFlow says: {message}
+  end
+else
+  say A whole number from 0 to 30
+end
+
+[do devices c36]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+fetch https://api.ecoflow.com/iot-open/sign/device/quota
+method PUT
+header Content-Type: application/json;charset=UTF-8
+header accessKey: {secret:access}
+header nonce: {nonce}
+header timestamp: {time}
+header sign: {hmac-sha256:{secret:secret}|cmdCode=WN511_SOCKET_SET_PLUG_SWITCH_MESSAGE&params.plugSwitch=1&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+body {"sn":"{sn}","cmdCode":"WN511_SOCKET_SET_PLUG_SWITCH_MESSAGE","params":{"plugSwitch":1}}
+when code = 0
+  say Done
+else
+  say EcoFlow says: {message}
+end
+
+[do devices c37]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+fetch https://api.ecoflow.com/iot-open/sign/device/quota
+method PUT
+header Content-Type: application/json;charset=UTF-8
+header accessKey: {secret:access}
+header nonce: {nonce}
+header timestamp: {time}
+header sign: {hmac-sha256:{secret:secret}|cmdCode=WN511_SOCKET_SET_PLUG_SWITCH_MESSAGE&params.plugSwitch=0&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+body {"sn":"{sn}","cmdCode":"WN511_SOCKET_SET_PLUG_SWITCH_MESSAGE","params":{"plugSwitch":0}}
+when code = 0
+  say Done
+else
+  say EcoFlow says: {message}
+end
+
+[do devices c38]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+when =answer.v >= 0 && answer.v <= 1023 && answer.v == round(answer.v)
+  fetch https://api.ecoflow.com/iot-open/sign/device/quota
+  method PUT
+  header Content-Type: application/json;charset=UTF-8
+  header accessKey: {secret:access}
+  header nonce: {nonce}
+  header timestamp: {time}
+  header sign: {hmac-sha256:{secret:secret}|cmdCode=WN511_SOCKET_SET_BRIGHTNESS_PACK&params.brightness={answer.v}&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+  body {"sn":"{sn}","cmdCode":"WN511_SOCKET_SET_BRIGHTNESS_PACK","params":{"brightness":{answer.v}}}
+  when code = 0
+    say Done
+  else
+    say EcoFlow says: {message}
+  end
+else
+  say A whole number from 0 to 1023
+end
+
+[do devices c39]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+fetch https://api.ecoflow.com/iot-open/sign/device/quota
+method PUT
+header Content-Type: application/json;charset=UTF-8
+header accessKey: {secret:access}
+header nonce: {nonce}
+header timestamp: {time}
+header sign: {hmac-sha256:{secret:secret}|cmdCode=WN511_SET_SUPPLY_PRIORITY_PACK&params.supplyPriority={answer.v}&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+body {"sn":"{sn}","cmdCode":"WN511_SET_SUPPLY_PRIORITY_PACK","params":{"supplyPriority":{answer.v}}}
+when code = 0
+  say Done
+else
+  say EcoFlow says: {message}
+end
+
+[do devices c40]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+when =answer.v >= 0 && answer.v <= 600 && answer.v == round(answer.v)
+  let tenfold {=answer.v * 10}
+  fetch https://api.ecoflow.com/iot-open/sign/device/quota
+  method PUT
+  header Content-Type: application/json;charset=UTF-8
+  header accessKey: {secret:access}
+  header nonce: {nonce}
+  header timestamp: {time}
+  header sign: {hmac-sha256:{secret:secret}|cmdCode=WN511_SET_PERMANENT_WATTS_PACK&params.permanentWatts={tenfold}&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+  body {"sn":"{sn}","cmdCode":"WN511_SET_PERMANENT_WATTS_PACK","params":{"permanentWatts":{tenfold}}}
+  when code = 0
+    say Done
+  else
+    say EcoFlow says: {message}
+  end
+else
+  say A whole number from 0 to 600
+end
+
+[do devices c41]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+when =answer.v >= 70 && answer.v <= 100 && answer.v == round(answer.v)
+  fetch https://api.ecoflow.com/iot-open/sign/device/quota
+  method PUT
+  header Content-Type: application/json;charset=UTF-8
+  header accessKey: {secret:access}
+  header nonce: {nonce}
+  header timestamp: {time}
+  header sign: {hmac-sha256:{secret:secret}|cmdCode=WN511_SET_BAT_UPPER_PACK&params.upperLimit={answer.v}&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+  body {"sn":"{sn}","cmdCode":"WN511_SET_BAT_UPPER_PACK","params":{"upperLimit":{answer.v}}}
+  when code = 0
+    say Done
+  else
+    say EcoFlow says: {message}
+  end
+else
+  say A whole number from 70 to 100
+end
+
+[do devices c42]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+when =answer.v >= 1 && answer.v <= 30 && answer.v == round(answer.v)
+  fetch https://api.ecoflow.com/iot-open/sign/device/quota
+  method PUT
+  header Content-Type: application/json;charset=UTF-8
+  header accessKey: {secret:access}
+  header nonce: {nonce}
+  header timestamp: {time}
+  header sign: {hmac-sha256:{secret:secret}|cmdCode=WN511_SET_BAT_LOWER_PACK&params.lowerLimit={answer.v}&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+  body {"sn":"{sn}","cmdCode":"WN511_SET_BAT_LOWER_PACK","params":{"lowerLimit":{answer.v}}}
+  when code = 0
+    say Done
+  else
+    say EcoFlow says: {message}
+  end
+else
+  say A whole number from 1 to 30
+end
+
+[do devices c43]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+fetch https://api.ecoflow.com/iot-open/sign/device/quota
+method PUT
+header Content-Type: application/json;charset=UTF-8
+header accessKey: {secret:access}
+header nonce: {nonce}
+header timestamp: {time}
+header sign: {hmac-sha256:{secret:secret}|cmdFunc=254&cmdId=17&dest=2&dirDest=1&dirSrc=1&needAck=true&params.cfgRelay2Onoff=true&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+body {"sn":"{sn}","cmdId":17,"cmdFunc":254,"dest":2,"dirDest":1,"dirSrc":1,"needAck":true,"params":{"cfgRelay2Onoff":true}}
+when code = 0
+  say Done
+else
+  say EcoFlow says: {message}
+end
+
+[do devices c44]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+fetch https://api.ecoflow.com/iot-open/sign/device/quota
+method PUT
+header Content-Type: application/json;charset=UTF-8
+header accessKey: {secret:access}
+header nonce: {nonce}
+header timestamp: {time}
+header sign: {hmac-sha256:{secret:secret}|cmdFunc=254&cmdId=17&dest=2&dirDest=1&dirSrc=1&needAck=true&params.cfgRelay2Onoff=false&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+body {"sn":"{sn}","cmdId":17,"cmdFunc":254,"dest":2,"dirDest":1,"dirSrc":1,"needAck":true,"params":{"cfgRelay2Onoff":false}}
+when code = 0
+  say Done
+else
+  say EcoFlow says: {message}
+end
+
+[do devices c45]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+fetch https://api.ecoflow.com/iot-open/sign/device/quota
+method PUT
+header Content-Type: application/json;charset=UTF-8
+header accessKey: {secret:access}
+header nonce: {nonce}
+header timestamp: {time}
+header sign: {hmac-sha256:{secret:secret}|cmdFunc=254&cmdId=17&dest=2&dirDest=1&dirSrc=1&needAck=true&params.cfgRelay3Onoff=true&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+body {"sn":"{sn}","cmdId":17,"cmdFunc":254,"dest":2,"dirDest":1,"dirSrc":1,"needAck":true,"params":{"cfgRelay3Onoff":true}}
+when code = 0
+  say Done
+else
+  say EcoFlow says: {message}
+end
+
+[do devices c46]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+fetch https://api.ecoflow.com/iot-open/sign/device/quota
+method PUT
+header Content-Type: application/json;charset=UTF-8
+header accessKey: {secret:access}
+header nonce: {nonce}
+header timestamp: {time}
+header sign: {hmac-sha256:{secret:secret}|cmdFunc=254&cmdId=17&dest=2&dirDest=1&dirSrc=1&needAck=true&params.cfgRelay3Onoff=false&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+body {"sn":"{sn}","cmdId":17,"cmdFunc":254,"dest":2,"dirDest":1,"dirSrc":1,"needAck":true,"params":{"cfgRelay3Onoff":false}}
+when code = 0
+  say Done
+else
+  say EcoFlow says: {message}
+end
+
+[do devices c47]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+fetch https://api.ecoflow.com/iot-open/sign/device/quota
+method PUT
+header Content-Type: application/json;charset=UTF-8
+header accessKey: {secret:access}
+header nonce: {nonce}
+header timestamp: {time}
+header sign: {hmac-sha256:{secret:secret}|operateType=TCP&params.cmdSet=11&params.eps=1&params.id=24&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+body {"sn":"{sn}","operateType":"TCP","params":{"cmdSet":11,"id":24,"eps":1}}
+when code = 0
+  say Done
+else
+  say EcoFlow says: {message}
+end
+
+[do devices c48]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+fetch https://api.ecoflow.com/iot-open/sign/device/quota
+method PUT
+header Content-Type: application/json;charset=UTF-8
+header accessKey: {secret:access}
+header nonce: {nonce}
+header timestamp: {time}
+header sign: {hmac-sha256:{secret:secret}|operateType=TCP&params.cmdSet=11&params.eps=0&params.id=24&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+body {"sn":"{sn}","operateType":"TCP","params":{"cmdSet":11,"id":24,"eps":0}}
+when code = 0
+  say Done
+else
+  say EcoFlow says: {message}
+end
+
+[do devices c49]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+let lower {value|word:4}
+when lower = - || !(=answer.v > lower)
+  say Must be above the discharge threshold of {lower} %
+else
+  when =answer.v >= 0 && answer.v <= 100 && answer.v == round(answer.v)
+    fetch https://api.ecoflow.com/iot-open/sign/device/quota
+    method PUT
+    header Content-Type: application/json;charset=UTF-8
+    header accessKey: {secret:access}
+    header nonce: {nonce}
+    header timestamp: {time}
+    header sign: {hmac-sha256:{secret:secret}|operateType=TCP&params.cmdSet=11&params.discLower={lower}&params.forceChargeHigh={answer.v}&params.id=29&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+    body {"sn":"{sn}","operateType":"TCP","params":{"cmdSet":11,"id":29,"forceChargeHigh":{answer.v},"discLower":{lower}}}
+    when code = 0
+      say Done
+    else
+      say EcoFlow says: {message}
+    end
+  else
+    say A whole number from 0 to 100
+  end
+end
+
+[do devices c50]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+let high {value|word:5}
+when high = - || !(=answer.v < high)
+  say Must be below the charge threshold of {high} %
+else
+  when =answer.v >= 0 && answer.v <= 100 && answer.v == round(answer.v)
+    fetch https://api.ecoflow.com/iot-open/sign/device/quota
+    method PUT
+    header Content-Type: application/json;charset=UTF-8
+    header accessKey: {secret:access}
+    header nonce: {nonce}
+    header timestamp: {time}
+    header sign: {hmac-sha256:{secret:secret}|operateType=TCP&params.cmdSet=11&params.discLower={answer.v}&params.forceChargeHigh={high}&params.id=29&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+    body {"sn":"{sn}","operateType":"TCP","params":{"cmdSet":11,"id":29,"forceChargeHigh":{high},"discLower":{answer.v}}}
+    when code = 0
+      say Done
+    else
+      say EcoFlow says: {message}
+    end
+  else
+    say A whole number from 0 to 100
+  end
+end
+
+[do devices c51]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+when =answer.v >= 50 && answer.v <= 100 && answer.v == round(answer.v)
+  let kitid {now}
+  fetch https://api.ecoflow.com/iot-open/sign/device/quota
+  method PUT
+  header Content-Type: application/json;charset=UTF-8
+  header accessKey: {secret:access}
+  header nonce: {nonce}
+  header timestamp: {time}
+  header sign: {hmac-sha256:{secret:secret}|id={kitid}&moduleSn=0000000000000000&moduleType=0&operateType=socUpperLimit&params.maxChgSoc={answer.v}&sn={sn}&version=1.0&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+  body {"sn":"{sn}","id":{kitid},"version":"1.0","moduleSn":"0000000000000000","moduleType":0,"operateType":"socUpperLimit","params":{"maxChgSoc":{answer.v}}}
+  when code = 0
+    say Done
+  else
+    say EcoFlow says: {message}
+  end
+else
+  say A whole number from 50 to 100
+end
+
+[do devices c52]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+when =answer.v >= 0 && answer.v <= 50 && answer.v == round(answer.v)
+  let kitid {now}
+  fetch https://api.ecoflow.com/iot-open/sign/device/quota
+  method PUT
+  header Content-Type: application/json;charset=UTF-8
+  header accessKey: {secret:access}
+  header nonce: {nonce}
+  header timestamp: {time}
+  header sign: {hmac-sha256:{secret:secret}|id={kitid}&moduleSn=0000000000000000&moduleType=0&operateType=socLowerLimit&params.minDsgSoc={answer.v}&sn={sn}&version=1.0&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+  body {"sn":"{sn}","id":{kitid},"version":"1.0","moduleSn":"0000000000000000","moduleType":0,"operateType":"socLowerLimit","params":{"minDsgSoc":{answer.v}}}
+  when code = 0
+    say Done
+  else
+    say EcoFlow says: {message}
+  end
+else
+  say A whole number from 0 to 50
+end
+
+[do devices c53]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+fetch https://api.ecoflow.com/iot-open/sign/device/quota
+method PUT
+header Content-Type: application/json;charset=UTF-8
+header accessKey: {secret:access}
+header nonce: {nonce}
+header timestamp: {time}
+header sign: {hmac-sha256:{secret:secret}|moduleType=1&operateType=powerMode&params.powerMode={answer.v}&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+body {"sn":"{sn}","moduleType":1,"operateType":"powerMode","params":{"powerMode":{answer.v}}}
+when code = 0
+  say Done
+else
+  say EcoFlow says: {message}
+end
+
+[do devices c54]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+fetch https://api.ecoflow.com/iot-open/sign/device/quota
+method PUT
+header Content-Type: application/json;charset=UTF-8
+header accessKey: {secret:access}
+header nonce: {nonce}
+header timestamp: {time}
+header sign: {hmac-sha256:{secret:secret}|moduleType=1&operateType=mainMode&params.mainMode={answer.v}&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+body {"sn":"{sn}","moduleType":1,"operateType":"mainMode","params":{"mainMode":{answer.v}}}
+when code = 0
+  say Done
+else
+  say EcoFlow says: {message}
+end
+
+[do devices c55]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+fetch https://api.ecoflow.com/iot-open/sign/device/quota
+method PUT
+header Content-Type: application/json;charset=UTF-8
+header accessKey: {secret:access}
+header nonce: {nonce}
+header timestamp: {time}
+header sign: {hmac-sha256:{secret:secret}|operateType=subMode&params.subMode={answer.v}&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+body {"sn":"{sn}","operateType":"subMode","params":{"subMode":{answer.v}}}
+when code = 0
+  say Done
+else
+  say EcoFlow says: {message}
+end
+
+[do devices c56]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+fetch https://api.ecoflow.com/iot-open/sign/device/quota
+method PUT
+header Content-Type: application/json;charset=UTF-8
+header accessKey: {secret:access}
+header nonce: {nonce}
+header timestamp: {time}
+header sign: {hmac-sha256:{secret:secret}|operateType=fanValue&params.fanValue={answer.v}&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+body {"sn":"{sn}","operateType":"fanValue","params":{"fanValue":{answer.v}}}
+when code = 0
+  say Done
+else
+  say EcoFlow says: {message}
+end
+
+[do devices c57]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+when =answer.v >= 16 && answer.v <= 30 && answer.v == round(answer.v)
+  fetch https://api.ecoflow.com/iot-open/sign/device/quota
+  method PUT
+  header Content-Type: application/json;charset=UTF-8
+  header accessKey: {secret:access}
+  header nonce: {nonce}
+  header timestamp: {time}
+  header sign: {hmac-sha256:{secret:secret}|moduleType=1&operateType=setTemp&params.setTemp={answer.v}&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+  body {"sn":"{sn}","moduleType":1,"operateType":"setTemp","params":{"setTemp":{answer.v}}}
+  when code = 0
+    say Done
+  else
+    say EcoFlow says: {message}
+  end
+else
+  say A whole number from 16 to 30
+end
+
+[do devices c58]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+fetch https://api.ecoflow.com/iot-open/sign/device/quota
+method PUT
+header Content-Type: application/json;charset=UTF-8
+header accessKey: {secret:access}
+header nonce: {nonce}
+header timestamp: {time}
+header sign: {hmac-sha256:{secret:secret}|moduleType=1&operateType=rgbState&params.rgbState={answer.v}&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+body {"sn":"{sn}","moduleType":1,"operateType":"rgbState","params":{"rgbState":{answer.v}}}
+when code = 0
+  say Done
+else
+  say EcoFlow says: {message}
+end
+
+[do devices c59]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+fetch https://api.ecoflow.com/iot-open/sign/device/quota
+method PUT
+header Content-Type: application/json;charset=UTF-8
+header accessKey: {secret:access}
+header nonce: {nonce}
+header timestamp: {time}
+header sign: {hmac-sha256:{secret:secret}|operateType=beepEn&params.en=1&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+body {"sn":"{sn}","operateType":"beepEn","params":{"en":1}}
+when code = 0
+  say Done
+else
+  say EcoFlow says: {message}
+end
+
+[do devices c60]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+fetch https://api.ecoflow.com/iot-open/sign/device/quota
+method PUT
+header Content-Type: application/json;charset=UTF-8
+header accessKey: {secret:access}
+header nonce: {nonce}
+header timestamp: {time}
+header sign: {hmac-sha256:{secret:secret}|operateType=beepEn&params.en=0&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+body {"sn":"{sn}","operateType":"beepEn","params":{"en":0}}
+when code = 0
+  say Done
+else
+  say EcoFlow says: {message}
+end
+
+[do devices c61]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+when =answer.v >= -25 && answer.v <= 10 && answer.v == round(answer.v)
+  fetch https://api.ecoflow.com/iot-open/sign/device/quota
+  method PUT
+  header Content-Type: application/json;charset=UTF-8
+  header accessKey: {secret:access}
+  header nonce: {nonce}
+  header timestamp: {time}
+  header sign: {hmac-sha256:{secret:secret}|moduleType=1&operateType=temp&params.tmpL={answer.v}&params.tmpM={answer.v}&params.tmpR={answer.v}&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+  body {"sn":"{sn}","moduleType":1,"operateType":"temp","params":{"tmpR":{answer.v},"tmpL":{answer.v},"tmpM":{answer.v}}}
+  when code = 0
+    say Done
+  else
+    say EcoFlow says: {message}
+  end
+else
+  say A whole number from -25 to 10
+end
+
+[do devices c62]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+fetch https://api.ecoflow.com/iot-open/sign/device/quota
+method PUT
+header Content-Type: application/json;charset=UTF-8
+header accessKey: {secret:access}
+header nonce: {nonce}
+header timestamp: {time}
+header sign: {hmac-sha256:{secret:secret}|moduleType=1&operateType=ecoMode&params.mode=1&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+body {"sn":"{sn}","moduleType":1,"operateType":"ecoMode","params":{"mode":1}}
+when code = 0
+  say Done
+else
+  say EcoFlow says: {message}
+end
+
+[do devices c63]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+fetch https://api.ecoflow.com/iot-open/sign/device/quota
+method PUT
+header Content-Type: application/json;charset=UTF-8
+header accessKey: {secret:access}
+header nonce: {nonce}
+header timestamp: {time}
+header sign: {hmac-sha256:{secret:secret}|moduleType=1&operateType=ecoMode&params.mode=0&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+body {"sn":"{sn}","moduleType":1,"operateType":"ecoMode","params":{"mode":0}}
+when code = 0
+  say Done
+else
+  say EcoFlow says: {message}
+end
+
+[do devices c64]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+fetch https://api.ecoflow.com/iot-open/sign/device/quota
+method PUT
+header Content-Type: application/json;charset=UTF-8
+header accessKey: {secret:access}
+header nonce: {nonce}
+header timestamp: {time}
+header sign: {hmac-sha256:{secret:secret}|moduleType=1&operateType=iceMake&params.enable=1&params.iceShape=0&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+body {"sn":"{sn}","moduleType":1,"operateType":"iceMake","params":{"enable":1,"iceShape":0}}
+when code = 0
+  say Done
+else
+  say EcoFlow says: {message}
+end
+
+[do devices c65]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+fetch https://api.ecoflow.com/iot-open/sign/device/quota
+method PUT
+header Content-Type: application/json;charset=UTF-8
+header accessKey: {secret:access}
+header nonce: {nonce}
+header timestamp: {time}
+header sign: {hmac-sha256:{secret:secret}|moduleType=1&operateType=iceMake&params.enable=1&params.iceShape=1&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+body {"sn":"{sn}","moduleType":1,"operateType":"iceMake","params":{"enable":1,"iceShape":1}}
+when code = 0
+  say Done
+else
+  say EcoFlow says: {message}
+end
+
+[do devices c66]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+fetch https://api.ecoflow.com/iot-open/sign/device/quota
+method PUT
+header Content-Type: application/json;charset=UTF-8
+header accessKey: {secret:access}
+header nonce: {nonce}
+header timestamp: {time}
+header sign: {hmac-sha256:{secret:secret}|moduleType=1&operateType=iceMake&params.enable=0&params.iceShape=0&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+body {"sn":"{sn}","moduleType":1,"operateType":"iceMake","params":{"enable":0,"iceShape":0}}
+when code = 0
+  say Done
+else
+  say EcoFlow says: {message}
+end
+
+[do devices c67]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+fetch https://api.ecoflow.com/iot-open/sign/device/quota
+method PUT
+header Content-Type: application/json;charset=UTF-8
+header accessKey: {secret:access}
+header nonce: {nonce}
+header timestamp: {time}
+header sign: {hmac-sha256:{secret:secret}|moduleType=1&operateType=beepEn&params.flag=1&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+body {"sn":"{sn}","moduleType":1,"operateType":"beepEn","params":{"flag":1}}
+when code = 0
+  say Done
+else
+  say EcoFlow says: {message}
+end
+
+[do devices c68]
+let sn {value|word:1}
+let nonce {now|cut:4,6}
+let time {now}000
+fetch https://api.ecoflow.com/iot-open/sign/device/quota
+method PUT
+header Content-Type: application/json;charset=UTF-8
+header accessKey: {secret:access}
+header nonce: {nonce}
+header timestamp: {time}
+header sign: {hmac-sha256:{secret:secret}|moduleType=1&operateType=beepEn&params.flag=0&sn={sn}&accessKey={secret:access}&nonce={nonce}&timestamp={time}}
+body {"sn":"{sn}","moduleType":1,"operateType":"beepEn","params":{"flag":0}}
+when code = 0
+  say Done
+else
+  say EcoFlow says: {message}
+end

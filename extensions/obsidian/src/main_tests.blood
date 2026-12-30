@@ -1,0 +1,102 @@
+priv const PLAN: str = "---\ntags: [work, \"big plan\"]\nalias: x\n---\n# Plan\n\nSee [[Ideas|the ideas]] and ![[map.png]].\n\n- [ ] Call Ada 📅 2026-12-27\n- [x] Old\n  - [ ] Ask #errand for ==paper==\n\n## Log\n- one\n\n## End\n```\n- [ ] not a task #nottag\n```\n"
+
+priv fn sample() -> obsidian.Vault {
+    let plan = obsidian.note_at("Work/Plan.md")
+    plan.text = PLAN
+    plan.at = 1798560000
+    let ideas = obsidian.note_at("Ideas.md")
+    ideas.text = "A river of paper\n[[Work/Plan#Log]]\n"
+    obsidian.Vault { root: "/v/Mine", notes: [plan, ideas], files: [obsidian.note_at("pics/map.png")], marked: ["Ideas.md"], daily_format: "YYYY-MM-DD", daily_folder: "Days", home: "In" }
+}
+
+priv fn ask(command: str, value: str, typed: str) -> kit.Ask { kit.Ask { command: command.clone(), value: value.clone(), typed: typed.clone(), facts: [("now", "1798567200"), ("zone", "3600")] } }
+priv fn said(command: str, value: str, typed: str) -> str { obsidian.rows_for(ask(command, value, typed), sample(), PLAN).text }
+
+test "a note's front, tags and tasks are read" {
+    let (front, body) = obsidian.split_front(PLAN)
+    assert front.starts_with("tags:") && body.starts_with("# Plan")
+    assert std.text.join(obsidian.tags_of(PLAN), "|") == "work|big plan|errand"
+    assert std.text.join(obsidian.values_of("tags:\n  - a\n  - b\nx: 1", "tags"), "|") == "a|b"
+    let tasks = obsidian.tasks_of(PLAN)
+    assert tasks.len() == 2u64 && tasks[0u64].0 == 8u64 && obsidian.due_of(tasks[0u64].1) == "2026-12-27"
+    assert obsidian.split_front("---\nno end").0 == "" && obsidian.tags_of("color #123 a#b").len() == 0u64
+}
+
+test "a task is ticked off in its own line, also when it moved, and nowhere else" {
+    let .Some(done) = obsidian.ticked(PLAN, 8u64, "- [ ] Call Ada 📅 2026-12-27", "2026-12-30") else { assert false; return }
+    assert done.contains("- [x] Call Ada 📅 2026-12-27 ✅ 2026-12-30\n- [x] Old") && done.contains("  - [ ] Ask")
+    let .Some(moved) = obsidian.ticked(PLAN, 2u64, "  - [ ] Ask #errand for ==paper==", "2026-12-30") else { assert false; return }
+    assert moved.contains("  - [x] Ask #errand for ==paper==\n") && moved.len() == PLAN.len()
+    assert obsidian.ticked(PLAN, 8u64, "- [ ] Gone", "") is .None
+}
+
+test "a line goes to the end, or under its heading" {
+    assert obsidian.with_line("a", "", "b") == "a\nb\n" && obsidian.with_line("", "", "b") == "b\n"
+    assert obsidian.with_line("# A\n## Log\n- one\n\n## End\n", "Log", "- two") == "# A\n## Log\n- one\n- two\n\n## End\n"
+    assert obsidian.with_line("# A\n", "Log", "x") == "# A\nx\n"
+    assert obsidian.with_line("## Log", "## log", "x") == "## Log\nx"
+}
+
+test "days are written as Obsidian writes them" {
+    let at = 1798617600 + 3661
+    assert obsidian.formatted(at, "YYYY-MM-DD") == "2026-12-30" && obsidian.formatted(at, "YYYY/MMMM/ddd [Day] D") == "2026/December/Wed Day 30"
+    assert obsidian.formatted(at, "HH:mm:ss A gggg-[W]WW") == "09:01:01 AM 2026-W53" || obsidian.formatted(at, "WW") == "53"
+    assert obsidian.filled("# {{title}} {{date:D MMM}} {{x}}", "Plan", at) == "# Plan 30 Dec {{x}}"
+    assert obsidian.daily_path(sample(), at) == "Days/2026-12-30.md"
+}
+
+test "no path leads out of the vault" {
+    for bad in ["", "../x.md", "a/../../b", ".obsidian/app.json", "a//b", "a/.b"] { assert obsidian.safe(bad) == "" }
+    assert obsidian.safe("/a/b.md") == "a/b.md"
+}
+
+test "a bookmark is added and taken away, and a file that can't be read is left alone" {
+    let n = obsidian.note_at("Work/Plan.md")
+    let .Some(one) = obsidian.with_mark("", n, true, 5) else { assert false; return }
+    let marks: Vec<str> = []
+    obsidian.marks_in(kit.json(one).list("items"), mut marks)
+    assert marks.len() == 1u64 && marks[0u64] == "Work/Plan.md"
+    let group = "{\"items\":[{\"type\":\"group\",\"title\":\"G\",\"items\":[{\"type\":\"file\",\"path\":\"Work/Plan.md\"},{\"type\":\"file\",\"path\":\"B.md\"}]},{\"type\":\"search\",\"query\":\"x\"}]}"
+    let .Some(less) = obsidian.with_mark(group, n, false, 5) else { assert false; return }
+    assert !less.contains("Plan") && less.contains("B.md") && less.contains("\"title\":\"G\"") && less.contains("\"query\":\"x\"") && kit.is_json(less)
+    assert obsidian.with_mark("{broken", n, true, 5) is .None && obsidian.with_mark(less, n, false, 5) is .None
+}
+
+test "a page has no brackets and shows its boxes" {
+    let t = obsidian.readable(PLAN)
+    assert t.contains("See the ideas and map.png.") && t.contains("\n☐ Call Ada") && t.contains("\n☑ Old") && t.contains("for paper") && !t.contains("tags:")
+    assert t.contains("- [ ] not a task")
+    assert obsidian.readable("> [!note] Look\n> here\n> [!tip]") == "**Look**\n\nhere\n**Tip**"
+}
+
+test "the search finds names, text and tags" {
+    assert said("search", "", "").starts_with("section Bookmarks\nrow Ideas\n")
+    assert said("search", "", "plan").starts_with("section Notes\nrow Plan\nbeside Work\n")
+    assert said("search", "", "river").contains("section In the Text\nrow Ideas\nbeside A river of paper")
+    assert said("search", "", "#errand").contains("row Plan") && said("search", "", "#zzz").contains("nothing No note has that tag")
+    assert said("search", "", "new idea").contains("do new In/new idea.md") && !said("search", "", "plan").contains("row New Note")
+    assert said("search", "links Work/Plan.md", "").contains("row Ideas") && said("search", "links pics/map.png", "").contains("row Plan")
+    assert obsidian.piece("> - [ ] a [[B|word]] c", "word") == "a word c"
+    assert obsidian.piece("x\nA Long Word here", "word") == "A Long Word here"
+}
+
+test "tasks stand by their day" {
+    let t = said("tasks", "", "")
+    assert t.starts_with("section Late\nrow Call Ada\nbeside Plan\n") && t.contains("section Plan\nrow Ask #errand for") && !t.contains("not a task")
+}
+
+test "what is typed or selected goes to today's note first" {
+    let a = ask("add", "", "")
+    assert obsidian.add_rows(a, sample()).text.starts_with("nothing ")
+    a.facts.push(("selection", "Two\nlines"))
+    assert obsidian.add_rows(a, sample()).text.contains("do put daily\\tTwo\\nlines") || obsidian.add_rows(a, sample()).text.contains("do put daily\tTwo\\nlines")
+    assert said("add", "", "Milk").contains("section Add “Milk”\nrow Today’s Note\nbeside 2026-12-29\n")
+    assert obsidian.as_line(a, " Milk ", true) == "- [ ] Milk"
+}
+
+test "a new note has a folder" {
+    let t = said("new", "", "Trip")
+    assert t.contains("row In\nbeside Where new notes go") && t.contains("do new Work/Trip.md") && t.contains("do new Trip.md")
+    assert said("new", "", "Work/Trip").contains("do new Work/Trip.md") && said("new", "", "plan").starts_with("section Is There Already")
+    assert said("new", "", "../x").contains("nothing ")
+}

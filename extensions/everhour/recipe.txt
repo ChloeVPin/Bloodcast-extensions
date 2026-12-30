@@ -1,0 +1,221 @@
+[part running]
+fetch https://api.everhour.com/timers/current
+header X-Api-Key: {secret:token}
+let running {task.id}
+let state {status}
+
+[projects]
+fetch https://api.everhour.com/projects?limit=1000&query=
+header X-Api-Key: {secret:token}
+each .
+  match {name}
+  row {name}
+  icon folder
+  go tasks {id}
+  label Select Project
+  copy {name}
+  label Copy Name
+end
+nothing No project is called that
+
+[* tasks]
+use running
+fetch https://api.everhour.com/projects/{value}/tasks?page=1&limit=250&excludeClosed=true&query=
+header X-Api-Key: {secret:token}
+each .
+  match {name}
+  let t {time.total|or:0}
+  let hours {=floor(t / 3600)}h {=floor(t % 3600 / 60)}m
+  row {name}
+  beside {hours}
+  icon check
+  when id = {running}
+    icon clock
+    do stop {id}
+    label Stop Active Timer
+  else
+    do start {id}
+    label Start Timer
+  end
+  go time {id}
+  label Add Time
+  copy {name}
+  label Copy Name
+end
+nothing This project has no open tasks
+
+[recent]
+use running
+let from {=now - 604800}
+let from {from|iso|cut:0,10}
+fetch https://api.everhour.com/users/me/time?limit=1000&from={from}
+header X-Api-Key: {secret:token}
+as records
+let seen :
+each records
+  let tid {task.id}
+  when tid
+    when seen has :{tid}:
+    else
+      set seen {seen}{tid}:
+      let sum 0
+      each records
+        when task.id = {tid}
+          set sum {=sum + time}
+        end
+      end
+      let t {task.time.total|or:0}
+      row {task.name}
+      beside {=floor(sum / 3600)}h {=floor(sum % 3600 / 60)}m this week
+      note {=floor(t / 3600)}h {=floor(t % 3600 / 60)}m in all
+      icon check
+      when tid = {running}
+        icon clock
+        do stop {tid}
+        label Stop Active Timer
+      else
+        do start {tid}
+        label Start Timer
+      end
+      go time {tid}
+      label Add Time
+      copy {task.name}
+      label Copy Name
+    end
+  end
+end
+nothing No recent tasks
+
+[* time]
+let hours {typed|replace:,=.|replace:h=|trim}
+when =hours > 0 && hours <= 24
+  let secs {=round(hours * 3600)}
+  section Submit Custom Time
+  row Add {hours} hours
+  icon plus
+  do add {value} {secs}
+  label Submit Custom Time
+end
+section Time Spent
+row Add 15 min
+icon clock
+do add {value} 900
+label Add Time
+row Add 30 min
+icon clock
+do add {value} 1800
+label Add Time
+row Add 45 min
+icon clock
+do add {value} 2700
+label Add Time
+row Add 1 hour
+icon clock
+do add {value} 3600
+label Add Time
+row Add 1 hour 30 min
+icon clock
+do add {value} 5400
+label Add Time
+row Add 2 hours
+icon clock
+do add {value} 7200
+label Add Time
+row Add 2 hours 30 min
+icon clock
+do add {value} 9000
+label Add Time
+row Add 3 hours
+icon clock
+do add {value} 10800
+label Add Time
+row Add 3 hours 30 min
+icon clock
+do add {value} 12600
+label Add Time
+row Add 4 hours
+icon clock
+do add {value} 14400
+label Add Time
+
+[timer]
+again 60
+use running
+when state = active
+  let t {duration|or:0}
+  row {task.name|or:Timer running}
+  beside {=floor(t / 3600)}h {=floor(t % 3600 / 60)}m
+  note {comment}
+  icon clock
+  do stop current
+  label Stop Active Timer
+  copy {task.name}
+  label Copy Name
+else
+  when typed
+    row Start a timer: {typed}
+    icon play
+    do begin {typed}
+    label Start Timer
+  else
+    row No active timer
+    note Start one from a task
+    icon stop
+    go tasklist
+    label Recent Tasks
+  end
+end
+
+[timer tasklist]
+let from {=now - 604800}
+let from {from|iso|cut:0,10}
+fetch https://api.everhour.com/users/me/time?limit=1000&from={from}
+header X-Api-Key: {secret:token}
+let seen :
+each .
+  let tid {task.id}
+  when tid
+    when seen has :{tid}:
+    else
+      set seen {seen}{tid}:
+      row {task.name}
+      icon play
+      do start {tid}
+      label Start Timer
+    end
+  end
+end
+nothing No recent tasks
+
+[do * start]
+fetch https://api.everhour.com/timers
+method POST
+header X-Api-Key: {secret:token}
+header Content-Type: application/json
+body {"task":"{value}"}
+say Timer started
+
+[do * begin]
+fetch https://api.everhour.com/timers
+method POST
+header X-Api-Key: {secret:token}
+header Content-Type: application/json
+body {"comment":"{value}"}
+say Timer started
+
+[do * stop]
+fetch https://api.everhour.com/timers/current
+method DELETE
+header X-Api-Key: {secret:token}
+say Timer stopped
+
+[do * add]
+let id {value|word:1}
+let secs {value|word:2}
+let day {now|iso|cut:0,10}
+fetch https://api.everhour.com/tasks/{id}/time
+method POST
+header X-Api-Key: {secret:token}
+header Content-Type: application/json
+body {"time":{secs},"date":"{day}"}
+say Time added

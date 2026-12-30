@@ -1,0 +1,452 @@
+[search]
+when typed
+  nothing No card matches
+else
+  nothing Type to search your cards
+end
+when !typed
+  kept recent
+  section Recently Used
+  each lines
+    take 20
+    row {2}
+    icon clock
+    go card {1}
+    label View Card
+    open supernotes:/?preview={1}
+    label Open in Supernotes
+    do forget {1}
+    label Remove from Recently Used
+    ask junk {1}
+    label Junk Card
+  end
+else
+  fetch https://api.supernotes.app/v1/cards/get/select
+  method POST
+  header Api-Key: {secret:key}
+  header Content-Type: application/json
+  body {"search":"{typed}","include_membership_statuses":[1,2],"limit":30}
+  failed 401 Supernotes refused the API key
+  failed 403 {refusal.detail|or:Supernotes refused the API key}
+  failed * {refusal.detail|or:Supernotes did not answer}
+  as found
+  each pairs found
+    let cid {is.data.id}
+    let cname {is.data.name|or:Untitled}
+    let md {is.data.markup}
+    let html {is.data.html}
+    let when {is.data.modified_when|date}
+    let color {is.membership.personal_color, is.data.color}
+    let hex {color|map:blue=#3b82f6,pink=#ec4899,purple=#8b5cf6,green=#30a46c,yellow=#f5d90a,orange=#f76b15,red=#e5484d,*=#8b8d98}
+    let tags
+    each is.data.tags
+      set tags {tags}#{.} 
+    end
+    row {cname}
+    beside {tags|trim}
+    note {when}
+    icon dot {hex}
+    go card {cid}
+    label View Card
+    open supernotes:/?preview={cid}
+    label Open in Supernotes
+    copy {md}
+    label Copy Markdown
+    copy {html}
+    label Copy HTML
+    ask junk {cid}
+    label Junk Card
+    do use {cid}
+    label Keep in Recently Used
+  end
+end
+
+[search card]
+fetch https://api.supernotes.app/v1/cards/{value}
+header Api-Key: {secret:key}
+header Content-Type: application/json
+failed 401 Supernotes refused the API key
+failed 403 {refusal.detail|or:Supernotes refused the API key}
+failed * {refusal.detail|or:Supernotes did not answer}
+as one
+let tags
+each one.data.tags
+  set tags {tags}#{.} 
+end
+let own
+each one.membership.personal_tags
+  set own {own}#{.} 
+end
+let role {one.membership.perms|map:-1=Inherit,0=None,1318=Reader,1382=Contributor,1398=Editor,4094=Moderator,8190=Author,*=}
+page # {one.data.name|or:Untitled}
+page
+page {one.data.markup}
+page
+page ---
+page
+when tags
+  page **Tags** {tags|trim}
+  page
+end
+when own
+  page **Personal tags** {own|trim}
+  page
+end
+page **Created** {one.data.created_when|date} · **Edited** {one.data.modified_when|date} · **Role** {role}
+row Open in Supernotes
+icon external-link
+open supernotes:/?preview={value}
+row Copy Markdown
+icon copy
+copy {one.data.markup}
+row Copy HTML
+icon code
+copy {one.data.html}
+row Junk Card
+icon close
+ask junk {value}
+label Junk Card
+
+[do search junk]
+fetch https://api.supernotes.app/v1/cards
+method PATCH
+header Api-Key: {secret:key}
+header Content-Type: application/json
+body {"{value}":{"membership":{"status":-2}}}
+failed 401 Supernotes refused the API key
+failed 403 {refusal.detail|or:Supernotes refused the API key}
+failed * {refusal.detail|or:Supernotes did not answer}
+as done
+when done.0.success = true
+  forget recent {value}
+  say Card moved to junk
+else
+  say Junk failed: {done.0.payload|or:no answer}
+end
+
+[do send junk]
+fetch https://api.supernotes.app/v1/cards
+method PATCH
+header Api-Key: {secret:key}
+header Content-Type: application/json
+body {"{value}":{"membership":{"status":-2}}}
+failed 401 Supernotes refused the API key
+failed 403 {refusal.detail|or:Supernotes refused the API key}
+failed * {refusal.detail|or:Supernotes did not answer}
+as done
+when done.0.success = true
+  forget recent {value}
+  say Card moved to junk
+else
+  say Junk failed: {done.0.payload|or:no answer}
+end
+
+[do search forget]
+forget recent {value}
+say Removed from Recently Used
+
+[do search use]
+fetch https://api.supernotes.app/v1/cards/{value}
+header Api-Key: {secret:key}
+header Content-Type: application/json
+failed 401 Supernotes refused the API key
+failed 403 {refusal.detail|or:Supernotes refused the API key}
+failed * {refusal.detail|or:Supernotes did not answer}
+as one
+keep recent {value}\t{one.data.name|or:Untitled}
+say Kept in Recently Used
+
+[send]
+let kind sel
+let text {selection}
+when filter = clipboard
+  set kind clip
+  set text {clipboard}
+end
+when !text
+  set kind clip
+  set text {clipboard}
+end
+when !text
+  row Select some text, or copy it, to get started
+  icon info
+else
+  when !typed
+    row Append to Daily Card
+    beside {text|line}
+    icon plus
+    do daily {kind}
+    label Append to Daily Card
+    row Create New Card
+    beside {text|line}
+    icon file-text
+    do new {kind}
+    label Create New Card
+    kept recent
+    section Recently Used
+    each lines
+      take 20
+      row {2}
+      beside Append the text to this card
+      icon plus
+      do append {kind} {1}
+      label Append to Card
+      go card {1}
+      label View Card
+      open supernotes:/?preview={1}
+      label Open in Supernotes
+    end
+  else
+    fetch https://api.supernotes.app/v1/cards/get/select
+    method POST
+    header Api-Key: {secret:key}
+    header Content-Type: application/json
+    body {"search":"{typed}","include_membership_statuses":[1,2],"limit":30}
+    failed 401 Supernotes refused the API key
+    failed 403 {refusal.detail|or:Supernotes refused the API key}
+    failed * {refusal.detail|or:Supernotes did not answer}
+    as found
+    each pairs found
+      let cid {is.data.id}
+      let cname {is.data.name|or:Untitled}
+      let md {is.data.markup}
+      let html {is.data.html}
+      let when {is.data.modified_when|date}
+      let color {is.membership.personal_color, is.data.color}
+      let hex {color|map:blue=#3b82f6,pink=#ec4899,purple=#8b5cf6,green=#30a46c,yellow=#f5d90a,orange=#f76b15,red=#e5484d,*=#8b8d98}
+      let tags
+      each is.data.tags
+        set tags {tags}#{.} 
+      end
+      row {cname}
+      beside {tags|trim}
+      note {when}
+      icon dot {hex}
+      do append {kind} {cid}
+      label Append to Card
+      go card {cid}
+      label View Card
+      open supernotes:/?preview={cid}
+      label Open in Supernotes
+      copy {md}
+      label Copy Markdown
+      copy {html}
+      label Copy HTML
+      ask junk {cid}
+      label Junk Card
+    end
+  end
+end
+
+[send card]
+fetch https://api.supernotes.app/v1/cards/{value}
+header Api-Key: {secret:key}
+header Content-Type: application/json
+failed 401 Supernotes refused the API key
+failed 403 {refusal.detail|or:Supernotes refused the API key}
+failed * {refusal.detail|or:Supernotes did not answer}
+as one
+let tags
+each one.data.tags
+  set tags {tags}#{.} 
+end
+let own
+each one.membership.personal_tags
+  set own {own}#{.} 
+end
+let role {one.membership.perms|map:-1=Inherit,0=None,1318=Reader,1382=Contributor,1398=Editor,4094=Moderator,8190=Author,*=}
+page # {one.data.name|or:Untitled}
+page
+page {one.data.markup}
+page
+page ---
+page
+when tags
+  page **Tags** {tags|trim}
+  page
+end
+when own
+  page **Personal tags** {own|trim}
+  page
+end
+page **Created** {one.data.created_when|date} · **Edited** {one.data.modified_when|date} · **Role** {role}
+row Open in Supernotes
+icon external-link
+open supernotes:/?preview={value}
+row Copy Markdown
+icon copy
+copy {one.data.markup}
+row Copy HTML
+icon code
+copy {one.data.html}
+row Junk Card
+icon close
+ask junk {value}
+label Junk Card
+
+[do send daily]
+let kind {value|word:1}
+let text
+when kind = clip
+  set text {clipboard}
+else
+  set text {selection}
+end
+when !text
+  set text {clipboard}
+end
+let zero 00:00
+let midnight {zero|unix}
+let noon {=midnight + 43200}
+let isot {noon|iso}
+let today {isot|cut:0,10}
+when !text
+  say There is no text to add
+else
+  fetch https://api.supernotes.app/v1/cards/daily
+  method PUT
+  header Api-Key: {secret:key}
+  header Content-Type: application/json
+  body {"markup":"{text}","local_date":"{today}"}
+  failed 401 Supernotes refused the API key
+  failed 403 {refusal.detail|or:Supernotes refused the API key}
+  failed * {refusal.detail|or:Supernotes did not answer}
+  as done
+  say Added to the Daily Card
+end
+
+[do send new]
+let kind {value|word:1}
+let text
+when kind = clip
+  set text {clipboard}
+else
+  set text {selection}
+end
+when !text
+  set text {clipboard}
+end
+let tags "bloodcast"
+each words {text}
+  let first {.|cut:0,1}
+  let rest {.|cut:1,80}
+  when first = # && rest && !rest has #
+    set tags {tags},"{rest}"
+  end
+end
+when !text
+  say There is no text to add
+else
+  fetch https://api.supernotes.app/v1/cards/simple
+  method POST
+  header Api-Key: {secret:key}
+  header Content-Type: application/json
+  body {"name":"","markup":"{text}","tags":[{tags|raw}],"source":"bloodcast"}
+  failed 401 Supernotes refused the API key
+  failed 403 {refusal.detail|or:Supernotes refused the API key}
+  failed * {refusal.detail|or:Supernotes did not answer}
+  as made
+  when made.0.success = true
+    keep recent {made.0.payload.data.id}\t{made.0.payload.data.name|or:Untitled}
+    say Card created
+  else
+    say Card creation failed: {made.0.payload|or:no answer}
+  end
+end
+
+[do send append]
+let cid {value|word:2}
+let kind {value|word:1}
+let text
+when kind = clip
+  set text {clipboard}
+else
+  set text {selection}
+end
+when !text
+  set text {clipboard}
+end
+when !text
+  say There is no text to add
+else
+  fetch https://api.supernotes.app/v1/cards/simple/{cid}/append
+  method PUT
+  header Api-Key: {secret:key}
+  header Content-Type: application/json
+  body {text|json}
+  failed 401 Supernotes refused the API key
+  failed 403 {refusal.detail|or:Supernotes refused the API key}
+  failed * {refusal.detail|or:Supernotes did not answer}
+  as done
+  let name {done.data.name}
+  when name
+    keep recent {cid}\t{name}
+  end
+  say Added to the card
+end
+
+[daily]
+nothing Type what goes on today's card
+when typed
+  row Append to Daily Card
+  beside {typed}
+  icon plus
+  do daily {typed}
+  label Append to Daily Card
+end
+
+[do daily daily]
+let text {value}
+let zero 00:00
+let midnight {zero|unix}
+let noon {=midnight + 43200}
+let isot {noon|iso}
+let today {isot|cut:0,10}
+when !text
+  say There is no text to add
+else
+  fetch https://api.supernotes.app/v1/cards/daily
+  method PUT
+  header Api-Key: {secret:key}
+  header Content-Type: application/json
+  body {"markup":"{text}","local_date":"{today}"}
+  failed 401 Supernotes refused the API key
+  failed 403 {refusal.detail|or:Supernotes refused the API key}
+  failed * {refusal.detail|or:Supernotes did not answer}
+  as done
+  say Added to the Daily Card
+end
+
+[create]
+row New Card
+beside A name and content in Markdown
+icon plus
+do make
+label Create Card
+question name Name
+about Leave empty for a card without a name
+kind text
+question markup Content
+kind long
+
+[do create make]
+let text {answer.markup}
+when !text
+  say Content is required
+else
+  fetch https://api.supernotes.app/v1/cards/simple
+  method POST
+  header Api-Key: {secret:key}
+  header Content-Type: application/json
+  body {"name":"{answer.name}","markup":"{text}"}
+  failed 401 Supernotes refused the API key
+  failed 403 {refusal.detail|or:Supernotes refused the API key}
+  failed * {refusal.detail|or:Supernotes did not answer}
+  as made
+  when made.0.success = true
+    keep recent {made.0.payload.data.id}\t{made.0.payload.data.name|or:Untitled}
+    say Card created
+  else
+    say Card creation failed: {made.0.payload|or:no answer}
+  end
+end

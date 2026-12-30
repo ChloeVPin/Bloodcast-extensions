@@ -1,0 +1,176 @@
+/// Finds items in 1Password through its `op` tool and copies a password, username or one-time password.
+namespace onepassword
+
+pub struct Item {
+    pub id: str = ""
+    pub title: str = ""
+    pub vault: str = ""
+    pub vault_name: str = ""
+    pub category: str = ""
+    pub updated: str = ""
+    pub info: str = ""
+    pub urls: str = ""
+    pub tags: str = ""
+}
+
+/// The items of the list that `op item list --format json` printed.
+pub fn read_items(said: kit.Json) -> Vec<Item> {
+    let out: Vec<Item> = []
+    for one in said.list("") {
+        let urls: Vec<str> = [u.say("href") for u in one.list("urls")]
+        let tags: Vec<str> = [t.text() for t in one.list("tags")]
+        let item = Item {
+            id: one.say("id")
+            title: one.say("title")
+            vault: one.say("vault.id")
+            vault_name: one.say("vault.name")
+            category: one.say("category")
+            updated: one.say("updated_at")
+            info: one.say("additional_information")
+            urls: std.text.join(urls, " ")
+            tags: std.text.join(tags, " ")
+        }
+        if item.id.len() > 0u64 && item.title.len() > 0u64 { out.push(item) }
+    }
+    out
+}
+
+priv fn category_name(c: str) -> str {
+    match c {
+        "LOGIN" => "Login"
+        "PASSWORD" => "Password"
+        "API_CREDENTIAL" => "API Credential"
+        "CREDIT_CARD" => "Credit Card"
+        "IDENTITY" => "Identity"
+        "SECURE_NOTE" => "Secure Note"
+        "SSH_KEY" => "SSH Key"
+        "DATABASE" => "Database"
+        "SERVER" => "Server"
+        "PASSPORT" => "Passport"
+        "DRIVER_LICENSE" => "Driver License"
+        "MEMBERSHIP" => "Membership"
+        "OUTDOOR_LICENSE" => "Outdoor License"
+        "REWARD_PROGRAM" => "Reward Program"
+        "SOFTWARE_LICENSE" => "Software License"
+        "WIRELESS_ROUTER" => "Wireless Router"
+        _ => "Item"
+    }
+}
+
+priv fn do_rows(a: kit.Ask) -> kit.Rows {
+    let r = kit.Rows {}
+    let parts = a.value.split(" ")
+    let what = if parts.len() > 0u64 { parts[0u64].clone() } else { "" }
+    let id = if parts.len() > 1u64 { parts[1u64].clone() } else { "" }
+    let vault = if parts.len() > 2u64 { parts[2u64].clone() } else { "" }
+    if what.len() == 0u64 || id.len() == 0u64 {
+        kit.say(mut r, "There is nothing to copy")
+        return r
+    }
+    let field = if what == "note" { "notesPlain" } else { what.clone() }
+    if a.came.len() == 0u64 {
+        let args: Vec<str> = if what == "otp" {
+            ["item".clone(), "get".clone(), id, "--vault".clone(), vault, "--otp".clone()]
+        } else {
+            ["item".clone(), "get".clone(), id, "--vault".clone(), vault, "--fields".clone(), "label=${field}".clone(), "--reveal".clone()]
+        }
+        kit.run(mut r, "op", args)
+        return r
+    }
+    let label = match what {
+        "password" => "password"
+        "username" => "username"
+        "otp" => "one-time password"
+        "number" => "card number"
+        "note" => "note"
+        "credential" => "credential"
+        _ => "value"
+    }
+    match kit.came(a, 0u64) {
+        .Some(text) => {
+            let secret = text.trim()
+            if secret.len() == 0u64 {
+                kit.say(mut r, "1Password has no $label for that item")
+                return r
+            }
+            if what == "username" { kit.copy(mut r, secret.clone(), "") } else { kit.copy_secret(mut r, secret.clone(), "") }
+            kit.say(mut r, "Copied the $label")
+        }
+        .None => kit.say(mut r, "1Password did not answer. Is the op tool installed and signed in?")
+    }
+    r
+}
+
+/// The account's id, for links that open an item in the app. Empty with several accounts, where it
+/// is not known which one an item belongs to.
+priv fn only_account(a: kit.Ask) -> str {
+    let .Some(text) = kit.came(a, 1u64) else { return "" }
+    if !kit.is_json(text) { return "" }
+    let all = kit.json(text).list("")
+    if all.len() == 1u64 { all[0u64].say("account_uuid") } else { "" }
+}
+
+priv fn actions(mut r: kit.Rows, it: Item, account: str) {
+    let which = "${it.id} ${it.vault}"
+    match it.category {
+        "CREDIT_CARD" => kit.do_it(mut r, "number ${which}", "Copy Card Number")
+        "SECURE_NOTE" => kit.do_it(mut r, "note ${which}", "Copy Note")
+        "API_CREDENTIAL" => kit.do_it(mut r, "credential ${which}", "Copy Credential")
+        "LOGIN" => {
+            kit.do_it(mut r, "password ${which}", "Copy Password")
+            kit.do_it(mut r, "username ${which}", "Copy Username")
+            kit.do_it(mut r, "otp ${which}", "Copy One-Time Password")
+        }
+        "PASSWORD" => kit.do_it(mut r, "password ${which}", "Copy Password")
+        _ => {}
+    }
+    let parts = it.urls.split(" ")
+    if parts.len() > 0u64 && parts[0u64].starts_with("http") { kit.open(mut r, parts[0u64].clone(), "Open in Browser") }
+    if account.len() > 0u64 {
+        kit.open(mut r, "onepassword://view-item/?a=${account}&v=${it.vault}&i=${it.id}", "Open in 1Password")
+    }
+}
+
+pub fn rows_for(a: kit.Ask) -> kit.Rows {
+    if a.does { return do_rows(a) }
+    let r = kit.Rows {}
+    if a.came.len() == 0u64 {
+        kit.run(mut r, "op", ["item".clone(), "list".clone(), "--format".clone(), "json".clone()])
+        kit.run(mut r, "op", ["account".clone(), "list".clone(), "--format".clone(), "json".clone()])
+        return r
+    }
+    let .Some(text) = kit.came(a, 0u64) else {
+        kit.nothing(mut r, "1Password did not answer. Is the op tool installed and signed in?")
+        return r
+    }
+    if !kit.is_json(text) {
+        kit.nothing(mut r, "1Password said something odd. Try again in a moment")
+        return r
+    }
+    let items = read_items(kit.json(text))
+    if items.len() == 0u64 {
+        kit.nothing(mut r, "No items in 1Password")
+        return r
+    }
+    let account = only_account(a)
+    let chosen = kit.fact(a, "filter")
+    kit.section(mut r, "1Password")
+    let count: u64 = 0
+    for it in items {
+        if count >= 500u64 { break }
+        if chosen.len() > 0u64 && chosen != "all" && it.category != chosen { continue }
+        kit.row(mut r, it.title.clone())
+        let cat = category_name(it.category.clone())
+        let place = if it.vault_name.len() > 0u64 { "${cat} · ${it.vault_name}" } else { cat }
+        kit.beside(mut r, place)
+        let when = kit.ago_of(a, it.updated.clone())
+        if when.len() > 0u64 { kit.note(mut r, when) }
+        kit.words(mut r, "${it.vault_name} ${it.category} ${it.info} ${it.urls} ${it.tags}")
+        actions(mut r, it, account.clone())
+        count += 1u64
+    }
+    if count == 0u64 { kit.nothing(mut r, "No items of that kind") }
+    r
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } { kit.answer(rows_for(kit.asked())) }

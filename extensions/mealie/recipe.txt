@@ -1,0 +1,155 @@
+[search]
+let base {set.server|site}
+when filter = lists
+  fetch {base}/api/households/shopping/lists?perPage=100
+  header Authorization: Bearer {secret:token}
+  each items
+    row {name}
+    go list {id}
+    label Show Items
+    open {base}/shopping-lists/{id}
+    label Open in Browser
+  end
+  nothing No shopping lists
+else
+  fetch {base}/api/recipes?perPage=40&orderBy=createdAt&orderDirection=desc&search={typed}
+  header Authorization: Bearer {secret:token}
+  each items
+    row {name}
+    beside {description|line}
+    note {totalTime}
+    open {base}/g/home/r/{slug}
+    label Open
+    go recipe {slug}
+    label Read Here
+    copy {base}/g/home/r/{slug}
+    label Copy Link
+  end
+  nothing No recipe is called that
+end
+
+[search list]
+fetch {set.server|site}/api/households/shopping/lists/{value}
+header Authorization: Bearer {secret:token}
+when typed
+  row Add: {typed}
+  icon plus
+  do add {value} {typed}
+  label Add to List
+end
+each listItems
+  when !checked
+    row {display, note}
+    icon dot #8b8d98
+    copy {display, note}
+    label Copy
+  end
+end
+
+[search recipe]
+fetch {set.server|site}/api/recipes/{value}
+header Authorization: Bearer {secret:token}
+page # {name}\n\n{description}
+page ## Ingredients
+each recipeIngredient
+  page - {display, note}
+end
+page ## Steps
+each recipeInstructions
+  page {text}\n
+end
+open {set.server|site}/g/home/r/{slug}
+label Open in Browser
+
+[add]
+let base {set.server|site}
+let line {typed|trim}
+when line
+  fetch {base}/api/households/shopping/lists?perPage=100
+  header Authorization: Bearer {secret:token}
+  each items
+    row Add to {name}
+    beside {line}
+    icon plus
+    do add {id} {line}
+    label Add
+  end
+  nothing No shopping list yet
+else
+  nothing Type what to buy, such as 2 l milk
+end
+
+[do add add]
+fetch {set.server|site}/api/households/shopping/items
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"shoppingListId":"{value|word:1}","note":"{value|after: }"}
+say Added
+
+[plan]
+let base {set.server|site}
+let from {now|iso|cut:0,10}
+let until {=now + 604800|iso|cut:0,10}
+fetch {base}/api/households/mealplans?start_date={from}&end_date={until}&perPage=50&orderBy=date&orderDirection=asc
+header Authorization: Bearer {secret:token}
+when typed
+  row Plan “{typed}” for Today
+  icon plus
+  do plan {typed}
+  label Add
+end
+each items
+  row {recipe.name, title}
+  beside {date|date}
+  note {entryType|capital}
+  when recipe.slug
+    open {base}/g/home/r/{recipe.slug}
+    label Open
+  end
+  ask remove {id}
+  label Remove
+end
+nothing Nothing is planned this week
+
+[do plan plan]
+fetch {set.server|site}/api/households/mealplans
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"date":"{now|iso|cut:0,10}","entryType":"dinner","title":"{value}"}
+say Planned
+
+[do plan remove]
+fetch {set.server|site}/api/households/mealplans/{value}
+method DELETE
+header Authorization: Bearer {secret:token}
+say Removed
+
+[import]
+let link {typed, clipboard|trim|line}
+when link has ://
+  row Import the Recipe
+  beside {link}
+  icon download
+  do import {link}
+  label Import
+else
+  nothing Copy or type the address of a recipe
+end
+
+[do import import]
+fetch {set.server|site}/api/recipes/create/url
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"url":"{value}","includeTags":false}
+say Recipe imported
+
+[do search add]
+fetch {set.server|site}/api/households/shopping/items
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"shoppingListId":"{value|word:1}","note":"{value|after: }"}
+say Added

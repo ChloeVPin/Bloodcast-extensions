@@ -1,0 +1,243 @@
+[search]
+let q {typed|trim}
+when q
+  fetch https://query1.finance.yahoo.com/v1/finance/search?q={q}&quotesCount=10&newsCount=0&listsCount=0
+  each quotes
+    let t {quoteType}
+    when t = EQUITY || t = ETF
+      let sym {symbol}
+      let name {longname,shortname,symbol}
+      section Search Results
+      row {sym}
+      beside {name}
+      icon bar-chart
+      picture https://assets.parqet.com/logos/symbol/{sym}
+      go stock {sym}
+      label View Stock Details
+      do visit {sym} {name}
+      label Open on Zacks.com
+      do ticker {sym} {name}
+      label Copy Ticker
+    end
+  end
+  nothing No tickers found for “{q}”
+else
+  nothing Type a ticker symbol or company name
+end
+
+[quick]
+let q {typed|trim|upper}
+when q
+  row Look Up {q}
+  note Zacks Rank and figures
+  icon bar-chart
+  go stock {q}
+  label View Stock Details
+  do visit {q} {q}
+  label Open on Zacks.com
+else
+  nothing Type a ticker symbol
+end
+
+[part stock]
+fetch https://quote-feed.zacks.com/index?t={value}
+failed * Zacks could not be asked
+let sym {value}
+let name
+let found
+let price
+each pairs .
+  let e {is.error}
+  when !e
+    set found yes
+    set name {is.name}
+    set price {is.last|fixed:2}
+    let change {is.net_change}
+    let pct {is.percent_net_change|fixed:2}
+    let sign
+    when change >= 0
+      set sign +
+    end
+    page # {name} ({sym})
+    page ## ${price}  {sign}{change} ({sign}{pct}%)
+    page **Zacks Rank** {is.zacks_rank|or:N/A} - {is.zacks_rank_text|or:N/A}
+    page - P/E Ratio: {is.source.sungard.pe_ratio|or:N/A}
+    page - EPS: {is.source.sungard.earnings|or:N/A}
+    page - Market Cap: {is.source.sungard.market_cap|short|or:N/A}
+    page - Previous Close: {is.previous_close|or:N/A}
+    page - Open: {is.source.sungard.open|or:N/A}
+    page - Bid / Ask: {is.source.sungard.bid|or:N/A} / {is.source.sungard.ask|or:N/A}
+    page - 52 Week Range: {is.source.sungard.yrlow|or:N/A} - {is.source.sungard.yrhigh|or:N/A}
+    page - Dividend: {is.source.sungard.dividend|or:N/A}
+    page - Yield: {is.dividend_yield|or:N/A}%
+    page - Last Updated: {is.updated|or:N/A}
+    page [View on Zacks](https://www.zacks.com/stock/quote/{sym})
+  end
+end
+when !found
+  page # Not Found
+  page No data found for ticker **{sym}**. Make sure you entered a valid stock symbol.
+end
+
+[part price]
+when found
+  copy ${price}
+  label Copy Price
+end
+
+[part asked]
+let sym {value|word:1}
+let name {value|after: |or:{sym}}
+
+[part keep]
+keep recent {sym}\t{name}\t{now}
+
+[search stock]
+use stock
+do visit {sym} {name}
+label Open on Zacks.com
+do ticker {sym} {name}
+label Copy Ticker
+use price
+do remember {sym} {name}
+label Add to Recents
+
+[do search remember]
+use asked
+use keep
+say Added {sym} to recents
+
+[do search visit]
+use asked
+use keep
+open https://www.zacks.com/stock/quote/{sym}
+
+[do search ticker]
+use asked
+use keep
+copy {sym}
+say Copied {sym}
+
+[quick stock]
+use stock
+do visit {sym} {name}
+label Open on Zacks.com
+do ticker {sym} {name}
+label Copy Ticker
+use price
+do remember {sym} {name}
+label Add to Recents
+
+[do quick remember]
+use asked
+use keep
+say Added {sym} to recents
+
+[do quick visit]
+use asked
+use keep
+open https://www.zacks.com/stock/quote/{sym}
+
+[do quick ticker]
+use asked
+use keep
+copy {sym}
+say Copied {sym}
+
+[recents]
+let syms
+kept recent
+each lines
+  set syms {syms},{1}
+end
+when !syms
+  nothing No recent stocks: search for stocks to add them
+else
+  fetch https://quote-feed.zacks.com/index?t={syms|after:,|raw}
+  failed * go on
+  let quotes
+  each pairs .
+    let e {is.error}
+    when !e
+      set quotes {quotes}{key}\t{is.last|fixed:2}\t{is.percent_net_change|fixed:2}\t{is.zacks_rank}\t{is.zacks_rank_text}\t{is.name}¶
+    end
+  end
+  let list {quotes|replace:¶=\n}
+  kept recent
+  each lines
+    let sym {1}
+    let name {2}
+    let when {3}
+    let last
+    let pct
+    let rank
+    let word
+    each lines list
+      let k {1}
+      when k = {sym}
+        set last {2}
+        set pct {3}
+        set rank {4}
+        set word {5}
+      end
+    end
+    section Recent Stocks
+    row {sym}
+    beside {name}
+    let rankline
+    when rank && rank != NA
+      set rankline Rank {rank} - {word}
+    end
+    let move
+    when pct
+      set move {pct}%
+      when pct >= 0
+        set move +{pct}%
+      end
+    end
+    let cost
+    when last
+      set cost ${last}
+    end
+    note {cost} · {move} · {rankline} · {when|ago}
+    icon bar-chart
+    picture https://assets.parqet.com/logos/symbol/{sym}
+    go stock {sym}
+    label View Stock Details
+    do visit {sym} {name}
+    label Open on Zacks.com
+    do ticker {sym} {name}
+    label Copy Ticker
+    do drop {sym}
+    label Remove from Recents
+    ask clear
+    label Clear All Recents
+  end
+end
+
+[recents stock]
+use stock
+do visit {sym} {name}
+label Open on Zacks.com
+do ticker {sym} {name}
+label Copy Ticker
+use price
+
+[do recents visit]
+use asked
+use keep
+open https://www.zacks.com/stock/quote/{sym}
+
+[do recents ticker]
+use asked
+use keep
+copy {sym}
+say Copied {sym}
+
+[do recents drop]
+forget recent {value}
+say Removed {value}
+
+[do recents clear]
+forget recent
+say Cleared recent stocks

@@ -1,0 +1,39 @@
+namespace unsure_calc
+
+priv fn ends(text: str) -> str {
+    match try read(text) { .Err(e) => e.why.clone(), .Ok(s) => match try bounds(s) { .Err(e) => e.why.clone(), .Ok(b) => if b.1.len() == 0u64 { exact(b.0.from) } else { "${short(b.0.from)} ~ ${short(b.0.to)}" } } }
+}
+
+test "the least and the most" {
+    let all: Vec<(str, str)> = [
+        ("7~10 * 17~23", "119 ~ 230"), ("7 ~ 10 * 17 ~ 23 =", "119 ~ 230"), ("(100 ~ 130)/(2 ~ 4)", "25 ~ 65"), ("-2^2", "−4"), ("-5~5", "−5 ~ 5"), ("(-5~5)^2", "0 ~ 25"), ("-5~5^2", "0 ~ 25"), ("5 ~ -3", "−3 ~ 5"),
+        ("10 ± 2", "8 ~ 12"), ("200±10%", "180 ~ 220"), ("200 + 10%", "220"), ("200 - 10% * 2", "199.8"), ("50%", "0.5"), ("1k ~ 2k + 1", "1,001 ~ 2,001"), ("1,500 + 1", "1,501"), ("1.5e3", "1,500"), ("2 to 3", "2 ~ 3"), ("2..3", "2 ~ 3"),
+        ("sqrt(4 ~ 9)", "2 ~ 3"), ("max(1~5; 2~3)", "2 ~ 5"), ("min(1, 2, 3)", "1"), ("abs(-3 ~ 2)", "0 ~ 3"), ("2^(1~3)", "2 ~ 8"), ("10 - 2~4", "6 ~ 8"), ("2(3~4)", "6 ~ 8"), ("round(1.2 ~ 3.7)", "1 ~ 4"), ("(1~2)^-1", "0.5 ~ 1"), ("log(100)", "2"), ("0.1+0.2", "0.3"),
+    ]
+    for (q, want) in all { let got = ends(q); if got != want { assert "$q: $got" == want } }
+}
+
+test "what can't be reckoned says why" {
+    let all: Vec<(str, str)> = [("", "Type a calculation, such as 7 ~ 10 * 17 ~ 23"), ("1/0", "This divides by zero"), ("1/(-1~1)", "This can divide by zero"), ("(1~2)~3", "At the ends of a range belong plain numbers"), ("2 *", "It isn’t finished"), ("(2", "A ) is missing"), ("2)", "There is one ) too many"), ("sqrt(-1)", "This takes the root of less than zero"), ("foo(2)", "“foo(2)” can’t be read"), ("max(2)", "max needs two numbers, with ; between them"), ("10^400", "The result is too large"), ("1..2..3", "“~3” can’t be read"), ("(-2)^0.5", "Only a whole power can be taken of less than zero")]
+    for (q, want) in all { let got = ends(q); if got != want { assert "$q: $got" == want } }
+    for q in ["(".repeat(3000u64), "-".repeat(1500u64), "~", "±", "%", "1~", "2^2^2^2^2", "é", "1e999", "sqrt", "1%%", "min(;)", ",", "1,5"] { let _ = ends(q) }
+}
+
+test "many tries come close to what is known" {
+    let s = (try read("0~1 + 0~1")).ok() ?? []
+    let all = tried(s, 10000, false)
+    assert all.len() == 10000u64 && std.f64.abs(at_part(all, 0.5) - 1.0) < 0.01
+    // Two dice of this kind stay below 0.3162 in one of twenty.
+    assert std.f64.abs(at_part(all, 0.05) - 0.3162) < 0.01 && std.f64.abs(at_part(all, 0.95) - 1.6838) < 0.01
+    let s = (try read("0~10")).ok() ?? []
+    let bell = tried(s, 10000, true)
+    assert std.f64.abs(at_part(bell, 0.05)) < 0.1 && std.f64.abs(at_part(bell, 0.95) - 10.0) < 0.1 && std.f64.abs(at_part(bell, 0.5) - 5.0) < 0.05
+    let n = 0u64
+    for b in counted(all, 7) { n += b.1 }
+    assert n == 10000u64
+}
+
+test "the rows" {
+    let r = rows_for(kit.Ask { typed: "7~10 * 17~23" })
+    assert r.text.contains("beside Nine times out of ten") && r.text.contains("row 119 ~ 230") && r.text.contains("copy 7~10 * 17~23\\nNine times out of ten: ")
+}

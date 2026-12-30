@@ -1,0 +1,152 @@
+[part lists]
+fetch https://moneybird.com/api/v2/administrations
+header Authorization: Bearer {secret:token}
+as admins
+when admins.0.id
+  fetch https://moneybird.com/api/v2/{admins.0.id}/contacts?per_page=100
+  header Authorization: Bearer {secret:token}
+  as contacts
+  also https://moneybird.com/api/v2/{admins.0.id}/projects?per_page=100
+  header Authorization: Bearer {secret:token}
+  as projects
+  also https://moneybird.com/api/v2/{admins.0.id}/users?per_page=100
+  header Authorization: Bearer {secret:token}
+  as users
+end
+let admin {admins.0.id}
+
+# The questions of an entry. What was chosen before is chosen again
+[part ask]
+question customer Customer
+kind choice
+each contacts
+  sort {company_name|or:{firstname} {lastname}}
+  choice {id} {company_name|or:{firstname} {lastname}}
+end
+when was_customer
+  start {was_customer}
+end
+question project Project
+kind choice
+choice - No project
+each projects
+  sort name
+  choice {id} {name}
+end
+start {was_project|or:-}
+question user User
+kind choice
+each users
+  choice {id} {name}
+end
+when was_user
+  start {was_user}
+end
+question start Start
+about A time such as 09:00, or a date and a time
+when was_start
+  start {was_start}
+end
+question end End
+about Empty for now
+start {was_end}
+
+[new]
+use lists
+let what {typed|trim}
+let was_customer
+let was_project
+let was_user
+let was_end
+let was_start
+kept mark
+each lines
+  set was_start {2|clock}
+end
+when what
+  row {what}
+  beside {was_start|then:since {was_start}}
+  note Customer and times come next
+  icon plus
+  do record {admin};{what}
+  label Record Time
+  use ask
+else
+  nothing Type what you worked on
+end
+when !admin
+  nothing This token has no administration
+end
+
+[again]
+use lists
+kept last
+each lines
+  take 1
+  let was_what {2}
+  let was_customer {3}
+  let was_project {4}
+  let was_user {5}
+  let was_start {6}
+  let was_end {7}
+  row {was_what}
+  beside {was_start} to {was_end|or:now}
+  note Today, at the same times
+  icon clock
+  do record {admin};{was_what}
+  label Record Again
+  question what Description
+  start {was_what}
+  use ask
+end
+nothing Nothing to repeat yet: record with New Time Entry first
+
+[do start]
+keep mark start\t{now}
+say Timing started at {now|clock}
+
+[do * record]
+let admin {value|before:;}
+let what {answer.what|or:{value|after:;}}
+let customer {answer.customer}
+let project {answer.project}
+let user {answer.user}
+let from {now|iso}
+let to {now|iso}
+let ok 1
+when answer.start
+  set from {answer.start|unix|iso|or:-}
+end
+when answer.end
+  set to {answer.end|unix|iso|or:-}
+end
+when from = -
+  set ok 0
+end
+when to = -
+  set ok 0
+end
+when ok = 1
+  when project = -
+    fetch https://moneybird.com/api/v2/{admin}/time_entries
+    method POST
+    header Authorization: Bearer {secret:token}
+    body {"time_entry":{"description":"{what}","contact_id":"{customer}","user_id":"{user}","started_at":"{from}","ended_at":"{to}"}}
+    failed 422 {refusal}
+    use done
+  else
+    fetch https://moneybird.com/api/v2/{admin}/time_entries
+    method POST
+    header Authorization: Bearer {secret:token}
+    body {"time_entry":{"description":"{what}","contact_id":"{customer}","project_id":"{project}","user_id":"{user}","started_at":"{from}","ended_at":"{to}"}}
+    failed 422 {refusal}
+    use done
+  end
+else
+  say Write a time such as 09:00
+end
+
+[part done]
+keep last last\t{what}\t{customer}\t{project}\t{user}\t{from|clock}\t{to|clock}
+forget mark
+say Time entry created

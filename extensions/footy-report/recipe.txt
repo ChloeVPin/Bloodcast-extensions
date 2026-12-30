@@ -1,0 +1,362 @@
+[team]
+let words {typed|trim}
+when words
+  fetch https://api.sportmonks.com/v3/football/teams/search/{words}?per_page=10
+  header Authorization: {secret:token}
+  failed 401 SportMonks does not accept that key. Check it in Settings
+  failed 403 Your SportMonks plan does not cover this
+  each data
+    row {name}
+    beside {short_code}
+    icon users
+    go show {id}
+    label Select Team
+    do fav {id}¦{name}
+    label Favorite Team
+  end
+  nothing No team has that in its name
+else
+  kept teams
+  section Favorited Teams
+  each lines
+    row {2}
+    icon star
+    go show {1}
+    label Select Team
+    do unfav {1}
+    label Remove Favorite
+  end
+  nothing Type the name of a team
+end
+
+[* show]
+let tid {value}
+let kind {filter|or:all}
+fetch https://api.sportmonks.com/v3/football/fixtures/between/{=now - 2592000|iso|cut:0,10|raw}/{=now + 2592000|iso|cut:0,10|raw}/{tid|raw}?include=league;venue;participants;tvStations.tvStation;scores
+header Authorization: {secret:token}
+failed 401 SportMonks does not accept that key. Check it in Settings
+failed 403 Your SportMonks plan does not cover this
+also https://api.sportmonks.com/v3/football/teams/{value}?include=players.player.position;players.player.country
+header Authorization: {secret:token}
+failed 401 SportMonks does not accept that key. Check it in Settings
+failed 403 Your SportMonks plan does not cover this
+as club
+when kind = all
+  section Upcoming Matches
+  use upcoming
+  section Previous Fixtures
+  use previous
+  section Squad
+  use squad
+end
+when kind = upcoming
+  section Upcoming Matches
+  use upcoming
+end
+when kind = previous
+  section Previous Fixtures
+  use previous
+end
+when kind = squad
+  section Squad
+  use squad
+end
+nothing Nothing for this team in your plan
+
+[part upcoming]
+each data
+  sort starting_at
+  when !result_info
+    let later yes
+    use fixture
+  end
+end
+
+[part previous]
+each data
+  sort starting_at down
+  when result_info
+    let later
+    use fixture
+  end
+end
+
+[part fixture]
+let home
+let away
+let host no
+each participants
+  when meta.location = home
+    set home {name}
+    when id = {tid}
+      set host yes
+    end
+  else
+    set away {name}
+  end
+end
+let hg
+let ag
+each scores
+  when description = CURRENT
+    when score.participant = home
+      set hg {score.goals}
+    else
+      set ag {score.goals}
+    end
+  end
+end
+let tv
+each tvstations
+  set tv {tv}{tv|then:, }{tvstation.name}
+end
+let score
+when hg|then:yes
+  set score yes
+end
+let dot #8b8d98
+when score
+  let mine {hg}
+  let theirs {ag}
+  when host = no
+    let mine {ag}
+    let theirs {hg}
+  end
+  when =mine > theirs
+    let dot #30a46c
+  end
+  when =mine < theirs
+    let dot #e5484d
+  end
+end
+let title {name, league.name}
+when home
+  let title {home} - {away}
+  when score
+    let title {home} {hg} - {ag} {away}
+  end
+end
+row {title}
+when later = yes
+  do save {id}
+  label Save to Calendar
+end
+beside {venue.name}
+note {league.name} · {host|map:yes=Home,*=Away} · {starting_at|before: |date}
+icon dot {dot}
+copy {title}
+label Copy
+
+[part squad]
+each club.data.players
+  sort player.position.name
+  row {player.display_name}
+  beside {player.country.name}
+  note {jersey_number|then:No. }{jersey_number} · {player.position.name}
+  icon user
+  go player {player_id, player.id} {tid}
+  label View Player Details
+end
+
+[* player]
+let who {value|word:1}
+let tid {value|word:2}
+fetch https://api.sportmonks.com/v3/football/players/{who|raw}?include=statistics.season.league;statistics.details;country;position;teams.team
+header Authorization: {secret:token}
+failed 401 SportMonks does not accept that key. Check it in Settings
+failed 403 Your SportMonks plan does not cover this
+let born {data.date_of_birth}
+page # {data.display_name}
+page
+page - Country: {data.country.name}
+when born
+  page - Date of birth: {born} ({=floor((now - {born|unix}) / 31557600)} years)
+end
+page - Position: {data.position.name}
+each data.teams
+  when team_id = {tid}
+    page - Club team: {team.name}
+    page - Shirt number: {jersey_number}
+  end
+end
+page
+page ## League seasons
+each data.statistics
+  when team_id = {tid}
+    when season.league.sub_type = domestic
+      let goals 0
+      let assists 0
+      let apps 0
+      let yellow 0
+      let red 0
+      each details
+        let stat
+        each pairs .
+          when key = value
+            set stat {is.total}
+          end
+        end
+        when type_id = 52
+          set goals {stat}
+        end
+        when type_id = 79
+          set assists {stat}
+        end
+        when type_id = 321
+          set apps {stat}
+        end
+        when type_id = 84
+          set yellow {stat}
+        end
+        when type_id = 83
+          set red {stat}
+        end
+      end
+      page - **{season.name}**: {goals} goals, {assists} assists, {apps} apps, {yellow} yellow, {red} red
+    end
+  end
+end
+
+[do * save]
+fetch https://api.sportmonks.com/v3/football/fixtures/{value}?include=venue
+header Authorization: {secret:token}
+failed 401 SportMonks does not accept that key. Check it in Settings
+failed 403 Your SportMonks plan does not cover this
+let day {data.starting_at|before: }
+let clock {data.starting_at|after: }
+let title {data.name|replace:"='|replace:\\=}
+let place {data.venue.name|replace:"='|replace:\\=}
+let cal {set.calendar|or:Calendar|replace:"='|replace:\\=}
+let year {day|cut:0,4}
+let month {day|cut:5,2}
+let date {day|cut:8,2}
+let seconds {={clock|cut:0,2} * 3600 + {clock|cut:3,2} * 60}
+script run script "set d to current date\nset day of d to 1\nset year of d to {year}\nset month of d to {month}\nset day of d to {date}\nset time of d to {seconds}\nset d to d + (time to GMT)\ntell application \"Calendar\"\nset c to first calendar whose name is \"{cal}\"\nset e to make new event at end of events of c with properties {summary:\"{title}\", start date:d, end date:d + 7200, location:\"{place}\"}\nshow e\nend tell"
+failed * Calendar did not take it. Is there a calendar with the name in Settings?
+say Saved {title} to the calendar
+
+[do * fav]
+keep teams {value|before:¦}\t{value|after:¦}
+say Added to the favorites
+
+[do * unfav]
+forget teams {value}
+say Removed from the favorites
+
+[league]
+let words {typed|trim}
+when words
+  fetch https://api.sportmonks.com/v3/football/leagues/search/{words}?include=seasons
+  header Authorization: {secret:token}
+  failed 401 SportMonks does not accept that key. Check it in Settings
+  failed 403 Your SportMonks plan does not cover this
+  each data
+    when sub_type = domestic
+      let season
+      each seasons
+        when is_current = true
+          set season {id}
+        end
+      end
+      row {name}
+      icon trophy
+      go table {season}
+      label View League Standing
+      do favleague {season}¦{name}
+      label Favorite League
+    end
+  end
+  nothing No national league has that in its name
+else
+  kept leagues
+  section Favorited Leagues
+  each lines
+    row {2}
+    icon star
+    go table {1}
+    label View League Standing
+    do unfavleague {1}
+    label Remove Favorite
+  end
+  nothing Type the name of a league
+end
+
+[do * favleague]
+keep leagues {value|before:¦}\t{value|after:¦}
+say Added to the favorites
+
+[do * unfavleague]
+forget leagues {value}
+say Removed from the favorites
+
+[* table]
+fetch https://api.sportmonks.com/v3/football/standings/seasons/{value}?include=form.fixture;participant
+header Authorization: {secret:token}
+failed 401 SportMonks does not accept that key. Check it in Settings
+failed 403 Your SportMonks plan does not cover this
+each data
+  sort position
+  let w 0
+  let d 0
+  let l 0
+  let recent
+  each form
+    sort fixture.starting_at_timestamp down
+    when form = W
+      set w {=w + 1}
+    end
+    when form = D
+      set d {=d + 1}
+    end
+    when form = L
+      set l {=l + 1}
+    end
+    when nr < 5
+      set recent {recent}{form}
+    end
+  end
+  row {position}. {participant.name}
+  beside PL {=w + d + l} · W {w} · D {d} · L {l}
+  note {points} PTS · {recent}
+  icon trophy
+  go find {participant.name}
+  label Open Team Details
+end
+nothing No League Standings Found!
+
+[* find]
+fetch https://api.sportmonks.com/v3/football/teams/search/{value}?per_page=5
+header Authorization: {secret:token}
+failed 401 SportMonks does not accept that key. Check it in Settings
+failed 403 Your SportMonks plan does not cover this
+each data
+  row {name}
+  beside {short_code}
+  icon users
+  go show {id}
+  label Select Team
+  do fav {id}¦{name}
+  label Favorite Team
+end
+nothing No team has that name
+
+[test]
+let path {typed|trim|replace:https://api.sportmonks.com/v3/football/=}
+when !path
+  nothing Type a path of the SportMonks football API, such as leagues
+else
+  fetch https://api.sportmonks.com/v3/football/{path|raw}
+  header Authorization: {secret:token}
+  failed 401 SportMonks does not accept that key. Check it in Settings
+  failed 403 Your SportMonks plan does not cover this
+  failed * SportMonks did not answer that path
+  page # Response of {path}
+  page
+  page ```
+  page {.|clip:6000}
+  page ```
+  copy {.}
+  label Copy Response
+  open https://docs.sportmonks.com/football/welcome/getting-started
+  label Open the Documentation
+end

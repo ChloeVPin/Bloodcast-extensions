@@ -1,0 +1,812 @@
+[part address]
+# `u` is the address, with https in front when it has none, `host` its name and `base` its root.
+let u {value|or:{typed}|trim}
+when !u has ://
+  when u
+    set u https://{u}
+  end
+end
+let host {u|after:://|before:/|before:?}
+let base {u|before:://}://{host}
+
+[part offer]
+# A row that leads to the page. `u` and `where` are set.
+let h {u|after:://|before:/|before:?}
+row {h}
+beside {where}
+icon globe
+go page {u}
+label Dig
+copy {u}
+label Copy Address
+open {u}
+label Open in Browser
+do pin {u}
+label Keep on Top
+
+[dig]
+when typed
+  use address
+  when host has .
+    let where Dig this website
+    use offer
+  end
+else
+  kept pins
+  each lines
+    let u {1}
+    let where kept
+    section Kept
+    row {u|after:://|before:/}
+    beside {u}
+    icon star
+    go page {u}
+    label Dig
+    open {u}
+    label Open in Browser
+    do unpin {u}
+    label Remove
+  end
+  when set.clipboard != no && clipboard has .
+    let c {clipboard|trim}
+    let w {c|word:2}
+    when !w
+      section From the Clipboard
+      let u {c}
+      when !c has ://
+        let u https://{c}
+      end
+      let where in the clipboard
+      use offer
+    end
+  end
+  when set.fallback
+    section Your Page
+    let u {set.fallback}
+    let where from the settings
+    use offer
+  end
+  section Elsewhere
+  row Dig the Current Tab
+  icon globe
+  go current
+  label Read the Tab
+end
+
+[dig current]
+use current
+
+[tab]
+use current
+
+[part current]
+let app {set.browser|map:chrome=Google Chrome,brave=Brave Browser,edge=Microsoft Edge,arc=Arc,*=Safari|or:Safari}
+when app = Safari
+  script tell application "Safari" to get URL of front document
+    failed * go on
+else
+  script tell application "{app}" to get URL of active tab of front window
+    failed * go on
+end
+let u {.|line|trim}
+when u has ://
+  let where the current tab of {app}
+  use offer
+end
+nothing No tab to read. Open one in {app}, and allow Bloodcast to control it
+
+[do dig pin]
+keep pins {value}
+say Kept
+
+[do tab pin]
+keep pins {value}
+say Kept
+
+[do dig unpin]
+forget pins {value}
+say Removed
+
+[part get]
+fetch {u}
+  header Accept-Language: {set.lang|or:en-US}
+  answer-header Server
+  answer-header Content-Type
+  answer-header X-Powered-By
+  answer-header Last-Modified
+  failed * {host} does not answer, or refuses the question
+
+[part title]
+let title
+each tags title
+  take 1
+  set title {in|plain|unescape}
+end
+
+[dig page]
+use address
+use get
+let size {.|length|size}
+let desc
+let lang
+let robots
+let ogimage
+use title
+each tags meta
+  let name {said|attribute:name|lower}
+  let prop {said|attribute:property|lower}
+  let text {said|attribute:content|unescape}
+  when name = description
+    set desc {text}
+  end
+  when !desc && prop = og:description
+    set desc {text}
+  end
+  when name = robots
+    set robots {text}
+  end
+  when prop = og:image
+    set ogimage {text}
+  end
+end
+each tags html
+  take 1
+  set lang {said|attribute:lang}
+end
+section {host}
+when title
+  row {title}
+  beside {desc}
+  icon file-text
+  copy {title}
+  label Copy Title
+  open {u}
+  label Open in Browser
+  copy {desc}
+  label Copy Description
+end
+row Page
+beside {header.content-type}
+note {size}
+icon check #30a46c
+copy {u}
+label Copy Address
+open {u}
+label Open in Browser
+when header.server
+  row {header.server}
+  beside server
+  note {header.x-powered-by}
+  icon server
+  copy {header.server}
+end
+when lang
+  row {lang}
+  beside page language
+  copy {lang}
+end
+when robots
+  row {robots}
+  beside robots
+  copy {robots}
+end
+when header.last-modified
+  row {header.last-modified}
+  beside last changed
+  copy {header.last-modified}
+end
+when ogimage
+  row Preview Image
+  beside {ogimage}
+  picture {ogimage}
+  open {ogimage}
+  label Open Image
+  copy {ogimage}
+  label Copy Image URL
+end
+section Look Deeper
+data views
+each lines
+  row {1}
+  beside {2}
+  icon {3}
+  go {4} {u}
+  label Look
+  copy {u}
+  label Copy Address
+end
+
+[dig meta]
+use address
+use get
+let jsonld
+use title
+section Basics
+when title
+  row {title}
+  beside title
+  copy {title}
+  label Copy Value
+end
+each tags html
+  take 1
+  let lang {said|attribute:lang}
+  when lang
+    row {lang}
+    beside lang
+    copy {lang}
+    label Copy Value
+  end
+end
+each tags link
+  let rel {said|attribute:rel|lower}
+  let href {said|attribute:href|unescape}
+  when rel = canonical
+    row {href}
+    beside canonical
+    open {href}
+    label Open Page
+    copy {href}
+    label Copy Value
+  end
+end
+each tags meta
+  let name {said|attribute:name, property, http-equiv}
+  let text {said|attribute:content|unescape}
+  let charset {said|attribute:charset}
+  when charset
+    row {charset}
+    beside charset
+    copy {charset}
+  end
+  when name && text
+    let low {name|lower}
+    let group Meta Tags
+    when low has og:
+      let group Open Graph
+    end
+    when low has twitter:
+      let group Twitter
+    end
+    section {group}
+    row {text|line}
+    beside {name}
+    copy {text}
+    label Copy Value
+    copy {name}
+    label Copy Name
+    when low has image && text has ://
+      open {text}
+      label Open Image
+    end
+  end
+end
+each tags script
+  let type {said|attribute:type|lower}
+  when type = application/ld+json
+    section Structured Data
+    let kind {in|after:"@type"|after:"|before:"}
+    row {kind|or:JSON-LD}
+    beside {in|line}
+    icon code
+    page {in|trim}
+    copy {in|trim}
+    label Copy JSON-LD
+  end
+end
+nothing The page has no tags
+
+[dig headers]
+use address
+run curl
+  with -sSIL
+  with --max-time
+  with 15
+  with --proto
+  with =http,https
+  with -A
+  with Bloodcast
+  with {u}
+  failed * go on
+let all {.}
+let guard
+when all has cf-ray:
+  set guard Cloudflare
+end
+when all has x-sucuri-id
+  set guard Sucuri
+end
+when all has x-datadome
+  set guard DataDome
+end
+when all has akamai
+  set guard Akamai
+end
+when all has x-vercel-id
+  set guard Vercel
+end
+when all has x-amz-cf-id
+  set guard CloudFront
+end
+when guard
+  section Behind
+  row {guard}
+  beside what stands in front of the site
+  icon shield
+  copy {guard}
+end
+let step 0
+each lines
+  let line {.|trim}
+  when line has HTTP/
+    set step {=step + 1}
+    let status {line|after: }
+    section Response {step}
+    row {line}
+    icon dot {status|word:1|map:200=#30a46c,301=#f5a524,302=#f5a524,307=#f5a524,308=#f5a524,*=#e5484d}
+    copy {line}
+    label Copy Status
+  end
+  when line has : && !line has HTTP/
+    let name {line|before::}
+    let val {line|after::|trim}
+    section Response {step}
+    row {val}
+    beside {name}
+    copy {val}
+    label Copy Value
+    copy {name}
+    label Copy Name
+    copy {line}
+    label Copy Header
+  end
+end
+when step > 0
+  section Everything
+  row All Headers
+  beside as they came
+  icon clipboard
+  copy {all}
+  label Copy All Headers
+  page ```
+  page {all}
+  page ```
+end
+nothing {host} sent no headers
+
+[part absolute]
+# Makes `x` a whole address.
+let full {x}
+when !x has ://
+  let c {x|cut:0,2}
+  when c = //
+    let full https:{x}
+  else
+    let c {x|cut:0,1}
+    when c = /
+      let full {base}{x}
+    else
+      let full {base}/{x}
+    end
+  end
+end
+
+[part file]
+# `x` is set, and `kindof` and `sign`.
+use absolute
+section {kindof}
+row {full|after:://|after:/|before:?|last:/|or:{full}}
+beside {full}
+icon {sign}
+copy {full}
+label Copy Address
+open {full}
+label Open in Browser
+
+[dig files]
+use address
+use get
+when filter != styles && filter != fonts
+  each tags script
+    once {said}
+    let x {said|attribute:src|unescape}
+    when x
+      let kindof Scripts
+      let sign code
+      use file
+    end
+  end
+end
+each tags link
+  let rel {said|attribute:rel|lower}
+  let as {said|attribute:as|lower}
+  let x {said|attribute:href|unescape}
+  when rel = stylesheet && x && filter != scripts && filter != fonts && filter != images
+    let kindof Stylesheets
+    let sign file-text
+    use file
+  end
+  when as = font && x && filter != scripts && filter != styles && filter != images
+    let kindof Fonts
+    let sign note
+    use file
+  end
+  when x has fonts.googleapis && filter != scripts && filter != styles && filter != images
+    let kindof Fonts
+    let sign note
+    use file
+  end
+  when rel has icon && x && filter != scripts && filter != styles && filter != fonts
+    let kindof Images
+    let sign image
+    use file
+  end
+end
+when filter != scripts && filter != styles && filter != fonts
+  each tags img
+    once {said}
+    let x {said|attribute:src|unescape}
+    let alt {said|attribute:alt|unescape}
+    when x && !x has data:
+      use absolute
+      section Images
+      row {alt|or:{full|last:/|before:?}}
+      beside {full}
+      picture {full}
+      copy {full}
+      label Copy Image URL
+      open {full}
+      label Open Image
+    end
+  end
+end
+nothing Nothing of this kind is linked in the page
+
+[part hex]
+# A color in a piece of style: `w` is one word of it.
+let c {w|after:#|before:;|before:)|before:,|before:}|before:!|before:"|before:'}
+let n {c|length}
+when n = 3 || n = 6 || n = 8
+  row #{c|lower}
+  icon #{c|lower}
+  copy #{c|lower}
+  label Copy Hex
+  copy color: #{c|lower};
+  label Copy as CSS
+  copy --color: #{c|lower};
+  label Copy Declaration
+end
+
+[dig colors]
+use address
+use get
+section Theme
+each tags meta
+  let name {said|attribute:name|lower}
+  when name = theme-color
+    let c {said|attribute:content}
+    row {c}
+    beside theme color
+    icon {c}
+    copy {c}
+    label Copy Hex
+  end
+end
+each tags link
+  let x {said|attribute:href|unescape}
+  when x has fonts.googleapis
+    section Web Fonts
+    let names {x|after:family=|before::|before:&|replace:+= }
+    row {names}
+    beside Google Fonts
+    icon note
+    copy {names}
+    label Copy Name
+    open {x}
+    label Open in Browser
+  end
+end
+each tags style
+  each words {in}
+    let w {.}
+    when w has #
+      section Colors in the Page
+      use hex
+    end
+  end
+end
+each words {.|after:<body}
+  let w {.}
+  when w has color:#
+    section Colors in the Page
+    use hex
+  end
+end
+nothing No colors or fonts are declared in the page itself
+
+[dig discover]
+use address
+fetch {base}/robots.txt
+  as robots
+  failed * go on
+also {base}/sitemap.xml
+  as map
+  failed * go on
+also {base}/llms.txt
+  as llms
+  failed * go on
+also {u}
+  as html
+  failed * go on
+section Files
+data probes
+each lines
+  let got
+  when 1 = robots
+    set got {robots}
+  end
+  when 1 = sitemap
+    set got {map}
+  end
+  when 1 = llms
+    set got {llms}
+  end
+  row {2}
+  when got
+    beside found
+    icon check #30a46c
+    open {base}/{2}
+    label Open in Browser
+    page ```
+    page {got}
+    page ```
+    copy {base}/{2}
+    label Copy Address
+  else
+    beside not found
+    icon close #8b8d98
+    copy {base}/{2}
+    label Copy Address
+  end
+end
+each html
+  each tags link
+    let rel {said|attribute:rel|lower}
+    let type {said|attribute:type|lower}
+    let x {said|attribute:href|unescape}
+    when type has rss || type has atom || type has feed+json
+      section Feeds
+      use absolute
+      row {said|attribute:title|unescape|or:{full}}
+      beside {full}
+      icon link
+      open {full}
+      label Open in Browser
+      copy {full}
+      label Copy Address
+    end
+    when rel = alternate
+      let code {said|attribute:hreflang}
+      when code
+        section Other Languages
+        use absolute
+        row {code}
+        beside {full}
+        icon globe
+        go page {full}
+        label Dig This URL
+        open {full}
+        label Open in Browser
+      end
+    end
+  end
+end
+each map
+  each tags loc
+    take 200
+    let x {in|trim}
+    section Sitemap
+    row {x|after:://|after:/|or:/}
+    beside {x}
+    icon link
+    go page {x}
+    label Dig This URL
+    open {x}
+    label Open in Browser
+    copy {x}
+    label Copy Address
+  end
+end
+
+[dig known]
+use address
+data wellknown
+each lines
+  section {1}
+  row {2}
+  beside {3}
+  icon key
+  go file {base}/{2}
+  label Read
+  open {base}/{2}
+  label Open in Browser
+  open {4}
+  label Open Specification
+  copy {base}/{2}
+  label Copy Address
+end
+
+[dig file]
+fetch {value}
+  failed * There is no such file here
+let text {.}
+when text has <html
+  set text
+end
+when text has <!DOCTYPE
+  set text
+end
+page ```
+page {text}
+page ```
+copy {text}
+label Copy
+open {value}
+label Open in Browser
+nothing There is no such file here
+
+[part dnsfetch]
+fetch https://dns.google/resolve?name={host}&type=A
+  as a
+  failed * go on
+also https://dns.google/resolve?name={host}&type=AAAA
+  as aaaa
+  failed * go on
+also https://dns.google/resolve?name={host}&type=MX
+  as mx
+  failed * go on
+also https://dns.google/resolve?name={host}&type=NS
+  as ns
+  failed * go on
+also https://dns.google/resolve?name={host}&type=TXT
+  as txt
+  failed * go on
+also https://dns.google/resolve?name={host}&type=CNAME
+  as cname
+  failed * go on
+
+[dig dns]
+use address
+use dnsfetch
+section A
+each a.Answer
+  row {data}
+  note TTL {TTL}
+  copy {data}
+  label Copy Value
+end
+section AAAA
+each aaaa.Answer
+  row {data}
+  note TTL {TTL}
+  copy {data}
+  label Copy Value
+end
+section CNAME
+each cname.Answer
+  row {data}
+  note TTL {TTL}
+  copy {data}
+  label Copy Value
+end
+section MX
+each mx.Answer
+  row {data}
+  note TTL {TTL}
+  copy {data}
+  label Copy Value
+end
+section NS
+each ns.Answer
+  row {data}
+  note TTL {TTL}
+  copy {data}
+  label Copy Value
+end
+section TXT
+each txt.Answer
+  row {data}
+  note TTL {TTL}
+  copy {data}
+  label Copy Value
+end
+nothing {host} has no DNS records
+
+[dig certs]
+use address
+fetch https://crt.sh/?q={host}&output=json
+  failed * The certificate log does not answer. Try again in a moment
+each .
+  sort not_before down
+  once {common_name} {issuer_name}
+  take 40
+  row {common_name}
+  beside {issuer_name|after:O=|before:,|replace:"=}
+  note {not_after|date}
+  icon shield
+  copy {name_value}
+  label Copy Names
+  open https://crt.sh/?id={id}
+  label Show in the Log
+  go page https://{common_name}
+  label Dig This Name
+end
+nothing No certificate is logged for {host}
+
+[dig wayback]
+use address
+fetch https://web.archive.org/cdx/search/cdx?url={host}&output=json&fl=timestamp,original,statuscode&collapse=timestamp:6&limit=-60
+  failed * The web archive does not answer. Try again in a moment
+section Snapshots of {host}
+each .
+  reverse
+  when 0 != timestamp
+    let y {0|cut:0,4}
+    let m {0|cut:4,2}
+    let d {0|cut:6,2}
+    row {y}-{m}-{d}
+    note {2}
+    icon history
+    open https://web.archive.org/web/{0}/{1|raw}
+    label Open Snapshot
+    copy https://web.archive.org/web/{0}/{1|raw}
+    label Copy Address
+  end
+end
+section Elsewhere
+row Save a Snapshot Now
+beside opens the archive
+icon plus
+open https://web.archive.org/save/{u}
+label Open in Browser
+
+[data views]
+Tags and Structured Data	meta, Open Graph, Twitter, JSON-LD	tag	meta
+HTTP Headers	all of them, and every redirect	list	headers
+Files	scripts, styles, fonts and images	link	files
+Colors and Fonts	theme color, colors in the page, web fonts	contrast	colors
+Discovery	robots.txt, sitemap, feeds, llms.txt	search	discover
+Well-Known Files	security.txt and other places	key	known
+DNS	A, AAAA, MX, NS, TXT, CNAME	server	dns
+Certificates	what was issued for the name	shield	certs
+Web Archive	how it looked before	history	wayback
+
+[data probes]
+robots	robots.txt
+sitemap	sitemap.xml
+llms	llms.txt
+
+[data wellknown]
+Security and Trust	.well-known/security.txt	whom to tell about a flaw	https://www.rfc-editor.org/rfc/rfc9116
+Security and Trust	.well-known/mta-sts.txt	mail that must be encrypted	https://www.rfc-editor.org/rfc/rfc8461
+Security and Trust	.well-known/change-password	where to change a password	https://w3c.github.io/webappsec-change-password-url/
+Sign In	.well-known/openid-configuration	OpenID provider	https://openid.net/specs/openid-connect-discovery-1_0.html
+Sign In	.well-known/oauth-authorization-server	OAuth server	https://www.rfc-editor.org/rfc/rfc8414
+Sign In	.well-known/webauthn	passkey origins	https://w3c.github.io/webauthn/
+Apps	.well-known/apple-app-site-association	links that open an iOS app	https://developer.apple.com/documentation/xcode/supporting-associated-domains
+Apps	.well-known/assetlinks.json	links that open an Android app	https://developers.google.com/digital-asset-links
+Apps	manifest.json	web app manifest	https://www.w3.org/TR/appmanifest/
+Identity	.well-known/atproto-did	atproto handle	https://atproto.com/specs/handle
+Identity	.well-known/did.json	decentralized identity	https://w3c-ccg.github.io/did-method-web/
+Identity	.well-known/nostr.json	Nostr names	https://github.com/nostr-protocol/nips/blob/master/05.md
+Identity	.well-known/matrix/server	Matrix server	https://spec.matrix.org/latest/server-server-api/
+Identity	.well-known/webfinger	who is behind a name	https://www.rfc-editor.org/rfc/rfc7033
+Identity	.well-known/nodeinfo	a server of the fediverse	https://nodeinfo.diaspora.software/
+Agents and APIs	.well-known/agent-card.json	an agent of the A2A protocol	https://a2a-protocol.org/latest/specification/
+Agents and APIs	openapi.json	description of an API	https://www.openapis.org/
+Agents and APIs	.well-known/api-catalog	the APIs of the site	https://www.rfc-editor.org/rfc/rfc9727
+Publishing	ads.txt	who may sell ads	https://iabtechlab.com/ads-txt/
+Publishing	app-ads.txt	who may sell ads in apps	https://iabtechlab.com/ads-txt/
+Publishing	humans.txt	who made it	https://humanstxt.org/
+Publishing	.well-known/traffic-advice	what prefetching may do	https://buettner.github.io/private-prefetch-proxy/traffic-advice.html
+Publishing	.well-known/tdmrep.json	rights for text and data mining	https://www.w3.org/community/reports/tdmrep/CG-FINAL-tdmrep-20240510/

@@ -1,0 +1,121 @@
+/// Walks through a value level by level, and finds a key or a value anywhere below.
+namespace jsoneditor
+
+priv const PAGE: u64 = 200
+
+/// A path with one more key behind it.
+pub fn below(path: str, key: str) -> str {
+    let plain = key.len() > 0u64 && key != "*" && std.bytes.of_str(key).all(|b| b > 127u8 || b == 95u8 || b == 36u8 || b == 45u8 || std.text.is_ascii_alnum(b))
+    if plain { "$path.$key" } else { "$path[${kit.in_json(key)}]" }
+}
+
+/// What a value is, in a line: its keys, its first parts, or itself.
+priv fn preview(v: Value) -> str {
+    match v {
+        .Object(all) => if all.len() == 0u64 { "Empty" } else { std.text.join([all[i].0.clone() for i in 0u64..std.num.min(all.len(), 8u64)], ", ") }
+        .List(all) => if all.len() == 0u64 { "Empty" } else { std.text.join([{ let x = all[i].clone(); if single(x) is .Some(s) { kit.clipped(s.0, 30) } else { preview(x) } } for i in 0u64..std.num.min(all.len(), 5u64)], ", ") }
+        .Str(s) => if s.trim().len() == 0u64 { if s.len() == 0u64 { "Empty text" } else { "Only spaces" } } else { kit.clipped(s, 120) }
+        _ => encode(v.clone())
+    }
+}
+
+/// The kind that the filter names.
+priv fn kind(v: Value) -> str { match v { .Object(_) => "objects", .List(_) => "lists", .Str(_) => "texts", .Number(_) => "numbers", .Bool(_) => "switches", .Null => "nothing" } }
+
+priv fn one(mut r: kit.Rows, name: str, path: str, v: Value, found: bool, how: Style) {
+    let inside = if v is .Str(s) { holds(s) } else { false }
+    kit.row(mut r, name)
+    kit.beside(mut r, if found { path[0u64..path.len()].clone() } else { preview(v) })
+    kit.note(mut r, match v {
+        .Object(all) => kit.plural(all.len().to_i64(), "key", "")
+        .List(all) => kit.plural(all.len().to_i64(), "item", "")
+        _ => if inside { "JSON inside" } else if found { kit.clipped(preview(v), 40) } else { "" }
+    })
+    kit.icon(mut r, match v { .Object(_) => "folder", .List(_) => "list", .Str(_) => if inside { "folder" } else { "align-left" }, .Number(_) => "hash", .Bool(b) => if b { "check" } else { "close" }, .Null => "dot #8b8d98" })
+    let text = if single(v) is .Some(s) { s.0 } else { pretty(v, how) }
+    let compact = encode(v.clone())
+    match v { .Object(_) | .List(_) => kit.go(mut r, path, "Open"), _ => if inside { kit.go(mut r, "$path[json]", "Open the JSON in It") } }
+    kit.copy(mut r, text, if single(v) is .Some(_) { "Copy Value" } else { "Copy Formatted" })
+    if compact != text { kit.copy(mut r, compact, if v is .Str(_) { "Copy With Quotes" } else { "Copy on One Line" }) }
+    kit.copy(mut r, path, "Copy Path")
+    kit.copy(mut r, kit.in_json(compact), "Copy as a Text in JSON")
+    kit.paste(mut r, text, "Paste")
+    show(mut r, "json", if v is .Str(_) { text } else { pretty(v, how) })
+}
+
+/// All below `path` whose key or value has `words` in it.
+priv fn search(mut out: Vec<(str, str, Value)>, v: Value, path: str, words: Vec<str>, filter: str) {
+    if out.len() >= PAGE { return }
+    let (mut_paths, values): (Vec<(str, str)>, Vec<Value>) = match v {
+        .Object(all) => ([(p.0.clone(), below(path, p.0)) for p in all], [p.1.clone() for p in all])
+        .List(all) => ([("[$i]", "$path[$i]") for i in 0u64..all.len()], [x.clone() for x in all])
+        _ => return
+    }
+    for i in 0u64..values.len() {
+        let (name, at) = (mut_paths[i].0.clone(), mut_paths[i].1.clone())
+        let said = if filter == "keys" { name.lower() } else if single(values[i]) is .Some(s) { if filter == "values" { s.0.lower() } else { "${name.lower()} ${s.0.lower()}" } } else if filter == "values" { "" } else { name.lower() }
+        let fits = said.len() > 0u64 && words.all(|w| said.contains(w) || (w.starts_with(".") && at.lower().ends_with(w))) && (filter is "" | "all" | "keys" | "values" || kind(values[i]) == filter)
+        if fits && out.len() < PAGE { out.push((name, at.clone(), values[i].clone())) }
+        search(mut out, values[i], at, words, filter)
+    }
+}
+
+/// The level that `a.value` leads to, or what is found below it.
+pub fn browse(mut r: kit.Rows, a: kit.Ask, whole: Value, text: str) {
+    let how = style(a)
+    let path = a.value.clone()
+    let steps = steps_of(path) ?? []
+    let .Some(here) = pick(whole.clone(), steps) else { kit.nothing(mut r, "It is not there any more"); return }
+    let filter = kit.fact(a, "filter")
+    let typed = a.typed.trim().lower()
+    if typed.len() > 0u64 || !(filter is "" | "all" | "keys" | "values") {
+        let found: Vec<(str, str, Value)> = []
+        search(mut found, here, path, [w.clone() for w in typed.split(" ") if w.len() > 0u64], filter)
+        if found.len() > 0u64 { kit.section(mut r, if found.len() >= PAGE { "The First $PAGE" } else { kit.plural(found.len().to_i64(), "Match", "Matches") }) }
+        for (name, at, v) in found { one(mut r, name, at, v, true, how) }
+        kit.nothing(mut r, "No key or value has that in it")
+        return
+    }
+    let from = std.num.parse_u64(kit.further(a)) ?? 0u64
+    if from == 0u64 { kit.section(mut r, if path.len() == 0u64 { "Document" } else { path }) }
+    let n: u64 = match here { .Object(all) => all.len(), .List(all) => all.len(), _ => 0 }
+    for i in from..std.num.min(n, from + PAGE) {
+        match here {
+            .Object(all) => one(mut r, if all[i].0.len() > 0u64 { all[i].0.clone() } else { "\"\"" }, below(path, all[i].0), all[i].1, false, how)
+            .List(all) => one(mut r, "[$i]", "$path[$i]", all[i], false, how)
+            _ => {}
+        }
+    }
+    if n > from + PAGE { kit.more(mut r, "${from + PAGE}") }
+    if from > 0u64 { return }
+    if n == 0u64 { one(mut r, if single(here) is .Some(_) { "Value" } else { "Empty" }, if path.len() == 0u64 { "." } else { path }, here, false, how); return }
+    kit.section(mut r, if path.len() == 0u64 { "All of It" } else { "This Level" })
+    let all = pretty(here, how)
+    kit.row(mut r, if path.len() == 0u64 { "Entire Document" } else { path })
+    kit.icon(mut r, "copy")
+    kit.beside(mut r, kit.plural(count(here).to_i64(), "value", ""))
+    kit.note(mut r, kit.size(encode(here.clone()).len().to_i64()))
+    kit.copy(mut r, all, "Copy Formatted")
+    kit.copy(mut r, encode(here.clone()), "Copy on One Line")
+    if nested(here) { let open = opened(here, 0); kit.copy(mut r, pretty(open, how), "Copy With the JSON in Texts Opened") }
+    if path.len() == 0u64 { kit.copy(mut r, text, "Copy as It Came") } else { kit.copy(mut r, pretty(whole, how), "Copy Entire Document") }
+    show(mut r, "json", all)
+}
+
+/// How many values there are that hold nothing else.
+priv fn count(v: Value) -> u64 {
+    match v { .Object(all) => all.fold(0u64, |n, p| n + count(p.1)), .List(all) => all.fold(0u64, |n, x| n + count(x)), _ => 1 }
+}
+
+priv fn nested(v: Value) -> bool { match v { .Object(all) => all.any(|p| nested(p.1)), .List(all) => all.any(|x| nested(x)), .Str(s) => holds(s), _ => false } }
+
+/// The value with each text that is JSON in place of it, also in those.
+pub fn opened(v: Value, deep: u64) -> Value {
+    if deep > 60u64 { return v.clone() }
+    match v {
+        .Object(all) => Value.Object([(p.0.clone(), opened(p.1, deep + 1u64)) for p in all])
+        .List(all) => Value.List([opened(x, deep + 1u64) for x in all])
+        .Str(s) => { if holds(s) { if strict(s.trim()) is .Some(x) { return opened(x, deep + 1u64) } }; v.clone() }
+        _ => v.clone()
+    }
+}

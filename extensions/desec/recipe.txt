@@ -1,0 +1,114 @@
+[search]
+fetch https://desec.io/api/v1/domains/
+header Authorization: Token {secret:token}
+each .
+  match {name}
+  row {name}
+  note {published|ago}
+  go records {name}
+  label Show Records
+  do zone {name}
+  label Copy Zone File
+  copy {name}
+  label Copy Name
+  ask remove {name}
+  label Delete Domain
+end
+let new {typed|lower|trim}
+when new has .
+  row Add {new}
+  beside as a new domain
+  do add {new}
+  label Add Domain
+end
+nothing No domain is called that. Type a full name, such as example.com, to add it
+
+[search records]
+fetch https://desec.io/api/v1/domains/{value}/rrsets/
+header Authorization: Token {secret:token}
+let domain {value}
+each .
+  match {subname} {type} {records|list}
+  row {subname|or:@} {type}
+  beside {records|list}
+  note TTL {ttl}
+  copy {records|list}
+  label Copy Records
+  copy {name}
+  label Copy Name
+  do edit {domain}/{subname|or:@}/{type}
+  label Edit Record
+  question content New content, as in a zone file
+  question ttl Seconds it may be cached
+  start 3600
+  ask drop {domain}/{subname|or:@}/{type}
+  label Delete Record
+end
+row Add a Record
+beside to {domain}
+do record {domain}
+label Add
+question sub Name, or nothing for the domain itself
+question type Type
+kind choice
+choice A A
+choice AAAA AAAA
+choice CNAME CNAME
+choice TXT TXT
+choice MX MX
+choice SRV SRV
+choice CAA CAA
+choice NS NS
+question content Content, as in a zone file
+question ttl Seconds it may be cached
+start 3600
+
+[do search add]
+fetch https://desec.io/api/v1/domains/
+method POST
+header Authorization: Token {secret:token}
+header Content-Type: application/json
+body {"name":"{value}"}
+say Added {value}
+
+[do search remove]
+fetch https://desec.io/api/v1/domains/{value}/
+method DELETE
+header Authorization: Token {secret:token}
+say Deleted {value}
+
+[do search zone]
+fetch https://desec.io/api/v1/domains/{value}/zonefile/
+header Authorization: Token {secret:token}
+copy {.}
+say Copied the zone file
+
+[do search record]
+when answer.content
+  fetch https://desec.io/api/v1/domains/{value}/rrsets/
+  method POST
+  header Authorization: Token {secret:token}
+  header Content-Type: application/json
+  body {"subname":"{answer.sub}","type":"{answer.type}","ttl":{answer.ttl|or:3600},"records":["{answer.content}"]}
+  say Added the record
+end
+
+[do search edit]
+let domain {value|before:/}
+let rest {value|after:/}
+when answer.content
+  fetch https://desec.io/api/v1/domains/{domain}/rrsets/{rest|before:/|raw}/{rest|after:/}/
+  method PATCH
+  header Authorization: Token {secret:token}
+  header Content-Type: application/json
+  body {"ttl":{answer.ttl|or:3600},"records":["{answer.content}"]}
+  say Changed the record
+end
+
+[do search drop]
+let domain {value|before:/}
+let rest {value|after:/}
+fetch https://desec.io/api/v1/domains/{domain}/rrsets/{rest|before:/|raw}/{rest|after:/}/
+method DELETE
+header Authorization: Token {secret:token}
+say Deleted the record

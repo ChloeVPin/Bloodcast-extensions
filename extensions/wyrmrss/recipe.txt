@@ -1,0 +1,175 @@
+[part list]
+let view {filter|or:unread}
+let feed {wanted}
+let off {more|or:start|replace:start=0}
+fetch {set.server|site}/api/fever/?api&feeds=&{view}_item_ids=
+method POST
+header Content-Type: application/x-www-form-urlencoded
+body api_key={md5:{set.user}:{secret:password}}
+failed 404 No Fever API there: check the URL and the version of WyrmRSS
+when auth != 1
+  nothing Sign-in failed: check the username and the Fever password
+else
+  let list {unread_item_ids,saved_item_ids}
+  let n 0
+  let ids
+  each words {list|replace:,= }
+    sort . down
+    set n {=n + 1}
+    when =n > off && n <= off + 50
+      set ids {ids},{.}
+    end
+  end
+  when ids
+  fetch {set.server|site}/api/fever/?api&feeds=&items=&with_ids={ids|after:,|raw}
+  method POST
+  header Content-Type: application/x-www-form-urlencoded
+  body api_key={md5:{set.user}:{secret:password}}
+  failed 404 No Fever API there: check the URL and the version of WyrmRSS
+    let found 0
+    each items
+      sort created_on_time down
+      let fid {feed_id}
+      let show yes
+      when feed
+        when fid != {feed}
+          set show
+        end
+      end
+      when show
+        set found {=found + 1}
+        let from
+        each feeds
+          let i {id}
+          when i = {fid}
+            set from {title}
+          end
+        end
+        use row
+      end
+    end
+    when =n > off + 50
+      when feed
+        row Look Further Back
+        note Older articles may be from this feed
+        icon clock
+        go older {feed}:{=off + 50}
+        more
+      else
+        more {=off + 50}
+      end
+    end
+    nothing No articles
+  else
+    nothing No articles
+  end
+end
+
+[part row]
+row {title|trim|or:Untitled}
+beside {from}
+when is_read = 1
+  note Read
+end
+icon newspaper
+go article {id}
+label Preview Article
+use actions
+
+[part actions]
+let link {url}
+when link has ://
+  open {url|raw}
+  label Open in Browser
+end
+when is_read = 1
+  do mark unread {id}
+  label Mark as Unread
+else
+  do mark read {id}
+  label Mark as Read
+end
+when is_saved = 1
+  do mark unsaved {id}
+  label Remove from Read Later
+else
+  do mark saved {id}
+  label Save for Later
+end
+copy {url}
+label Copy Article URL
+
+[part article]
+fetch {set.server|site}/api/fever/?api&items=&with_ids={value}
+method POST
+header Content-Type: application/x-www-form-urlencoded
+body api_key={md5:{set.user}:{secret:password}}
+failed 404 No Fever API there: check the URL and the version of WyrmRSS
+each items
+  page # {title|trim|or:Untitled}
+  page {html|markdown|or:No article preview available.}
+  use actions
+end
+nothing That article is no longer there
+
+[part mark]
+let as {value|word:1}
+let id {value|word:2}
+fetch {set.server|site}/api/fever/?api
+method POST
+header Content-Type: application/x-www-form-urlencoded
+body api_key={md5:{set.user}:{secret:password}}&mark=item&as={as}&id={id}
+failed 404 No Fever API there: check the URL and the version of WyrmRSS
+when auth = 1
+  say {as|map:read=Marked as Read,unread=Marked as Unread,saved=Saved for Later,unsaved=Removed from Read Later}
+else
+  say Sign-in failed: check the username and the Fever password
+end
+
+[browse]
+let wanted
+use list
+
+[browse article]
+use article
+
+[do browse mark]
+use mark
+
+[feeds]
+fetch {set.server|site}/api/fever/?api&feeds=
+method POST
+header Content-Type: application/x-www-form-urlencoded
+body api_key={md5:{set.user}:{secret:password}}
+failed 404 No Fever API there: check the URL and the version of WyrmRSS
+when auth != 1
+  nothing Sign-in failed: check the username and the Fever password
+else
+  each feeds
+    sort title
+    match {title} {site_url}
+    row {title|or:Untitled Feed}
+    note {url}
+    icon globe
+    go feed {id}
+    label Browse Articles
+    copy {url}
+    label Copy Feed Address
+  end
+  nothing No feeds
+end
+
+[feeds feed]
+let wanted {value}
+use list
+
+[* older]
+let wanted {value|before::}
+let more {value|after::}
+use list
+
+[feeds article]
+use article
+
+[do feeds mark]
+use mark

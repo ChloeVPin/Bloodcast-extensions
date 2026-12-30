@@ -1,0 +1,117 @@
+[post]
+when !typed
+  row Write the Post
+    note Type it, then pick how to send it
+    open https://shapelessai.com/studio
+    label Open ShapelessAI
+end
+fetch https://shapelessai.com/api/connections
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+failed 401 The API key was refused
+failed * {refusal.error}
+when typed
+  each connections
+    when mode = oauth
+      when status = active
+        section {displayName, handle} ({platform|map:x=X,linkedin=LinkedIn,threads=Threads,bluesky=Bluesky,tiktok=TikTok,youtube=YouTube,instagram=Instagram,facebook=Facebook})
+        row Add to the Queue
+          beside {displayName, handle}
+          note Next free slot · {typed}
+          do queue {id} {typed}
+          label Create Post
+        row Post at a Set Time
+          beside {displayName, handle}
+          note {typed}
+          do at {id} {typed}
+          label Create Post
+          question time Schedule At
+          about Such as 18:30 or 2027-01-05 18:30
+        row Post Now
+          beside {displayName, handle}
+          note {typed}
+          ask now {id} {typed}
+          label Create Post
+      end
+    end
+  end
+end
+row Connect an Account
+  open https://shapelessai.com/settings
+  label Connect an Account
+
+[do post queue]
+fetch https://shapelessai.com/api/posts
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+failed 401 The API key was refused
+failed * {refusal.error}
+body {"connectionId":"{value|word:1}","postText":"{value|after: }","queue":true}
+let state {post.status, status}
+when state = published
+  say Posted
+else
+  say Scheduled
+end
+
+[do post now]
+fetch https://shapelessai.com/api/posts
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+failed 401 The API key was refused
+failed * {refusal.error}
+body {"connectionId":"{value|word:1}","postText":"{value|after: }"}
+let state {post.status, status}
+when state = published
+  say Posted
+else
+  say Scheduled
+end
+
+[do post at]
+let at {answer.time|unix}
+when !at
+  say That time is not a valid date
+else
+  when at <= {now}
+    say Pick a time in the future
+  else
+    fetch https://shapelessai.com/api/posts
+    method POST
+    header Authorization: Bearer {secret:key}
+    header Content-Type: application/json
+    failed 401 The API key was refused
+    failed * {refusal.error}
+    body {"connectionId":"{value|word:1}","postText":"{value|after: }","scheduledAt":"{at|iso}"}
+    say Scheduled
+  end
+end
+
+[recent]
+let status
+when filter
+  when filter != all
+    set status &status={filter}
+  end
+end
+fetch https://shapelessai.com/api/posts?limit=50{status|raw}
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+failed 401 The API key was refused
+failed * {refusal.error}
+each posts
+  match {postText} {platform}
+  row {postText|line|or:(no text)}
+  beside {platform|map:x=X,linkedin=LinkedIn,threads=Threads,bluesky=Bluesky,tiktok=TikTok,youtube=YouTube,instagram=Instagram,facebook=Facebook}
+  note {status|capital} · {publishedAt, scheduledAt|date} · {error}
+  icon {status|map:published=dot #30a46c,scheduled=dot #3b82f6,proposed=dot #f5a524,failed=dot #e5484d,*=dot #8b8d98}
+  open {publishedLocation|raw}
+  label Open Live Post
+  copy {postText}
+  label Copy Text
+  open https://shapelessai.com/studio
+  label Open ShapelessAI
+end
+nothing No posts yet

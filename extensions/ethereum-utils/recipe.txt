@@ -1,0 +1,1203 @@
+[convert]
+let said {typed|or:{selection}|lower|replace: =|replace:,=}
+when said
+  let exp 18
+  when said has wei
+    set exp 0
+  end
+  when said has kwei
+    set exp 3
+  end
+  when said has mwei
+    set exp 6
+  end
+  when said has gwei
+    set exp 9
+  end
+  let num {said|replace:ether=|replace:eth=|replace:gwei=|replace:mwei=|replace:kwei=|replace:wei=}
+  let pow 0
+  when num has e
+    set pow {num|after:e}
+    set num {num|before:e}
+  end
+  let whole {num}
+  let frac
+  when num has .
+    set whole {num|before:.}
+    set frac {num|after:.}
+  end
+  let scale {=exp + pow}
+  when =num >= 0 && scale <= 40
+    let digits {whole}
+    let i 0
+    each letters {frac}0000000000000000000000000000000000000000
+      set i {=i + 1}
+      when =i <= scale
+        set digits {digits}{.}
+      end
+    end
+    let full 0000000000000000000{digits}
+    let n {full|length}
+    let name wei
+    let e 0
+    use split
+    let name kwei
+    let e 3
+    use split
+    let name mwei
+    let e 6
+    use split
+    let name gwei
+    let e 9
+    use split
+    let name ether
+    let e 18
+    use split
+  else
+    nothing That is no amount
+  end
+else
+  nothing Type an amount, such as 1.5 or 20 gwei
+end
+
+[part split]
+let i 0
+let a
+let b
+let pend
+each letters {full}
+  set i {=i + 1}
+  when =i <= n - e
+    when . != 0
+      set a {a}{.}
+    else
+      when a
+        set a {a}0
+      end
+    end
+  else
+    when . = 0
+      set pend {pend}0
+    else
+      set b {b}{pend}{.}
+      set pend
+    end
+  end
+end
+let v {a|or:0}{b|then:.}{b}
+row {v}
+beside {name}
+copy {v}
+label Copy
+paste {v}
+label Paste
+
+[checksum]
+let given {typed|or:{selection}|trim}
+let body {given|replace:0x=}
+let low {body|lower}
+let bad
+each letters {low}
+  when .|map:0=,1=,2=,3=,4=,5=,6=,7=,8=,9=,a=,b=,c=,d=,e=,f=,*=x
+    set bad x
+  end
+end
+let size {low|length}
+when =size == 40
+  when bad
+    nothing An address has only the digits 0 to 9 and a to f
+  else
+    let hexed {low|letters:hex}
+    fetch https://ethereum-rpc.publicnode.com
+    as h
+    method POST
+    header Content-Type: application/json
+    body {"jsonrpc":"2.0","method":"web3_sha3","params":["0x{hexed}"],"id":1}
+    let hash {h.result|after:0x}
+    let rest {low}
+    let out 0x
+    let i 0
+    each letters {hash}
+      set i {=i + 1}
+      when =i <= 40
+        let c {rest|cut:0,1}
+        set rest {rest|cut:1,40}
+        let big {.|map:8=y,9=y,a=y,b=y,c=y,d=y,e=y,f=y,*=}
+        when big
+          set c {c|upper}
+        end
+        set out {out}{c}
+      end
+    end
+    let up {body|upper}
+    let status Checksummed
+    when body != {low}
+      when body != {up}
+        set status The checksum of what you gave is wrong
+      end
+    end
+    let bare {out|replace:0x=}
+    when bare = {body}
+      set status Valid, and already checksummed
+    end
+    row {out}
+    note {status}
+    icon copy
+    copy {out}
+    label Copy Address
+    paste {out}
+    label Paste Address
+    open https://etherscan.io/address/{out}
+    label Open on Etherscan
+  end
+else
+  nothing Paste an address: 0x and then 40 digits
+end
+
+[chains]
+fetch https://chainid.network/chains.json
+let num {typed|trim}
+each .
+  when chainId = {num}
+    row {name}
+    beside {chainId}
+    note {nativeCurrency.symbol}
+    icon globe
+    go chain {chainId}
+    label Show Details
+    copy {chainId}
+    label Copy Chain Id
+    open {infoURL}
+    label Open Chain Homepage
+    open {explorers.0.url}
+    label Open Chain Explorer
+  end
+end
+each .
+  match {name} {chain} {chainId} {shortName}
+  take 60
+  when chainId != {num}
+    row {name}
+    beside {chainId}
+    note {nativeCurrency.symbol}
+    icon globe
+    go chain {chainId}
+    label Show Details
+    copy {chainId}
+    label Copy Chain Id
+    open {infoURL}
+    label Open Chain Homepage
+    open {explorers.0.url}
+    label Open Chain Explorer
+  end
+end
+nothing No chain is called that
+
+[* chain]
+fetch https://chainid.network/chains.json
+each .
+  when chainId = {value}
+    page # {name}
+    page ## Chain Id
+    page {chainId}
+    page ## Native Currency
+    page {nativeCurrency.name} ({nativeCurrency.symbol}), {nativeCurrency.decimals} decimals
+    page ## Names
+    page Short name {shortName}, chain {chain}, network ID {networkId}
+    page ## RPC
+    each rpc
+      take 8
+      page - {.}
+    end
+    page ## Explorers
+    each explorers
+      page - [{name}]({url})
+    end
+    page
+    copy {chainId}
+    label Copy Chain Id
+    open {infoURL}
+    label Open Chain Homepage
+    open {explorers.0.url}
+    label Open Chain Explorer
+    copy {rpc.0}
+    label Copy First RPC Address
+  end
+end
+
+[selector]
+let h {typed|lower|replace:0x=|replace: =|cut:0,8}
+let size {h|length}
+when =size == 8
+  fetch https://raw.githubusercontent.com/ethereum-lists/4bytes/master/signatures/{h}
+  failed 404 No function with these four bytes is known
+  each words {.|replace:;= }
+    row {.}
+    note 0x{h}
+    icon code
+    copy {.}
+    label Copy Signature
+    paste {.}
+    label Paste Signature
+  end
+else
+  nothing Paste four bytes, such as a9059cbb
+end
+
+[topic]
+let h {typed|lower|replace:0x=|trim}
+let size {h|length}
+when =size == 64
+  fetch https://raw.githubusercontent.com/wmitsuda/topic0/main/with_parameter_names/{h}
+  failed 404 No event with this topic is known
+  read all ["{.|trim|replace:;=","}"]
+  each all
+    row {.}
+    icon code
+    copy {.}
+    label Copy Event
+    paste {.}
+    label Paste Event
+  end
+else
+  nothing Paste a topic: 64 digits
+end
+
+[resolve]
+let name {typed|trim|lower}
+when name has .
+  fetch https://enstate.rs/n/{name}
+  failed 404 That name leads nowhere
+  failed 400 That is no name
+  when address
+    section {name}
+    row {address}
+    beside address
+    copy {address}
+    label Copy
+    open https://etherscan.io/address/{address}
+    label Open on Etherscan
+  end
+  when avatar
+    row {avatar}
+    beside avatar
+    copy {avatar}
+    label Copy
+    open {avatar}
+    label Open
+  end
+  when contenthash
+    row {contenthash}
+    beside content hash
+    copy {contenthash}
+    label Copy
+  end
+  each pairs records
+    when key != avatar
+      row {is}
+      beside {key|replace:com.=}
+      copy {is}
+      label Copy
+    end
+  end
+  nothing That name has no records
+else
+  nothing Type a name, such as vitalik.eth
+end
+
+[etherscan]
+let q {typed|or:{selection}|replace: =|replace:,=}
+when q
+  row Etherscan
+  note Search on Etherscan
+  icon globe
+  open https://etherscan.io/search?f=0&q={q}
+  label Search
+  copy https://etherscan.io/search?f=0&q={q}
+  label Copy Link
+  row Basescan
+  note Search on Basescan
+  icon globe
+  open https://basescan.org/search?f=0&q={q}
+  label Search
+  copy https://basescan.org/search?f=0&q={q}
+  label Copy Link
+  row Arbiscan
+  note Search on Arbiscan
+  icon globe
+  open https://arbiscan.io/search?f=0&q={q}
+  label Search
+  copy https://arbiscan.io/search?f=0&q={q}
+  label Copy Link
+  row Optimism
+  note Search on Optimism
+  icon globe
+  open https://optimistic.etherscan.io/search?f=0&q={q}
+  label Search
+  copy https://optimistic.etherscan.io/search?f=0&q={q}
+  label Copy Link
+  row BscScan
+  note Search on BscScan
+  icon globe
+  open https://bscscan.com/search?f=0&q={q}
+  label Search
+  copy https://bscscan.com/search?f=0&q={q}
+  label Copy Link
+  row Blastscan
+  note Search on Blastscan
+  icon globe
+  open https://blastscan.io/search?f=0&q={q}
+  label Search
+  copy https://blastscan.io/search?f=0&q={q}
+  label Copy Link
+else
+  nothing Paste an address or a transaction
+end
+
+[decode]
+let kind {filter|or:function}
+let given {typed|trim}
+when given
+  when given has (
+    let sig {given|before:)})
+    let rest {given|after:)}
+    use run
+  else
+    let raw {given|lower|replace:0x=|replace: =}
+    let size {raw|length}
+    when kind = function
+      when =size >= 8
+        let four {raw|cut:0,8}
+        fetch https://raw.githubusercontent.com/ethereum-lists/4bytes/master/signatures/{four}
+        failed 404 No function with these four bytes is known. Write the signature in front of the data
+        let sig {.|trim|before:;|or:{.}}
+        let rest {raw}
+        use run
+      else
+        nothing Paste the whole calldata
+      end
+    else
+      nothing Write the signature first, such as Transfer(address indexed from,address indexed to,uint256 value)
+    end
+  end
+else
+  read abi {clipboard}
+  each abi
+    when type = {kind}
+      section From the ABI on your clipboard
+      use sigof
+      row {sig|before:(|or:constructor}
+      note {sig|after:(|before:)}
+      icon code
+      go abi {nr}
+      label Decode Data for It
+      copy {sig}
+      label Copy Signature
+    end
+  end
+  nothing Paste calldata, write a signature and the data, or copy an ABI first
+end
+
+[decode abi]
+let kind {filter|or:function}
+let found
+read abi {clipboard}
+let which {value}
+each abi
+  when nr = {which}
+    use sigof
+    set found {sig}
+  end
+end
+when typed
+  let rest {typed}
+  let sig {found}
+  use run
+else
+  row {found}
+  note Now paste the data
+  icon code
+  copy {found}
+  label Copy Signature
+end
+
+[encode]
+let given {typed|trim}
+when given has (
+  let sig {given|before:)})
+  let rest {given|after:)|trim}
+  use encrun
+else
+  read abi {clipboard}
+  each abi
+    when type = function
+      section From the ABI on your clipboard
+      use sigof
+      row {sig|before:(}
+      note {sig|after:(|before:)}
+      icon code
+      go abi {nr}
+      label Type Its Values
+    end
+  end
+  nothing Write the signature and the values: transfer(address,uint256) 0x1234… 1000
+end
+
+[encode abi]
+let found
+read abi {clipboard}
+let which {value}
+each abi
+  when nr = {which}
+    use sigof
+    set found {sig}
+  end
+end
+when typed
+  let sig {found}
+  let rest {typed|trim}
+  use encrun
+else
+  row {found}
+  note Now type the values, with a space between them
+  icon code
+  copy {found}
+  label Copy Signature
+end
+
+[part encrun]
+let inner {sig|after:(|before:)}
+read ps ["{inner|replace:,=","}"]
+let types
+let comma
+let n 0
+each ps
+  let p {.|trim}
+  when p
+    set types {types}{comma}{p|word:1}
+    set comma ,
+    set n {=n + 1}
+  end
+end
+read vals ["{rest|replace:  = |replace: =","}"]
+let have {vals|count}
+when !rest
+  set have 0
+end
+when =have == n
+  let head
+  let tail
+  let long
+  let used 0
+  let k 0
+  let t 0
+  let borrow 0
+  each ps
+    let p {.|trim}
+    when p
+      let type {p|word:1}
+      let a
+      each vals
+        when =nr == k + 1
+          set a {.}
+        end
+      end
+      set k {=k + 1}
+      let dyn
+      when type = string
+        set dyn yes
+      end
+      when type = bytes
+        set dyn yes
+      end
+      when type has [
+        set dyn list
+      end
+      when dyn
+        let digits {=n * 32 + used}
+        let minus
+        use enchex
+        set head {head}{long}
+        use tail
+      else
+        use word
+        set head {head}{long}
+      end
+    end
+  end
+  let called {sig|before:(}({types})
+  let hexed {called|letters:hex}
+  fetch https://ethereum-rpc.publicnode.com
+  as h
+  method POST
+  header Content-Type: application/json
+  body {"jsonrpc":"2.0","method":"web3_sha3","params":["0x{hexed}"],"id":1}
+  let four {h.result|cut:2,8}
+  let data 0x{four}{head}{tail}
+  row {data}
+  note {called}
+  icon copy
+  copy {data}
+  label Copy Data
+  paste {data}
+  label Paste Data
+  row 0x{head}{tail}
+  note For a constructor
+  icon copy
+  copy 0x{head}{tail}
+  label Copy Data
+else
+  row {sig}
+  note Takes {n} values, with a space between them
+  icon code
+  copy {sig}
+  label Copy Signature
+end
+
+[part word]
+let digits {a}
+let minus
+when a has -
+  set minus yes
+  set digits {a|replace:-=}
+end
+when type = bool
+  set digits {a|lower|map:true=1,1=1,*=0}
+end
+when type = address
+  set long 000000000000000000000000{a|lower|replace:0x=}
+else
+  when type has int
+    use enchex
+  else
+    when type = bool
+      use enchex
+    else
+      let low {a|lower|replace:0x=}0000000000000000000000000000000000000000000000000000000000000000
+      set long {low|cut:0,64}
+    end
+  end
+end
+
+[part enchex]
+let m0 0
+let m1 0
+let m2 0
+let m3 0
+let m4 0
+let m5 0
+let m6 0
+let m7 0
+each letters {digits}
+  let carry {.}
+  set t {=m0 * 10 + carry}
+  set m0 {=t % 4294967296}
+  set carry {=floor(t / 4294967296)}
+  set t {=m1 * 10 + carry}
+  set m1 {=t % 4294967296}
+  set carry {=floor(t / 4294967296)}
+  set t {=m2 * 10 + carry}
+  set m2 {=t % 4294967296}
+  set carry {=floor(t / 4294967296)}
+  set t {=m3 * 10 + carry}
+  set m3 {=t % 4294967296}
+  set carry {=floor(t / 4294967296)}
+  set t {=m4 * 10 + carry}
+  set m4 {=t % 4294967296}
+  set carry {=floor(t / 4294967296)}
+  set t {=m5 * 10 + carry}
+  set m5 {=t % 4294967296}
+  set carry {=floor(t / 4294967296)}
+  set t {=m6 * 10 + carry}
+  set m6 {=t % 4294967296}
+  set carry {=floor(t / 4294967296)}
+  set t {=m7 * 10 + carry}
+  set m7 {=t % 4294967296}
+  set carry {=floor(t / 4294967296)}
+end
+when minus
+  set borrow 1
+  set t {=m0 - borrow}
+  set borrow {=t < 0}
+  set m0 {=t < 0 ? t + 4294967296 : t}
+  set t {=m1 - borrow}
+  set borrow {=t < 0}
+  set m1 {=t < 0 ? t + 4294967296 : t}
+  set t {=m2 - borrow}
+  set borrow {=t < 0}
+  set m2 {=t < 0 ? t + 4294967296 : t}
+  set t {=m3 - borrow}
+  set borrow {=t < 0}
+  set m3 {=t < 0 ? t + 4294967296 : t}
+  set t {=m4 - borrow}
+  set borrow {=t < 0}
+  set m4 {=t < 0 ? t + 4294967296 : t}
+  set t {=m5 - borrow}
+  set borrow {=t < 0}
+  set m5 {=t < 0 ? t + 4294967296 : t}
+  set t {=m6 - borrow}
+  set borrow {=t < 0}
+  set m6 {=t < 0 ? t + 4294967296 : t}
+  set t {=m7 - borrow}
+  set borrow {=t < 0}
+  set m7 {=t < 0 ? t + 4294967296 : t}
+end
+let long
+set t {=m7 + 4294967296}
+set t {t|base:16}
+set long {long}{t|cut:1,8}
+set t {=m6 + 4294967296}
+set t {t|base:16}
+set long {long}{t|cut:1,8}
+set t {=m5 + 4294967296}
+set t {t|base:16}
+set long {long}{t|cut:1,8}
+set t {=m4 + 4294967296}
+set t {t|base:16}
+set long {long}{t|cut:1,8}
+set t {=m3 + 4294967296}
+set t {t|base:16}
+set long {long}{t|cut:1,8}
+set t {=m2 + 4294967296}
+set t {t|base:16}
+set long {long}{t|cut:1,8}
+set t {=m1 + 4294967296}
+set t {t|base:16}
+set long {long}{t|cut:1,8}
+set t {=m0 + 4294967296}
+set t {t|base:16}
+set long {long}{t|cut:1,8}
+when minus
+  let flipped
+  each letters {long}
+    set flipped {flipped}{.|map:0=f,1=e,2=d,3=c,4=b,5=a,6=9,7=8,8=7,9=6,a=5,b=4,c=3,d=2,e=1,f=0,*=}
+  end
+  set long {flipped}
+end
+
+[part pad]
+let fill
+let i {=64 - (size % 64)}
+when =i < 64
+  each numbers 1 to {i}
+    set fill {fill}0
+  end
+end
+
+[part tail]
+let body
+let size 0
+let count 0
+when dyn = list
+  let base {type|before:[}
+  read items ["{a|replace:[=|replace:]=|replace:,=","}"]
+  set count {items|count}
+  let kept {type}
+  each items
+    let a {.}
+    let type {base}
+    use word
+    set body {body}{long}
+  end
+  set size {body|length}
+else
+  when type = string
+    set body {a|letters:hex}
+  else
+    set body {a|lower|replace:0x=}
+  end
+  set size {body|length}
+  set count {=size / 2}
+  use pad
+  set body {body}{fill}
+  set size {body|length}
+end
+let digits {count}
+let minus
+use enchex
+set tail {tail}{long}{body}
+set used {=used + 32 + size / 2}
+
+[part sigof]
+let s
+let c
+each inputs
+  set s {s}{c}{type}{indexed|map:true= indexed,*=} {name}
+  set c ,
+end
+let sig {name|or:constructor}({s})
+
+[part run]
+let inner {sig|after:(|before:)}
+read ps ["{inner|replace:,=","}"]
+let tops
+let data
+read parts ["{rest|trim|lower|replace:0x=|replace:,= |replace:  = |replace: =","}"]
+let indexed 0
+let others 0
+each ps
+  when . has  indexed
+    set indexed {=indexed + 1}
+  else
+    set others 1
+  end
+end
+when kind = event
+  let given {parts|count}
+  let skip {=given > indexed + others}
+  let taken 0
+  let toplist
+  let k 0
+  each parts
+    when =k >= skip
+      when =taken < indexed
+        set toplist {toplist}{.}","
+        set taken {=taken + 1}
+      else
+        set data {data}{.}
+      end
+    end
+    set k {=k + 1}
+  end
+  read tops ["{toplist}"]
+else
+  each parts
+    set data {data}{.}
+  end
+  when kind = function
+    let size {data|length}
+    when =size % 64 == 8
+      set data {data|cut:8,100000}
+    end
+  end
+end
+use chop
+let at 0
+let t 0
+let carry 0
+let neg
+let nt 0
+let out
+let last
+let md
+let all
+each ps
+  let p {.|trim}
+  when p
+    let type {p|word:1}
+    let second {p|word:2}
+    let pname {p|last: }
+    when pname = {type}
+      set pname
+    end
+    let topic
+    when second = indexed
+      when kind = event
+        set topic yes
+      end
+    end
+    let shown
+    let word
+    when topic
+      set word {tops.0}
+      each tops
+        when =nr == nt + 1
+          set word {.}
+        end
+      end
+      set nt {=nt + 1}
+    else
+      let want {at}
+      use pick
+      set at {=at + 1}
+    end
+    use value
+    set md {md}\n- **{pname|or:{type}}** ({type}): {shown}
+    set all {all}\n{pname|or:{type}}: {shown}
+    set last {shown}
+  end
+end
+page # {sig|before:(}
+page
+page {md}
+copy {last}
+label Copy Last Value
+copy {all|trim}
+label Copy All Values
+page
+
+[part chop]
+let list
+let part
+let i 0
+each letters {data}
+  set part {part}{.}
+  set i {=i + 1}
+  when =i == 64
+    set list {list}{part}","
+    set part
+    set i 0
+  end
+end
+read wrds ["{list}"]
+
+[part pick]
+let word
+let k 0
+each wrds
+  when =k == want
+    set word {.}
+  end
+  set k {=k + 1}
+end
+
+[part value]
+let dyn
+when type has [
+  set dyn list
+end
+when type = string
+  set dyn text
+end
+when type = bytes
+  set dyn text
+end
+when topic
+  set dyn
+end
+when dyn
+  set word {word}
+  let off 0
+  set off {word|cut:52,12|from:16}
+  let want {=off / 32}
+  use pick
+  let count {word|cut:52,12|from:16}
+  let first {=off / 32 + 1}
+  when dyn = text
+    let body
+    let k 0
+    each wrds
+      when =k >= first && k < first + ceil(count / 32)
+        set body {body}{.}
+      end
+      set k {=k + 1}
+    end
+    let hex
+    let pair
+    let text
+    let i 0
+    each letters {body}
+      set i {=i + 1}
+      when =i <= count * 2
+        set hex {hex}{.}
+        set pair {pair}{.}
+        when =i % 2 == 0
+          set text {text}{pair|look:ascii}
+          set pair
+        end
+      end
+    end
+    set shown 0x{hex}
+    when type = string
+      set shown {text}
+    end
+  else
+    let base {type|before:[}
+    let comma
+    let w 0
+    each numbers 1 to {count|or:0}
+      let want {=first + w}
+      use pick
+      set w {=w + 1}
+      use plain
+      set out {out}
+      set shown {shown}{comma}{one}
+      set comma ,
+    end
+    set shown [{shown}]
+  end
+else
+  let base {type}
+  use plain
+  set shown {one}
+end
+
+[part plain]
+let one 0x{word}
+when base = address
+  set one 0x{word|cut:24,40}
+end
+when base = bool
+  set one {word|cut:63,1|map:1=true,*=false}
+end
+when base has int
+  let neg
+  when base has uint
+  else
+    let top {word|cut:0,1|from:16}
+    when =top >= 8
+      set neg yes
+    end
+  end
+  use todec
+  set one {neg|then:-}{out}
+end
+
+[part todec]
+let l0 0
+let l1 0
+let l2 0
+let l3 0
+let l4 0
+let l5 0
+let l6 0
+each letters {word}
+  let d {.|from:16}
+  when neg
+    set d {=15 - d}
+  end
+  set carry {d}
+  set t {=l0 * 16 + carry}
+  set l0 {=t % 1000000000000}
+  set carry {=floor(t / 1000000000000)}
+  set t {=l1 * 16 + carry}
+  set l1 {=t % 1000000000000}
+  set carry {=floor(t / 1000000000000)}
+  set t {=l2 * 16 + carry}
+  set l2 {=t % 1000000000000}
+  set carry {=floor(t / 1000000000000)}
+  set t {=l3 * 16 + carry}
+  set l3 {=t % 1000000000000}
+  set carry {=floor(t / 1000000000000)}
+  set t {=l4 * 16 + carry}
+  set l4 {=t % 1000000000000}
+  set carry {=floor(t / 1000000000000)}
+  set t {=l5 * 16 + carry}
+  set l5 {=t % 1000000000000}
+  set carry {=floor(t / 1000000000000)}
+  set t {=l6 * 16 + carry}
+  set l6 {=t % 1000000000000}
+  set carry {=floor(t / 1000000000000)}
+end
+when neg
+  set l0 {=l0 + 1}
+end
+let long
+set t {=l6 + 1000000000000}
+set long {long}{t|cut:1,12}
+set t {=l5 + 1000000000000}
+set long {long}{t|cut:1,12}
+set t {=l4 + 1000000000000}
+set long {long}{t|cut:1,12}
+set t {=l3 + 1000000000000}
+set long {long}{t|cut:1,12}
+set t {=l2 + 1000000000000}
+set long {long}{t|cut:1,12}
+set t {=l1 + 1000000000000}
+set long {long}{t|cut:1,12}
+set t {=l0 + 1000000000000}
+set long {long}{t|cut:1,12}
+let out
+each letters {long}
+  when out
+    set out {out}{.}
+  else
+    when . != 0
+      set out {.}
+    end
+  end
+end
+set out {out|or:0}
+
+[data hex]
+!	21
+"	22
+#	23
+$	24
+%	25
+&	26
+'	27
+(	28
+)	29
+*	2a
++	2b
+,	2c
+-	2d
+.	2e
+/	2f
+0	30
+1	31
+2	32
+3	33
+4	34
+5	35
+6	36
+7	37
+8	38
+9	39
+:	3a
+;	3b
+<	3c
+=	3d
+>	3e
+?	3f
+@	40
+A	41
+B	42
+C	43
+D	44
+E	45
+F	46
+G	47
+H	48
+I	49
+J	4a
+K	4b
+L	4c
+M	4d
+N	4e
+O	4f
+P	50
+Q	51
+R	52
+S	53
+T	54
+U	55
+V	56
+W	57
+X	58
+Y	59
+Z	5a
+[	5b
+\	5c
+]	5d
+^	5e
+_	5f
+`	60
+a	61
+b	62
+c	63
+d	64
+e	65
+f	66
+g	67
+h	68
+i	69
+j	6a
+k	6b
+l	6c
+m	6d
+n	6e
+o	6f
+p	70
+q	71
+r	72
+s	73
+t	74
+u	75
+v	76
+w	77
+x	78
+y	79
+z	7a
+{	7b
+|	7c
+}	7d
+~	7e
+ 	20
+
+[data ascii]
+20	 
+21	!
+23	#
+24	$
+25	%
+26	&
+27	'
+28	(
+29	)
+2a	*
+2b	+
+2c	,
+2d	-
+2e	.
+2f	/
+30	0
+31	1
+32	2
+33	3
+34	4
+35	5
+36	6
+37	7
+38	8
+39	9
+3a	:
+3b	;
+3c	<
+3d	=
+3e	>
+3f	?
+40	@
+41	A
+42	B
+43	C
+44	D
+45	E
+46	F
+47	G
+48	H
+49	I
+4a	J
+4b	K
+4c	L
+4d	M
+4e	N
+4f	O
+50	P
+51	Q
+52	R
+53	S
+54	T
+55	U
+56	V
+57	W
+58	X
+59	Y
+5a	Z
+5b	[
+5d	]
+5e	^
+5f	_
+60	`
+61	a
+62	b
+63	c
+64	d
+65	e
+66	f
+67	g
+68	h
+69	i
+6a	j
+6b	k
+6c	l
+6d	m
+6e	n
+6f	o
+70	p
+71	q
+72	r
+73	s
+74	t
+75	u
+76	v
+77	w
+78	x
+79	y
+7a	z
+7b	{
+7c	|
+7d	}
+7e	~
+0a	 

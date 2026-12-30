@@ -1,0 +1,1082 @@
+# Slack answers a refusal like any other answer, with `ok` and an `error`.
+
+[part wrong]
+when bad
+  say {bad|map:missing_scope=The token may not do that. Make a new one from the address in the settings,channel_not_found=Slack does not find this conversation,not_in_channel=You are not in this channel,is_archived=This channel is archived,ratelimited=Slack was asked too often. Try again in a minute,msg_too_long=This is too long for Slack,no_text=There is nothing to say yet,cant_update_message=Only your own can be changed,cant_delete_message=Only your own can be deleted,edit_window_closed=It is too old to be changed,time_in_past=This time is over already,time_too_far=Slack keeps a message for 120 days at most,already_reacted=You said that already,invalid_name=Slack does not know this emoji,user_not_found=Slack does not find this person,snooze_not_active=Notifications are on already,snooze_end_failed=Slack could not turn them on,invalid_auth=Slack does not accept this token,token_revoked=Slack does not accept this token,token_expired=Slack does not accept this token,not_authed=Slack does not accept this token,*=Slack could not do that}
+end
+
+[part wrong-rows]
+when bad
+  let sign_ {bad|map:invalid_auth=yes,token_revoked=yes,token_expired=yes,not_authed=yes,account_inactive=yes,missing_scope=scope,*=}
+  when sign_
+    row {sign_|map:scope=The Token May Not Do That,*=Slack Does Not Accept This Token}
+    beside {needed|then:It lacks {needed}|or:Make a new one, it takes a minute}
+    icon key
+    settings token
+    label Change the Token
+  else
+    nothing {bad|map:missing_scope=The token may not do that. Make a new one from the address in the settings,channel_not_found=Slack does not find this conversation,not_in_channel=You are not in this channel,is_archived=This channel is archived,ratelimited=Slack was asked too often. Try again in a minute,msg_too_long=This is too long for Slack,no_text=There is nothing to say yet,cant_update_message=Only your own can be changed,cant_delete_message=Only your own can be deleted,edit_window_closed=It is too old to be changed,time_in_past=This time is over already,time_too_far=Slack keeps a message for 120 days at most,already_reacted=You said that already,invalid_name=Slack does not know this emoji,user_not_found=Slack does not find this person,snooze_not_active=Notifications are on already,snooze_end_failed=Slack could not turn them on,*=Slack could not do that}
+  end
+end
+
+[part link]
+# Where a conversation is: in the app or in the browser.
+let link https://app.slack.com/client/{team}/{id}
+when set.app != browser
+  when kind = person
+    set link slack://user?team={team}&id={id}
+  else
+    set link slack://channel?team={team}&id={id}
+  end
+end
+
+[part pipe]
+# The line between the address and the words of a link, which means something else in a recipe.
+read pipe {"line":"\u007c"}
+
+[part spoken]
+# What somebody wrote, without the marks of Slack. `people` has the names.
+let said {text}
+each pairs people
+  set said {said|replace:<@{key}=@{is.name}}
+end
+set said {said|without:<http…{pipe.line}|without:<#…{pipe.line}|replace:<http=http|replace:<!=@|replace:<@=@|replace:>=|unescape|trim}
+
+[part room-acts]
+do send {id}\t{name}
+label Send a Message
+question text What do you want to say to {name}?
+kind long
+go chat {id}\t{kind}\t{name}
+label Read It Here
+do later {id}\t{name}
+label Send One Later
+question text What do you want to say to {name}?
+kind long
+question when When?
+about Such as 18:30 or 2027-01-05 09:00
+do seen {id}\t{kind}\t{name}
+label Mark as Read
+when id in watched
+  do unwatch {id}
+  label Watch It No More
+else
+  do watch {id}\t{kind}\t{name}
+  label Watch for New Messages
+end
+do huddle {id}\t{kind}\t{team}
+label Copy the Link to a Huddle
+copy {name}
+label Copy the Name
+copy {id}
+label Copy the ID
+
+[part room]
+use link
+when aim = send
+  do send {id}\t{name}
+  label Send a Message
+  question text What do you want to say to {name}?
+  kind long
+  do open {id}\t{kind}\t{name}\t{link}\t{face}
+  label Open in Slack
+else
+  when aim = watch
+    when id in watched
+      do unwatch {id}
+      label Watch It No More
+    else
+      do watch {id}\t{kind}\t{name}
+      label Watch It
+    end
+  end
+  do open {id}\t{kind}\t{name}\t{link}\t{face}
+  label Open in Slack
+end
+use room-acts
+
+[part directory]
+let face {none}
+# Everybody and every channel. `aim` is what Return does.
+let next_people {more.1|or:-}
+let next_rooms {more.2|or:-}
+let with_people yes
+let with_rooms yes
+when more
+  when next_people = -
+    set with_people {none}
+  end
+  when next_rooms = -
+    set with_rooms {none}
+  end
+end
+let from_people {next_people|replace:-=}
+let from_rooms {next_rooms|replace:-=}
+fetch https://slack.com/api/auth.test
+  header Authorization: Bearer {secret:token}
+  as me_
+when with_people
+  also https://slack.com/api/users.list?limit=800{from_people|then:&cursor={from_people}}
+    header Authorization: Bearer {secret:token}
+    as people_
+end
+when with_rooms
+  also https://slack.com/api/conversations.list?types=public_channel,private_channel,mpim&exclude_archived=true&limit=999{from_rooms|then:&cursor={from_rooms}}
+    header Authorization: Bearer {secret:token}
+    as rooms_
+end
+let team {me_.team_id}
+let bad {me_.error}
+let needed {me_.needed}
+use wrong-rows
+when !bad
+  set bad {people_.error, rooms_.error}
+  set needed {people_.needed, rooms_.needed}
+  use wrong-rows
+end
+when !more
+  kept used
+  each lines
+    take 12
+    let id {1}
+    let kind {2}
+    let name {3}
+    let face {4}
+    section Used Last
+    row {name}
+    icon {kind|map:person=user,group=users,*=hash}
+    when face
+      picture {face}
+    end
+    use room
+  end
+end
+each words yes no
+  let mine {.}
+  each rooms_.channels
+    when is_mpim != true
+      let in_ {is_member|map:true=yes,*=no}
+      when in_ = {mine}
+        when !id in used
+          let kind channel
+          section {mine|map:yes=Your Channels,*=Other Channels}
+          row {name}
+          beside {topic.value, purpose.value|unescape|line}
+          icon {is_private|map:true=lock,*=hash}
+          use room
+        end
+      end
+    end
+  end
+  when mine = yes
+    each people_.members
+      when deleted != true
+        when is_bot != true
+          when id != USLACKBOT
+            when !id in used
+              let kind person
+              let full {profile.real_name, real_name, .name}
+              let name {full}
+              let face {profile.image_48}
+              section People
+              let you_ {none}
+              when id = {me_.user_id}
+                set you_ yes
+              end
+              row {name}
+              when you_
+                beside You
+              end
+              when !you_
+                beside {profile.title}
+              end
+              words {profile.display_name} {.name} {profile.email}
+              note {profile.status_text|unescape|line}
+              icon user
+              picture {profile.image_48}
+              use room
+            end
+          end
+        end
+      end
+    end
+    each rooms_.channels
+      when is_mpim = true
+        when !id in used
+          let kind group
+          let name {.name|after:mpdm-|before:-1|replace:--=, }
+          section Groups
+          row {name}
+          icon users
+          use room
+        end
+      end
+    end
+  end
+end
+let after_people {people_.response_metadata.next_cursor|or:-}
+let after_rooms {rooms_.response_metadata.next_cursor|or:-}
+let after {after_people}{after_rooms}
+when after != --
+  more {after_people}\t{after_rooms}
+end
+nothing Nobody is here yet
+
+[open]
+let aim open
+use directory
+
+[send]
+let aim send
+when !more
+  fetch https://slack.com/api/chat.scheduledMessages.list?limit=50
+    header Authorization: Bearer {secret:token}
+    as later_
+  each later_.scheduled_messages
+    sort post_at
+    let id {channel_id}
+    section Goes Out Later
+    row {text|unescape|line}
+    note {post_at|date} {post_at|clock}
+    icon clock
+    page {text|unescape}
+    label Read
+    ask unschedule {channel_id}\t{.id}
+    label Don’t Send It
+    copy {text|unescape}
+    label Copy It
+  end
+end
+use directory
+
+[* choose]
+let aim watch
+use directory
+
+[part names]
+# Who they are that wrote `lines_.messages`, asked one by one: a workspace can have thousands.
+let names {none}
+each lines_.messages
+  once {user}
+  take 15
+  when user
+    also https://slack.com/api/users.info?user={user}
+      header Authorization: Bearer {secret:token}
+      as who_
+    set names {names}"{user}":{"name":{who_.user.profile.display_name, who_.user.profile.real_name, who_.user.name|or:Somebody|json},"face":{who_.user.profile.image_48|or:-|json}},
+  end
+end
+read people {{names}"-":{"name":"-","face":"-"}}
+
+[part message]
+use spoken
+let writer {people.{user}.name, bot_profile.name, username|or:Somebody}
+let face {people.{user}.face}
+let files_ {files|list:name}
+let row_ {said|line|or:{files_}}
+row {row_|or:{files_|or:Something without words}}
+note {writer} · {ts|before:.|ago}
+icon message-circle
+when face has http
+  picture {face}
+end
+page **{writer}** · {ts|before:.|date} {ts|before:.|clock}
+page
+page {said}
+page
+page {files_|then:Files: {files_}}
+label Read
+when reply_count
+  go thread {chat_}\t{ts}\t{named}
+  label Show {reply_count|plural:Answer/Answers}
+end
+open {web_}archives/{chat_}/p{ts|replace:.=}
+label Open in Slack
+do reply {chat_}\t{thread_ts, ts}\t{named}
+label Answer in a Thread
+question text What do you want to say?
+kind long
+do react {chat_}\t{ts}
+label React
+question emoji With what?
+kind choice
+each part faces
+  each emoji
+    choice {name} {sign}  {words}
+  end
+end
+copy {said}
+label Copy It
+copy {web_}archives/{chat_}/p{ts|replace:.=}
+label Copy the Link
+do seen {chat_}\tchannel\t{named}\t{ts}
+label Mark as Read up to Here
+when user = {me_.user_id}
+  do edit {chat_}\t{ts}
+  label Change It
+  question text What should it say?
+  kind long
+  start {text|unescape}
+  ask delete {chat_}\t{ts}
+  label Delete It
+end
+
+[* chat]
+use pipe
+read faces {"emoji":[{"name":"+1","sign":"👍","words":"Good"},{"name":"heart","sign":"❤️","words":"Love It"},{"name":"joy","sign":"😂","words":"Funny"},{"name":"tada","sign":"🎉","words":"Hooray"},{"name":"eyes","sign":"👀","words":"I’ll Look"},{"name":"white_check_mark","sign":"✅","words":"Done"},{"name":"pray","sign":"🙏","words":"Thank You"},{"name":"rocket","sign":"🚀","words":"Off It Goes"},{"name":"thinking_face","sign":"🤔","words":"Hmm"},{"name":"-1","sign":"👎","words":"Not Good"}]}
+fetch https://slack.com/api/auth.test
+  header Authorization: Bearer {secret:token}
+  as me_
+let chat_ {value.1}
+let named {value.3}
+when value.2 = person
+  fetch https://slack.com/api/conversations.open
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Content-Type: application/json; charset=utf-8
+    body {"users":"{value.1}","prevent_creation":true}
+    as room_
+  set chat_ {room_.channel.id}
+end
+when chat_
+  fetch https://slack.com/api/conversations.history?channel={chat_}&limit=40{more|then:&cursor={more}}
+    header Authorization: Bearer {secret:token}
+    as lines_
+  use names
+end
+let web_ {me_.url}
+let bad {lines_.error}
+let needed {lines_.needed}
+use wrong-rows
+let first_page {more|then:|or:yes}
+when bad
+  set first_page {none}
+end
+when first_page
+  section {named}
+  row Say Something
+  icon plus
+  do send {value.1}\t{named}
+  label Send a Message
+  question text What do you want to say to {named}?
+  kind long
+  let id {value.1}
+  let kind {value.2}
+  let team {me_.team_id}
+  use link
+  open {link}
+  label Open in Slack
+  do seen {value.1}\t{value.2}\t{named}
+  label Mark as Read
+end
+each lines_.messages
+  section The Newest First
+  use message
+end
+when lines_.has_more = true
+  more {lines_.response_metadata.next_cursor}
+end
+
+[* thread]
+use pipe
+read faces {"emoji":[{"name":"+1","sign":"👍","words":"Good"},{"name":"heart","sign":"❤️","words":"Love It"},{"name":"joy","sign":"😂","words":"Funny"},{"name":"tada","sign":"🎉","words":"Hooray"},{"name":"eyes","sign":"👀","words":"I’ll Look"},{"name":"white_check_mark","sign":"✅","words":"Done"},{"name":"pray","sign":"🙏","words":"Thank You"},{"name":"rocket","sign":"🚀","words":"Off It Goes"},{"name":"thinking_face","sign":"🤔","words":"Hmm"},{"name":"-1","sign":"👎","words":"Not Good"}]}
+fetch https://slack.com/api/auth.test
+  header Authorization: Bearer {secret:token}
+  as me_
+also https://slack.com/api/conversations.replies?channel={value.1}&ts={value.2}&limit=100
+  header Authorization: Bearer {secret:token}
+  as lines_
+use names
+let chat_ {value.1}
+let named {value.3}
+let web_ {me_.url}
+let bad {lines_.error}
+let needed {lines_.needed}
+use wrong-rows
+each lines_.messages
+  section {named|then:A Thread in {named}|or:A Thread}
+  use message
+end
+when !bad
+  row Answer
+  icon plus
+  do reply {value.1}\t{value.2}\t{named}
+  label Answer in the Thread
+  question text What do you want to say?
+  kind long
+end
+
+[search]
+use pipe
+let people {none}
+let extra {filter|or:all|map:all=,mine= from:me,me= to:me,links= has:link,files= has:file,pinned= has:pin}
+let query {typed}{extra}
+when !typed
+  when !extra
+    set query to:me
+  end
+end
+fetch https://slack.com/api/search.messages?query={query|trim}&sort=timestamp&count=40&page={more|or:1}
+  header Authorization: Bearer {secret:token}
+  as found
+let bad {found.error}
+let needed {found.needed}
+use wrong-rows
+each found.messages.matches
+  use spoken
+  let place {channel.name|then:#{channel.name}}
+  let first_ {channel.id|cut:0,1}
+  when first_ = D
+    set place Direct message
+  end
+  section {typed|then:Messages|or:{extra|then:The Newest|or:To You}}
+  row {said|line|or:Something without words}
+  note {username} · {place} · {ts|before:.|ago}
+  icon message-circle
+  page **{username}** · {place} · {ts|before:.|date} {ts|before:.|clock}
+  page
+  page {said}
+  label Read
+  open {permalink}
+  label Open in Slack
+  go thread {channel.id}\t{ts}\t{channel.name}
+  label Show Its Thread
+  do reply {channel.id}\t{ts}\t{place}
+  label Answer in a Thread
+  question text What do you want to say?
+  kind long
+  copy {said}
+  label Copy It
+  copy {permalink}
+  label Copy the Link
+end
+when found.messages.paging.pages > {found.messages.paging.page}
+  more {=found.messages.paging.page + 1}
+end
+nothing {typed|then:Nobody wrote that|or:Nobody wrote to you yet}
+
+[unread]
+use pipe
+fetch https://slack.com/api/auth.test
+  header Authorization: Bearer {secret:token}
+  as me_
+also https://slack.com/api/search.messages?query=to:me&sort=timestamp&count=20
+  header Authorization: Bearer {secret:token}
+  as found
+let bad {me_.error}
+let needed {me_.needed}
+use wrong-rows
+let team {me_.team_id}
+read people {"{me_.user_id}":{"name":"{me_.user}"}}
+let watches {none}
+let news {none}
+kept watched
+each lines
+  take 16
+  set watches yes
+  let id {1}
+  let kind {2}
+  let name {3}
+  let room {id}
+  when kind = person
+    fetch https://slack.com/api/conversations.open
+      method POST
+      header Authorization: Bearer {secret:token}
+      header Content-Type: application/json; charset=utf-8
+      body {"users":"{id}"}
+      as room_
+    set room {room_.channel.id}
+  end
+  when room
+    fetch https://slack.com/api/conversations.info?channel={room}
+      header Authorization: Bearer {secret:token}
+      as info_
+    also https://slack.com/api/conversations.history?channel={room}&limit=15
+      header Authorization: Bearer {secret:token}
+      as lines_
+    let count 0
+    let first_ {none}
+    let since {info_.channel.last_read|or:0}
+    each lines_.messages
+      when user != {me_.user_id}
+        when =ts > since
+          set count {=count + 1}
+          when !first_
+            use spoken
+            set first_ {said|line|or:Something without words}
+          end
+        end
+      end
+    end
+    when count > 0
+      set news yes
+      section New
+      row {name}
+      beside {first_}
+      note {count|map:15=15 or more}
+      icon {kind|map:person=user,group=users,*=hash} #3b82f6
+      go chat {id}\t{kind}\t{name}
+      label Read It Here
+      use link
+      open {link}
+      label Open in Slack
+      do seen {id}\t{kind}\t{name}
+      label Mark as Read
+      do send {id}\t{name}
+      label Send a Message
+      question text What do you want to say to {name}?
+      kind long
+      do unwatch {id}
+      label Watch It No More
+    end
+  end
+end
+when !bad
+  when !news
+    when watches
+      section New
+      row Nothing New
+      beside In what you watch
+      icon check #30a46c
+      go choose
+      label Choose What to Watch
+    end
+  end
+  each found.messages.matches
+    use spoken
+    let place {channel.name|then:#{channel.name}}
+    let first_ {channel.id|cut:0,1}
+    when first_ = D
+      set place Direct message
+    end
+    section To You Lately
+    row {said|line|or:Something without words}
+    note {username} · {place} · {ts|before:.|ago}
+    icon message-circle
+    page **{username}** · {place}
+    page
+    page {said}
+    label Read
+    open {permalink}
+    label Open in Slack
+    do reply {channel.id}\t{ts}\t{place}
+    label Answer in a Thread
+    question text What do you want to say?
+    kind long
+  end
+  section Settings
+  row Choose What to Watch
+  beside People and channels whose new messages stand here
+  icon eye
+  go choose
+  label Choose
+end
+
+[part until]
+# `left` is how long: minutes, today or week. `till` is when, in seconds, 0 for as long as nobody clears it.
+let first 1970-01-02
+let zone {=86400 - {first|unix}}
+let today {=now + zone|iso|cut:0,10}
+let base {today|unix}
+let till 0
+when =left > 0
+  set till {=now + left * 60}
+end
+when left = today
+  set till {=base + 86399}
+end
+when left = week
+  set till {=base + (7 - (floor((now + zone) / 86400) + 3) % 7) * 86400 - 1}
+end
+
+[part titled]
+# A row needs all that stands in it, and an emoji of the workspace has no sign here
+let title_ {words_}
+when glyph
+  set title_ {glyph}  {words_}
+end
+
+[part status-acts]
+do status {words_}\t{emoji}\t{left}
+label {left|map:0=Set It Until You Clear It,today=Set It for Today,week=Set It for This Week,15=Set It for 15 Minutes,30=Set It for 30 Minutes,60=Set It for 1 Hour,120=Set It for 2 Hours}
+go until {words_}\t{emoji}
+label Choose for How Long
+do status {words_}\t{emoji}\t{left}\tpause
+label Set It and Pause Notifications
+when words_ in statuses
+  do unkeep {words_}
+  label Take It Out of the List
+end
+
+[status]
+read choices_ {"all":[{"name": "spiral_calendar_pad", "sign": "🗓️", "words": "Spiral calendar pad"},{"name": "headphones", "sign": "🎧", "words": "Headphones"},{"name": "hamburger", "sign": "🍔", "words": "Hamburger"},{"name": "hourglass_flowing_sand", "sign": "⏳", "words": "Hourglass flowing sand"},{"name": "bus", "sign": "🚌", "words": "Bus"},{"name": "house_with_garden", "sign": "🏡", "words": "House with garden"},{"name": "face_with_thermometer", "sign": "🤒", "words": "Face with thermometer"},{"name": "palm_tree", "sign": "🌴", "words": "Palm tree"},{"name": "speech_balloon", "sign": "💬", "words": "Speech balloon"},{"name": "coffee", "sign": "☕", "words": "Coffee"},{"name": "airplane", "sign": "✈️", "words": "Airplane"},{"name": "car", "sign": "🚗", "words": "Car"},{"name": "train", "sign": "🚋", "words": "Train"},{"name": "books", "sign": "📚", "words": "Books"},{"name": "computer", "sign": "💻", "words": "Computer"},{"name": "phone", "sign": "☎️", "words": "Phone"},{"name": "tada", "sign": "🎉", "words": "Tada"},{"name": "rocket", "sign": "🚀", "words": "Rocket"},{"name": "zzz", "sign": "💤", "words": "Zzz"},{"name": "no_entry", "sign": "⛔", "words": "No entry"},{"name": "red_circle", "sign": "🔴", "words": "Red circle"},{"name": "runner", "sign": "🏃", "words": "Runner"},{"name": "baby", "sign": "👶", "words": "Baby"},{"name": "dog", "sign": "🐶", "words": "Dog"},{"name": "sunny", "sign": "☀️", "words": "Sunny"},{"name": "house", "sign": "🏠", "words": "House"},{"name": "calendar", "sign": "📆", "words": "Calendar"},{"name": "eyes", "sign": "👀", "words": "Eyes"},{"name": "fire", "sign": "🔥", "words": "Fire"},{"name": "wave", "sign": "👋", "words": "Wave"},{"name": "pizza", "sign": "🍕", "words": "Pizza"},{"name": "brain", "sign": "🧠", "words": "Brain"}]}
+fetch https://slack.com/api/users.profile.get
+  header Authorization: Bearer {secret:token}
+  as me_
+let bad {me_.error}
+let needed {me_.needed}
+use wrong-rows
+when !typed
+  when !bad
+    when me_.profile.status_text
+      section Now
+      let glyph {me_.profile.status_emoji|look:emoji}
+      let words_ {me_.profile.status_text|unescape}
+      use titled
+      row {title_}
+      let end_ {me_.profile.status_expiration|or:0}
+      when end_ > 0
+        note Until {end_|date} {end_|clock}
+      end
+      icon check #30a46c
+      do clear
+      label Clear It
+      copy {me_.profile.status_text|unescape}
+      label Copy It
+    end
+  end
+end
+when !bad
+  let words_ {typed}
+  let emoji :speech_balloon:
+  when typed has :
+    let inner_ {typed|after::|before::}
+    let behind_ {typed|after::|after::|trim}
+    when behind_
+      set emoji :{inner_}:
+      set words_ {behind_}
+    end
+  end
+  kept statuses
+  each lines
+    match {1}
+    let words_ {1}
+    let emoji {2}
+    let left {3}
+    let glyph {emoji|look:emoji}
+    use titled
+    section Yours
+    row {title_}
+    icon star
+    use status-acts
+  end
+  data statuses
+  each lines
+    match {1}
+    let words_ {1}
+    let emoji {2}
+    let left {3}
+    let glyph {emoji|look:emoji}
+    use titled
+    section Ready to Use
+    row {title_}
+    note {left|map:0=,today=Today,week=This week,15=15 minutes,30=30 minutes,60=1 hour,120=2 hours}
+    icon clock
+    use status-acts
+  end
+  when typed
+    let left 0
+    let glyph {emoji|look:emoji}
+    use titled
+    section New
+    row {title_}
+    icon plus
+    use status-acts
+    do keep-status {words_}\t{emoji}\t0
+    label Keep It in This List
+    question emoji Which emoji?
+    kind choice
+    each choices_.all
+        choice {name} {sign}  {words}
+    end
+  end
+end
+
+[* until]
+section {value.1}
+each words 30 60 120 240 today week 0
+  let left {.}
+  use until
+  row {left|map:30=For 30 Minutes,60=For 1 Hour,120=For 2 Hours,240=For 4 Hours,today=Today,week=This Week,0=Until You Clear It}
+  when till > 0
+    note {till|date} {till|clock}
+  end
+  icon clock
+  do status {value.1}\t{value.2}\t{left}
+  label Set It
+  do status {value.1}\t{value.2}\t{left}\tpause
+  label Set It and Pause Notifications
+end
+
+[snooze]
+fetch https://slack.com/api/dnd.info
+  header Authorization: Bearer {secret:token}
+  as dnd_
+let bad {dnd_.error}
+let needed {dnd_.needed}
+use wrong-rows
+let left today
+use until
+when !bad
+  when dnd_.snooze_enabled = true
+    section Now
+    row Notifications Are Paused
+    note Until {dnd_.snooze_endtime|date} {dnd_.snooze_endtime|clock}
+    icon volume-off #f76b15
+    do resume
+    label Turn Them On
+  end
+  let morning_ {=ceil((base + 86400 + 32400 - now) / 60)}
+  each words 30 60 120 240 480 {morning_}
+    section Pause Notifications
+    row {.|map:30=For 30 Minutes,60=For 1 Hour,120=For 2 Hours,240=For 4 Hours,480=For 8 Hours,*=Until Tomorrow Morning}
+    let at_ {=now + {.} * 60}
+    note {at_|clock}
+    icon clock
+    do snooze {.}
+    label Pause
+  end
+  row Another Time
+  icon note
+  do snooze
+  label Pause
+  question minutes For how many minutes?
+end
+
+[presence]
+fetch https://slack.com/api/users.getPresence
+  header Authorization: Bearer {secret:token}
+  as here_
+let bad {here_.error}
+let needed {here_.needed}
+use wrong-rows
+when !bad
+  let away_ {here_.manual_away|map:true=yes,*=}
+  row Active
+  beside Slack sees by itself when you are here
+  icon {away_|then:dot|or:check} #30a46c
+  do presence auto
+  label Choose
+  row Away
+  beside Until you say that you are back
+  icon {away_|then:check|or:dot} #8b8d98
+  do presence away
+  label Choose
+end
+
+[emoji]
+fetch https://slack.com/api/emoji.list
+  header Authorization: Bearer {secret:token}
+  as all_
+let bad {all_.error}
+let needed {all_.needed}
+use wrong-rows
+tiles
+each pairs all_.emoji
+  when !is has alias:
+    row :{key}:
+    picture {is}
+    copy :{key}:
+    label Copy the Name
+    paste :{key}:
+    label Paste the Name
+    copy {is}
+    label Copy the Link to the Picture
+    open {is}
+    label Open the Picture
+  end
+end
+nothing Your workspace has no emoji of its own
+
+[do * open]
+keep used {value.1}\t{value.2}\t{value.3}\t{value.5}
+open {value.4}
+
+[part as-room]
+# With a person one talks in a conversation that has an ID of its own.
+let to_ {value.1}
+let letter_ {to_|cut:0,1}
+let whom_ {letter_|map:U=yes,W=yes,*=}
+let bad {none}
+when whom_
+  fetch https://slack.com/api/conversations.open
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Content-Type: application/json; charset=utf-8
+    body {"users":"{to_}"}
+    as room_
+  set to_ {room_.channel.id}
+  set bad {room_.error}
+end
+
+[do * send]
+use as-room
+use wrong
+when !bad
+  fetch https://slack.com/api/chat.postMessage
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Content-Type: application/json; charset=utf-8
+    body {"channel":"{to_}","text":"{answer.text}"}
+    as done_
+  let bad {done_.error}
+  use wrong
+  when !bad
+    say Sent to {value.2}
+  end
+end
+
+[do * later]
+use as-room
+use wrong
+when !bad
+  let at_ {answer.when|unix}
+  when at_
+    when at_ > {now}
+      fetch https://slack.com/api/chat.scheduleMessage
+        method POST
+        header Authorization: Bearer {secret:token}
+        header Content-Type: application/json; charset=utf-8
+        body {"channel":"{to_}","text":"{answer.text}","post_at":{at_}}
+        as done_
+      let bad {done_.error}
+      use wrong
+      when !bad
+        say Goes out on {at_|date} at {at_|clock}
+      end
+    else
+      say This time is over already
+    end
+  else
+    say Write the time as 18:30 or 2027-01-05 09:00
+  end
+end
+
+[do * unschedule]
+fetch https://slack.com/api/chat.deleteScheduledMessage
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json; charset=utf-8
+  body {"channel":"{value.1}","scheduled_message_id":"{value.2}"}
+  as done_
+let bad {done_.error}
+use wrong
+when !bad
+  say It is not sent
+end
+
+[do * reply]
+fetch https://slack.com/api/chat.postMessage
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json; charset=utf-8
+  body {"channel":"{value.1}","thread_ts":"{value.2}","text":"{answer.text}"}
+  as done_
+let bad {done_.error}
+use wrong
+when !bad
+  say Answered
+end
+
+[do * react]
+fetch https://slack.com/api/reactions.add
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json; charset=utf-8
+  body {"channel":"{value.1}","timestamp":"{value.2}","name":"{answer.emoji}"}
+  as done_
+let bad {done_.error}
+use wrong
+when !bad
+  say Reacted
+end
+
+[do * edit]
+fetch https://slack.com/api/chat.update
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json; charset=utf-8
+  body {"channel":"{value.1}","ts":"{value.2}","text":"{answer.text}"}
+  as done_
+let bad {done_.error}
+use wrong
+when !bad
+  say Changed
+end
+
+[do * delete]
+fetch https://slack.com/api/chat.delete
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json; charset=utf-8
+  body {"channel":"{value.1}","ts":"{value.2}"}
+  as done_
+let bad {done_.error}
+use wrong
+when !bad
+  say Deleted
+end
+
+[do * seen]
+use as-room
+use wrong
+when !bad
+  fetch https://slack.com/api/conversations.mark
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Content-Type: application/json; charset=utf-8
+    body {"channel":"{to_}","ts":"{value.4|or:{now}.000000}"}
+    as done_
+  let bad {done_.error}
+  use wrong
+  when !bad
+    say Marked as Read
+  end
+end
+
+[do * watch]
+keep watched {value.1}\t{value.2}\t{value.3}
+say {value.3} is watched
+
+[do * unwatch]
+forget watched {value.1}
+say Watched no more
+
+[do * huddle]
+use as-room
+use wrong
+when !bad
+  copy https://app.slack.com/huddle/{value.3}/{to_}
+  say Copied
+end
+
+[do * status]
+let left {value.3}
+use until
+fetch https://slack.com/api/users.profile.set
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json; charset=utf-8
+  body {"profile":{"status_text":"{value.1}","status_emoji":"{value.2}","status_expiration":{till}}}
+  as done_
+let bad {done_.error}
+use wrong
+when !bad
+  when value.4 = pause
+    when till > 0
+      let minutes_ {=ceil((till - now) / 60)}
+      fetch https://slack.com/api/dnd.setSnooze?num_minutes={minutes_}
+        method POST
+        header Authorization: Bearer {secret:token}
+        header Content-Type: application/json; charset=utf-8
+        body {}
+        as quiet_
+    end
+  end
+  say {value.1}
+end
+
+[do * clear]
+fetch https://slack.com/api/users.profile.set
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json; charset=utf-8
+  body {"profile":{"status_text":"","status_emoji":"","status_expiration":0}}
+  as done_
+let bad {done_.error}
+use wrong
+when !bad
+  say Cleared
+end
+
+[do * keep-status]
+keep statuses {value.1}\t{answer.emoji|then::{answer.emoji}:|or:{value.2}}\t{value.3}
+say Kept
+
+[do * unkeep]
+forget statuses {value.1}
+say Taken Out
+
+[do * snooze]
+let minutes_ {value.1, answer.minutes}
+fetch https://slack.com/api/dnd.setSnooze?num_minutes={minutes_}
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json; charset=utf-8
+  body {}
+  as done_
+let bad {done_.error}
+use wrong
+when !bad
+  say Paused until {done_.snooze_endtime|clock}
+end
+
+[do * resume]
+fetch https://slack.com/api/dnd.endSnooze
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json; charset=utf-8
+  body {}
+  as done_
+let bad {done_.error}
+use wrong
+when !bad
+  say Notifications are on
+end
+
+[do * presence]
+fetch https://slack.com/api/users.setPresence
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json; charset=utf-8
+  body {"presence":"{value.1}"}
+  as done_
+let bad {done_.error}
+use wrong
+when !bad
+  say {value.1|map:away=You are away,*=You are active}
+end
+
+[data statuses]
+In a Meeting	:spiral_calendar_pad:	60
+Focusing	:headphones:	120
+Out for Lunch	:hamburger:	60
+Be Right Back	:hourglass_flowing_sand:	15
+Commuting	:bus:	30
+Working from Home	:house_with_garden:	today
+Out Sick	:face_with_thermometer:	today
+On Vacation	:palm_tree:	week
+
+[data emoji]
+:spiral_calendar_pad:	🗓️
+:headphones:	🎧
+:hamburger:	🍔
+:hourglass_flowing_sand:	⏳
+:bus:	🚌
+:house_with_garden:	🏡
+:face_with_thermometer:	🤒
+:palm_tree:	🌴
+:speech_balloon:	💬
+:coffee:	☕
+:airplane:	✈️
+:car:	🚗
+:train:	🚋
+:books:	📚
+:computer:	💻
+:phone:	☎️
+:tada:	🎉
+:rocket:	🚀
+:zzz:	💤
+:no_entry:	⛔
+:red_circle:	🔴
+:runner:	🏃
+:baby:	👶
+:dog:	🐶
+:sunny:	☀️
+:house:	🏠
+:calendar:	📆
+:eyes:	👀
+:fire:	🔥
+:wave:	👋
+:pizza:	🍕
+:brain:	🧠

@@ -1,0 +1,525 @@
+# Microsoft Graph, with the account of the user. What it answers is described at learn.microsoft.com/graph/api.
+# Its list of recent files ended in November 2026: a search for what changed last takes its place.
+[part file]
+let title_ {name}
+let item_ {id}
+let drive_ {parentReference.driveId}
+let folder_ 
+when !file.mimeType
+  let folder_ yes
+end
+when package.type
+  let folder_ 
+end
+section {under_}
+row {title_}
+when !dir_
+  beside {parentReference.path|after:root:|after:/|replace:%20= }
+end
+when folder_
+  note {folder.childCount|plural:Item/Items} · {lastModifiedDateTime|ago}
+  icon folder
+else
+  note {lastModifiedBy.user.displayName|before:;} · {size|size} · {lastModifiedDateTime|ago}
+  icon {name|lower|last:.|map:png=image,jpg=image,jpeg=image,gif=image,heic=image,svg=image,mp4=film,mov=film,mp3=music,m4a=music,wav=music,xlsx=bar-chart,xls=bar-chart,csv=bar-chart,pptx=monitor,ppt=monitor,*=file-text}
+end
+when folder_
+  go dir {drive_}\t{item_}\t{title_}
+  label Open the Folder
+  open {webUrl|raw}
+  label Open in the Browser
+else
+  open {webUrl|raw}
+  label Open in the Browser
+  let app_ {name|lower|last:.|map:docx=word,doc=word,xlsx=excel,xls=excel,xlsm=excel,pptx=powerpoint,ppt=powerpoint,*=}
+  when app_ && webDavUrl
+    open ms-{app_}:ofe|u|{webDavUrl|raw}
+    label Open in {app_|map:word=Word,excel=Excel,powerpoint=PowerPoint}
+  end
+  do download {drive_}\t{item_}
+  label Download
+end
+do link organization\tview\t{drive_}\t{item_}
+label Copy a Link for Your Organization
+do share {drive_}\t{item_}
+label Share
+question scope Who may open it?
+kind choice
+start organization
+choice organization Everyone in Your Organization
+choice anonymous Anyone with the Link
+question access What may they do?
+kind choice
+start {set.access|or:view}
+choice view Read
+choice edit Change It
+question days Until when?
+kind choice
+start never
+choice never Always
+choice 1 1 Day
+choice 7 7 Days
+choice 30 30 Days
+copy {webUrl|raw}
+label Copy Its Address
+when parentReference.id
+  go dir {drive_}\t{parentReference.id}\t{parentReference.name|or:Folder}
+  label Show Its Folder
+end
+do rename {drive_}\t{item_}
+label Rename
+question name What is it called?
+start {title_}
+when folder_
+  do upload {drive_}\t{item_}
+  label Upload a File into It
+  question file Which file?
+  kind file
+end
+when item_ in kept
+  do forget {item_}
+  label Keep on Top No More
+else
+  do keep {item_}\t{drive_}\t{title_}\t{webUrl}\t{folder_}
+  label Keep on Top
+end
+copy {title_}
+label Copy the Name
+ask trash {drive_}\t{item_}
+label Move to the Recycle Bin
+
+[part kept]
+kept kept
+each lines
+  match {3}
+  let item_ {1}
+  let title_ {3}
+  section Kept
+  row {title_}
+  icon {5|then:folder|or:file-text}
+  when 5
+    go dir {2}\t{1}\t{3}
+    label Open the Folder
+  end
+  open {4|raw}
+  label Open in the Browser
+  go about {2}\t{1}
+  label Everything Else about It
+  copy {4|raw}
+  label Copy Its Address
+  do forget {1}
+  label Keep on Top No More
+end
+
+[search]
+let dir_ 
+let len_ {typed|length|or:0}
+when len_ > 1
+  let kinds_ {filter|map:docs=(filetype:docx OR filetype:doc OR filetype:pdf OR filetype:txt),sheets=(filetype:xlsx OR filetype:xls OR filetype:csv),slides=(filetype:pptx OR filetype:ppt),pictures=(filetype:png OR filetype:jpg OR filetype:jpeg OR filetype:heic),*=}
+  let sort_ 
+  when filter = new
+    let sort_ ,"sortProperties":[{"name":"LastModifiedTime","isDescending":true}]
+  end
+  let words_ {typed|replace:'=''}
+  let plain_ 
+  when !filter || filter = best || filter = new
+    let plain_ yes
+  end
+  let seen_ 
+  fetch https://graph.microsoft.com/v1.0/search/query
+    header Authorization: Bearer {secret:account}
+    method POST
+    header Content-Type: application/json
+    body {"requests":[{"entityTypes":["driveItem"],"query":{"queryString":"{typed} {kinds_}"},"from":{more|or:0},"size":25{sort_|raw}}]}
+    failed 400 go on
+    as found
+  when plain_ && !more
+    also https://graph.microsoft.com/v1.0/me/drive/root/search(q='{words_}')?$top=20&$select=id,name,size,webUrl,webDavUrl,lastModifiedDateTime,lastModifiedBy,folder,file,package,parentReference,createdBy,createdDateTime
+      header Authorization: Bearer {secret:account}
+      failed * go on
+      as mine
+    let under_ Your Files
+    each mine.value
+      take 8
+      set seen_ {seen_}<{id}>
+      use file
+    end
+  end
+  each found.value.0.hitsContainers.0.hits
+    let one_ {resource.id, hitId}
+    let title_ {resource.name}
+    let item_ {one_}
+    let drive_ {resource.parentReference.driveId}
+    when !seen_ has <{item_}>
+      section Your Organization
+      row {title_}
+      beside {resource.webUrl|after:://|after:/|after:/|before:/|replace:_=.|replace:%20= }
+      note {resource.lastModifiedBy.user.displayName|before:;} · {resource.lastModifiedDateTime|ago}
+      when title_ has .
+        icon {resource.name|lower|last:.|map:png=image,jpg=image,jpeg=image,xlsx=bar-chart,xls=bar-chart,csv=bar-chart,pptx=monitor,ppt=monitor,*=file-text}
+      else
+        icon folder
+      end
+      open {resource.webUrl|raw}
+      label Open in the Browser
+      go about {drive_}\t{item_}
+      label Everything Else about It
+      do link organization\tview\t{drive_}\t{item_}
+      label Copy a Link for Your Organization
+      copy {resource.webUrl|raw}
+      label Copy Its Address
+      do keep {item_}\t{drive_}\t{title_}\t{resource.webUrl}\t
+      label Keep on Top
+      copy {title_}
+      label Copy the Name
+    end
+  end
+  let at_ {more|or:0}
+  when found.value.0.hitsContainers.0.moreResultsAvailable
+    more {=at_ + 25}
+  end
+  nothing No file is like that
+else
+  use kept
+  fetch https://graph.microsoft.com/v1.0/me/drive/root/children?$top=100&$orderby=lastModifiedDateTime%20desc&$select=id,name,size,webUrl,webDavUrl,lastModifiedDateTime,lastModifiedBy,folder,file,package,parentReference,createdBy,createdDateTime
+    header Authorization: Bearer {secret:account}
+    as mine
+  let under_ Your Files
+  each mine.value
+    sort lastModifiedDateTime down
+    when !id in kept
+      use file
+    end
+  end
+end
+
+[recent]
+let dir_ 
+use kept
+fetch https://graph.microsoft.com/v1.0/me?$select=displayName
+  header Authorization: Bearer {secret:account}
+  as me
+let since_ {=now - 5184000|iso|before:T}
+let who_ AND (Author:\"{me.displayName}\" OR ModifiedBy:\"{me.displayName}\")
+when filter = all
+  let who_ 
+end
+let seen_ 
+fetch https://graph.microsoft.com/v1.0/search/query
+  header Authorization: Bearer {secret:account}
+  method POST
+  header Content-Type: application/json
+  body {"requests":[{"entityTypes":["driveItem"],"query":{"queryString":"(LastModifiedTime>{since_}{who_|then: }{who_|raw}) AND IsDocument:true"},"from":{more|or:0},"size":25,"sortProperties":[{"name":"LastModifiedTime","isDescending":true}]}]}
+  as found
+each found.value.0.hitsContainers.0.hits
+  let one_ {resource.id, hitId}
+  let title_ {resource.name}
+  let item_ {one_}
+  let drive_ {resource.parentReference.driveId}
+  when !seen_ has <{item_}>
+    section Last 60 Days
+    row {title_}
+    beside {resource.webUrl|after:://|after:/|after:/|before:/|replace:_=.|replace:%20= }
+    note {resource.lastModifiedBy.user.displayName|before:;} · {resource.lastModifiedDateTime|ago}
+    when title_ has .
+      icon {resource.name|lower|last:.|map:png=image,jpg=image,jpeg=image,xlsx=bar-chart,xls=bar-chart,csv=bar-chart,pptx=monitor,ppt=monitor,*=file-text}
+    else
+      icon folder
+    end
+    open {resource.webUrl|raw}
+    label Open in the Browser
+    go about {drive_}\t{item_}
+    label Everything Else about It
+    do link organization\tview\t{drive_}\t{item_}
+    label Copy a Link for Your Organization
+    copy {resource.webUrl|raw}
+    label Copy Its Address
+    do keep {item_}\t{drive_}\t{title_}\t{resource.webUrl}\t
+    label Keep on Top
+    copy {title_}
+    label Copy the Name
+  end
+end
+let at_ {more|or:0}
+when found.value.0.hitsContainers.0.moreResultsAvailable
+  more {=at_ + 25}
+end
+nothing Nothing changed in the last 60 days
+
+[* dir]
+let drive_ {value.1}
+let dir_ {value.2}
+let under_ {value.3}
+fetch https://graph.microsoft.com/v1.0/drives/{drive_|raw}/items/{dir_}/children?$top=100{more|then:&$skiptoken=}{more}&$select=id,name,size,webUrl,webDavUrl,lastModifiedDateTime,lastModifiedBy,folder,file,package,parentReference,createdBy,createdDateTime
+  header Authorization: Bearer {secret:account}
+  as found
+each found.value
+  when !file.mimeType
+    use file
+  end
+end
+each found.value
+  when file.mimeType
+    use file
+  end
+end
+let next_ {found.@odata.nextLink|after:skiptoken=|before:&}
+when next_
+  more {next_}
+end
+when !next_
+  section Here
+  row Upload a File Here
+  icon upload
+  do upload {drive_}\t{dir_}
+  label Upload
+  question file Which file?
+  kind file
+  do new-folder {drive_}\t{dir_}
+  label New Folder
+  question name What is it called?
+end
+
+[* about]
+let under_ About It
+fetch https://graph.microsoft.com/v1.0/drives/{value.1|raw}/items/{value.2}?$select=id,name,size,webUrl,webDavUrl,lastModifiedDateTime,lastModifiedBy,folder,file,package,parentReference,createdBy,createdDateTime
+  header Authorization: Bearer {secret:account}
+  as it
+page # {it.name}
+page {it.parentReference.path|after:root:|after:/|replace:%20= }
+page  
+page - {it.size|size}
+page - Changed {it.lastModifiedDateTime|date}, {it.lastModifiedDateTime|clock}{it.lastModifiedBy.user.displayName|then: by }{it.lastModifiedBy.user.displayName}
+page - Made {it.createdDateTime|date}{it.createdBy.user.displayName|then: by }{it.createdBy.user.displayName}
+page - {it.folder.childCount|plural:Item/Items}
+let title_ {it.name}
+let item_ {it.id}
+let drive_ {it.parentReference.driveId}
+let folder_ 
+when !it.file.mimeType && !it.package.type
+  let folder_ yes
+end
+when folder_
+  go dir {drive_}\t{item_}\t{title_}
+  label Open the Folder
+  open {it.webUrl|raw}
+  label Open in the Browser
+else
+  open {it.webUrl|raw}
+  label Open in the Browser
+  let app_ {it.name|lower|last:.|map:docx=word,doc=word,xlsx=excel,xls=excel,xlsm=excel,pptx=powerpoint,ppt=powerpoint,*=}
+  when app_ && it.webDavUrl
+    open ms-{app_}:ofe|u|{it.webDavUrl|raw}
+    label Open in {app_|map:word=Word,excel=Excel,powerpoint=PowerPoint}
+  end
+  do download {drive_}\t{item_}
+  label Download
+end
+do link organization\tview\t{drive_}\t{item_}
+label Copy a Link for Your Organization
+do share {drive_}\t{item_}
+label Share
+question scope Who may open it?
+kind choice
+start organization
+choice organization Everyone in Your Organization
+choice anonymous Anyone with the Link
+question access What may they do?
+kind choice
+start {set.access|or:view}
+choice view Read
+choice edit Change It
+question days Until when?
+kind choice
+start never
+choice never Always
+choice 1 1 Day
+choice 7 7 Days
+choice 30 30 Days
+copy {it.webUrl|raw}
+label Copy Its Address
+when it.parentReference.id
+  go dir {drive_}\t{it.parentReference.id}\t{it.parentReference.name|or:Folder}
+  label Show Its Folder
+end
+do rename {drive_}\t{item_}
+label Rename
+question name What is it called?
+start {title_}
+when folder_
+  do upload {drive_}\t{item_}
+  label Upload a File into It
+  question file Which file?
+  kind file
+end
+when item_ in kept
+  do forget {item_}
+  label Keep on Top No More
+else
+  do keep {item_}\t{drive_}\t{title_}\t{it.webUrl}\t{folder_}
+  label Keep on Top
+end
+copy {title_}
+label Copy the Name
+ask trash {drive_}\t{item_}
+label Move to the Recycle Bin
+
+[sites]
+fetch https://graph.microsoft.com/v1.0/me/followedSites?$select=id,displayName,webUrl
+  header Authorization: Bearer {secret:account}
+  as found
+also https://graph.microsoft.com/v1.0/me/drives?$select=id,name,webUrl
+  header Authorization: Bearer {secret:account}
+  failed * go on
+  as mine
+each mine.value
+  section Yours
+  row {name|or:OneDrive}
+  icon folder
+  go dir {id}\troot\t{name|or:OneDrive}
+  label Open the Folder
+  open {webUrl|raw}
+  label Open in the Browser
+end
+each found.value
+  let site_ {displayName}
+  fetch https://graph.microsoft.com/v1.0/sites/{id|raw}/drives?$select=id,name,webUrl
+    header Authorization: Bearer {secret:account}
+    failed * go on
+    as libs
+  each libs.value
+    section {site_}
+    row {name}
+    words {site_}
+    icon folder
+    go dir {id}\troot\t{name}
+    label Open the Folder
+    open {webUrl|raw}
+    label Open in the Browser
+    copy {webUrl|raw}
+    label Copy Its Address
+  end
+end
+nothing You follow no site. Follow one in SharePoint, and it stands here
+
+[upload]
+each selection.files
+  section Selected in Finder
+  row {.|last:/}
+  icon upload
+  do send organization\t{.}
+  label Upload and Copy a Link
+  do send anonymous\t{.}
+  label Upload and Copy a Link for Anyone
+  do send only\t{.}
+  label Only Upload
+end
+section Choose
+row Another File
+icon folder
+do send
+label Upload and Copy a Link
+question file Which file?
+kind file
+
+[do * send]
+let path_ {value.2, answer.file}
+let scope_ {value.1|or:organization}
+fetch https://graph.microsoft.com/v1.0/me/drive/root:/{set.folder|or:Uploads}/{path_|last:/}:/content?@microsoft.graph.conflictBehavior=rename
+  header Authorization: Bearer {secret:account}
+  method PUT
+  header Content-Type: application/octet-stream
+  send {path_}
+  as new_
+when scope_ != only
+  fetch https://graph.microsoft.com/v1.0/me/drive/items/{new_.id}/createLink
+    header Authorization: Bearer {secret:account}
+    method POST
+    header Content-Type: application/json
+    body {"type":"view","scope":"{scope_}"}
+    as made
+  copy {made.link.webUrl}
+  say {new_.name} is in {set.folder|or:Uploads}, its link is copied
+else
+  say {new_.name} is in {set.folder|or:Uploads}
+end
+
+[do * upload]
+fetch https://graph.microsoft.com/v1.0/drives/{value.1|raw}/items/{value.2}:/{answer.file|last:/}:/content?@microsoft.graph.conflictBehavior=rename
+  header Authorization: Bearer {secret:account}
+  method PUT
+  header Content-Type: application/octet-stream
+  send {answer.file}
+  as new_
+say {new_.name} is there now
+
+[do * download]
+fetch https://graph.microsoft.com/v1.0/drives/{value.1|raw}/items/{value.2}?$select=id,@microsoft.graph.downloadUrl
+  header Authorization: Bearer {secret:account}
+  as it
+open {it.@microsoft.graph.downloadUrl|raw}
+say It downloads in the browser
+
+[do * link]
+fetch https://graph.microsoft.com/v1.0/drives/{value.3|raw}/items/{value.4}/createLink
+  header Authorization: Bearer {secret:account}
+  method POST
+  header Content-Type: application/json
+  body {"type":"{value.2}","scope":"{value.1}"}
+  as made
+copy {made.link.webUrl}
+say The link is copied
+
+[do * share]
+let end_ 
+when answer.days && answer.days != never
+  let end_ {=now + answer.days * 86400|iso}
+  let end_ ,"expirationDateTime":"{end_}"
+end
+fetch https://graph.microsoft.com/v1.0/drives/{value.1|raw}/items/{value.2}/createLink
+  header Authorization: Bearer {secret:account}
+  method POST
+  header Content-Type: application/json
+  body {"type":"{answer.access|or:view}","scope":"{answer.scope|or:organization}"{end_|raw}}
+  as made
+copy {made.link.webUrl}
+say The link is copied
+
+[do * rename]
+when answer.name
+  fetch https://graph.microsoft.com/v1.0/drives/{value.1|raw}/items/{value.2}
+    header Authorization: Bearer {secret:account}
+    method PATCH
+    header Content-Type: application/json
+    body {"name":"{answer.name}"}
+  say It is called {answer.name} now
+else
+  say It needs a name
+end
+
+[do * new-folder]
+when answer.name
+  fetch https://graph.microsoft.com/v1.0/drives/{value.1|raw}/items/{value.2}/children
+    header Authorization: Bearer {secret:account}
+    method POST
+    header Content-Type: application/json
+    body {"name":"{answer.name}","folder":{},"@microsoft.graph.conflictBehavior":"rename"}
+    as new_
+  say The folder {new_.name} is there
+else
+  say It needs a name
+end
+
+[do * trash]
+fetch https://graph.microsoft.com/v1.0/drives/{value.1|raw}/items/{value.2}
+  header Authorization: Bearer {secret:account}
+  method DELETE
+say It is in the recycle bin
+
+[do * keep]
+keep kept {value}
+say It stands on top now
+
+[do * forget]
+forget kept {value}
+say It is not kept any more

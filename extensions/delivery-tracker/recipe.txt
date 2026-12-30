@@ -1,0 +1,349 @@
+[search]
+when set.upsid
+  fetch https://onlinetools.ups.com/security/v1/oauth/token
+    method POST
+    header Authorization: Basic {base64:{set.upsid}:{secret:upssecret}}
+    header Content-Type: application/x-www-form-urlencoded
+    body grant_type=client_credentials
+    as ups
+    failed * go on
+end
+when set.fedexkey
+  fetch https://apis.fedex.com/oauth/token
+    method POST
+    header Content-Type: application/x-www-form-urlencoded
+    body grant_type=client_credentials&client_id={set.fedexkey|encode}&client_secret={secret:fedexsecret}
+    as fx
+    failed * go on
+end
+kept delivery
+each lines
+  match {3} {1} {2}
+  let number {1}
+  let carrier {2}
+  let name {3}
+  let show yes
+  when filter = UPS && carrier != UPS
+    set show no
+  end
+  when filter = FedEx && carrier != FedEx
+    set show no
+  end
+  when filter = USPS && carrier != USPS
+    set show no
+  end
+  when show = yes
+    let status
+    let date
+    let done
+    when carrier = UPS && ups.access_token
+      fetch https://onlinetools.ups.com/api/track/v1/details/{number}?locale=en_US&returnSignature=false
+        header Authorization: Bearer {ups.access_token}
+        header transId: {now}
+        header transactionSrc: bloodcast
+        as u
+        failed * go on
+      each u.trackResponse.shipment
+        each package
+          set status {currentStatus.description}
+          when currentStatus.code = 011
+            set done yes
+          end
+          each deliveryDate
+            when type != x
+              set date {date}
+            end
+          end
+        end
+      end
+    end
+    when carrier = FedEx && fx.access_token
+      fetch https://apis.fedex.com/track/v1/trackingnumbers
+        method POST
+        header Authorization: Bearer {fx.access_token}
+        header Content-Type: application/json
+        body {"includeDetailedScans":false,"trackingInfo":[{"trackingNumberInfo":{"trackingNumber":"{number}"}}]}
+        as f
+        failed * go on
+      each f.output.completeTrackResults
+        each trackResults
+          set status {latestStatusDetail.statusByLocale, latestStatusDetail.description}
+          when latestStatusDetail.code = DL
+            set done yes
+          end
+          each dateAndTimes
+            when type = ESTIMATED_DELIVERY
+              set date {dateTime|before:T}
+            end
+            when type = ACTUAL_DELIVERY
+              set date {dateTime|before:T}
+            end
+          end
+        end
+      end
+    end
+    when done = yes
+      section Delivered
+      icon check #30a46c
+    else
+      section On the way
+      icon clock
+    end
+    row {name|or:{number}}
+    beside {carrier}
+    note {status|or:Look on the carrier's page} · {date}
+    go show {number} {carrier}
+    label Show Details
+    open {carrier|map:UPS=https://www.ups.com/track?tracknum=,FedEx=https://www.fedex.com/wtrk/track/?action=track&tracknumbers=,USPS=https://tools.usps.com/go/TrackConfirmAction_input?qtc_tLabels1=|raw}{number}
+    label Open Carrier Page
+    copy {number}
+    label Copy Tracking Number
+    do edit {number}
+    label Edit Delivery
+    question name Name
+    when name
+      start {name}
+    end
+    question carrier Carrier
+  kind choice
+  choice UPS UPS
+  choice FedEx FedEx
+  choice USPS USPS
+    start {carrier}
+    do archive {number} {carrier} {name}
+    label Archive Delivery
+    ask delete {number}
+    label Delete Delivery
+    ask clean
+    label Delete All Delivered Deliveries
+    settings upsid
+    label Open Extension Preferences
+  end
+end
+nothing Track a delivery first
+
+[search show]
+let number {value.1}
+let carrier {value.2}
+when set.upsid
+  fetch https://onlinetools.ups.com/security/v1/oauth/token
+    method POST
+    header Authorization: Basic {base64:{set.upsid}:{secret:upssecret}}
+    header Content-Type: application/x-www-form-urlencoded
+    body grant_type=client_credentials
+    as ups
+    failed * go on
+end
+when set.fedexkey
+  fetch https://apis.fedex.com/oauth/token
+    method POST
+    header Content-Type: application/x-www-form-urlencoded
+    body grant_type=client_credentials&client_id={set.fedexkey|encode}&client_secret={secret:fedexsecret}
+    as fx
+    failed * go on
+end
+let status
+let date
+let done
+when carrier = UPS && ups.access_token
+  fetch https://onlinetools.ups.com/api/track/v1/details/{number}?locale=en_US&returnSignature=false
+    header Authorization: Bearer {ups.access_token}
+    header transId: {now}
+    header transactionSrc: bloodcast
+    as u
+    failed * go on
+  each u.trackResponse.shipment
+    each package
+      set status {currentStatus.description}
+      when currentStatus.code = 011
+        set done yes
+      end
+      each deliveryDate
+        when type != x
+          set date {date}
+        end
+      end
+    end
+  end
+end
+when carrier = FedEx && fx.access_token
+  fetch https://apis.fedex.com/track/v1/trackingnumbers
+    method POST
+    header Authorization: Bearer {fx.access_token}
+    header Content-Type: application/json
+    body {"includeDetailedScans":false,"trackingInfo":[{"trackingNumberInfo":{"trackingNumber":"{number}"}}]}
+    as f
+    failed * go on
+  each f.output.completeTrackResults
+    each trackResults
+      set status {latestStatusDetail.statusByLocale, latestStatusDetail.description}
+      when latestStatusDetail.code = DL
+        set done yes
+      end
+      each dateAndTimes
+        when type = ESTIMATED_DELIVERY
+          set date {dateTime|before:T}
+        end
+        when type = ACTUAL_DELIVERY
+          set date {dateTime|before:T}
+        end
+      end
+    end
+  end
+end
+page # {number}
+page - Carrier: {carrier}
+page - Status: {status|or:not known here, see the carrier's page}
+page - Delivery: {date}
+open {carrier|map:UPS=https://www.ups.com/track?tracknum=,FedEx=https://www.fedex.com/wtrk/track/?action=track&tracknumbers=,USPS=https://tools.usps.com/go/TrackConfirmAction_input?qtc_tLabels1=|raw}{number}
+label Open Carrier Page
+copy {number}
+label Copy Tracking Number
+
+[track]
+when typed
+  row Track {typed}
+  icon plus
+  do add {typed|replace: =}
+  label Track New Delivery
+  question name Name
+  start
+  question carrier Carrier
+  kind choice
+  choice UPS UPS
+  choice FedEx FedEx
+  choice USPS USPS
+  start UPS
+else
+  nothing Type the tracking number
+end
+
+[archived]
+kept archived
+each lines
+  match {3} {1} {2}
+  row {3|or:{1}}
+  beside {2}
+  note {1}
+  icon archive
+  let number {1}
+  let carrier {2}
+  open {carrier|map:UPS=https://www.ups.com/track?tracknum=,FedEx=https://www.fedex.com/wtrk/track/?action=track&tracknumbers=,USPS=https://tools.usps.com/go/TrackConfirmAction_input?qtc_tLabels1=|raw}{number}
+  label Open Carrier Page
+  copy {1}
+  label Copy Tracking Number
+  do unarchive {1} {2} {3}
+  label Unarchive Delivery
+  ask delete {1}
+  label Delete Delivery
+end
+nothing Nothing archived
+
+[do track add]
+keep delivery {value}\t{answer.carrier}\t{answer.name}
+say Tracking it
+
+[do search edit]
+keep delivery {value}\t{answer.carrier}\t{answer.name}
+say Saved
+
+[do search archive]
+let number {value|word:1}
+let carrier {value|word:2}
+let name {value|after: |after: }
+keep archived {number}\t{carrier}\t{name}
+forget delivery {number}
+say Archived
+
+[do archived unarchive]
+let number {value|word:1}
+let carrier {value|word:2}
+let name {value|after: |after: }
+keep delivery {number}\t{carrier}\t{name}
+forget archived {number}
+say Back on the list
+
+[do search delete]
+forget delivery {value}
+say Deleted
+
+[do archived delete]
+forget archived {value}
+say Deleted
+
+[do search clean]
+when set.upsid
+  fetch https://onlinetools.ups.com/security/v1/oauth/token
+    method POST
+    header Authorization: Basic {base64:{set.upsid}:{secret:upssecret}}
+    header Content-Type: application/x-www-form-urlencoded
+    body grant_type=client_credentials
+    as ups
+    failed * go on
+end
+when set.fedexkey
+  fetch https://apis.fedex.com/oauth/token
+    method POST
+    header Content-Type: application/x-www-form-urlencoded
+    body grant_type=client_credentials&client_id={set.fedexkey|encode}&client_secret={secret:fedexsecret}
+    as fx
+    failed * go on
+end
+kept delivery
+each lines
+  let number {1}
+  let carrier {2}
+  let status
+  let date
+  let done
+  when carrier = UPS && ups.access_token
+    fetch https://onlinetools.ups.com/api/track/v1/details/{number}?locale=en_US&returnSignature=false
+      header Authorization: Bearer {ups.access_token}
+      header transId: {now}
+      header transactionSrc: bloodcast
+      as u
+      failed * go on
+    each u.trackResponse.shipment
+      each package
+        set status {currentStatus.description}
+        when currentStatus.code = 011
+          set done yes
+        end
+        each deliveryDate
+          when type != x
+            set date {date}
+          end
+        end
+      end
+    end
+  end
+  when carrier = FedEx && fx.access_token
+    fetch https://apis.fedex.com/track/v1/trackingnumbers
+      method POST
+      header Authorization: Bearer {fx.access_token}
+      header Content-Type: application/json
+      body {"includeDetailedScans":false,"trackingInfo":[{"trackingNumberInfo":{"trackingNumber":"{number}"}}]}
+      as f
+      failed * go on
+    each f.output.completeTrackResults
+      each trackResults
+        set status {latestStatusDetail.statusByLocale, latestStatusDetail.description}
+        when latestStatusDetail.code = DL
+          set done yes
+        end
+        each dateAndTimes
+          when type = ESTIMATED_DELIVERY
+            set date {dateTime|before:T}
+          end
+          when type = ACTUAL_DELIVERY
+            set date {dateTime|before:T}
+          end
+        end
+      end
+    end
+  end
+  when done = yes
+    forget delivery {number}
+  end
+end
+say Delivered ones are gone

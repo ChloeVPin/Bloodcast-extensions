@@ -1,0 +1,314 @@
+[send]
+row Write a Message to Many Numbers
+icon mail
+ask send
+label Write and Send
+question to Recipients
+about One per line or split by commas, such as 0712345678
+kind long
+question text Message
+kind long
+
+[do send send]
+let text {answer.text|trim}
+let list {answer.to|trim|replace:\n=,}
+read found ["{list|replace:,=","}"]
+let out
+let count 0
+let wrong
+let seen |
+each found
+  let p {.|replace: =|replace:-=|replace:(=|replace:)=}
+  when p
+    let zero {p|cut:0,1}
+    when zero = 0
+      let p {p|cut:1,20}
+    end
+    let c4 {p|cut:0,1}
+    when c4 != +
+      let c3 {p|cut:0,3}
+      when c3 = 255
+        let p +{p}
+      else
+        let p +255{p}
+      end
+    end
+    let len {p|length}
+    let head {p|cut:0,4}
+    let digits {p|cut:1,20|replace:0=1|from:10}
+  end
+  when p
+    let ok
+    when len = 13
+      when head = +255
+        when digits
+          let ok yes
+        end
+      end
+    end
+    when ok
+      let key |{p}|
+      when seen has {key}
+        set wrong {p} stands there twice
+      else
+        set seen {seen}{p}|
+        set out {out}{out|then:,}{"recipient":"{p}","content":{text|json}}
+        set count {=count + 1}
+      end
+    else
+      set wrong {.} is no Tanzanian number
+    end
+  end
+end
+when !text
+  say The message has no text
+else
+  when wrong
+    say Nothing sent: {wrong}
+  else
+    when =count == 0
+      say Nothing sent: add at least one number
+    else
+      fetch https://api.notify.africa/api/v1/messages/send-bulk
+      method POST
+      header Authorization: Bearer {secret:key}
+      header Content-Type: application/json
+      header Accept: application/json
+      failed 400 {refusal.message}
+      failed 401 Your API key is invalid, expired, or lacks Bulk SMS access
+      failed 402 {refusal.message}
+      failed 422 {refusal.message}
+      body {"senderId":"{set.sender|trim}","messages":[{out|raw}]}
+
+      let a {data.acceptedCount, acceptedCount}
+      when a
+        say Accepted {a}, rejected {data.rejectedCount, rejectedCount|or:0}. Credits used {data.creditsDeducted, creditsDeducted}, left {data.remainingBalance, remainingBalance}
+      else
+        say Message sent
+      end
+    end
+  end
+end
+
+[personal]
+row Write Messages of Their Own
+beside number | message on each line
+icon users
+ask personal
+label Write and Send
+question lines Recipients and Messages
+about Each line as: 0712345678 | Hello Asha
+kind long
+
+[do personal personal]
+read rows ["{answer.lines|trim|replace:"=”|replace:\n=","}"]
+let out
+let count 0
+let wrong
+let seen |
+each rows
+  when .
+    let line {.}
+    let number {line|before:\||trim}
+    let text {line|after:\||trim}
+    let p {number|replace: =|replace:-=|replace:(=|replace:)=}
+    when p
+      let zero {p|cut:0,1}
+      when zero = 0
+        let p {p|cut:1,20}
+      end
+      let c4 {p|cut:0,1}
+      when c4 != +
+        let c3 {p|cut:0,3}
+        when c3 = 255
+          let p +{p}
+        else
+          let p +255{p}
+        end
+      end
+      let len {p|length}
+      let head {p|cut:0,4}
+      let digits {p|cut:1,20|replace:0=1|from:10}
+    end
+    let ok
+    when len = 13
+      when head = +255
+        when digits
+          let ok yes
+        end
+      end
+    end
+    let key |{p}|
+    when !text
+      set wrong a line without a message: {line}
+    else
+      when !ok
+        set wrong {number} is no Tanzanian number
+      else
+        when seen has {key}
+          set wrong {p} stands there twice
+        else
+          set seen {seen}{p}|
+          set out {out}{out|then:,}{"recipient":"{p}","content":{text|json}}
+          set count {=count + 1}
+        end
+      end
+    end
+  end
+end
+when wrong
+  say Nothing sent: {wrong}
+else
+  when =count == 0
+    say Nothing sent: add a line such as 0712345678 | Hello
+  else
+    fetch https://api.notify.africa/api/v1/messages/send-bulk
+    method POST
+    header Authorization: Bearer {secret:key}
+    header Content-Type: application/json
+    header Accept: application/json
+    failed 400 {refusal.message}
+    failed 401 Your API key is invalid, expired, or lacks Bulk SMS access
+    failed 402 {refusal.message}
+    failed 422 {refusal.message}
+    body {"senderId":"{set.sender|trim}","messages":[{out|raw}]}
+
+    let a {data.acceptedCount, acceptedCount}
+    when a
+      say Accepted {a}, rejected {data.rejectedCount, rejectedCount|or:0}. Credits used {data.creditsDeducted, creditsDeducted}, left {data.remainingBalance, remainingBalance}
+    else
+      say Message sent
+    end
+  end
+end
+
+[file]
+row Send to the Numbers in a CSV File
+beside a phone column, or numbers first
+icon user
+ask file
+label Choose a File and Send
+question file CSV File
+kind file
+question text Message
+kind long
+
+[do file file]
+let text {answer.text|trim}
+run cat
+with {answer.file}
+let column 1
+let row 0
+let all
+each lines
+  set row {=row + 1}
+  let cells {.|replace:;=,|replace:"=}
+  read cell ["{cells|replace:,=","}"]
+  let i 0
+  let header
+  when =row == 1
+    each cell
+      set i {=i + 1}
+      let h {.|trim|lower}
+      when h has phone
+        set column {i}
+        set header yes
+      end
+      when h has number
+        set column {i}
+        set header yes
+      end
+      when h has msisdn
+        set column {i}
+        set header yes
+      end
+    end
+  end
+  when !header
+    set i 0
+    each cell
+      set i {=i + 1}
+      when =i == column
+        set all {all}{all|then:,}{.|trim}
+      end
+    end
+  end
+end
+let list {all}
+read found ["{list|replace:,=","}"]
+let out
+let count 0
+let wrong
+let seen |
+each found
+  let p {.|replace: =|replace:-=|replace:(=|replace:)=}
+  when p
+    let zero {p|cut:0,1}
+    when zero = 0
+      let p {p|cut:1,20}
+    end
+    let c4 {p|cut:0,1}
+    when c4 != +
+      let c3 {p|cut:0,3}
+      when c3 = 255
+        let p +{p}
+      else
+        let p +255{p}
+      end
+    end
+    let len {p|length}
+    let head {p|cut:0,4}
+    let digits {p|cut:1,20|replace:0=1|from:10}
+  end
+  when p
+    let ok
+    when len = 13
+      when head = +255
+        when digits
+          let ok yes
+        end
+      end
+    end
+    when ok
+      let key |{p}|
+      when seen has {key}
+        set wrong {p} stands there twice
+      else
+        set seen {seen}{p}|
+        set out {out}{out|then:,}{"recipient":"{p}","content":{text|json}}
+        set count {=count + 1}
+      end
+    else
+      set wrong {.} is no Tanzanian number
+    end
+  end
+end
+when !text
+  say The message has no text
+else
+  when wrong
+    say Nothing sent: {wrong}
+  else
+    when =count == 0
+      say Nothing sent: add at least one number
+    else
+      fetch https://api.notify.africa/api/v1/messages/send-bulk
+      method POST
+      header Authorization: Bearer {secret:key}
+      header Content-Type: application/json
+      header Accept: application/json
+      failed 400 {refusal.message}
+      failed 401 Your API key is invalid, expired, or lacks Bulk SMS access
+      failed 402 {refusal.message}
+      failed 422 {refusal.message}
+      body {"senderId":"{set.sender|trim}","messages":[{out|raw}]}
+
+      let a {data.acceptedCount, acceptedCount}
+      when a
+        say Accepted {a}, rejected {data.rejectedCount, rejectedCount|or:0}. Credits used {data.creditsDeducted, creditsDeducted}, left {data.remainingBalance, remainingBalance}
+      else
+        say Message sent
+      end
+    end
+  end
+end

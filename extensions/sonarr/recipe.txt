@@ -1,0 +1,2070 @@
+[part who]
+let two_ {none}
+when set.server2
+  kept server
+  each lines
+    take 1
+    set two_ yes
+  end
+end
+let base_ {set.server|site}
+let other_ {set.server2|then:Show the Second Server}
+when two_
+  set base_ {set.server2|site}
+  set other_ Show the First Server
+end
+
+[do * second]
+keep server second
+say This is the second server now
+
+[do * first]
+forget server
+say This is the first server now
+
+[part days]
+# Today where the user is, as the seconds in which it began.
+let first 1970-01-02
+let zone {=86400 - {first|unix}}
+let today {=now + zone|iso|cut:0,10}
+let start_ {today|unix}
+
+[part day]
+let gap_ {=floor(({airDateUtc|unix} - start_) / 86400)}
+let day_ {airDateUtc|date}
+when gap_ = 0
+  set day_ Today
+end
+when gap_ = 1
+  set day_ Tomorrow
+end
+when gap_ = -1
+  set day_ Yesterday
+end
+
+[part poster]
+let pic_ {none}
+each images
+  when coverType = poster
+    set pic_ {remoteUrl}
+  end
+end
+when pic_ has artworks.thetvdb.com && !pic_ has _t.
+  set pic_ {pic_|replace:.jpg=_t.jpg}
+end
+
+[part its-poster]
+let pic_ {none}
+each series.images
+  when coverType = poster
+    set pic_ {remoteUrl}
+  end
+end
+when pic_ has artworks.thetvdb.com && !pic_ has _t.
+  set pic_ {pic_|replace:.jpg=_t.jpg}
+end
+
+[part which]
+let sid_ {seriesId, series.id}
+let nr_ S{seasonNumber} E{episodeNumber}
+when seasonNumber = 0
+  set nr_ Special {episodeNumber}
+end
+let called_ {.title|or:Not named yet}
+let aired_ {none}
+let at_ {airDateUtc|unix}
+when at_ && =at_ < now
+  set aired_ yes
+end
+let what_ {none}
+when episodeNumber = 1 && seasonNumber > 0
+  set what_ Season starts
+  when seasonNumber = 1
+    set what_ New series
+  end
+end
+when finaleType
+  set what_ {finaleType|map:series=Last episode,season=Season ends,midseason=Pause after it,*=}
+end
+
+[soon]
+use who
+use days
+let until_ {filter|or:14|map:new=90}
+let from_ {=start_ - 86400}
+let to_ {=start_ + until_ * 86400}
+when two_
+  fetch {base_}/api/v3/calendar?start={from_|iso}&end={to_|iso}&includeSeries=true
+    header X-Api-Key: {secret:key2}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+else
+  fetch {base_}/api/v3/calendar?start={from_|iso}&end={to_|iso}&includeSeries=true
+    header X-Api-Key: {secret:key}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+end
+let before_ {none}
+each .
+  let at_ {airDateUtc|unix}
+  when =at_ >= start_
+    when filter != new || episodeNumber = 1
+      use day
+      section {day_}
+      use which
+      use its-poster
+      row {series.title}
+      beside {nr_} · {called_}
+      words {series.network}
+      let how_ {none}
+      when hasFile = true
+        set how_ Downloaded
+      else
+        when aired_
+          set how_ Missing
+        end
+      end
+      note {how_} · {what_} · {airDateUtc|clock}
+      icon tv
+      when pic_ has artworks.thetvdb.com
+        picture {pic_}
+      end
+      page # {called_}
+      page {series.title}, {nr_}
+      page
+      page {airDateUtc|date}{airDateUtc|then:, }{airDateUtc|clock}{runtime|then:, }{runtime}{runtime|then: min}
+      page
+      page {overview|or:Nothing is written about it yet.}
+      label Read About It
+      when hasFile = true
+        go releases {.id}\t{called_}
+        label Choose Another Release
+      else
+        do find {.id}
+        label Search for It
+        go releases {.id}\t{called_}
+        label Choose a Release
+      end
+      do season {sid_}\t{seasonNumber}
+      label Search for the Whole Season
+      go season {sid_}\t{seasonNumber}
+      label Show the Whole Season
+      go series {sid_}
+      label Show the Series
+      when monitored = true
+        do unwatch {.id}
+        label Stop Monitoring It
+      else
+        do watch {.id}
+        label Monitor It
+      end
+      when hasFile = true
+        ask unfile {episodeFileId}
+        label Delete Its File
+      end
+      open {base_}/series/{series.titleSlug}
+      label Open in Sonarr
+      when series.tvdbId > 0
+        open https://www.thetvdb.com/?tab=series&id={series.tvdbId}
+        label Open in TheTVDB
+      end
+      when series.imdbId
+        open https://www.imdb.com/title/{series.imdbId}
+        label Open in IMDb
+      end
+      copy {series.title} {nr_} {called_}
+      label Copy Its Name
+      when other_
+        when two_
+          do first
+        else
+          do second
+        end
+        label {other_}
+      end
+    end
+  end
+end
+when filter != new
+  each .
+    let at_ {airDateUtc|unix}
+    when =at_ < start_
+      section Yesterday
+      use which
+      use its-poster
+      row {series.title}
+      beside {nr_} · {called_}
+      words {series.network}
+      let how_ {none}
+      when hasFile = true
+        set how_ Downloaded
+      else
+        when aired_
+          set how_ Missing
+        end
+      end
+      note {how_} · {what_} · {airDateUtc|clock}
+      icon tv
+      when pic_ has artworks.thetvdb.com
+        picture {pic_}
+      end
+      page # {called_}
+      page {series.title}, {nr_}
+      page
+      page {airDateUtc|date}{airDateUtc|then:, }{airDateUtc|clock}{runtime|then:, }{runtime}{runtime|then: min}
+      page
+      page {overview|or:Nothing is written about it yet.}
+      label Read About It
+      when hasFile = true
+        go releases {.id}\t{called_}
+        label Choose Another Release
+      else
+        do find {.id}
+        label Search for It
+        go releases {.id}\t{called_}
+        label Choose a Release
+      end
+      do season {sid_}\t{seasonNumber}
+      label Search for the Whole Season
+      go season {sid_}\t{seasonNumber}
+      label Show the Whole Season
+      go series {sid_}
+      label Show the Series
+      when monitored = true
+        do unwatch {.id}
+        label Stop Monitoring It
+      else
+        do watch {.id}
+        label Monitor It
+      end
+      when hasFile = true
+        ask unfile {episodeFileId}
+        label Delete Its File
+      end
+      open {base_}/series/{series.titleSlug}
+      label Open in Sonarr
+      when series.tvdbId > 0
+        open https://www.thetvdb.com/?tab=series&id={series.tvdbId}
+        label Open in TheTVDB
+      end
+      when series.imdbId
+        open https://www.imdb.com/title/{series.imdbId}
+        label Open in IMDb
+      end
+      copy {series.title} {nr_} {called_}
+      label Copy Its Name
+      when other_
+        when two_
+          do first
+        else
+          do second
+        end
+        label {other_}
+      end
+    end
+  end
+end
+nothing {filter|or:14|map:7=Nothing is coming this week,14=Nothing is coming in the next two weeks,30=Nothing is coming in the next month,90=Nothing is coming in the next three months,new=No season starts in the next three months}
+
+[part fits]
+let gone_ {=statistics.episodeCount - statistics.episodeFileCount}
+let in_ yes
+when filter = missing && !gone_ > 0
+  set in_ {none}
+end
+when filter = running && .status = ended
+  set in_ {none}
+end
+when filter = ended && .status != ended
+  set in_ {none}
+end
+when filter = off && monitored = true
+  set in_ {none}
+end
+
+[part tile]
+use poster
+let missing_ {=statistics.episodeCount - statistics.episodeFileCount}
+let how_ {none}
+when nextAiring
+  set how_ {nextAiring|date}
+end
+when missing_ > 0
+  set how_ {missing_} missing
+end
+row {title}
+beside {year}
+words {network} {genres|list}
+note {how_}
+icon tv
+when pic_ has artworks.thetvdb.com
+  picture {pic_}
+end
+go series {.id}
+label Show Its Seasons
+open {base_}/series/{titleSlug}
+label Open in Sonarr
+do search-series {.id}
+label Search for What Is Missing
+do refresh {.id}
+label Read Its Files and Episodes Again
+when monitored = true
+  do series-off {.id}
+  label Stop Monitoring It
+else
+  do series-on {.id}
+  label Monitor It
+end
+when tvdbId > 0
+  open https://www.thetvdb.com/?tab=series&id={tvdbId}
+  label Open in TheTVDB
+end
+when imdbId
+  open https://www.imdb.com/title/{imdbId}
+  label Open in IMDb
+end
+copy {title}
+label Copy Its Name
+copy {path}
+label Copy the Path of Its Folder
+ask delete {.id}
+label Take Out of Sonarr
+ask delete-all {.id}
+label Take Out and Delete Its Files
+when other_
+  when two_
+    do first
+  else
+    do second
+  end
+  label {other_}
+end
+
+[library]
+use who
+when two_
+  fetch {base_}/api/v3/series
+    header X-Api-Key: {secret:key2}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+else
+  fetch {base_}/api/v3/series
+    header X-Api-Key: {secret:key}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+end
+tiles 5
+when filter = new || filter = big
+  let order_ {filter|map:new=added,big=statistics.sizeOnDisk}
+  each .
+    sort {order_} down
+    use tile
+  end
+else
+  each .
+    sort sortTitle
+    use fits
+    when in_
+      use tile
+    end
+  end
+end
+nothing {filter|or:all|map:missing=No episode is missing,ended=No series has ended,off=Every series is monitored,running=No series is still running,*=There is no series yet}
+
+[* series]
+use who
+when two_
+  fetch {base_}/api/v3/series/{value}
+    header X-Api-Key: {secret:key2}
+    as it
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+  also {base_}/api/v3/qualityprofile
+    header X-Api-Key: {secret:key2}
+    as sorts
+    failed * go on
+else
+  fetch {base_}/api/v3/series/{value}
+    header X-Api-Key: {secret:key}
+    as it
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+  also {base_}/api/v3/qualityprofile
+    header X-Api-Key: {secret:key}
+    as sorts
+    failed * go on
+end
+each it
+end
+let quality_ {none}
+each sorts
+  when .id = {it.qualityProfileId}
+    set quality_ {name}
+  end
+end
+read one_ [{it|json}]
+each one_
+  section {title}
+  row About It
+  icon info
+  beside {overview|line}
+  note {.status|map:continuing=Still running,ended=Ended,upcoming=Not yet begun,*=}
+  page # {title}
+  page {year}{network|then:, }{network}{runtime|then:, }{runtime}{runtime|then: min}{certification|then:, }{certification}
+  page
+  page {overview|or:Nothing is written about it yet.}
+  page
+  page - {statistics.episodeFileCount} of {statistics.episodeCount} episodes{statistics.sizeOnDisk|then:, }{statistics.sizeOnDisk|size}
+  page - Quality: {quality_}
+  page - Rated {ratings.value|decimal:1} by {ratings.votes|thousands} people
+  page - {genres|list}
+  page - Next episode: {nextAiring|date}
+  page - {path}
+  label Read About It
+  open {base_}/series/{titleSlug}
+  label Open in Sonarr
+  do search-series {.id}
+  label Search for What Is Missing
+  do refresh {.id}
+  label Read Its Files and Episodes Again
+  when monitored = true
+    do series-off {.id}
+    label Stop Monitoring It
+  else
+    do series-on {.id}
+    label Monitor It
+  end
+  when tvdbId > 0
+    open https://www.thetvdb.com/?tab=series&id={tvdbId}
+    label Open in TheTVDB
+  end
+  when imdbId
+    open https://www.imdb.com/title/{imdbId}
+    label Open in IMDb
+  end
+  copy {title}
+  label Copy Its Name
+  copy {path}
+  label Copy the Path of Its Folder
+  ask delete {.id}
+  label Take Out of Sonarr
+  ask delete-all {.id}
+  label Take Out and Delete Its Files
+  when other_
+    when two_
+      do first
+    else
+      do second
+    end
+    label {other_}
+  end
+  when quality_
+    row Quality
+    icon sliders
+    note {quality_}
+    do quality {.id}
+    label Choose Another
+    question profile Which Quality
+    kind choice
+    start {it.qualityProfileId}
+    each sorts
+      choice {.id} {name}
+    end
+  end
+end
+each it.seasons
+  reverse
+  section Seasons
+  let name_ Season {seasonNumber}
+  when seasonNumber = 0
+    set name_ Specials
+  end
+  let gone_ {=statistics.episodeCount - statistics.episodeFileCount}
+  row {name_}
+  let big_ {none}
+  when statistics.sizeOnDisk > 0
+    set big_ {statistics.sizeOnDisk|size}
+  end
+  note {statistics.episodeFileCount|or:0} of {statistics.totalEpisodeCount|or:0} · {big_}
+  icon dot #30a46c
+  when gone_ > 0
+    icon dot #f76b15
+  end
+  when !statistics.episodeFileCount > 0
+    icon dot #8b8d98
+  end
+  when statistics.nextAiring
+    beside Next on {statistics.nextAiring|date}
+  end
+  go season {it.id}\t{seasonNumber}
+  label Show the Episodes
+  do season {it.id}\t{seasonNumber}
+  label Search for the Whole Season
+  when monitored = true
+    do season-off {it.id}\t{seasonNumber}
+    label Stop Monitoring It
+  else
+    do season-on {it.id}\t{seasonNumber}
+    label Monitor It
+  end
+  open {base_}/series/{it.titleSlug}
+  label Open in Sonarr
+end
+
+[* season]
+use who
+when two_
+  fetch {base_}/api/v3/series/{value.1}
+    header X-Api-Key: {secret:key2}
+    as series
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+  also {base_}/api/v3/episode?seriesId={value.1}&seasonNumber={value.2}&includeEpisodeFile=true
+    header X-Api-Key: {secret:key2}
+    as all_
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+else
+  fetch {base_}/api/v3/series/{value.1}
+    header X-Api-Key: {secret:key}
+    as series
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+  also {base_}/api/v3/episode?seriesId={value.1}&seasonNumber={value.2}&includeEpisodeFile=true
+    header X-Api-Key: {secret:key}
+    as all_
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+end
+let head_ Season {value.2}
+when value.2 = 0
+  set head_ Specials
+end
+each all_
+  sort episodeNumber down
+  use which
+  section {series.title}, {head_}
+  row {called_}
+  beside {nr_}
+  note {what_} · {episodeFile.quality.quality.name} · {episodeFile.size|size} · {airDateUtc|date}
+  icon dot #8b8d98
+  when aired_ && monitored = true
+    icon dot #f76b15
+  end
+  when hasFile = true
+    icon check #30a46c
+  end
+  page # {called_}
+  page {series.title}, {nr_}
+  page
+  page {airDateUtc|date}{airDateUtc|then:, }{airDateUtc|clock}{runtime|then:, }{runtime}{runtime|then: min}
+  page
+  page {overview|or:Nothing is written about it yet.}
+  label Read About It
+  when hasFile = true
+    go releases {.id}\t{called_}
+    label Choose Another Release
+  else
+    do find {.id}
+    label Search for It
+    go releases {.id}\t{called_}
+    label Choose a Release
+  end
+  do season {sid_}\t{seasonNumber}
+  label Search for the Whole Season
+  when monitored = true
+    do unwatch {.id}
+    label Stop Monitoring It
+  else
+    do watch {.id}
+    label Monitor It
+  end
+  when hasFile = true
+    ask unfile {episodeFileId}
+    label Delete Its File
+  end
+  open {base_}/series/{series.titleSlug}
+  label Open in Sonarr
+  when series.tvdbId > 0
+    open https://www.thetvdb.com/?tab=series&id={series.tvdbId}
+    label Open in TheTVDB
+  end
+  when series.imdbId
+    open https://www.imdb.com/title/{series.imdbId}
+    label Open in IMDb
+  end
+  copy {series.title} {nr_} {called_}
+  label Copy Its Name
+  when other_
+    when two_
+      do first
+    else
+      do second
+    end
+    label {other_}
+  end
+end
+nothing This season has no episodes yet
+
+[* releases]
+use who
+when two_
+  fetch {base_}/api/v3/release?episodeId={value.1}
+    header X-Api-Key: {secret:key2}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+else
+  fetch {base_}/api/v3/release?episodeId={value.1}
+    header X-Api-Key: {secret:key}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+end
+each .
+  sort releaseWeight
+  section Releases of {value.2}
+  row {.title}
+  words {indexer} {releaseGroup}
+  note {quality.quality.name} · {size|size} · {seeders|plural:seeder/seeders}
+  icon download #30a46c
+  when rejected = true
+    icon download #8b8d98
+  end
+  do grab {guid}\t{indexerId}
+  label Download It
+  when rejections.0
+    page # Why Sonarr Would Not Take It
+    each rejections
+      page - {.}
+    end
+    label Why Sonarr Would Not Take It
+  end
+  open {infoUrl}
+  label Open Where It Comes From
+  copy {.title}
+  label Copy Its Name
+end
+nothing Nobody offers this episode
+
+[do * grab]
+use who
+when two_
+  fetch {base_}/api/v3/release
+    method POST
+    header X-Api-Key: {secret:key2}
+    header Content-Type: application/json
+    body {"guid":"{value.1}","indexerId":{value.2}}
+    failed 404 This list is too old. Open it again
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+else
+  fetch {base_}/api/v3/release
+    method POST
+    header X-Api-Key: {secret:key}
+    header Content-Type: application/json
+    body {"guid":"{value.1}","indexerId":{value.2}}
+    failed 404 This list is too old. Open it again
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+end
+say Sonarr downloads it
+
+[search]
+use who
+when typed
+  when two_
+    fetch {base_}/api/v3/series/lookup?term={typed}
+      header X-Api-Key: {secret:key2}
+      as found
+      failed 404 Sonarr no longer knows this
+      failed 409 Sonarr says: {refusal.message, refusal}
+      failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+      failed 500 Sonarr says: {refusal.message, refusal}
+    also {base_}/api/v3/rootfolder
+      header X-Api-Key: {secret:key2}
+      as folders
+      failed * go on
+    also {base_}/api/v3/qualityprofile
+      header X-Api-Key: {secret:key2}
+      as sorts
+      failed * go on
+  else
+    fetch {base_}/api/v3/series/lookup?term={typed}
+      header X-Api-Key: {secret:key}
+      as found
+      failed 404 Sonarr no longer knows this
+      failed 409 Sonarr says: {refusal.message, refusal}
+      failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+      failed 500 Sonarr says: {refusal.message, refusal}
+    also {base_}/api/v3/rootfolder
+      header X-Api-Key: {secret:key}
+      as folders
+      failed * go on
+    also {base_}/api/v3/qualityprofile
+      header X-Api-Key: {secret:key}
+      as sorts
+      failed * go on
+  end
+  let folder_ {none}
+  let sort_ {none}
+  let watch_ all
+  let look_ yes
+  kept usual
+  each lines
+    take 1
+    set folder_ {2}
+    set sort_ {3}
+    set watch_ {4}
+    set look_ {5}
+  end
+  each found
+    use poster
+    row {title}
+    beside {overview|line}
+    icon tv
+    when pic_ has artworks.thetvdb.com
+      picture {pic_}
+    end
+    when .id > 0
+      note In your library · {year}
+      go series {.id}
+      label Show Its Seasons
+      open {base_}/series/{titleSlug}
+      label Open in Sonarr
+      do search-series {.id}
+      label Search for What Is Missing
+      do refresh {.id}
+      label Read Its Files and Episodes Again
+      when monitored = true
+        do series-off {.id}
+        label Stop Monitoring It
+      else
+        do series-on {.id}
+        label Monitor It
+      end
+      when tvdbId > 0
+        open https://www.thetvdb.com/?tab=series&id={tvdbId}
+        label Open in TheTVDB
+      end
+      when imdbId
+        open https://www.imdb.com/title/{imdbId}
+        label Open in IMDb
+      end
+      copy {title}
+      label Copy Its Name
+      copy {path}
+      label Copy the Path of Its Folder
+      ask delete {.id}
+      label Take Out of Sonarr
+      ask delete-all {.id}
+      label Take Out and Delete Its Files
+      when other_
+        when two_
+          do first
+        else
+          do second
+        end
+        label {other_}
+      end
+    else
+      note {network} · {year}
+      do add {tvdbId}\t{title}\t{titleSlug}
+      label Add It
+      question folder Where To
+      kind choice
+      when folder_
+        start {folder_}
+      end
+      each folders
+        choice {.path} {.path}{freeSpace|then: (}{freeSpace|size}{freeSpace|then: free)}
+      end
+      question sort Which Quality
+      kind choice
+      when sort_
+        start {sort_}
+      end
+      each sorts
+        choice {.id} {name}
+      end
+      question watch What to Monitor
+      kind choice
+      start {watch_}
+      choice all Every Episode
+      choice future Only New Episodes
+      choice firstSeason The First Season
+      choice lastSeason The Last Season
+      choice pilot Only the First Episode
+      choice none Nothing
+      question look Search for the Episodes Now
+      kind choice
+      start {look_}
+      choice yes Yes
+      choice no No
+      page # {title}
+      page {year}{network|then:, }{network}{runtime|then:, }{runtime}{runtime|then: min}
+      page
+      page {overview|or:Nothing is written about it.}
+      page
+      page {genres|list}
+      label Read About It
+      when tvdbId > 0
+        open https://www.thetvdb.com/?tab=series&id={tvdbId}
+        label Open in TheTVDB
+      end
+      when imdbId
+        open https://www.imdb.com/title/{imdbId}
+        label Open in IMDb
+      end
+      when other_
+        when two_
+          do first
+        else
+          do second
+        end
+        label {other_}
+      end
+    end
+  end
+end
+nothing {typed|then:No series is called that|or:Type the name of a series to add it}
+
+[do * add]
+use who
+let now_ {answer.look|map:yes=true,*=false}
+let on_ {answer.watch|map:none=false,*=true}
+when two_
+  fetch {base_}/api/v3/series
+    method POST
+    header X-Api-Key: {secret:key2}
+    header Content-Type: application/json
+    body {"title":"{value.2}","tvdbId":{value.1},"titleSlug":"{value.3}","qualityProfileId":{answer.sort},"rootFolderPath":"{answer.folder}","monitored":{on_},"seasonFolder":true,"addOptions":{"monitor":"{answer.watch}","searchForMissingEpisodes":{now_},"searchForCutoffUnmetEpisodes":false}}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+else
+  fetch {base_}/api/v3/series
+    method POST
+    header X-Api-Key: {secret:key}
+    header Content-Type: application/json
+    body {"title":"{value.2}","tvdbId":{value.1},"titleSlug":"{value.3}","qualityProfileId":{answer.sort},"rootFolderPath":"{answer.folder}","monitored":{on_},"seasonFolder":true,"addOptions":{"monitor":"{answer.watch}","searchForMissingEpisodes":{now_},"searchForCutoffUnmetEpisodes":false}}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+end
+keep usual last\t{answer.folder}\t{answer.sort}\t{answer.watch}\t{answer.look}
+say {value.2} is in your library now
+
+[queue]
+use who
+when two_
+  fetch {base_}/api/v3/queue?page=1&pageSize=200&includeSeries=true&includeEpisode=true&includeUnknownSeriesItems=true
+    header X-Api-Key: {secret:key2}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+else
+  fetch {base_}/api/v3/queue?page=1&pageSize=200&includeSeries=true&includeEpisode=true&includeUnknownSeriesItems=true
+    header X-Api-Key: {secret:key}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+end
+again 10
+let ids_ {none}
+each records
+  set ids_ {ids_} {downloadId}
+end
+each words wrong going waiting
+  let part_ {.}
+  each records
+    once {downloadId, .id}
+    let state_ going
+    let done_ {=round((size - sizeleft) / size * 100)}
+    let word_ {.status|map:paused=Paused,queued=Waits,completed=Downloaded,delay=Waits for its time,downloadClientUnavailable=Its app does not answer,failed=Failed,warning=Has a problem,fallback=Waits,*=}
+    when .status = queued || .status = delay || .status = paused || .status = fallback
+      set state_ waiting
+    end
+    when .status = failed || .status = warning || .status = downloadClientUnavailable
+      set state_ wrong
+    end
+    when trackedDownloadStatus = warning || trackedDownloadStatus = error
+      set state_ wrong
+      set word_ {trackedDownloadState|or:x|map:importPending=Can’t be imported,importBlocked=Can’t be imported,failed=Failed,failedPending=Failed,*=Has a problem}
+    end
+    when state_ = {part_}
+      let many_ 1
+      when downloadId
+        let long_ {downloadId|length}
+        let rest_ {ids_|replace:{downloadId}=|length}
+        set many_ {=round(({ids_|length} - rest_) / long_)}
+      end
+      let nr_ S{episode.seasonNumber} E{episode.episodeNumber}
+      let called_ {nr_} · {episode.title|or:Not named yet}
+      when many_ > 1
+        set called_ Season {episode.seasonNumber}, {many_|plural:episode/episodes}
+      end
+      when !episode.id
+        set called_ {none}
+      end
+      let left_ {=ceil(({estimatedCompletionTime|unix} - now) / 60)}
+      let time_ {none}
+      when left_ > 0 && state_ = going
+        set time_ {left_} min left
+        when left_ > 90
+          set time_ {=round(left_ / 60)} h left
+        end
+      end
+      let far_ {none}
+      when !word_
+        set far_ {done_} %
+      end
+      section {part_|map:wrong=Needs You,going=Downloading,waiting=Waiting}
+      row {series.title, .title}
+      beside {called_}
+      words {.title} {downloadClient} {indexer}
+      let sort_ {quality.quality.name}
+      when state_ = wrong
+        set sort_ {none}
+      end
+      note {word_, far_} · {time_} · {sort_} · {size|size}
+      icon {part_|map:wrong=warning-triangle,going=download,waiting=clock} {part_|map:wrong=#f76b15,going=#0090ff,waiting=#8b8d98}
+      page # {series.title, .title}
+      page **{word_, far_}**{called_|then:, }{called_}
+      page
+      page {.title}
+      page
+      page {errorMessage}
+      each statusMessages
+        page
+        page **{.title}**
+        each messages
+          page - {.}
+        end
+      end
+      page
+      page {size|size} from {indexer} with {downloadClient}
+      label Read What It Says
+      when .status = delay
+        do now {.id}
+        label Download It Now
+      end
+      ask remove {.id}
+      label Remove
+      ask another {.id}
+      label Remove, Block and Search for Another
+      ask block {.id}
+      label Remove and Block
+      ask leave {.id}
+      label Remove Only from Sonarr
+      when episodeId > 0
+        go releases {episodeId}\t{episode.title|or:this episode}
+        label Choose Another Release
+        go series {seriesId}
+        label Show the Series
+      end
+      open {base_}/activity/queue
+      label Open in Sonarr
+      copy {.title}
+      label Copy the Name of the Release
+      when other_
+        when two_
+          do first
+        else
+          do second
+        end
+        label {other_}
+      end
+    end
+  end
+end
+nothing Nothing is being downloaded
+
+[do * now]
+use who
+when two_
+  fetch {base_}/api/v3/queue/grab/{value}
+    method POST
+    header X-Api-Key: {secret:key2}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+else
+  fetch {base_}/api/v3/queue/grab/{value}
+    method POST
+    header X-Api-Key: {secret:key}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+end
+say It is downloaded now
+
+[do * remove]
+use who
+when two_
+  fetch {base_}/api/v3/queue/{value}?removeFromClient=true&blocklist=false&skipRedownload=true
+    method DELETE
+    header X-Api-Key: {secret:key2}
+    failed 404 It is no longer in the queue
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+else
+  fetch {base_}/api/v3/queue/{value}?removeFromClient=true&blocklist=false&skipRedownload=true
+    method DELETE
+    header X-Api-Key: {secret:key}
+    failed 404 It is no longer in the queue
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+end
+say Removed
+
+[do * another]
+use who
+when two_
+  fetch {base_}/api/v3/queue/{value}?removeFromClient=true&blocklist=true&skipRedownload=false
+    method DELETE
+    header X-Api-Key: {secret:key2}
+    failed 404 It is no longer in the queue
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+else
+  fetch {base_}/api/v3/queue/{value}?removeFromClient=true&blocklist=true&skipRedownload=false
+    method DELETE
+    header X-Api-Key: {secret:key}
+    failed 404 It is no longer in the queue
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+end
+say Blocked, and Sonarr looks for another
+
+[do * block]
+use who
+when two_
+  fetch {base_}/api/v3/queue/{value}?removeFromClient=true&blocklist=true&skipRedownload=true
+    method DELETE
+    header X-Api-Key: {secret:key2}
+    failed 404 It is no longer in the queue
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+else
+  fetch {base_}/api/v3/queue/{value}?removeFromClient=true&blocklist=true&skipRedownload=true
+    method DELETE
+    header X-Api-Key: {secret:key}
+    failed 404 It is no longer in the queue
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+end
+say Removed and blocked
+
+[do * leave]
+use who
+when two_
+  fetch {base_}/api/v3/queue/{value}?removeFromClient=false&blocklist=false&skipRedownload=true
+    method DELETE
+    header X-Api-Key: {secret:key2}
+    failed 404 It is no longer in the queue
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+else
+  fetch {base_}/api/v3/queue/{value}?removeFromClient=false&blocklist=false&skipRedownload=true
+    method DELETE
+    header X-Api-Key: {secret:key}
+    failed 404 It is no longer in the queue
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+end
+say Sonarr no longer looks after it
+
+[missing]
+use who
+when filter = better
+  when two_
+    fetch {base_}/api/v3/wanted/cutoff?page={more|or:1}&pageSize=100&includeSeries=true&monitored=true&sortKey=airDateUtc&sortDirection=descending
+      header X-Api-Key: {secret:key2}
+      failed 404 Sonarr no longer knows this
+      failed 409 Sonarr says: {refusal.message, refusal}
+      failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+      failed 500 Sonarr says: {refusal.message, refusal}
+  else
+    fetch {base_}/api/v3/wanted/cutoff?page={more|or:1}&pageSize=100&includeSeries=true&monitored=true&sortKey=airDateUtc&sortDirection=descending
+      header X-Api-Key: {secret:key}
+      failed 404 Sonarr no longer knows this
+      failed 409 Sonarr says: {refusal.message, refusal}
+      failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+      failed 500 Sonarr says: {refusal.message, refusal}
+  end
+else
+  when two_
+    fetch {base_}/api/v3/wanted/missing?page={more|or:1}&pageSize=100&includeSeries=true&monitored=true&sortKey=airDateUtc&sortDirection=descending
+      header X-Api-Key: {secret:key2}
+      failed 404 Sonarr no longer knows this
+      failed 409 Sonarr says: {refusal.message, refusal}
+      failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+      failed 500 Sonarr says: {refusal.message, refusal}
+  else
+    fetch {base_}/api/v3/wanted/missing?page={more|or:1}&pageSize=100&includeSeries=true&monitored=true&sortKey=airDateUtc&sortDirection=descending
+      header X-Api-Key: {secret:key}
+      failed 404 Sonarr no longer knows this
+      failed 409 Sonarr says: {refusal.message, refusal}
+      failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+      failed 500 Sonarr says: {refusal.message, refusal}
+  end
+end
+when totalRecords > 1 && !more
+  row Search for All {totalRecords|thousands}
+  icon search
+  ask {filter|or:missing|map:better=find-better,*=find-all}
+  label Search for All of Them
+  when other_
+    when two_
+      do first
+    else
+      do second
+    end
+    label {other_}
+  end
+end
+each records
+  use which
+  use its-poster
+  section {filter|or:missing|map:better=Could Be Better,*=Missing}
+  row {series.title}
+  beside {nr_} · {called_}
+  note {airDateUtc|ago}
+  icon tv
+  when pic_ has artworks.thetvdb.com
+    picture {pic_}
+  end
+  page # {called_}
+  page {series.title}, {nr_}
+  page
+  page {airDateUtc|date}{airDateUtc|then:, }{airDateUtc|clock}{runtime|then:, }{runtime}{runtime|then: min}
+  page
+  page {overview|or:Nothing is written about it yet.}
+  label Read About It
+  when hasFile = true
+    go releases {.id}\t{called_}
+    label Choose Another Release
+  else
+    do find {.id}
+    label Search for It
+    go releases {.id}\t{called_}
+    label Choose a Release
+  end
+  do season {sid_}\t{seasonNumber}
+  label Search for the Whole Season
+  go season {sid_}\t{seasonNumber}
+  label Show the Whole Season
+  go series {sid_}
+  label Show the Series
+  when monitored = true
+    do unwatch {.id}
+    label Stop Monitoring It
+  else
+    do watch {.id}
+    label Monitor It
+  end
+  when hasFile = true
+    ask unfile {episodeFileId}
+    label Delete Its File
+  end
+  open {base_}/series/{series.titleSlug}
+  label Open in Sonarr
+  when series.tvdbId > 0
+    open https://www.thetvdb.com/?tab=series&id={series.tvdbId}
+    label Open in TheTVDB
+  end
+  when series.imdbId
+    open https://www.imdb.com/title/{series.imdbId}
+    label Open in IMDb
+  end
+  copy {series.title} {nr_} {called_}
+  label Copy Its Name
+  when other_
+    when two_
+      do first
+    else
+      do second
+    end
+    label {other_}
+  end
+end
+when =page * pageSize < totalRecords
+  more {=page + 1}
+end
+nothing {filter|or:missing|map:better=Every file is as good as you want it,*=No episode is missing}
+
+[history]
+use who
+let kind_ {filter|or:all|map:all=,chosen=&eventType=1,here=&eventType=3,failed=&eventType=4,gone=&eventType=5}
+when two_
+  fetch {base_}/api/v3/history?page={more|or:1}&pageSize=60&sortKey=date&sortDirection=descending&includeSeries=true&includeEpisode=true{kind_|raw}
+    header X-Api-Key: {secret:key2}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+else
+  fetch {base_}/api/v3/history?page={more|or:1}&pageSize=60&sortKey=date&sortDirection=descending&includeSeries=true&includeEpisode=true{kind_|raw}
+    header X-Api-Key: {secret:key}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+end
+use days
+each records
+  let airDateUtc {date}
+  use day
+  section {day_}
+  let nr_ S{episode.seasonNumber} E{episode.episodeNumber}
+  row {series.title, sourceTitle}
+  beside {nr_} · {episode.title}
+  words {sourceTitle} {data.indexer} {data.releaseGroup}
+  note {eventType|map:grabbed=Chosen,seriesFolderImported=Imported,downloadFolderImported=Imported,downloadFailed=Failed,episodeFileDeleted=Deleted,episodeFileRenamed=Renamed,downloadIgnored=Left out,*=} · {quality.quality.name} · {date|clock}
+  icon {eventType|map:grabbed=download,downloadFailed=close,episodeFileDeleted=trash,episodeFileRenamed=note,downloadIgnored=eye-off,*=check} {eventType|map:grabbed=#0090ff,downloadFailed=#e5484d,episodeFileDeleted=#8b8d98,episodeFileRenamed=#8b8d98,downloadIgnored=#8b8d98,*=#30a46c}
+  page # {eventType|map:grabbed=Chosen,seriesFolderImported=Imported,downloadFolderImported=Imported,downloadFailed=Failed,episodeFileDeleted=Deleted,episodeFileRenamed=Renamed,downloadIgnored=Left out,*=}
+  page {series.title}, {nr_}
+  page
+  page {sourceTitle}
+  page
+  page {data.message}
+  page
+  page - {date|date}, {date|clock}
+  page - From {data.indexer}
+  page - With {data.downloadClientName, data.downloadClient}
+  page - Reason: {data.reason|map:Manual=deleted by hand,MissingFromDisk=missing on the disk,Upgrade=a better one came,*=}
+  page - {data.importedPath}
+  label Read About It
+  when eventType = grabbed
+    ask failed {.id}
+    label It Is Bad: Block It and Search for Another
+  end
+  go releases {episodeId}\t{episode.title|or:this episode}
+  label Choose Another Release
+  go series {seriesId}
+  label Show the Series
+  open {base_}/activity/history
+  label Open in Sonarr
+  copy {sourceTitle}
+  label Copy the Name of the Release
+  when other_
+    when two_
+      do first
+    else
+      do second
+    end
+    label {other_}
+  end
+end
+when =page * pageSize < totalRecords
+  more {=page + 1}
+end
+nothing {filter|or:all|map:failed=No download has failed,gone=No file was deleted,*=Nothing has happened yet}
+
+[do * failed]
+use who
+when two_
+  fetch {base_}/api/v3/history/failed/{value}
+    method POST
+    header X-Api-Key: {secret:key2}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+else
+  fetch {base_}/api/v3/history/failed/{value}
+    method POST
+    header X-Api-Key: {secret:key}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+end
+say Blocked, and Sonarr looks for another
+
+[blocked]
+use who
+when two_
+  fetch {base_}/api/v3/blocklist?page={more|or:1}&pageSize=100&sortKey=date&sortDirection=descending
+    header X-Api-Key: {secret:key2}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+else
+  fetch {base_}/api/v3/blocklist?page={more|or:1}&pageSize=100&sortKey=date&sortDirection=descending
+    header X-Api-Key: {secret:key}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+end
+each records
+  section Blocked
+  row {sourceTitle}
+  beside {series.title}
+  words {message} {indexer}
+  note {protocol|capital} · {quality.quality.name} · {date|ago}
+  icon close #e5484d
+  page # {series.title}
+  page {sourceTitle}
+  page
+  page {message|or:Sonarr does not say why.}
+  label Read Why
+  ask unblock {.id}
+  label Allow It Again
+  go series {seriesId}
+  label Show the Series
+  open {base_}/activity/blocklist
+  label Open in Sonarr
+  copy {sourceTitle}
+  label Copy the Name of the Release
+  ask unblock-all
+  label Allow All of Them Again
+  when other_
+    when two_
+      do first
+    else
+      do second
+    end
+    label {other_}
+  end
+end
+when =page * pageSize < totalRecords
+  more {=page + 1}
+end
+nothing No release is blocked
+
+[do * unblock]
+use who
+when two_
+  fetch {base_}/api/v3/blocklist/{value}
+    method DELETE
+    header X-Api-Key: {secret:key2}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+else
+  fetch {base_}/api/v3/blocklist/{value}
+    method DELETE
+    header X-Api-Key: {secret:key}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+end
+say Sonarr may take it again
+
+[state]
+use who
+when two_
+  fetch {base_}/api/v3/health
+    header X-Api-Key: {secret:key2}
+    as ills
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+  also {base_}/api/v3/system/status
+    header X-Api-Key: {secret:key2}
+    as it
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+  also {base_}/api/v3/diskspace
+    header X-Api-Key: {secret:key2}
+    as disks
+    failed * go on
+  also {base_}/api/v3/queue/status
+    header X-Api-Key: {secret:key2}
+    as line
+    failed * go on
+else
+  fetch {base_}/api/v3/health
+    header X-Api-Key: {secret:key}
+    as ills
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+  also {base_}/api/v3/system/status
+    header X-Api-Key: {secret:key}
+    as it
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+  also {base_}/api/v3/diskspace
+    header X-Api-Key: {secret:key}
+    as disks
+    failed * go on
+  also {base_}/api/v3/queue/status
+    header X-Api-Key: {secret:key}
+    as line
+    failed * go on
+end
+each ills
+  section Needs You
+  row {message}
+  icon warning-triangle {.type|map:error=#e5484d,warning=#f76b15,*=#0090ff}
+  page # {.type|map:error=An Error,warning=A Warning,*=A Hint}
+  page {message}
+  label Read It
+  open {wikiUrl}
+  label Open What Helps
+  open {base_}/system/status
+  label Open in Sonarr
+end
+when !ills.0.message
+  section Needs You
+  row Nothing, All Is Well
+  icon check #30a46c
+  open {base_}/system/status
+  label Open in Sonarr
+end
+section Do
+row Look for New Releases
+icon refresh
+do rss
+label Do It
+row Search for Everything That Is Missing
+icon search
+ask find-all
+label Do It
+row Read All Series Again
+icon folder
+do refresh-all
+label Do It
+each disks
+  section Space
+  row {.path}
+  beside {.label}
+  note {freeSpace|size} free of {totalSpace|size}
+  let free_ {=freeSpace / totalSpace * 100}
+  icon server
+  when free_ < 10
+    icon server #f76b15
+  end
+  when free_ < 3
+    icon server #e5484d
+  end
+  copy {.path}
+  label Copy the Path
+end
+section Server
+row {it.instanceName, it.appName}
+beside {base_|after://}
+note {it.version}{line.totalCount|then: · }{line.totalCount|plural:download/downloads}
+icon tv
+open {base_}
+label Open in the Browser
+open {base_}/settings
+label Open Its Settings
+copy {base_}
+label Copy Its Address
+copy {it.version}
+label Copy Its Version
+when other_
+  row {other_}
+  icon server
+  when other_
+    when two_
+      do first
+    else
+      do second
+    end
+    label {other_}
+  end
+end
+
+[do * rss]
+use who
+when two_
+  fetch {base_}/api/v3/command
+    method POST
+    header X-Api-Key: {secret:key2}
+    header Content-Type: application/json
+    body {"name":"RssSync"}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+else
+  fetch {base_}/api/v3/command
+    method POST
+    header X-Api-Key: {secret:key}
+    header Content-Type: application/json
+    body {"name":"RssSync"}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+end
+say Sonarr looks for new releases
+
+[do * refresh-all]
+use who
+when two_
+  fetch {base_}/api/v3/command
+    method POST
+    header X-Api-Key: {secret:key2}
+    header Content-Type: application/json
+    body {"name":"RefreshSeries"}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+else
+  fetch {base_}/api/v3/command
+    method POST
+    header X-Api-Key: {secret:key}
+    header Content-Type: application/json
+    body {"name":"RefreshSeries"}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+end
+say Sonarr reads all series again
+
+[do * refresh]
+use who
+when two_
+  fetch {base_}/api/v3/command
+    method POST
+    header X-Api-Key: {secret:key2}
+    header Content-Type: application/json
+    body {"name":"RefreshSeries","seriesIds":[{value}]}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+else
+  fetch {base_}/api/v3/command
+    method POST
+    header X-Api-Key: {secret:key}
+    header Content-Type: application/json
+    body {"name":"RefreshSeries","seriesIds":[{value}]}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+end
+say Sonarr reads it again
+
+[do * find]
+use who
+when two_
+  fetch {base_}/api/v3/command
+    method POST
+    header X-Api-Key: {secret:key2}
+    header Content-Type: application/json
+    body {"name":"EpisodeSearch","episodeIds":[{value}]}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+else
+  fetch {base_}/api/v3/command
+    method POST
+    header X-Api-Key: {secret:key}
+    header Content-Type: application/json
+    body {"name":"EpisodeSearch","episodeIds":[{value}]}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+end
+say Sonarr is searching for it
+
+[do * season]
+use who
+when two_
+  fetch {base_}/api/v3/command
+    method POST
+    header X-Api-Key: {secret:key2}
+    header Content-Type: application/json
+    body {"name":"SeasonSearch","seriesId":{value.1},"seasonNumber":{value.2}}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+else
+  fetch {base_}/api/v3/command
+    method POST
+    header X-Api-Key: {secret:key}
+    header Content-Type: application/json
+    body {"name":"SeasonSearch","seriesId":{value.1},"seasonNumber":{value.2}}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+end
+say Sonarr is searching for the season
+
+[do * search-series]
+use who
+when two_
+  fetch {base_}/api/v3/command
+    method POST
+    header X-Api-Key: {secret:key2}
+    header Content-Type: application/json
+    body {"name":"SeriesSearch","seriesId":{value}}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+else
+  fetch {base_}/api/v3/command
+    method POST
+    header X-Api-Key: {secret:key}
+    header Content-Type: application/json
+    body {"name":"SeriesSearch","seriesId":{value}}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+end
+say Sonarr is searching for its episodes
+
+[do * find-all]
+use who
+when two_
+  fetch {base_}/api/v3/command
+    method POST
+    header X-Api-Key: {secret:key2}
+    header Content-Type: application/json
+    body {"name":"MissingEpisodeSearch","monitored":true}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+else
+  fetch {base_}/api/v3/command
+    method POST
+    header X-Api-Key: {secret:key}
+    header Content-Type: application/json
+    body {"name":"MissingEpisodeSearch","monitored":true}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+end
+say Sonarr is searching for all of them
+
+[do * find-better]
+use who
+when two_
+  fetch {base_}/api/v3/command
+    method POST
+    header X-Api-Key: {secret:key2}
+    header Content-Type: application/json
+    body {"name":"CutoffUnmetEpisodeSearch","monitored":true}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+else
+  fetch {base_}/api/v3/command
+    method POST
+    header X-Api-Key: {secret:key}
+    header Content-Type: application/json
+    body {"name":"CutoffUnmetEpisodeSearch","monitored":true}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+end
+say Sonarr is searching for better ones
+
+[do * unblock-all]
+use who
+when two_
+  fetch {base_}/api/v3/command
+    method POST
+    header X-Api-Key: {secret:key2}
+    header Content-Type: application/json
+    body {"name":"ClearBlocklist"}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+else
+  fetch {base_}/api/v3/command
+    method POST
+    header X-Api-Key: {secret:key}
+    header Content-Type: application/json
+    body {"name":"ClearBlocklist"}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+end
+say Sonarr may take all of them again
+
+[do * watch]
+use who
+when two_
+  fetch {base_}/api/v3/episode/monitor
+    method PUT
+    header X-Api-Key: {secret:key2}
+    header Content-Type: application/json
+    body {"episodeIds":[{value}],"monitored":true}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+else
+  fetch {base_}/api/v3/episode/monitor
+    method PUT
+    header X-Api-Key: {secret:key}
+    header Content-Type: application/json
+    body {"episodeIds":[{value}],"monitored":true}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+end
+say Sonarr monitors it
+
+[do * unwatch]
+use who
+when two_
+  fetch {base_}/api/v3/episode/monitor
+    method PUT
+    header X-Api-Key: {secret:key2}
+    header Content-Type: application/json
+    body {"episodeIds":[{value}],"monitored":false}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+else
+  fetch {base_}/api/v3/episode/monitor
+    method PUT
+    header X-Api-Key: {secret:key}
+    header Content-Type: application/json
+    body {"episodeIds":[{value}],"monitored":false}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+end
+say Sonarr no longer monitors it
+
+[do * series-on]
+use who
+when two_
+  fetch {base_}/api/v3/series/editor
+    method PUT
+    header X-Api-Key: {secret:key2}
+    header Content-Type: application/json
+    body {"seriesIds":[{value}],"monitored":true}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+else
+  fetch {base_}/api/v3/series/editor
+    method PUT
+    header X-Api-Key: {secret:key}
+    header Content-Type: application/json
+    body {"seriesIds":[{value}],"monitored":true}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+end
+say Sonarr monitors it
+
+[do * series-off]
+use who
+when two_
+  fetch {base_}/api/v3/series/editor
+    method PUT
+    header X-Api-Key: {secret:key2}
+    header Content-Type: application/json
+    body {"seriesIds":[{value}],"monitored":false}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+else
+  fetch {base_}/api/v3/series/editor
+    method PUT
+    header X-Api-Key: {secret:key}
+    header Content-Type: application/json
+    body {"seriesIds":[{value}],"monitored":false}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+end
+say Sonarr no longer monitors it
+
+[do * quality]
+use who
+when two_
+  fetch {base_}/api/v3/series/editor
+    method PUT
+    header X-Api-Key: {secret:key2}
+    header Content-Type: application/json
+    body {"seriesIds":[{value}],"qualityProfileId":{answer.profile}}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+else
+  fetch {base_}/api/v3/series/editor
+    method PUT
+    header X-Api-Key: {secret:key}
+    header Content-Type: application/json
+    body {"seriesIds":[{value}],"qualityProfileId":{answer.profile}}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+end
+say New episodes come in this quality
+
+[do * delete]
+use who
+when two_
+  fetch {base_}/api/v3/series/{value}?deleteFiles=false&addImportListExclusion=false
+    method DELETE
+    header X-Api-Key: {secret:key2}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+else
+  fetch {base_}/api/v3/series/{value}?deleteFiles=false&addImportListExclusion=false
+    method DELETE
+    header X-Api-Key: {secret:key}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+end
+say It is out of Sonarr. Its files are still there
+
+[do * delete-all]
+use who
+when two_
+  fetch {base_}/api/v3/series/{value}?deleteFiles=true&addImportListExclusion=false
+    method DELETE
+    header X-Api-Key: {secret:key2}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+else
+  fetch {base_}/api/v3/series/{value}?deleteFiles=true&addImportListExclusion=false
+    method DELETE
+    header X-Api-Key: {secret:key}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+end
+say It and its files are gone
+
+[do * unfile]
+use who
+when two_
+  fetch {base_}/api/v3/episodefile/{value}
+    method DELETE
+    header X-Api-Key: {secret:key2}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+else
+  fetch {base_}/api/v3/episodefile/{value}
+    method DELETE
+    header X-Api-Key: {secret:key}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+end
+say Its file is deleted
+
+[do * season-on]
+use who
+when two_
+  fetch {base_}/api/v3/episode?seriesId={value.1}&seasonNumber={value.2}
+    header X-Api-Key: {secret:key2}
+    as all_
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+else
+  fetch {base_}/api/v3/episode?seriesId={value.1}&seasonNumber={value.2}
+    header X-Api-Key: {secret:key}
+    as all_
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+end
+let ids_ {none}
+each all_
+  set ids_ {ids_}{ids_|then:,}{.id}
+end
+when two_
+  fetch {base_}/api/v3/seasonpass
+    method POST
+    header X-Api-Key: {secret:key2}
+    header Content-Type: application/json
+    body {"series":[{"id":{value.1},"seasons":[{"seasonNumber":{value.2},"monitored":true}]}]}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+else
+  fetch {base_}/api/v3/seasonpass
+    method POST
+    header X-Api-Key: {secret:key}
+    header Content-Type: application/json
+    body {"series":[{"id":{value.1},"seasons":[{"seasonNumber":{value.2},"monitored":true}]}]}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+end
+when ids_
+  when two_
+    fetch {base_}/api/v3/episode/monitor
+      method PUT
+      header X-Api-Key: {secret:key2}
+      header Content-Type: application/json
+      body {"episodeIds":[{ids_|raw}],"monitored":true}
+      failed 404 Sonarr no longer knows this
+      failed 409 Sonarr says: {refusal.message, refusal}
+      failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+      failed 500 Sonarr says: {refusal.message, refusal}
+  else
+    fetch {base_}/api/v3/episode/monitor
+      method PUT
+      header X-Api-Key: {secret:key}
+      header Content-Type: application/json
+      body {"episodeIds":[{ids_|raw}],"monitored":true}
+      failed 404 Sonarr no longer knows this
+      failed 409 Sonarr says: {refusal.message, refusal}
+      failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+      failed 500 Sonarr says: {refusal.message, refusal}
+  end
+end
+say Sonarr monitors the season
+
+[do * season-off]
+use who
+when two_
+  fetch {base_}/api/v3/episode?seriesId={value.1}&seasonNumber={value.2}
+    header X-Api-Key: {secret:key2}
+    as all_
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+else
+  fetch {base_}/api/v3/episode?seriesId={value.1}&seasonNumber={value.2}
+    header X-Api-Key: {secret:key}
+    as all_
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+end
+let ids_ {none}
+each all_
+  set ids_ {ids_}{ids_|then:,}{.id}
+end
+when two_
+  fetch {base_}/api/v3/seasonpass
+    method POST
+    header X-Api-Key: {secret:key2}
+    header Content-Type: application/json
+    body {"series":[{"id":{value.1},"seasons":[{"seasonNumber":{value.2},"monitored":false}]}]}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+else
+  fetch {base_}/api/v3/seasonpass
+    method POST
+    header X-Api-Key: {secret:key}
+    header Content-Type: application/json
+    body {"series":[{"id":{value.1},"seasons":[{"seasonNumber":{value.2},"monitored":false}]}]}
+    failed 404 Sonarr no longer knows this
+    failed 409 Sonarr says: {refusal.message, refusal}
+    failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 500 Sonarr says: {refusal.message, refusal}
+end
+when ids_
+  when two_
+    fetch {base_}/api/v3/episode/monitor
+      method PUT
+      header X-Api-Key: {secret:key2}
+      header Content-Type: application/json
+      body {"episodeIds":[{ids_|raw}],"monitored":false}
+      failed 404 Sonarr no longer knows this
+      failed 409 Sonarr says: {refusal.message, refusal}
+      failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+      failed 500 Sonarr says: {refusal.message, refusal}
+  else
+    fetch {base_}/api/v3/episode/monitor
+      method PUT
+      header X-Api-Key: {secret:key}
+      header Content-Type: application/json
+      body {"episodeIds":[{ids_|raw}],"monitored":false}
+      failed 404 Sonarr no longer knows this
+      failed 409 Sonarr says: {refusal.message, refusal}
+      failed 400 Sonarr says: {refusal.0.errorMessage, refusal.message, refusal}
+      failed 500 Sonarr says: {refusal.message, refusal}
+  end
+end
+say Sonarr no longer monitors the season

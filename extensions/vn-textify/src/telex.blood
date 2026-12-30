@@ -1,0 +1,214 @@
+/// Vietnamese as it is typed with the letters of any keyboard: `tieengs Vieetj` is `tiếng Việt`. A word is only turned when a Vietnamese
+/// syllable comes out of it, so other languages stay as they are.
+namespace vn_textify
+
+/// The parts that a syllable can end with, tones aside.
+priv const RHYMES: str = " a ac ach ai am an ang anh ao ap at au ay ăc ăm ăn ăng ăp ăt âc âm ân âng âp ât âu ây e ec em en eng eo ep et ê êch êm ên ênh êp êt êu i ich im in inh ip it iu ia iêc iêm iên iêng iêp iêt iêu o oc oi om on ong op ot oa oac oach oai oam oan oang oanh oao oap oat oay oăc oăm oăn oăng oăt oe oen oeo oet ooc oong ô ôc ôi ôm ôn ông ôp ôt ơ ơi ơm ơn ơp ơt u uc ui um un ung up ut ua uân uâng uât uây uê uêch uên uênh uôc uôi uôm uôn uông uôt uơ uy uya uych uyên uyêt uyn uynh uyp uyt uyu ư ưa ưc ưi ưm ưn ưng ưt ưu ươc ươi ươm ươn ương ươp ươt ươu y yêm yên yêng yêt yêu "
+priv const STARTS: str = "  b c ch d đ g gh gi h k kh l m n ng ngh nh p ph qu r s t th tr v x "
+
+/// Each letter without a tone, and then with a grave one, an acute one, a hook, a tilde and a dot below.
+priv const TONED: [str; 12] = ["aàáảãạ", "ăằắẳẵặ", "âầấẩẫậ", "eèéẻẽẹ", "êềếểễệ", "iìíỉĩị", "oòóỏõọ", "ôồốổỗộ", "ơờớởỡợ", "uùúủũụ", "ưừứửữự", "yỳýỷỹỵ"]
+
+/// Words of English that would be syllables of Vietnamese, and that are hardly ever meant as such.
+priv const FOREIGN: str = " as is us of if or his has are test mama papa mono nana row how low now door room nor see did dad sofa bus gas him her its pass boss cos les des mis hex sex mix fix six tax max wax ex roof "
+
+@derive(Copy) pub struct Letter { pub c: u32, pub big: bool }
+
+priv fn is_vowel(c: u32) -> bool { "aăâeêioôơuưy".contains(std.text.from_scalar(c)) }
+
+/// One word of a to z. `None` when nothing Vietnamese comes out of it.
+pub fn syllable(word: str, new_way: bool) -> Option<str> {
+    let all: Vec<Letter> = []
+    // Where in `TONED` the tone stands, and whether something was typed that only Telex has.
+    let (tone, telex) = (0u64, false)
+    let n = word.len()
+    if n > 12u64 { return .None }
+    for i in 0u64..n {
+        let b = word.byte(i)
+        let big = b >= 65u8 && b <= 90u8
+        let c = if big { b + 32u8 } else { b }
+        let vowels = all.any(|l| is_vowel(l.c))
+        let last = if all.len() > 0u64 { all[all.len() - 1u64].c } else { 0u32 }
+        let key: u64 = match c { 102u8 => 1, 115u8 => 2, 114u8 => 3, 120u8 => 4, 106u8 => 5, _ => 0 }
+        if key > 0u64 && vowels {
+            // The same key twice is how one types the letter itself. A tone before a plain vowel is another language: visa, user.
+            let next = if i + 1u64 < n { word.byte(i + 1u64) | 32u8 } else { 0u8 }
+            if tone > 0u64 || (is_vowel(next.to_u32()) && !all.any(|l| l.c >= 128u32 && is_vowel(l.c))) { return .None }
+            tone = key
+            telex = true
+            continue
+        }
+        if c == 122u8 { if tone == 0u64 { return .None }; tone = 0; continue }
+        if c == 119u8 {
+            if !horned(mut all, big) { return .None }
+            telex = true
+            continue
+        }
+        if c == 100u8 && all.len() > 0u64 && all[0u64].c == 100u32 {
+            all[0u64].c = 273u32
+            telex = true
+            continue
+        }
+        let roof: u32 = match c { 97u8 => 226u32, 101u8 => 234u32, 111u8 => 244u32, _ => 0u32 }
+        if roof > 0u32 && vowels {
+            // `oo` before c or ng stays when it is typed three times: boong, moóc.
+            let at = all.len()
+            for k in 0u64..all.len() { if all[k].c == c.to_u32() { at = k } }
+            if at < all.len() {
+                all[at].c = roof
+                telex = true
+                continue
+            }
+            if last == roof { if roof == 244u32 { all[all.len() - 1u64].c = 111u32; all.push(Letter { c: 111u32, big }); continue }; return .None }
+        }
+        all.push(Letter { c: c.to_u32(), big })
+    }
+    if !telex || all.len() == 0u64 { return .None }
+    let start = begins(mut all) ?? return .None
+    let rhyme = letters(all.slice(start, all.len()))
+    // Behind these the voice stops, so only two tones are possible.
+    if (rhyme.ends_with("c") || rhyme.ends_with("ch") || rhyme.ends_with("p") || rhyme.ends_with("t")) && !(tone is 2u64 | 5u64) { return .None }
+    let to = toned_at(all, start, new_way)
+    let out = ""
+    for i in 0u64..all.len() {
+        let c = std.text.from_scalar(all[i].c)
+        let c = if i == to && tone > 0u64 { with_tone(c, tone) } else { c }
+        out.push(if all[i].big { large(c) } else { c })
+    }
+    .Some(out)
+}
+
+/// `w` makes a horn or a bow, on both letters of `uo`. Alone behind a consonant it is `ư`.
+priv fn horned(mut all: Vec<Letter>, big: bool) -> bool {
+    let skip = if letters(all).starts_with("qu") { 2u64 } else { 0u64 }
+    let vowels = [i for i in skip..all.len() if is_vowel(all[i].c)]
+    if vowels.len() == 0u64 { if all.len() == 0u64 || skip > 0u64 { return false }; all.push(Letter { c: 432u32, big }); return true }
+    for k in 0u64..vowels.len() {
+        let i = vowels[k]
+        let next = if k + 1u64 < vowels.len() { all[vowels[k + 1u64]].c } else { 0u32 }
+        if all[i].c is 117u32 | 432u32 && next == 111u32 {
+            // `thuở` has the horn on its second letter alone, and nothing behind it.
+            if vowels[k + 1u64] + 1u64 < all.len() || all[i].c == 432u32 { all[i].c = 432u32 }
+            all[vowels[k + 1u64]].c = 417u32
+            return true
+        }
+        if all[i].c == 117u32 && next == 417u32 { all[i].c = 432u32; return true }
+        if all[i].c == 117u32 && next is 97u32 | 117u32 | 105u32 | 0u32 { all[i].c = 432u32; return true }
+        if all[i].c == 97u32 { all[i].c = 259u32; return true }
+        if all[i].c == 111u32 && next != 97u32 && next != 101u32 { all[i].c = 417u32; return true }
+    }
+    false
+}
+
+priv fn letters(all: Vec<Letter>) -> str { let out = ""; for l in all { out.push(std.text.from_scalar(l.c)) }; out }
+
+/// How many letters stand before the rhyme, when what follows is one.
+priv fn begins(mut all: Vec<Letter>) -> Option<u64> {
+    let n = std.num.min(all.len(), 3u64) + 1u64
+    while n > 0u64 {
+        n -= 1u64
+        let first = letters(all.slice(0, n))
+        if !STARTS.contains(" $first ") { continue }
+        // After uo with a horn on the second letter alone, a letter that was typed later changes that: thuowng is thương.
+        if n < all.len() && RHYMES.contains(" ${letters(all.slice(n, all.len()))} ") { return .Some(n) }
+        if n + 2u64 < all.len() && all[n].c == 117u32 && all[n + 1u64].c == 417u32 {
+            all[n].c = 432u32
+            if RHYMES.contains(" ${letters(all.slice(n, all.len()))} ") { return .Some(n) }
+            all[n].c = 117u32
+        }
+    }
+    .None
+}
+
+/// On which letter the tone goes.
+priv fn toned_at(all: Vec<Letter>, start: u64, new_way: bool) -> u64 {
+    let vowels = [i for i in start..all.len() if is_vowel(all[i].c)]
+    if vowels.len() == 0u64 { return start }
+    // A letter with a sign of its own takes it, and of two the second.
+    let marked = [i for i in vowels if all[i].c >= 128u32]
+    if marked.len() > 0u64 { return marked[marked.len() - 1u64] }
+    if vowels.len() == 1u64 { return vowels[0u64] }
+    if vowels[vowels.len() - 1u64] + 1u64 < all.len() || vowels.len() == 3u64 { return vowels[1u64] }
+    if new_way && letters(all.slice(start, all.len())) is "oa" | "oe" | "uy" { vowels[1u64] } else { vowels[0u64] }
+}
+
+priv fn with_tone(c: str, tone: u64) -> str {
+    for row in TONED {
+        if !row.starts_with(c) { continue }
+        let n = 0u64
+        for x in row.chars() { if n == tone { return std.text.from_scalar(x) }; n += 1u64 }
+    }
+    c.clone()
+}
+
+/// The large letter. Those of Vietnamese stand beside the small ones in Unicode.
+priv fn large(c: str) -> str {
+    let n: u32 = 0
+    for x in c.chars() { let one: u32 = x; n = one }
+    if n < 128u32 { return c.upper() }
+    if n == 432u32 || n == 417u32 || n == 273u32 || n == 259u32 || n == 297u32 || n == 361u32 || n >= 7680u32 { return std.text.from_scalar(n - 1u32) }
+    std.text.from_scalar(n - 32u32)
+}
+
+/// A text with every word turned that is one of Telex. Addresses, code, and the words in `skip` stay.
+pub fn telex(text: str, skip: Vec<str>, new_way: bool) -> str {
+    let out = ""
+    let n = text.len()
+    let i = 0u64
+    while i < n {
+        let to = i
+        while to < n && text.byte(to) > 32u8 { to += 1u64 }
+        if to > i {
+            let part = text[i..to].clone()
+            out.push(if is_code(part) { part } else { words_in(part, skip, new_way) })
+            i = to
+        }
+        while to < n && text.byte(to) <= 32u8 { to += 1u64 }
+        out.push(text[i..to])
+        i = to
+    }
+    out
+}
+
+/// An address, a file, or something with a number or a line in it.
+priv fn is_code(t: str) -> bool {
+    if t.contains("://") || t.contains("@") || t.contains("_") || t.contains("\\") || t.starts_with("#") || t.starts_with("$$") { return true }
+    for i in 0u64..t.len() {
+        let b = t.byte(i)
+        if std.text.is_ascii_digit(b) { return true }
+        if b == 46u8 && i > 0u64 && i + 1u64 < t.len() && std.text.is_ascii_alpha(t.byte(i - 1u64)) && std.text.is_ascii_alpha(t.byte(i + 1u64)) { return true }
+    }
+    false
+}
+
+priv fn words_in(t: str, skip: Vec<str>, new_way: bool) -> str {
+    let out = ""
+    let i = 0u64
+    while i < t.len() {
+        let to = std.text.skip_bytes(t, i, |b| std.text.is_ascii_alpha(b))
+        if to > i {
+            let word = t[i..to].clone()
+            let small = word.lower()
+            // Next to a letter with a sign the word is Vietnamese already.
+            let whole = (i == 0u64 || t.byte(i - 1u64) < 128u8 || quote_before(t, i)) && (to == t.len() || t.byte(to) < 128u8 || t[to..].starts_with("”") || t[to..].starts_with("’") || t[to..].starts_with("…"))
+            let turned: Option<str> = if whole && !skip.contains(small) && !FOREIGN.contains(" $small ") { syllable(word, new_way) } else { .None }
+            out.push(turned ?? word)
+            i = to
+            continue
+        }
+        while to < t.len() && !std.text.is_ascii_alpha(t.byte(to)) { to += 1u64 }
+        out.push(t[i..to])
+        i = to
+    }
+    out
+}
+
+priv fn quote_before(t: str, i: u64) -> bool { let b = t[0u64..i]; b.ends_with("“") || b.ends_with("‘") || b.ends_with("…") || b.ends_with("–") || b.ends_with("—") }
+
+/// How many words of `b` are others than in `a`.
+pub fn turned(a: str, b: str) -> i64 {
+    let (x, y) = (std.text.split_whitespace(a), std.text.split_whitespace(b))
+    let n = 0i64
+    for i in 0u64..std.num.min(x.len(), y.len()) { if x[i] != y[i] { n += 1 } }
+    n
+}

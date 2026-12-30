@@ -1,0 +1,396 @@
+# Which environment is meant: the one picked under Okta Environment, else the first.
+[part env]
+kept env
+let nr
+each lines
+  take 1
+  set nr {1}
+end
+let nr {nr|or:1}
+let domain {set.domain}
+when nr = 2
+  let domain {set.domain2}
+end
+when nr = 3
+  let domain {set.domain3}
+end
+let host {domain|replace:https://=|before:/}
+# The admin console is at name-admin.
+let admin https://{host|before:.}-admin.{host|after:.}
+
+[part get]
+when nr = 1
+  fetch {set.domain|site}{path|raw}
+    header Authorization: SSWS {secret:token}
+    header Accept: application/json
+    failed 401 Okta refused the token. Check it in Settings
+    failed 403 This token may not do that
+    failed * {refusal.errorCauses.0.errorSummary, refusal.errorSummary|or:Okta does not answer}
+end
+when nr = 2
+  fetch {set.domain2|site}{path|raw}
+    header Authorization: SSWS {secret:token2}
+    header Accept: application/json
+    failed 401 Okta refused the token. Check it in Settings
+    failed 403 This token may not do that
+    failed * {refusal.errorCauses.0.errorSummary, refusal.errorSummary|or:Okta does not answer}
+end
+when nr = 3
+  fetch {set.domain3|site}{path|raw}
+    header Authorization: SSWS {secret:token3}
+    header Accept: application/json
+    failed 401 Okta refused the token. Check it in Settings
+    failed 403 This token may not do that
+    failed * {refusal.errorCauses.0.errorSummary, refusal.errorSummary|or:Okta does not answer}
+end
+
+[part post]
+when nr = 1
+  fetch {set.domain|site}{path|raw}
+    method POST
+    header Authorization: SSWS {secret:token}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {body|raw}
+    failed 401 Okta refused the token. Check it in Settings
+    failed 403 This token may not do that
+    failed * {refusal.errorCauses.0.errorSummary, refusal.errorSummary|or:Okta does not answer}
+end
+when nr = 2
+  fetch {set.domain2|site}{path|raw}
+    method POST
+    header Authorization: SSWS {secret:token2}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {body|raw}
+    failed 401 Okta refused the token. Check it in Settings
+    failed 403 This token may not do that
+    failed * {refusal.errorCauses.0.errorSummary, refusal.errorSummary|or:Okta does not answer}
+end
+when nr = 3
+  fetch {set.domain3|site}{path|raw}
+    method POST
+    header Authorization: SSWS {secret:token3}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {body|raw}
+    failed 401 Okta refused the token. Check it in Settings
+    failed 403 This token may not do that
+    failed * {refusal.errorCauses.0.errorSummary, refusal.errorSummary|or:Okta does not answer}
+end
+
+[part put]
+when nr = 1
+  fetch {set.domain|site}{path|raw}
+    method PUT
+    header Authorization: SSWS {secret:token}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {body|raw}
+    failed 401 Okta refused the token. Check it in Settings
+    failed 403 This token may not do that
+    failed * {refusal.errorCauses.0.errorSummary, refusal.errorSummary|or:Okta does not answer}
+end
+when nr = 2
+  fetch {set.domain2|site}{path|raw}
+    method PUT
+    header Authorization: SSWS {secret:token2}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {body|raw}
+    failed 401 Okta refused the token. Check it in Settings
+    failed 403 This token may not do that
+    failed * {refusal.errorCauses.0.errorSummary, refusal.errorSummary|or:Okta does not answer}
+end
+when nr = 3
+  fetch {set.domain3|site}{path|raw}
+    method PUT
+    header Authorization: SSWS {secret:token3}
+    header Accept: application/json
+    header Content-Type: application/json
+    body {body|raw}
+    failed 401 Okta refused the token. Check it in Settings
+    failed 403 This token may not do that
+    failed * {refusal.errorCauses.0.errorSummary, refusal.errorSummary|or:Okta does not answer}
+end
+
+[apps]
+use env
+let path /api/v1/apps?limit=50&filter=status%20eq%20%22ACTIVE%22
+when typed
+  let path /api/v1/apps?limit=50&filter=status%20eq%20%22ACTIVE%22&q={typed|encode}
+end
+use get
+each .
+  sort label
+  row {label|or:{id}}
+  beside {signOnMode|map:OPENID_CONNECT=OpenID Connect,SAML_2_0=SAML 2.0,BOOKMARK=Bookmark,AUTO_LOGIN=Auto login,BROWSER_PLUGIN=Browser plugin,*=Other}
+  note {status|map:ACTIVE=Active,INACTIVE=Inactive,*=Unknown}
+  icon dot #30a46c
+  copy {id}
+  label Copy ID
+  open {admin}/admin/app/{name}/instance/{id}/
+  label Open in Admin Console
+  copy {label}
+  label Copy Label
+  when signOnMode = OPENID_CONNECT
+    go oidc {id}
+    label Manage OIDC Redirects
+  end
+  when signOnMode = SAML_2_0
+    go saml {id}
+    label Manage SAML Settings
+  end
+end
+nothing No active app has such a label
+
+[apps oidc]
+use env
+let path /api/v1/apps/{value}
+use get
+section Redirect URIs of {label}
+each settings.oauthClient.redirect_uris
+  row {.}
+  icon link
+  copy {.}
+  label Copy
+  do change {value} {.}
+  label Change
+  question uri New Redirect URI
+  start {.}
+  ask remove {value} {.}
+  label Remove
+end
+row Add a Redirect URI
+icon plus
+do add {value}
+label Add
+question uri Redirect URI
+copy {settings.oauthClient.redirect_uris|json}
+label Copy All as JSON
+
+[apps saml]
+use env
+let path /api/v1/apps/{value}
+use get
+let app {value}
+section SAML Settings of {label}
+read conf {settings.signOn|json}
+data saml
+each lines
+  let key {1}
+  let current {conf.{key}}
+  row {current|or:not set}
+  beside {2}
+  icon key
+  copy {current}
+  label Copy
+  do field {app} {1}
+  label Change
+  question value {2}
+  start {current}
+end
+
+[users]
+use env
+let path /api/v1/users?limit=50
+when typed
+  let path /api/v1/users?limit=50&q={typed|encode}
+end
+use get
+each .
+  let name {profile.firstName} {profile.lastName}
+  row {name|trim|or:{profile.login}}
+  beside {profile.email}
+  note {status|lower|capital}
+  icon dot {status|map:ACTIVE=#30a46c,SUSPENDED=#e5484d,DEPROVISIONED=#e5484d,*=#f5a524}
+  copy {profile.email}
+  label Copy Email
+  open {admin}/admin/user/profile/view/{id}
+  label Open in Admin Console
+  go user {id}
+  label Edit User
+  copy {id}
+  label Copy ID
+end
+nothing Nobody has such a name or email
+
+[users user]
+use env
+let path /api/v1/users/{value}
+use get
+let user {value}
+let name {profile.firstName} {profile.lastName}
+section {name|trim}
+each pairs profile
+  row {is|or:not set}
+  beside {key|map:firstName=First Name,lastName=Last Name,middleName=Middle Name,email=Email,secondEmail=Second Email,login=Login,displayName=Display Name,nickName=Nickname,title=Title,department=Department,division=Division,organization=Organization,manager=Manager,mobilePhone=Mobile Phone,primaryPhone=Primary Phone,city=City,state=State,zipCode=Zip Code,countryCode=Country Code,streetAddress=Street Address,employeeNumber=Employee Number,userType=User Type,profileUrl=Profile URL,preferredLanguage=Preferred Language,locale=Locale,timezone=Time Zone,costCenter=Cost Center}
+  icon user
+  copy {is}
+  label Copy
+  do set {user} {key}
+  label Change
+  question value {key|map:firstName=First Name,lastName=Last Name,middleName=Middle Name,email=Email,secondEmail=Second Email,login=Login,displayName=Display Name,nickName=Nickname,title=Title,department=Department,division=Division,organization=Organization,manager=Manager,mobilePhone=Mobile Phone,primaryPhone=Primary Phone,city=City,state=State,zipCode=Zip Code,countryCode=Country Code,streetAddress=Street Address,employeeNumber=Employee Number,userType=User Type,profileUrl=Profile URL,preferredLanguage=Preferred Language,locale=Locale,timezone=Time Zone,costCenter=Cost Center}
+  start {is}
+end
+
+[groups]
+use env
+let path /api/v1/groups?limit=50
+when typed
+  let path /api/v1/groups?limit=50&q={typed|encode}
+end
+use get
+each .
+  row {profile.name}
+  beside {profile.description|line}
+  note {type|map:OKTA_GROUP=Okta group,APP_GROUP=App group,BUILT_IN=Built in,*=Group}
+  icon users
+  open {admin}/admin/group/{id}
+  label Open in Admin Console
+  go group {id}
+  label Edit Group
+  copy {id}
+  label Copy ID
+  copy {profile.name}
+  label Copy Name
+end
+nothing No group has such a name
+
+[groups group]
+use env
+let path /api/v1/groups/{value}
+use get
+section {profile.name}
+row {profile.name}
+beside Name
+icon users
+do name {value}
+label Change
+question value Name
+start {profile.name}
+row {profile.description|or:not set}
+beside Description
+icon file-text
+do description {value}
+label Change
+question value Description
+start {profile.description}
+
+[env]
+use env
+data envs
+each lines
+  let d {set.domain}
+  when 1 = 2
+    set d {set.domain2}
+  end
+  when 1 = 3
+    set d {set.domain3}
+  end
+  when d
+    row {d|replace:https://=}
+    beside {2} environment
+    icon globe
+    when 1 = nr
+      icon check
+    end
+    do use {1}
+    label Use This One
+  end
+end
+row Add or Change Environments
+icon key
+settings domain2
+label Open Settings
+
+[do env use]
+forget env
+keep env {value}
+say Switched
+
+[do users set]
+use env
+let id {value|word:1}
+let field {value|word:2}
+let path /api/v1/users/{id}
+let body {"profile":{"{field}":{answer.value|json}}}
+use post
+say Saved
+
+[do groups name]
+use env
+let path /api/v1/groups/{value}
+use get
+let body {"profile":{"name":{answer.value|json},"description":{profile.description|json}}}
+use put
+say Saved
+
+[do groups description]
+use env
+let path /api/v1/groups/{value}
+use get
+let body {"profile":{"name":{profile.name|json},"description":{answer.value|json}}}
+use put
+say Saved
+
+# Okta wants the whole app back. sqlite changes the one place in it.
+[part rewrite]
+let app {.|json}
+run sqlite3
+  with :memory:
+  input SELECT {change|raw};
+let body {.|json}
+use put
+
+[part load]
+use env
+let id {value|word:1}
+let path /api/v1/apps/{id}
+use get
+
+[do apps add]
+use load
+let app {.|json|replace:'=''}
+let new {answer.uri|replace:'=''}
+let change json_insert('{app|raw}', '$.settings.oauthClient.redirect_uris[#]', '{new|raw}')
+use rewrite
+say Added
+
+[do apps change]
+use load
+let old {value|after: |replace:'=''}
+let app {.|json|replace:'=''}
+let new {answer.uri|replace:'=''}
+let change json_set('{app|raw}', '$.settings.oauthClient.redirect_uris', (SELECT json_group_array(CASE value WHEN '{old|raw}' THEN '{new|raw}' ELSE value END) FROM json_each('{app|raw}', '$.settings.oauthClient.redirect_uris')))
+use rewrite
+say Changed
+
+[do apps remove]
+use load
+let old {value|after: |replace:'=''}
+let app {.|json|replace:'=''}
+let change json_set('{app|raw}', '$.settings.oauthClient.redirect_uris', (SELECT json_group_array(value) FROM json_each('{app|raw}', '$.settings.oauthClient.redirect_uris') WHERE value != '{old|raw}'))
+use rewrite
+say Removed
+
+[do apps field]
+use load
+let field {value|word:2}
+let app {.|json|replace:'=''}
+let new {answer.value|replace:'=''}
+let change json_set('{app|raw}', '$.settings.signOn.{field}', '{new|raw}')
+use rewrite
+say Saved
+
+[data saml]
+ssoAcsUrl	SSO ACS URL
+destination	Destination
+recipient	Recipient
+audience	Entity ID Audience
+defaultRelayState	Default Relay State
+
+[data envs]
+1	First
+2	Second
+3	Third

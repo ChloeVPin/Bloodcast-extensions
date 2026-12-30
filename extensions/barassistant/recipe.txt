@@ -1,0 +1,68 @@
+[part auth]
+let api {set.api|site}
+let app {set.app|trim:/}
+when !app has ://
+  set app https://{app}
+end
+
+[search]
+use auth
+let page {more|or:1}
+fetch {api}/api/cocktails?per_page=50&page={page}&include=ingredients,images&filter%5Bname%5D={typed}
+header Accept: application/json
+header Authorization: Bearer {secret:token}
+header Bar-Assistant-Bar-Id: {set.bar}
+failed 401 Bar Assistant refused the token
+failed * {message|or:Bar Assistant did not answer}
+let n 0
+each data
+  set n {=n + 1}
+  let inside
+  each ingredients
+    when ingredient.name
+      set inside {inside}{inside|then:, }{ingredient.name}
+    end
+  end
+  let link {app}/cocktails/{name|slug}-{set.bar}
+  row {name}
+  picture {images.0.url}
+  beside {inside}
+  open {link}
+  label Open Cocktail Page
+  do public {id}¤{name|slug}
+  label Copy Public URL
+  copy {link}
+  label Copy Page Link
+end
+when n = 50
+  more {=page + 1}
+end
+nothing No cocktail is called that
+
+[do search public]
+use auth
+let id {value|before:¤}
+let slug {value|after:¤}
+fetch {api}/api/cocktails/{id}
+header Accept: application/json
+header Authorization: Bearer {secret:token}
+header Bar-Assistant-Bar-Id: {set.bar}
+failed * {message|or:Bar Assistant did not answer}
+as one
+let pid {one.data.public_id, one.public_id}
+when !pid
+  fetch {api}/api/cocktails/{id}/public-link
+  method POST
+  header Accept: application/json
+  header Authorization: Bearer {secret:token}
+  header Bar-Assistant-Bar-Id: {set.bar}
+  failed * {message|or:Bar Assistant made no public link}
+  as made
+  set pid {made.data.public_id, made.public_id}
+end
+when pid
+  copy {app}/e/cocktail/{pid}/{slug}-{set.bar}
+  say Copied the public URL
+else
+  say Bar Assistant gave no public link
+end

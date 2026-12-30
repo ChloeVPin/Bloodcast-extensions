@@ -1,0 +1,2893 @@
+[part site]
+let host {set.server|or:gitlab.com|site}
+let own {none}
+
+[part days]
+# Today where the user is, as the seconds in which it began.
+let first 1970-01-02
+let zone {=86400 - {first|unix}}
+let today {=now + zone|iso|cut:0,10}
+let base {today|unix}
+
+[part due]
+# `end` says when something is due that has a `day` such as 2027-01-31.
+let end {none}
+when day
+  let days {=round(({day|unix} - base) / 86400)}
+  set end {day|date}
+  when days = 1
+    set end Tomorrow
+  end
+  when days = 0
+    set end Today
+  end
+  when days < 0
+    set end {=0 - days|plural:day/days} late
+  end
+end
+
+[part mr-face]
+let says {none}
+let color {state|map:opened=#30a46c,merged=#8e4ec6,*=#e5484d}
+when state = opened
+  set says {detailed_merge_status|map:mergeable=Ready,conflict=Conflicts,ci_must_pass=Checks must pass,ci_still_running=Checks run,not_approved=Needs approval,requested_changes=Changes requested,discussions_not_resolved=Open threads,need_rebase=Needs a rebase,merge_request_blocked=Blocked,*=}
+  when draft = true
+    set says Draft
+    set color #8b8d98
+  end
+else
+  set says {state|capital}
+end
+let who {author.name}
+when own
+  set who {none}
+end
+row {title}
+beside {references.full} · {who} · {labels|list}
+words {author.name} {author.username} {source_branch} !{iid}
+icon git-pull-request {color}
+note {says} · {updated_at|ago}
+
+[part mr]
+use mr-face
+when set.first = gitlab
+  open {web_url}
+  label Open in GitLab
+  go mr {project_id}\t{iid}
+  label Show Details
+else
+  go mr {project_id}\t{iid}
+  label Show Details
+  open {web_url}
+  label Open in GitLab
+end
+use mr-acts
+
+[part mr-acts]
+go changes {project_id}\t{iid}
+label Show What Changes
+when state = opened
+  do approve {project_id}\t{iid}
+  label Approve
+  do merge {project_id}\t{iid}
+  label Merge
+  question how When and how?
+  kind choice
+  choice now Now
+  choice later As soon as all checks pass
+  question squash Commits
+  kind choice
+  choice usual As the project does it
+  choice true Squash into one
+  choice false Keep all of them
+  question branch The branch afterwards
+  kind choice
+  choice true Delete it
+  choice false Keep it
+end
+do comment-mr {project_id}\t{iid}
+label Add a Comment
+question text What do you want to say?
+kind long
+do assign-mr {project_id}\t{iid}
+label Assign to Me
+do unassign-mr {project_id}\t{iid}
+label Take Me off It
+go labels {project_id}\t{iid}\tmr
+label Change the Labels
+do rename-mr {project_id}\t{iid}
+label Rename
+question name New title
+start {title}
+do todo-mr {project_id}\t{iid}
+label Put on My To-Do List
+when state = opened
+  when draft = true
+    do ready {project_id}\t{iid}
+    label Mark as Ready
+  else
+    do draft {project_id}\t{iid}
+    label Turn into a Draft
+  end
+  do unapprove {project_id}\t{iid}
+  label Take My Approval Back
+  do rebase {project_id}\t{iid}
+  label Rebase
+end
+go mr-pipelines {project_id}\t{iid}
+label Show Its Pipelines
+go mr-commits {project_id}\t{iid}
+label Show Its Commits
+go project {project_id}
+label Show the Project
+copy {source_branch}
+label Copy the Branch Name
+copy glab mr checkout {iid}
+label Copy the Checkout Command
+copy {web_url}
+label Copy the Link
+copy {references.full}
+label Copy the Number
+copy {title}
+label Copy the Title
+copy [{title}]({web_url})
+label Copy as a Markdown Link
+when state = opened
+  ask close-mr {project_id}\t{iid}
+  label Close
+end
+when state = closed
+  do reopen-mr {project_id}\t{iid}
+  label Reopen
+end
+
+[part issue-face]
+let day {due_date}
+when state = closed
+  set day {none}
+end
+use due
+let who {assignee.name}
+when own
+  set who {none}
+end
+row {title}
+beside {references.full} · {who} · {labels|list}
+words {author.name} {assignee.name} {milestone.title} #{iid}
+let sign_ {issue_type|map:incident=alarm #e5484d,task=check #30a46c,*=dot #30a46c}
+let tags_ {labels|list|lower}
+when tags_ has bug
+  set sign_ bug #30a46c
+end
+when state = closed
+  set sign_ check #8b8d98
+end
+icon {sign_}
+note {state|map:closed=Closed,*=} · {end} · {updated_at|ago}
+
+[part issue]
+use issue-face
+when set.first = gitlab
+  open {web_url}
+  label Open in GitLab
+  go issue {project_id}\t{iid}
+  label Show Details
+else
+  go issue {project_id}\t{iid}
+  label Show Details
+  open {web_url}
+  label Open in GitLab
+end
+use issue-acts
+
+[part issue-acts]
+do comment-issue {project_id}\t{iid}
+label Add a Comment
+question text What do you want to say?
+kind long
+when state = opened
+  ask close-issue {project_id}\t{iid}
+  label Close
+  do start {project_id}\t{iid}
+  label Start It with a Branch and a Draft
+  question name Name of the branch
+  start {iid}-{title|slug}
+else
+  do reopen-issue {project_id}\t{iid}
+  label Reopen
+end
+do assign-issue {project_id}\t{iid}
+label Assign to Me
+do unassign-issue {project_id}\t{iid}
+label Take Me off It
+go labels {project_id}\t{iid}\tissue
+label Change the Labels
+do rename-issue {project_id}\t{iid}
+label Rename
+question name New title
+start {title}
+do todo-issue {project_id}\t{iid}
+label Put on My To-Do List
+do due {project_id}\t{iid}
+label Set the Due Date
+question day Which day?
+about As 2027-01-31, or nothing for no day
+go project {project_id}
+label Show the Project
+copy {iid}-{title|slug}
+label Copy a Branch Name
+copy {web_url}
+label Copy the Link
+copy {references.full}
+label Copy the Number
+copy {title}
+label Copy the Title
+copy [{title}]({web_url})
+label Copy as a Markdown Link
+
+[part project-acts]
+go project {id}
+label Show What Is Going On
+open {web_url}
+label Open in GitLab
+go project-mrs {id}
+label Show Merge Requests
+go project-issues {id}
+label Show Issues
+go pipelines-of {id}
+label Show Pipelines
+go branches {id}
+label Show Branches
+go commits {id}
+label Show Commits
+go releases {id}
+label Show Releases
+go readme {id}
+label Read the Readme
+go new-issue {id}
+label New Issue
+go branches {id}
+label New Merge Request
+open {web_url}/-/settings/ci_cd
+label Open the CI Settings
+
+[part project-copy]
+copy git clone {ssh_url_to_repo}
+label Copy the Clone Command
+copy {ssh_url_to_repo}
+label Copy the SSH Address
+copy {http_url_to_repo}
+label Copy the HTTPS Address
+copy {web_url}
+label Copy the Link
+copy {id}
+label Copy the Project ID
+
+[part project]
+row {name}
+beside {namespace.full_path} · {description|line}
+words {path_with_namespace}
+icon {visibility|map:private=lock,internal=lock,*=box}
+note {last_activity_at|ago}
+use project-acts
+when id in projects
+  do unpin {id}
+  label Take off the Top
+else
+  do pin {id}\t{name}\t{path_with_namespace}\t{web_url}\t{ssh_url_to_repo}\t{http_url_to_repo}
+  label Keep on Top
+end
+do star-project {id}
+label Star
+do unstar-project {id}
+label Remove the Star
+use project-copy
+
+[part pinned]
+# What the user keeps on top, without asking GitLab.
+kept projects
+each lines
+  match {2} {3}
+  let id {1}
+  let web_url {4}
+  let ssh_url_to_repo {5}
+  let http_url_to_repo {6}
+  section Kept on Top
+  row {2}
+  beside {3}
+  icon pin
+  use project-acts
+  do unpin {1}
+  label Take off the Top
+  use project-copy
+end
+
+[part time]
+let took {none}
+when duration > 0
+  set took {=round(duration)} s
+  when duration >= 60
+    set took {=round(duration / 60)} min
+  end
+end
+
+[part state]
+let sign {status|map:success=check #30a46c,failed=close #e5484d,running=refresh #3b82f6,manual=play #8b8d98,canceled=close #8b8d98,canceling=close #8b8d98,skipped=next #8b8d98,*=clock #f5a524}
+let said {status|map:success=Passed,failed=Failed,running=Running,manual=Waits for you,canceled=Canceled,canceling=Stopping,skipped=Skipped,created=Created,scheduled=Scheduled,*=Waiting}
+
+[part pipeline]
+use time
+use state
+let branch {ref}
+when ref has refs/merge-requests/
+  set branch Merge request !{ref|after:refs/merge-requests/|before:/}
+end
+let name_ {.merge_request.title|or:{.name}}
+row {name_|or:{branch}}
+beside {.project.path_with_namespace} · {name_|then:{branch}}
+words {ref} {status} {source}
+icon {sign}
+note {said} · {took} · {created_at|ago}
+go jobs {project_id}\t{id}
+label Show Its Jobs
+open {web_url}
+label Open in GitLab
+when status = failed || status = canceled
+  do retry {project_id}\t{id}
+  label Run What Failed Again
+end
+when status = running || status = pending || status = created || status = waiting_for_resource || status = preparing
+  ask cancel {project_id}\t{id}
+  label Stop
+end
+when ref !has refs/
+  do run {project_id}\t{ref}
+  label Run a New One on This Branch
+end
+when merge_request.iid
+  go mr {project_id}\t{merge_request.iid}
+  label Show the Merge Request
+end
+copy {web_url}
+label Copy the Link
+copy {sha}
+label Copy the Commit
+
+[part commit]
+row {title}
+beside {short_id} · {author_name}
+icon git-branch
+note {created_at|ago}
+go commit {at}\t{id}
+label Show What Changed
+open {web_url}
+label Open in GitLab
+copy {id}
+label Copy the Commit
+copy {short_id}
+label Copy the Short One
+copy {title}
+label Copy the Title
+copy {web_url}
+label Copy the Link
+
+[part changes]
+# `files` holds the changed files.
+let all {none}
+each files
+  set all {all}\n\n### {new_path}\n\n```diff\n{diff|or:Too large to show, or not a text}\n```
+end
+when all
+  row All Changes
+  note {files|count|plural:file}
+  icon list
+  page # All Changes
+  page
+  page {all}
+  label Read
+end
+each files
+  section Files
+  row {new_path|last:/}
+  beside {new_path}
+  let was {none}
+  when renamed_file = true
+    set was Renamed
+  end
+  when new_file = true
+    set was New
+  end
+  when deleted_file = true
+    set was Deleted
+  end
+  note {was}
+  icon file-text {was|or:x|map:New=#30a46c,Deleted=#e5484d,*=#8b8d98}
+  page # {new_path}
+  page
+  page ```diff
+  page {diff|or:Too large to show, or not a text}
+  page ```
+  label Read
+  copy {new_path}
+  label Copy the Path
+  copy {diff}
+  label Copy the Change
+end
+nothing Nothing is changed
+
+[mrs]
+use site
+let seen {none}
+when typed
+  fetch {host}/api/v4/merge_requests?scope=reviews_for_me&state=all&order_by=updated_at&per_page=50&search={typed}
+    header PRIVATE-TOKEN: {secret:token}
+    as asked
+    failed 401 GitLab does not take this access token
+    failed 404 GitLab finds nothing here, or you may not see it
+    failed * {refusal.error_description, refusal.message, refusal.error}
+  also {host}/api/v4/merge_requests?scope=assigned_to_me&state=all&order_by=updated_at&per_page=50&search={typed}
+    header PRIVATE-TOKEN: {secret:token}
+    as given
+    failed 401 GitLab does not take this access token
+    failed 404 GitLab finds nothing here, or you may not see it
+    failed * {refusal.error_description, refusal.message, refusal.error}
+  also {host}/api/v4/merge_requests?scope=created_by_me&state=all&order_by=updated_at&per_page=50&search={typed}
+    header PRIVATE-TOKEN: {secret:token}
+    as made
+    failed 401 GitLab does not take this access token
+    failed 404 GitLab finds nothing here, or you may not see it
+    failed * {refusal.error_description, refusal.message, refusal.error}
+  also {host}/api/v4/merge_requests?scope=all&state=opened&order_by=updated_at&per_page=50&search={typed}
+    header PRIVATE-TOKEN: {secret:token}
+    as rest
+    failed * go on
+  each asked
+    when !seen has |{id}|
+      set seen {seen}|{id}|
+      section Yours
+      use mr
+    end
+  end
+  each given
+    when !seen has |{id}|
+      set seen {seen}|{id}|
+      section Yours
+      use mr
+    end
+  end
+  each made
+    when !seen has |{id}|
+      set seen {seen}|{id}|
+      section Yours
+      use mr
+    end
+  end
+  each rest
+    when !seen has |{id}|
+      set seen {seen}|{id}|
+      section Everybody’s
+      use mr
+    end
+  end
+  nothing No merge request is called that
+else
+  let which_ {filter|or:mine}
+  when which_ = mine
+    fetch {host}/api/v4/merge_requests?scope=reviews_for_me&state=opened&order_by=updated_at&per_page=50
+      header PRIVATE-TOKEN: {secret:token}
+      as asked
+      failed 401 GitLab does not take this access token
+      failed 404 GitLab finds nothing here, or you may not see it
+      failed * {refusal.error_description, refusal.message, refusal.error}
+    also {host}/api/v4/merge_requests?scope=assigned_to_me&state=opened&order_by=updated_at&per_page=50
+      header PRIVATE-TOKEN: {secret:token}
+      as given
+      failed 401 GitLab does not take this access token
+      failed 404 GitLab finds nothing here, or you may not see it
+      failed * {refusal.error_description, refusal.message, refusal.error}
+    also {host}/api/v4/merge_requests?scope=created_by_me&state=opened&order_by=updated_at&per_page=50
+      header PRIVATE-TOKEN: {secret:token}
+      as made
+      failed 401 GitLab does not take this access token
+      failed 404 GitLab finds nothing here, or you may not see it
+      failed * {refusal.error_description, refusal.message, refusal.error}
+    each asked
+      when !seen has |{id}|
+        set seen {seen}|{id}|
+        section Waits for Your Review
+        use mr
+      end
+    end
+    each given
+      when !seen has |{id}|
+        set seen {seen}|{id}|
+        section Assigned to You
+        use mr
+      end
+    end
+    each made
+      when !seen has |{id}|
+        set seen {seen}|{id}|
+        section Yours
+        set own yes
+        use mr
+        set own {none}
+      end
+    end
+    nothing No merge request waits for you. Type to find one
+  else
+    let scope_ {filter|map:review=reviews_for_me,given=assigned_to_me,*=created_by_me}
+    let state_ {filter|map:merged=merged,closed=closed,*=opened}
+    fetch {host}/api/v4/merge_requests?scope={scope_}&state={state_}&page={more|or:1}&order_by=updated_at&per_page=50
+      header PRIVATE-TOKEN: {secret:token}
+      as found
+      failed 401 GitLab does not take this access token
+      failed 404 GitLab finds nothing here, or you may not see it
+      failed * {refusal.error_description, refusal.message, refusal.error}
+    each found
+      use mr
+    end
+    let full {found|count}
+    when full = 50
+      let page_ {more|or:1}
+      more {=page_ + 1}
+    end
+    nothing {filter|map:review=Nothing waits for your review,given=Nothing is assigned to you,merged=Nothing of yours is merged yet,closed=Nothing of yours is closed,*=You have no open merge request}
+  end
+end
+
+[issues]
+use site
+use days
+let seen {none}
+when typed
+  fetch {host}/api/v4/issues?scope=assigned_to_me&state=all&order_by=updated_at&per_page=50&search={typed}
+    header PRIVATE-TOKEN: {secret:token}
+    as given
+    failed 401 GitLab does not take this access token
+    failed 404 GitLab finds nothing here, or you may not see it
+    failed * {refusal.error_description, refusal.message, refusal.error}
+  also {host}/api/v4/issues?scope=created_by_me&state=all&order_by=updated_at&per_page=50&search={typed}
+    header PRIVATE-TOKEN: {secret:token}
+    as made
+    failed 401 GitLab does not take this access token
+    failed 404 GitLab finds nothing here, or you may not see it
+    failed * {refusal.error_description, refusal.message, refusal.error}
+  also {host}/api/v4/issues?scope=all&state=opened&order_by=updated_at&per_page=50&search={typed}
+    header PRIVATE-TOKEN: {secret:token}
+    as rest
+    failed * go on
+  each given
+    when !seen has |{id}|
+      set seen {seen}|{id}|
+      section Yours
+      use issue
+    end
+  end
+  each made
+    when !seen has |{id}|
+      set seen {seen}|{id}|
+      section Yours
+      use issue
+    end
+  end
+  each rest
+    when !seen has |{id}|
+      set seen {seen}|{id}|
+      section Everybody’s
+      use issue
+    end
+  end
+  nothing No issue is called that
+else
+  let which_ {filter|or:mine}
+  when which_ = mine
+    fetch {host}/api/v4/issues?scope=assigned_to_me&state=opened&order_by=updated_at&per_page=50
+      header PRIVATE-TOKEN: {secret:token}
+      as given
+      failed 401 GitLab does not take this access token
+      failed 404 GitLab finds nothing here, or you may not see it
+      failed * {refusal.error_description, refusal.message, refusal.error}
+    also {host}/api/v4/issues?scope=created_by_me&state=opened&order_by=updated_at&per_page=50
+      header PRIVATE-TOKEN: {secret:token}
+      as made
+      failed 401 GitLab does not take this access token
+      failed 404 GitLab finds nothing here, or you may not see it
+      failed * {refusal.error_description, refusal.message, refusal.error}
+    each given
+      when !seen has |{id}|
+        set seen {seen}|{id}|
+        section Assigned to You
+        set own yes
+        use issue
+        set own {none}
+      end
+    end
+    each made
+      when !seen has |{id}|
+        set seen {seen}|{id}|
+        section Written by You
+        use issue
+      end
+    end
+    nothing No issue is yours. Type to find one
+  else
+    let scope_ {filter|map:made=created_by_me,*=assigned_to_me}
+    let state_ {filter|map:closed=closed,*=opened}
+    let sort_ {filter|map:due=asc,*=desc}
+    let order_ {filter|map:due=due_date,*=updated_at}
+    fetch {host}/api/v4/issues?scope={scope_}&state={state_}&page={more|or:1}&order_by={order_}&sort={sort_}&per_page=50
+      header PRIVATE-TOKEN: {secret:token}
+      as found
+      failed 401 GitLab does not take this access token
+      failed 404 GitLab finds nothing here, or you may not see it
+      failed * {refusal.error_description, refusal.message, refusal.error}
+    each found
+      when filter != due || due_date
+        use issue
+      end
+    end
+    let full {found|count}
+    when full = 50
+      let page_ {more|or:1}
+      more {=page_ + 1}
+    end
+    nothing {filter|map:made=No open issue was written by you,due=No issue of yours has a due date,closed=No issue of yours is closed,*=No issue is assigned to you}
+  end
+end
+
+[search]
+use site
+use days
+let seen {none}
+when !typed
+  use pinned
+  fetch {host}/api/v4/projects?membership=true&archived=false&per_page=15&order_by=last_activity_at
+    header PRIVATE-TOKEN: {secret:token}
+    as near
+    failed 401 GitLab does not take this access token
+    failed 404 GitLab finds nothing here, or you may not see it
+    failed * {refusal.error_description, refusal.message, refusal.error}
+  also {host}/api/v4/todos?state=pending&per_page=5
+    header PRIVATE-TOKEN: {secret:token}
+    as left
+    failed 401 GitLab does not take this access token
+    failed 404 GitLab finds nothing here, or you may not see it
+    failed * {refusal.error_description, refusal.message, refusal.error}
+  also {host}/api/v4/merge_requests?scope=reviews_for_me&state=opened&per_page=5&order_by=updated_at
+    header PRIVATE-TOKEN: {secret:token}
+    as asked
+    failed * go on
+  each asked
+    section Waits for Your Review
+    use mr
+  end
+  each left
+    section To-Do List
+    use todo
+  end
+  each near
+    when !id in projects
+      section Projects
+      use project
+    end
+  end
+  nothing You are in no project yet
+else
+  # An address that was pasted leads to its page.
+  let where_ {none}
+  when typed has /-/
+    let there {typed|after:://|after:/}
+    let home {there|before:/-/|replace:/=%2F}
+    let kind {there|after:/-/|before:/}
+    let number {there|after:/-/|after:/|before:/|before:?|before:#}
+    when kind = merge_requests
+      set where_ yes
+      fetch {host}/api/v4/projects/{home|raw}/merge_requests/{number}
+        header PRIVATE-TOKEN: {secret:token}
+        as it
+        failed 404 GitLab does not know this address
+        failed 401 GitLab does not take this access token
+        failed * {refusal.error_description, refusal.message, refusal.error}
+      each part it
+        use mr
+      end
+    end
+    when kind = issues || kind = work_items
+      set where_ yes
+      fetch {host}/api/v4/projects/{home|raw}/issues/{number}
+        header PRIVATE-TOKEN: {secret:token}
+        as it
+        failed 404 GitLab does not know this address
+        failed 401 GitLab does not take this access token
+        failed * {refusal.error_description, refusal.message, refusal.error}
+      each part it
+        use issue
+      end
+    end
+  end
+  when !where_
+    let words_ {typed}
+    when typed has ://
+      set words_ {typed|after:://|after:/|last:/}
+    end
+    fetch {host}/api/v4/projects?membership=true&per_page=8&order_by=last_activity_at&search={words_}
+      header PRIVATE-TOKEN: {secret:token}
+      as near
+      failed 401 GitLab does not take this access token
+      failed 404 GitLab finds nothing here, or you may not see it
+      failed * {refusal.error_description, refusal.message, refusal.error}
+    also {host}/api/v4/merge_requests?scope=all&state=all&per_page=10&order_by=updated_at&search={words_}
+      header PRIVATE-TOKEN: {secret:token}
+      as found_mrs
+      failed * go on
+    also {host}/api/v4/issues?scope=all&state=all&per_page=10&order_by=updated_at&search={words_}
+      header PRIVATE-TOKEN: {secret:token}
+      as found_issues
+      failed * go on
+    also {host}/api/v4/projects?per_page=10&order_by=star_count&search={words_}
+      header PRIVATE-TOKEN: {secret:token}
+      as far
+      failed * go on
+    also {host}/api/v4/groups?per_page=5&search={words_}
+      header PRIVATE-TOKEN: {secret:token}
+      as teams
+      failed * go on
+    also {host}/api/v4/users?per_page=5&search={words_}
+      header PRIVATE-TOKEN: {secret:token}
+      as people_
+      failed * go on
+    each near
+      when !seen has |{id}|
+        set seen {seen}|{id}|
+        section Your Projects
+        use project
+      end
+    end
+    each found_mrs
+      section Merge Requests
+      use mr
+    end
+    each found_issues
+      section Issues
+      use issue
+    end
+    each teams
+      section Groups
+      use group
+    end
+    each people_
+      section People
+      use person
+    end
+    each far
+      when !seen has |{id}|
+        set seen {seen}|{id}|
+        section Other Projects
+        use project
+      end
+    end
+    nothing Nothing is called that
+  end
+end
+
+[part todo]
+let what {action_name|map:assigned=Assigned to you,mentioned=Mentions you,directly_addressed=Speaks to you,review_requested=Wants your review,review_submitted=Is reviewed,review_approved=Is approved,review_changes_requested=Changes are wanted,approval_required=Needs your approval,added_approver=Needs your approval,build_failed=The pipeline failed,marked=Put here by you,unmergeable=Cannot be merged,merge_train_removed=Left the merge train,member_access_requested=Wants to join,ssh_key_expired=The SSH key is out of date,ssh_key_expiring_soon=The SSH key ends soon,*=}
+let title_ {target.title, target.name, body}
+let project_ {target.project_id, project.id}
+let more_ {body|line}
+when body = {title_}
+  set more_ {none}
+end
+row {title_|line}
+beside {target.references.full, project.path_with_namespace, group.full_path} · {author.name} · {more_}
+words {author.name} {action_name}
+icon {target_type|map:MergeRequest=git-pull-request,Issue=dot,WorkItem=dot,Epic=flag,Commit=git-branch,Key=lock,Project=box,Namespace=folder,*=clock} {action_name|map:build_failed=#e5484d,unmergeable=#e5484d,review_requested=#3b82f6,approval_required=#3b82f6,*=#8b8d98}
+note {what|or:{action_name|replace:_= |capital}} · {created_at|ago}
+when target_type = MergeRequest
+  go mr {project_}\t{target.iid}
+  label Show Details
+end
+when target_type = Issue
+  go issue {project_}\t{target.iid}
+  label Show Details
+end
+open {target_url}
+label Open in GitLab
+when state != done
+  do done {id}
+  label Mark as Done
+  ask all-done
+  label Mark Everything as Done
+end
+copy {target_url}
+label Copy the Link
+
+[todos]
+use site
+let state_ {filter|or:x|map:done=done,*=pending}
+fetch {host}/api/v4/todos?state={state_}&page={more|or:1}&per_page=50
+  header PRIVATE-TOKEN: {secret:token}
+  as found
+  failed 401 GitLab does not take this access token
+  failed 404 GitLab finds nothing here, or you may not see it
+  failed * {refusal.error_description, refusal.message, refusal.error}
+each found
+  match {target.title} {body} {project.path_with_namespace} {author.name}
+  let kind {action_name|map:review_requested=review,approval_required=review,added_approver=review,mentioned=mention,directly_addressed=mention,*=other}
+  let kind_ {filter|or:open}
+  when kind_ = {kind} || kind_ = open || kind_ = done
+    use todo
+  end
+end
+let full {found|count}
+when full = 50
+  let page_ {more|or:1}
+  more {=page_ + 1}
+end
+nothing {filter|or:x|map:done=Nothing is done yet,review=Nobody waits for your review,mention=Nobody mentions you,*=Nothing is left to do}
+
+[projects]
+use site
+let shown_ {filter|or:mine}
+when shown_ = mine
+  use pinned
+end
+let which {shown_|map:starred=starred,owned=owned,*=membership}
+when filter = all
+  fetch {host}/api/v4/projects?per_page=40&page={more|or:1}&order_by=star_count&search={typed}
+    header PRIVATE-TOKEN: {secret:token}
+    as found
+    failed 401 GitLab does not take this access token
+    failed 404 GitLab finds nothing here, or you may not see it
+    failed * {refusal.error_description, refusal.message, refusal.error}
+else
+  fetch {host}/api/v4/projects?{which}=true&archived=false&per_page=40&page={more|or:1}&order_by=last_activity_at&search={typed}
+    header PRIVATE-TOKEN: {secret:token}
+    as found
+    failed 401 GitLab does not take this access token
+    failed 404 GitLab finds nothing here, or you may not see it
+    failed * {refusal.error_description, refusal.message, refusal.error}
+end
+each found
+  when shown_ != mine || !id in projects
+    section {shown_|map:starred=Starred,owned=Yours,all=Everybody’s,*=Your Projects}
+    use project
+  end
+end
+let full {found|count}
+when full = 40
+  let page_ {more|or:1}
+  more {=page_ + 1}
+end
+nothing {filter|or:x|map:starred=No starred project is called that,*=No project is called that}
+
+[* project]
+use site
+use days
+fetch {host}/api/v4/projects/{value.1}
+  header PRIVATE-TOKEN: {secret:token}
+  as home
+  failed 401 GitLab does not take this access token
+  failed 404 GitLab finds nothing here, or you may not see it
+  failed * {refusal.error_description, refusal.message, refusal.error}
+also {host}/api/v4/projects/{value.1}/merge_requests?state=opened&per_page=8&order_by=updated_at
+  header PRIVATE-TOKEN: {secret:token}
+  as mrs_
+  failed * go on
+also {host}/api/v4/projects/{value.1}/issues?state=opened&per_page=8&order_by=updated_at
+  header PRIVATE-TOKEN: {secret:token}
+  as issues_
+  failed * go on
+also {host}/api/v4/projects/{value.1}/pipelines?per_page=3
+  header PRIVATE-TOKEN: {secret:token}
+  as runs
+  failed * go on
+each part home
+  let id_ {id}
+  section {name_with_namespace}
+  row {name}
+  beside {description|line}
+  icon {visibility|map:private=lock,internal=lock,*=box}
+  note {star_count|plural:star} · {last_activity_at|ago}
+  open {web_url}
+  label Open in GitLab
+  go readme {id}
+  label Read the Readme
+  go pipelines-of {id}
+  label Show Pipelines
+  open {web_url}/-/settings/ci_cd
+  label Open the CI Settings
+  when id in projects
+    do unpin {id}
+    label Take off the Top
+  else
+    do pin {id}\t{name}\t{path_with_namespace}\t{web_url}\t{ssh_url_to_repo}\t{http_url_to_repo}
+    label Keep on Top
+  end
+  use project-copy
+  row Readme
+  icon book
+  go readme {id}
+  label Read
+  row New Issue
+  icon plus
+  go new-issue {id}
+  label Fill In
+  row New Merge Request
+  icon plus
+  go branches {id}
+  label Choose the Branch
+end
+each mrs_
+  section Merge Requests
+  use mr
+end
+each issues_
+  section Issues
+  use issue
+end
+each runs
+  section Pipelines
+  use pipeline
+end
+section More
+row Branches
+icon git-branch
+go branches {value.1}
+label Show
+row Commits
+icon list
+go commits {value.1}
+label Show
+row Releases
+icon tag
+go releases {value.1}
+label Show
+row Milestones
+icon flag
+go milestones {value.1}
+label Show
+row Closed Issues
+icon check
+go project-issues {value.1}\tclosed
+label Show
+row Merged Merge Requests
+icon git-pull-request
+go project-mrs {value.1}\tmerged
+label Show
+
+[* project-mrs]
+use site
+fetch {host}/api/v4/projects/{value.1}/merge_requests?state={value.2|or:opened}&per_page=50&page={more|or:1}&order_by=updated_at
+  header PRIVATE-TOKEN: {secret:token}
+  as found
+  failed 401 GitLab does not take this access token
+  failed 404 GitLab finds nothing here, or you may not see it
+  failed * {refusal.error_description, refusal.message, refusal.error}
+each found
+  use mr
+end
+let full {found|count}
+when full = 50
+  let page_ {more|or:1}
+  more {=page_ + 1}
+end
+nothing No merge request is here
+
+[* project-issues]
+use site
+use days
+fetch {host}/api/v4/projects/{value.1}/issues?state={value.2|or:opened}&per_page=50&page={more|or:1}&order_by=updated_at
+  header PRIVATE-TOKEN: {secret:token}
+  as found
+  failed 401 GitLab does not take this access token
+  failed 404 GitLab finds nothing here, or you may not see it
+  failed * {refusal.error_description, refusal.message, refusal.error}
+each found
+  use issue
+end
+let full {found|count}
+when full = 50
+  let page_ {more|or:1}
+  more {=page_ + 1}
+end
+nothing No issue is here
+
+[* pipelines-of]
+use site
+fetch {host}/api/v4/projects/{value.1}/pipelines?per_page=40&page={more|or:1}
+  header PRIVATE-TOKEN: {secret:token}
+  as found
+  failed 401 GitLab does not take this access token
+  failed 404 GitLab finds nothing here, or you may not see it
+  failed * {refusal.error_description, refusal.message, refusal.error}
+each found
+  use pipeline
+end
+let full {found|count}
+when full = 40
+  let page_ {more|or:1}
+  more {=page_ + 1}
+end
+nothing This project has no pipelines
+
+[* mr-pipelines]
+use site
+fetch {host}/api/v4/projects/{value.1}/merge_requests/{value.2}/pipelines
+  header PRIVATE-TOKEN: {secret:token}
+  as found
+  failed 401 GitLab does not take this access token
+  failed 404 GitLab finds nothing here, or you may not see it
+  failed * {refusal.error_description, refusal.message, refusal.error}
+each found
+  use pipeline
+end
+nothing No pipeline ran for this
+
+[* mr-commits]
+use site
+let at {value.1}
+fetch {host}/api/v4/projects/{value.1}/merge_requests/{value.2}/commits?per_page=100
+  header PRIVATE-TOKEN: {secret:token}
+  as found
+  failed 401 GitLab does not take this access token
+  failed 404 GitLab finds nothing here, or you may not see it
+  failed * {refusal.error_description, refusal.message, refusal.error}
+each found
+  use commit
+end
+nothing There are no commits yet
+
+[* commits]
+use site
+let at {value.1}
+fetch {host}/api/v4/projects/{value.1}/repository/commits?per_page=50&page={more|or:1}&ref_name={value.2}
+  header PRIVATE-TOKEN: {secret:token}
+  as found
+  failed 404 There are no commits yet
+  failed 401 GitLab does not take this access token
+  failed * {refusal.error_description, refusal.message, refusal.error}
+each found
+  section {created_at|date}
+  use commit
+end
+let full {found|count}
+when full = 50
+  let page_ {more|or:1}
+  more {=page_ + 1}
+end
+nothing There are no commits yet
+
+[* commit]
+use site
+fetch {host}/api/v4/projects/{value.1}/repository/commits/{value.2}/diff?per_page=100
+  header PRIVATE-TOKEN: {secret:token}
+  as files
+  failed 401 GitLab does not take this access token
+  failed 404 GitLab finds nothing here, or you may not see it
+  failed * {refusal.error_description, refusal.message, refusal.error}
+use changes
+
+[* changes]
+use site
+fetch {host}/api/v4/projects/{value.1}/merge_requests/{value.2}/diffs?per_page=100
+  header PRIVATE-TOKEN: {secret:token}
+  as files
+  failed 401 GitLab does not take this access token
+  failed 404 GitLab finds nothing here, or you may not see it
+  failed * {refusal.error_description, refusal.message, refusal.error}
+use changes
+
+[* branches]
+use site
+let at {value.1}
+fetch {host}/api/v4/projects/{value.1}/repository/branches?per_page=100
+  header PRIVATE-TOKEN: {secret:token}
+  as found
+  failed 401 GitLab does not take this access token
+  failed 404 GitLab finds nothing here, or you may not see it
+  failed * {refusal.error_description, refusal.message, refusal.error}
+also {host}/api/v4/projects/{value.1}
+  header PRIVATE-TOKEN: {secret:token}
+  as home
+  failed 401 GitLab does not take this access token
+  failed 404 GitLab finds nothing here, or you may not see it
+  failed * {refusal.error_description, refusal.message, refusal.error}
+each found
+  sort commit.created_at down
+  row {name}
+  beside {commit.title}
+  words {commit.author_name}
+  let role {none}
+  when merged = true
+    set role Merged
+  end
+  when protected = true
+    set role Protected
+  end
+  when default = true
+    set role Default
+  end
+  icon git-branch {role|or:x|map:Default=#3b82f6,Merged=#8e4ec6,*=#8b8d98}
+  note {role} · {commit.author_name} · {commit.created_at|ago}
+  when default != true
+    go new-mr {at}\t{name}
+    label New Merge Request
+  end
+  go commits {at}\t{name}
+  label Show Commits
+  open {web_url}
+  label Open in GitLab
+  do branch {at}\t{name}
+  label New Branch from Here
+  question name Name of the branch
+  do run {at}\t{name}
+  label Run a Pipeline
+  copy {name}
+  label Copy the Name
+  copy git switch {name}
+  label Copy the Checkout Command
+  when default != true && protected != true
+    ask delete-branch {at}\t{name}
+    label Delete
+  end
+end
+nothing There are no branches yet
+
+[* releases]
+use site
+fetch {host}/api/v4/projects/{value.1}/releases?per_page=40
+  header PRIVATE-TOKEN: {secret:token}
+  as found
+  failed 401 GitLab does not take this access token
+  failed 404 GitLab finds nothing here, or you may not see it
+  failed * {refusal.error_description, refusal.message, refusal.error}
+each found
+  row {name|or:{tag_name}}
+  beside {author.name}
+  icon tag
+  note {released_at|ago}
+  page # {name|or:{tag_name}}
+  page {released_at|date} · {author.name}
+  page
+  page {description|or:Nothing is written about it.}
+  label Read
+  open {_links.self}
+  label Open in GitLab
+  each assets.links
+    open {direct_asset_url, url}
+    label Download {name}
+  end
+  copy {tag_name}
+  label Copy the Tag
+  copy {_links.self}
+  label Copy the Link
+end
+nothing Nothing is released yet
+
+[* milestones]
+use site
+use days
+fetch {host}/api/v4/projects/{value.1}/milestones?per_page=50&include_ancestors=true
+  header PRIVATE-TOKEN: {secret:token}
+  as found
+  failed 401 GitLab does not take this access token
+  failed 404 GitLab finds nothing here, or you may not see it
+  failed * {refusal.error_description, refusal.message, refusal.error}
+each found
+  sort state
+  let day {due_date}
+  when state = closed
+    set day {none}
+  end
+  use due
+  section {state|map:closed=Closed,*=Open}
+  row {title}
+  beside {description|line}
+  icon flag {state|map:closed=#8b8d98,*=#30a46c}
+  note {end}
+  open {web_url}
+  copy {web_url}
+  label Copy the Link
+end
+nothing There are no milestones
+
+[* readme]
+use site
+fetch {host}/api/v4/projects/{value.1}
+  header PRIVATE-TOKEN: {secret:token}
+  as home
+  failed 401 GitLab does not take this access token
+  failed 404 GitLab finds nothing here, or you may not see it
+  failed * {refusal.error_description, refusal.message, refusal.error}
+let file {home.readme_url|after:/-/blob/|replace:{home.default_branch}/=|replace:/=%2F}
+when !file
+  nothing This project has no readme
+else
+  fetch {host}/api/v4/projects/{value.1}/repository/files/{file|raw}/raw?ref={home.default_branch}
+    header PRIVATE-TOKEN: {secret:token}
+    as text_
+    failed 401 GitLab does not take this access token
+    failed 404 GitLab finds nothing here, or you may not see it
+    failed * {refusal.error_description, refusal.message, refusal.error}
+  row Readme
+  beside {home.path_with_namespace}
+  icon book
+  page {text_|markdown}
+  label Read
+  open {home.readme_url}
+  label Open in GitLab
+end
+
+[* mr]
+use site
+fetch {host}/api/v4/projects/{value.1}/merge_requests/{value.2}
+  header PRIVATE-TOKEN: {secret:token}
+  as it
+  failed 401 GitLab does not take this access token
+  failed 404 GitLab finds nothing here, or you may not see it
+  failed * {refusal.error_description, refusal.message, refusal.error}
+also {host}/api/v4/projects/{value.1}/merge_requests/{value.2}/approvals
+  header PRIVATE-TOKEN: {secret:token}
+  as yes_
+  failed * go on
+also {host}/api/v4/projects/{value.1}/merge_requests/{value.2}/notes?activity_filter=only_comments&sort=asc&per_page=100
+  header PRIVATE-TOKEN: {secret:token}
+  as talk_
+  failed * go on
+each part it
+  let talk {none}
+  each talk_
+    when system != true
+      set talk {talk}\n\n**{author.name|or:Someone}** · {created_at|ago}\n\n{body}
+    end
+  end
+  when talk
+    set talk \n\n## Comments{talk}
+  end
+  use mr-face
+  page # {title}
+  page {references.full} · {author.name} · {created_at|ago}
+  page
+  page `{source_branch}` into `{target_branch}`
+  page
+  page {description|or:Nothing is written about it.}{talk}
+  label Read
+  open {web_url}
+  label Open in GitLab
+  use mr-acts
+  section About It
+  row State
+  note {says|or:Open}
+  icon git-pull-request {color}
+  go changes {project_id}\t{iid}
+  label Show What Changes
+  row Changes
+  note {changes_count|plural:file}
+  icon file-text
+  go changes {project_id}\t{iid}
+  label Show
+  row Approvals
+  let left_ {yes_.approvals_left}
+  let by {yes_.approved_by|list:user.name}
+  when left_ > 0
+    note {by} · {left_} still missing
+    icon user #f5a524
+  else
+    note {by|or:Nobody yet}
+    icon user {by|then:#30a46c|or:#8b8d98}
+  end
+  when yes_.user_has_approved = true
+    do unapprove {project_id}\t{iid}
+    label Take My Approval Back
+  else
+    do approve {project_id}\t{iid}
+    label Approve
+  end
+  each part head_pipeline
+    use state
+    row Pipeline
+    note {said} · {updated_at|ago}
+    icon {sign}
+    go jobs {project_id}\t{id}
+    label Show Its Jobs
+    open {web_url}
+    label Open in GitLab
+  end
+  row Branch
+  note {source_branch} → {target_branch}
+  icon git-branch
+  copy {source_branch}
+  label Copy the Branch Name
+  row Reviewers
+  note {reviewers|list:name|or:Nobody}
+  icon eye
+  do review {project_id}\t{iid}
+  label Ask Someone
+  question name Username
+  about Without the @
+  row Assignees
+  note {assignees|list:name|or:Nobody}
+  icon user
+  do assign-mr {project_id}\t{iid}
+  label Assign to Me
+  row Labels
+  note {labels|list|or:No labels}
+  icon tag
+  go labels {project_id}\t{iid}\tmr
+  label Change
+  when milestone.title
+    row Milestone
+    note {milestone.title}
+    icon flag
+    open {milestone.web_url}
+  end
+  each talk_
+    when system != true
+      section Comments
+      row {body|replace:**=|replace:`=|line}
+      beside {author.name}
+      note {resolved|map:true=Solved,*=} · {created_at|ago}
+      icon message-circle
+      page **{author.name|or:Someone}** · {created_at|ago}
+      page
+      page {body}
+      label Read
+      open {it.web_url}#note_{id}
+      label Open in GitLab
+      copy {body}
+      label Copy
+      ask delete-comment {it.project_id}\t{it.iid}\tmr\t{id}
+      label Delete
+    end
+  end
+  section New
+  row Add a Comment
+  icon plus
+  do comment-mr {project_id}\t{iid}
+  label Add
+  question text What do you want to say?
+  kind long
+end
+
+[* issue]
+use site
+use days
+fetch {host}/api/v4/projects/{value.1}/issues/{value.2}
+  header PRIVATE-TOKEN: {secret:token}
+  as it
+  failed 401 GitLab does not take this access token
+  failed 404 GitLab finds nothing here, or you may not see it
+  failed * {refusal.error_description, refusal.message, refusal.error}
+also {host}/api/v4/projects/{value.1}/issues/{value.2}/notes?activity_filter=only_comments&sort=asc&per_page=100
+  header PRIVATE-TOKEN: {secret:token}
+  as talk_
+  failed * go on
+also {host}/api/v4/projects/{value.1}/issues/{value.2}/related_merge_requests
+  header PRIVATE-TOKEN: {secret:token}
+  as mrs_
+  failed * go on
+each part it
+  let talk {none}
+  each talk_
+    when system != true
+      set talk {talk}\n\n**{author.name|or:Someone}** · {created_at|ago}\n\n{body}
+    end
+  end
+  when talk
+    set talk \n\n## Comments{talk}
+  end
+  use issue-face
+  page # {title}
+  page {references.full} · {author.name} · {created_at|ago}
+  page
+  page {description|or:Nothing is written about it.}{talk}
+  label Read
+  open {web_url}
+  label Open in GitLab
+  use issue-acts
+  do describe {project_id}\t{iid}
+  label Write Another Description
+  question text Description
+  kind long
+  section About It
+  row State
+  note {state|map:opened=Open,*=Closed}
+  icon dot {state|map:opened=#30a46c,*=#8b8d98}
+  when state = opened
+    ask close-issue {project_id}\t{iid}
+    label Close
+  else
+    do reopen-issue {project_id}\t{iid}
+    label Reopen
+  end
+  row Assignees
+  note {assignees|list:name|or:Nobody}
+  icon user
+  do assign-issue {project_id}\t{iid}
+  label Assign to Me
+  row Due
+  note {end|or:No day}
+  icon calendar
+  do due {project_id}\t{iid}
+  label Change
+  question day Which day?
+  about As 2027-01-31, or nothing for no day
+  row Labels
+  note {labels|list|or:No labels}
+  icon tag
+  go labels {project_id}\t{iid}\tissue
+  label Change
+  when task_completion_status.count > 0
+    row Tasks
+    note {task_completion_status.completed_count} of {task_completion_status.count}
+    icon check
+    open {web_url}
+  end
+  when milestone.title
+    row Milestone
+    note {milestone.title}
+    icon flag
+    open {milestone.web_url}
+  end
+  each mrs_
+    section Merge Requests
+    use mr
+  end
+  each talk_
+    when system != true
+      section Comments
+      row {body|replace:**=|replace:`=|line}
+      beside {author.name}
+      note {resolved|map:true=Solved,*=} · {created_at|ago}
+      icon message-circle
+      page **{author.name|or:Someone}** · {created_at|ago}
+      page
+      page {body}
+      label Read
+      open {it.web_url}#note_{id}
+      label Open in GitLab
+      copy {body}
+      label Copy
+      ask delete-comment {it.project_id}\t{it.iid}\tissue\t{id}
+      label Delete
+    end
+  end
+  section New
+  row Add a Comment
+  icon plus
+  do comment-issue {project_id}\t{iid}
+  label Add
+  question text What do you want to say?
+  kind long
+end
+
+[* labels]
+use site
+let kind {value.3|map:mr=merge_requests,*=issues}
+fetch {host}/api/v4/projects/{value.1}/{kind}/{value.2}
+  header PRIVATE-TOKEN: {secret:token}
+  as it
+  failed 401 GitLab does not take this access token
+  failed 404 GitLab finds nothing here, or you may not see it
+  failed * {refusal.error_description, refusal.message, refusal.error}
+also {host}/api/v4/projects/{value.1}/labels?per_page=100
+  header PRIVATE-TOKEN: {secret:token}
+  as all_
+  failed * go on
+let has |
+each it.labels
+  set has {has}{.}|
+end
+each words on off
+  let side {.}
+  each all_
+    let on off
+    when has has |{.name}|
+      set on on
+    end
+    when on = {side}
+      section {side|map:on=On It,*=The Others}
+      row {.name}
+      beside {description|line}
+      when on = on
+        icon check {.color|lower}
+        do unlabel {value.1}\t{value.2}\t{value.3}\t{.name}
+        label Take It Off
+      else
+        icon tag {.color|lower}
+        do label {value.1}\t{value.2}\t{value.3}\t{.name}
+        label Put It On
+      end
+    end
+  end
+end
+nothing This project has no labels
+
+[pipelines]
+use site
+fetch {host}/api/v4/pipelines?per_page=50
+  header PRIVATE-TOKEN: {secret:token}
+  as found
+  failed 404 go on
+  failed 401 GitLab does not take this access token
+  failed * {refusal.error_description, refusal.message, refusal.error}
+each found
+  let kind {filter|or:any}
+  when kind = any || status = {kind}
+    use pipeline
+  end
+end
+when !found.0.id
+  # Before GitLab 19.3 each project has to be asked.
+  fetch {host}/api/v4/user
+    header PRIVATE-TOKEN: {secret:token}
+    as me
+    failed 401 GitLab does not take this access token
+    failed 404 GitLab finds nothing here, or you may not see it
+    failed * {refusal.error_description, refusal.message, refusal.error}
+  also {host}/api/v4/projects?membership=true&simple=true&per_page=6&order_by=last_activity_at
+    header PRIVATE-TOKEN: {secret:token}
+    as near
+    failed 401 GitLab does not take this access token
+    failed 404 GitLab finds nothing here, or you may not see it
+    failed * {refusal.error_description, refusal.message, refusal.error}
+  each near
+    let project {none}
+    let home {path_with_namespace}
+    also {host}/api/v4/projects/{id}/pipelines?username={me.username}&per_page=8
+      header PRIVATE-TOKEN: {secret:token}
+      as runs
+      failed * go on
+    each runs
+      let kind {filter|or:any}
+      when kind = any || status = {kind}
+        section {home}
+        use pipeline
+      end
+    end
+  end
+end
+nothing {filter|or:x|map:failed=None of yours failed,running=None of yours is running,success=None of yours passed,*=You started no pipeline lately}
+
+[* jobs]
+use site
+fetch {host}/api/v4/projects/{value.1}/pipelines/{value.2}/jobs?per_page=100
+  header PRIVATE-TOKEN: {secret:token}
+  as found
+  failed 401 GitLab does not take this access token
+  failed 404 GitLab finds nothing here, or you may not see it
+  failed * {refusal.error_description, refusal.message, refusal.error}
+also {host}/api/v4/projects/{value.1}/pipelines/{value.2}
+  header PRIVATE-TOKEN: {secret:token}
+  as run_
+  failed * go on
+let project_id {value.1}
+each words failed all
+  let turn {.}
+  each found
+    reverse
+    let part_ all
+    when status = failed
+      set part_ failed
+    end
+    when part_ = {turn}
+      use time
+      use state
+      when turn = failed
+        section Failed
+      else
+        section {.stage|capital}
+      end
+      row {.name}
+      when turn = failed
+        beside {.stage} · {failure_reason|replace:_= }
+      end
+      icon {sign}
+      note {said} · {took} · {finished_at|ago}
+      go log {value.1}\t{.id}\t{.name}
+      label Read the Log
+      open {.web_url}
+      label Open in GitLab
+      when status = manual
+        do play {value.1}\t{.id}
+        label Start It
+      end
+      when status = failed || status = success || status = canceled
+        do again {value.1}\t{.id}
+        label Run It Again
+      end
+      when status = running || status = pending
+        ask stop {value.1}\t{.id}
+        label Stop
+      end
+      when artifacts_file.filename
+        open {.web_url}/artifacts/download
+        label Download Its Files
+      end
+      copy {.web_url}
+      label Copy the Link
+    end
+  end
+end
+when run_.id
+  section Whole Pipeline
+  row Run What Failed Again
+  icon refresh
+  do retry {value.1}\t{value.2}
+  label Run
+  row Stop It
+  icon close
+  ask cancel {value.1}\t{value.2}
+  label Stop
+  row Open in GitLab
+  icon external-link
+  open {run_.web_url}
+end
+nothing This pipeline has no jobs
+
+[* log]
+use site
+fetch {host}/api/v4/projects/{value.1}/jobs/{value.2}/trace
+  header PRIVATE-TOKEN: {secret:token}
+  failed 404 This job has no log yet
+  failed 401 GitLab does not take this access token
+  failed * {refusal.error_description, refusal.message, refusal.error}
+let text_ {none}
+let last_ {none}
+each lines
+  reverse
+  take 300
+  when !{1} has section_end:
+    let line_ {.|replace:[0K=|replace:[0;m=|replace:[0m=|replace:[32;1m=|replace:[36;1m=|replace:[31;1m=|replace:[33;1m=|replace:[0;33m=|replace:[32m=|replace:[31m=|replace:[33m=|replace:[36m=|replace:[1m=|replace:[90m=|replace:[39m=|replace:[22m=}
+    when line_ has section_start:
+      set line_ {none}
+    end
+    when line_
+      set text_ {line_}\n{text_}
+      when !last_
+        set last_ {line_}
+      end
+    end
+  end
+end
+when text_
+  row {value.3|or:Log}
+  beside {last_}
+  icon terminal
+  page # {value.3|or:Log}
+  page The last lines
+  page
+  page ```
+  page {text_}
+  page ```
+  label Read the Log
+  copy {text_}
+  label Copy
+end
+nothing This job has written nothing yet
+
+[part group]
+row {name}
+beside {full_path} · {description|line}
+icon folder
+go group {id}
+label Show What Is in It
+open {web_url}
+label Open in GitLab
+go group-mrs {id}
+label Show Merge Requests
+go group-issues {id}
+label Show Issues
+go epics {id}
+label Show Epics
+open {web_url}/-/group_members
+label Open Its Members
+copy {full_path}
+label Copy the Path
+copy {web_url}
+label Copy the Link
+
+[groups]
+use site
+when typed
+  fetch {host}/api/v4/groups?per_page=50&search={typed}
+    header PRIVATE-TOKEN: {secret:token}
+    as found
+    failed 401 GitLab does not take this access token
+    failed 404 GitLab finds nothing here, or you may not see it
+    failed * {refusal.error_description, refusal.message, refusal.error}
+else
+  fetch {host}/api/v4/groups?per_page=100&min_access_level=10&order_by=name
+    header PRIVATE-TOKEN: {secret:token}
+    as found
+    failed 401 GitLab does not take this access token
+    failed 404 GitLab finds nothing here, or you may not see it
+    failed * {refusal.error_description, refusal.message, refusal.error}
+end
+each found
+  use group
+end
+nothing No group is called that
+
+[* group]
+use site
+fetch {host}/api/v4/groups/{value.1}/subgroups?per_page=50
+  header PRIVATE-TOKEN: {secret:token}
+  as teams
+  failed 401 GitLab does not take this access token
+  failed 404 GitLab finds nothing here, or you may not see it
+  failed * {refusal.error_description, refusal.message, refusal.error}
+also {host}/api/v4/groups/{value.1}/projects?per_page=50&order_by=last_activity_at&archived=false
+  header PRIVATE-TOKEN: {secret:token}
+  as found
+  failed 401 GitLab does not take this access token
+  failed 404 GitLab finds nothing here, or you may not see it
+  failed * {refusal.error_description, refusal.message, refusal.error}
+each teams
+  section Groups
+  use group
+end
+each found
+  section Projects
+  use project
+end
+nothing Nothing is in this group
+
+[* group-mrs]
+use site
+fetch {host}/api/v4/groups/{value.1}/merge_requests?state=opened&per_page=50&order_by=updated_at
+  header PRIVATE-TOKEN: {secret:token}
+  as found
+  failed 401 GitLab does not take this access token
+  failed 404 GitLab finds nothing here, or you may not see it
+  failed * {refusal.error_description, refusal.message, refusal.error}
+each found
+  use mr
+end
+nothing No merge request is open
+
+[* group-issues]
+use site
+use days
+fetch {host}/api/v4/groups/{value.1}/issues?state=opened&per_page=50&order_by=updated_at
+  header PRIVATE-TOKEN: {secret:token}
+  as found
+  failed 401 GitLab does not take this access token
+  failed 404 GitLab finds nothing here, or you may not see it
+  failed * {refusal.error_description, refusal.message, refusal.error}
+each found
+  use issue
+end
+nothing No issue is open
+
+[* epics]
+use site
+use days
+fetch {host}/api/v4/groups/{value.1}/epics?state=opened&per_page=50&order_by=updated_at
+  header PRIVATE-TOKEN: {secret:token}
+  as found
+  failed 403 Epics need GitLab Premium
+  failed 404 Epics need GitLab Premium
+  failed 401 GitLab does not take this access token
+  failed * {refusal.error_description, refusal.message, refusal.error}
+each found
+  let day {due_date}
+  use due
+  row {title}
+  beside {references.full} · {author.name} · {labels|list}
+  icon flag #8e4ec6
+  note {end} · {updated_at|ago}
+  open {web_url}
+  label Open in GitLab
+  page # {title}
+  page {references.full} · {author.name}
+  page
+  page {description|or:Nothing is written about it.}
+  label Read
+  copy {web_url}
+  label Copy the Link
+end
+nothing No epic is open
+
+[part person]
+row {.name}
+beside @{username}
+icon user
+note {state|map:active=,*=Blocked}
+go person {id}
+label Show What They Work On
+open {web_url}
+label Open in GitLab
+copy @{username}
+label Copy the Username
+copy {web_url}
+label Copy the Link
+
+[people]
+use site
+when typed
+  fetch {host}/api/v4/users?per_page=40&search={typed}
+    header PRIVATE-TOKEN: {secret:token}
+    as found
+    failed 401 GitLab does not take this access token
+    failed 404 GitLab finds nothing here, or you may not see it
+    failed * {refusal.error_description, refusal.message, refusal.error}
+  each found
+    use person
+  end
+  nothing Nobody is called that
+else
+  nothing Type a name or a username
+end
+
+[* person]
+use site
+fetch {host}/api/v4/users/{value.1}
+  header PRIVATE-TOKEN: {secret:token}
+  as them
+  failed 401 GitLab does not take this access token
+  failed 404 GitLab finds nothing here, or you may not see it
+  failed * {refusal.error_description, refusal.message, refusal.error}
+also {host}/api/v4/users/{value.1}/status
+  header PRIVATE-TOKEN: {secret:token}
+  as mood
+  failed * go on
+also {host}/api/v4/merge_requests?scope=all&state=opened&author_id={value.1}&per_page=20&order_by=updated_at
+  header PRIVATE-TOKEN: {secret:token}
+  as mrs_
+  failed * go on
+also {host}/api/v4/users/{value.1}/events?per_page=20
+  header PRIVATE-TOKEN: {secret:token}
+  as did
+  failed * go on
+each part them
+  section @{username}
+  row {.name}
+  beside {job_title} · {organization} · {location}
+  icon user
+  note {mood.message}
+  open {web_url}
+  label Open in GitLab
+  copy @{username}
+  label Copy the Username
+  copy {public_email}
+  label Copy the Email Address
+  row Their Time
+  note {local_time}
+  icon clock
+  copy {local_time}
+end
+each mrs_
+  section Open Merge Requests
+  set own yes
+  use mr
+end
+each did
+  section Lately
+  use event
+end
+
+[part event]
+let did_ {action_name|map:pushed to=Pushed,pushed new=New branch,commented on=Comment,accepted=Merged,deleted=Deleted|capital}
+when push_data.action = removed
+  set did_ Deleted
+end
+let kind_ {note.noteable_type, target_type}
+let number_ {note.noteable_iid, target_iid}
+let what_ {target_title, push_data.commit_title, push_data.ref}
+row {what_|or:{did_}}
+when push_data.ref
+  beside {push_data.ref}
+  when push_data.commit_count > 0
+    set did_ {push_data.commit_count|plural:commit}
+  end
+end
+when note.body
+  beside {note.body|replace:**=|replace:`=|line}
+end
+words {action_name} {author.name}
+icon {target_type|or:x|map:MergeRequest=git-pull-request,Issue=dot,WorkItem=dot,Note=message-circle,DiffNote=message-circle,DiscussionNote=message-circle,Milestone=flag,WikiPage::Meta=book,x=git-branch,*=activity}
+note {did_} · {created_at|ago}
+when push_data.commit_to
+  go commit {project_id}\t{push_data.commit_to}
+  label Show the Last Commit
+  go commits {project_id}\t{push_data.ref}
+  label Show All Commits
+  go new-mr {project_id}\t{push_data.ref}
+  label New Merge Request
+  copy {push_data.commit_to}
+  label Copy the Commit
+end
+when kind_ = MergeRequest
+  go mr {project_id}\t{number_}
+  label Show Details
+end
+when kind_ = Issue || kind_ = WorkItem
+  go issue {project_id}\t{number_}
+  label Show Details
+end
+go project {project_id}
+label Show the Project
+
+[activity]
+use site
+let action_ {filter|or:x|map:pushes=pushed,comments=commented,*=}
+let type_ {filter|or:x|map:mrs=merge_request,issues=issue,*=}
+fetch {host}/api/v4/events?per_page=50&page={more|or:1}{action_|then:&action=}{action_}{type_|then:&target_type=}{type_}
+  header PRIVATE-TOKEN: {secret:token}
+  as found
+  failed 401 GitLab does not take this access token
+  failed 404 GitLab finds nothing here, or you may not see it
+  failed * {refusal.error_description, refusal.message, refusal.error}
+each found
+  match {target_title} {push_data.commit_title} {push_data.ref} {note.body} {action_name}
+  section {created_at|date}
+  use event
+end
+let full {found|count}
+when full = 50
+  let page_ {more|or:1}
+  more {=page_ + 1}
+end
+nothing You did nothing here lately
+
+[part status-acts]
+do status {emoji}\t{busy}\t{after}\t{text}
+label Set
+do status {emoji}\t{busy}\t30_minutes\t{text}
+label Set for Half an Hour
+do status {emoji}\t{busy}\t3_hours\t{text}
+label Set for Three Hours
+do status {emoji}\t{busy}\t8_hours\t{text}
+label Set for Eight Hours
+do status {emoji}\t{busy}\t1_day\t{text}
+label Set for a Day
+do status {emoji}\t{busy}\t7_days\t{text}
+label Set for a Week
+do status {emoji}\tbusy\t{after}\t{text}
+label Set and Say That I Am Busy
+
+[status]
+use site
+when typed
+  let emoji speech_balloon
+  let busy not_set
+  let after never
+  let text {typed}
+  row {typed}
+  icon message-circle
+  use status-acts
+else
+  fetch {host}/api/v4/user/status
+    header PRIVATE-TOKEN: {secret:token}
+    as now_
+    failed 401 GitLab does not take this access token
+    failed 404 GitLab finds nothing here, or you may not see it
+    failed * {refusal.error_description, refusal.message, refusal.error}
+  each part now_
+    section Now
+    row {message|or:No status}
+    beside {emoji|then::}{emoji}{emoji|then::}
+    note {availability|map:busy=Busy,*=} · {clear_status_at|then:until }{clear_status_at|clock}
+    icon user {availability|map:busy=#e5484d,*=#30a46c}
+    do clear-status
+    label Clear It
+  end
+  kept moods
+  each lines
+    section Used Lately
+    let emoji {2}
+    let busy {3}
+    let after {4}
+    let text {1}
+    row {1}
+    note {busy|map:busy=Busy,*=} · {after|map:never=,30_minutes=Half an hour,3_hours=Three hours,8_hours=Eight hours,1_day=A day,3_days=Three days,7_days=A week,30_days=A month}
+    icon history
+    use status-acts
+    do forget-mood {1}
+    label Take out of This List
+  end
+  data moods
+  each lines
+    when !1 in moods
+    section Ready to Use
+    let emoji {2}
+    let busy {3}
+    let after {4}
+    let text {1}
+    row {1}
+    note {busy|map:busy=Busy,*=} · {after|map:never=,30_minutes=Half an hour,3_hours=Three hours,8_hours=Eight hours,1_day=A day,3_days=Three days,7_days=A week,30_days=A month}
+    icon {5}
+    use status-acts
+    end
+  end
+  section Your Own
+  row Write One
+  icon plus
+  do own-status
+  label Fill In
+  question text What are you doing?
+  about At most 100 letters
+  question emoji Emoji
+  about Its name, such as coffee, or nothing
+  question busy Are you busy?
+  kind choice
+  choice not_set No
+  choice busy Yes
+  question after How long?
+  kind choice
+  choice never Until I change it
+  choice 30_minutes Half an hour
+  choice 3_hours Three hours
+  choice 8_hours Eight hours
+  choice 1_day A day
+  choice 3_days Three days
+  choice 7_days A week
+  choice 30_days A month
+end
+
+[part new-acts]
+do add {id_}\t{typed}\tme
+label Add for Me
+do add {id_}\t{typed}
+label Add without Anyone
+go new-issue {id_}\t{typed}
+label Add with Details
+do add {id_}\t{typed}\tme\topen
+label Add and Open in GitLab
+
+[add]
+use site
+when !typed
+  kept made
+  each lines
+    section Added Lately
+    row {2}
+    beside {3}
+    note {4|ago}
+    icon check #30a46c
+    go issue {5}\t{6}
+    label Show Details
+    open {1}
+    label Open in GitLab
+    copy {1}
+    label Copy the Link
+  end
+  nothing Type what is to be done
+else
+  let seen {none}
+  kept homes
+  each lines
+    take 3
+    set seen {seen}|{1}|
+    let id_ {1}
+    section Where It Went Lately
+    row Add to {2}
+    beside {typed}
+    icon plus
+    use new-acts
+  end
+  fetch {host}/api/v4/projects?membership=true&archived=false&with_issues_enabled=true&per_page=50&order_by=last_activity_at
+    header PRIVATE-TOKEN: {secret:token}
+    as near
+    failed 401 GitLab does not take this access token
+    failed 404 GitLab finds nothing here, or you may not see it
+    failed * {refusal.error_description, refusal.message, refusal.error}
+  each near
+    when !seen has |{id}|
+      let id_ {id}
+      section Your Projects
+      row {name}
+      beside {namespace.full_path}
+      note Add “{typed}”
+      icon box
+      use new-acts
+    end
+  end
+  nothing You are in no project that takes issues
+end
+
+[* new-issue]
+use site
+fetch {host}/api/v4/projects/{value.1}
+  header PRIVATE-TOKEN: {secret:token}
+  as home
+  failed 401 GitLab does not take this access token
+  failed 404 GitLab finds nothing here, or you may not see it
+  failed * {refusal.error_description, refusal.message, refusal.error}
+also {host}/api/v4/projects/{value.1}/members/all?per_page=100
+  header PRIVATE-TOKEN: {secret:token}
+  as people_
+  failed * go on
+also {host}/api/v4/projects/{value.1}/milestones?state=active&per_page=50&include_ancestors=true
+  header PRIVATE-TOKEN: {secret:token}
+  as goals
+  failed * go on
+section {home.name_with_namespace}
+row New Issue
+beside {value.2}
+icon plus
+do form {value.1}
+label Fill In and Add
+question name Title
+when value.2
+  start {value.2}
+end
+question text Description
+about Markdown works
+kind long
+question who Whose is it?
+kind choice
+choice none Nobody’s
+each people_
+  when state = active
+    choice {id} {.name}
+  end
+end
+question labels Labels
+about With commas between them, or nothing
+question goal Milestone
+kind choice
+choice none None
+each goals
+  choice {id} {title}
+end
+question day Due
+about As 2027-01-31, or nothing
+question secret Who may see it?
+kind choice
+choice false Everyone in the project
+choice true Only its members
+open {home.web_url}/-/issues/new
+label Write It in GitLab
+
+[add-mr]
+use site
+fetch {host}/api/v4/events?action=pushed&per_page=50
+  header PRIVATE-TOKEN: {secret:token}
+  as did
+  failed 401 GitLab does not take this access token
+  failed 404 GitLab finds nothing here, or you may not see it
+  failed * {refusal.error_description, refusal.message, refusal.error}
+also {host}/api/v4/projects?membership=true&archived=false&with_merge_requests_enabled=true&per_page=50&order_by=last_activity_at
+  header PRIVATE-TOKEN: {secret:token}
+  as near
+  failed 401 GitLab does not take this access token
+  failed 404 GitLab finds nothing here, or you may not see it
+  failed * {refusal.error_description, refusal.message, refusal.error}
+let seen {none}
+each did
+  match {push_data.ref} {push_data.commit_title}
+  when push_data.ref_type = branch && push_data.action != removed
+    let key_ |{project_id}/{push_data.ref}|
+    let main_ {none}
+    let home {none}
+    let pid {project_id}
+    let ref_ {push_data.ref}
+    each near
+      when id = {pid}
+        set home {name}
+        when default_branch = {ref_}
+          set main_ yes
+        end
+      end
+    end
+    when !seen has {key_} && !main_
+      set seen {seen}{key_}
+      section Branches You Pushed Lately
+      row {push_data.ref}
+      beside {home} · {push_data.commit_title}
+      note {created_at|ago}
+      icon git-branch
+      go new-mr {project_id}\t{push_data.ref}\t{push_data.commit_title}
+      label Fill In
+      go commits {project_id}\t{push_data.ref}
+      label Show Its Commits
+    end
+  end
+end
+each near
+  match {name} {path_with_namespace}
+  section A Branch of Another Project
+  row {name}
+  beside {namespace.full_path}
+  icon box
+  go branches {id}
+  label Choose the Branch
+end
+nothing You are in no project yet
+
+[* new-mr]
+use site
+fetch {host}/api/v4/projects/{value.1}
+  header PRIVATE-TOKEN: {secret:token}
+  as home
+  failed 401 GitLab does not take this access token
+  failed 404 GitLab finds nothing here, or you may not see it
+  failed * {refusal.error_description, refusal.message, refusal.error}
+also {host}/api/v4/projects/{value.1}/repository/branches?per_page=100
+  header PRIVATE-TOKEN: {secret:token}
+  as all_
+  failed * go on
+also {host}/api/v4/projects/{value.1}/members/all?per_page=100
+  header PRIVATE-TOKEN: {secret:token}
+  as people_
+  failed * go on
+section {home.name_with_namespace}
+row New Merge Request
+beside {value.2} → {home.default_branch}
+icon git-pull-request
+do add-mr {value.1}\t{value.2}
+label Fill In and Add
+question name Title
+start {value.3|or:{value.2|replace:-= |replace:_= |replace:/=: |capital}}
+question text Description
+about Markdown works. Closes #12 closes an issue with it
+kind long
+question target Into
+kind choice
+choice {home.default_branch} {home.default_branch}
+each all_
+  when .name != {home.default_branch}
+    when .name != {value.2}
+      choice {.name} {.name}
+    end
+  end
+end
+question reviewer Who should look at it?
+kind choice
+choice none Nobody yet
+each people_
+  when state = active
+    choice {id} {.name}
+  end
+end
+question draft Is it done?
+kind choice
+choice yes Ready for review
+choice no Still a draft
+question branch The branch after merging
+kind choice
+choice true Delete it
+choice false Keep it
+open {home.web_url}/-/merge_requests/new?merge_request%5Bsource_branch%5D={value.2}
+label Write It in GitLab
+
+[do * add]
+use site
+let more_ {none}
+when value.3 = me
+  fetch {host}/api/v4/user
+    header PRIVATE-TOKEN: {secret:token}
+    as me
+    failed 401 GitLab does not take this access token
+    failed 404 GitLab finds nothing here, or you may not see it
+    failed * {refusal.error_description, refusal.message, refusal.error}
+  set more_ ,"assignee_ids":[{me.id}]
+end
+fetch {host}/api/v4/projects/{value.1}/issues
+  method POST
+  header PRIVATE-TOKEN: {secret:token}
+  header Content-Type: application/json
+  body {"title":"{value.2}"{more_|raw}}
+  as new_
+  failed 401 GitLab does not take this access token
+  failed 403 You may not do that, or the access token lacks the scope api
+  failed * {refusal.message.base.0, refusal.message.title.0, refusal.message.0, refusal.error_description, refusal.message, refusal.error}
+fetch {host}/api/v4/projects/{value.1}
+  header PRIVATE-TOKEN: {secret:token}
+  as home
+  failed * go on
+keep homes {value.1}\t{home.name}
+keep made {new_.web_url}\t{new_.title}\t{new_.references.full}\t{now}\t{new_.project_id}\t{new_.iid}
+say Added as {new_.references.short}
+when value.4 = open
+  open {new_.web_url}
+end
+
+[do * form]
+use site
+let more_ {none}
+when answer.who != none
+  set more_ {more_},"assignee_ids":[{answer.who}]
+end
+when answer.goal != none
+  set more_ {more_},"milestone_id":{answer.goal}
+end
+when answer.day
+  set more_ {more_},"due_date":"{answer.day}"
+end
+fetch {host}/api/v4/projects/{value.1}/issues
+  method POST
+  header PRIVATE-TOKEN: {secret:token}
+  header Content-Type: application/json
+  body {"title":"{answer.name}","description":"{answer.text}","labels":"{answer.labels}","confidential":{answer.secret|or:false}{more_|raw}}
+  as new_
+  failed 401 GitLab does not take this access token
+  failed 403 You may not do that, or the access token lacks the scope api
+  failed * {refusal.message.base.0, refusal.message.title.0, refusal.message.0, refusal.error_description, refusal.message, refusal.error}
+fetch {host}/api/v4/projects/{value.1}
+  header PRIVATE-TOKEN: {secret:token}
+  as home
+  failed * go on
+keep homes {value.1}\t{home.name}
+keep made {new_.web_url}\t{new_.title}\t{new_.references.full}\t{now}\t{new_.project_id}\t{new_.iid}
+say Added as {new_.references.short}
+
+[do * add-mr]
+use site
+let title_ {answer.name}
+when answer.draft = no
+  set title_ Draft: {answer.name}
+end
+let more_ {none}
+when answer.reviewer != none
+  set more_ ,"reviewer_ids":[{answer.reviewer}]
+end
+fetch {host}/api/v4/projects/{value.1}/merge_requests
+  method POST
+  header PRIVATE-TOKEN: {secret:token}
+  header Content-Type: application/json
+  body {"source_branch":"{value.2}","target_branch":"{answer.target}","title":"{title_}","description":"{answer.text}","remove_source_branch":{answer.branch|or:true}{more_|raw}}
+  as new_
+  failed 401 GitLab does not take this access token
+  failed 403 You may not do that, or the access token lacks the scope api
+  failed * {refusal.message.base.0, refusal.message.title.0, refusal.message.0, refusal.error_description, refusal.message, refusal.error}
+copy {new_.web_url}
+say Added as {new_.references.short}, and its link is copied
+
+[do * start]
+use site
+fetch {host}/api/v4/projects/{value.1}
+  header PRIVATE-TOKEN: {secret:token}
+  as home
+  failed 401 GitLab does not take this access token
+  failed 404 GitLab finds nothing here, or you may not see it
+  failed * {refusal.error_description, refusal.message, refusal.error}
+also {host}/api/v4/projects/{value.1}/issues/{value.2}
+  header PRIVATE-TOKEN: {secret:token}
+  as it
+  failed 401 GitLab does not take this access token
+  failed 404 GitLab finds nothing here, or you may not see it
+  failed * {refusal.error_description, refusal.message, refusal.error}
+fetch {host}/api/v4/projects/{value.1}/repository/branches
+  method POST
+  header PRIVATE-TOKEN: {secret:token}
+  header Content-Type: application/json
+  body {"branch":"{answer.name}","ref":"{home.default_branch}"}
+  failed 401 GitLab does not take this access token
+  failed 403 You may not do that, or the access token lacks the scope api
+  failed * {refusal.message.base.0, refusal.message.title.0, refusal.message.0, refusal.error_description, refusal.message, refusal.error}
+fetch {host}/api/v4/projects/{value.1}/merge_requests
+  method POST
+  header PRIVATE-TOKEN: {secret:token}
+  header Content-Type: application/json
+  body {"source_branch":"{answer.name}","target_branch":"{home.default_branch}","title":"Draft: {it.title}","description":"Closes #{value.2}","remove_source_branch":true}
+  failed 401 GitLab does not take this access token
+  failed 403 You may not do that, or the access token lacks the scope api
+  failed * {refusal.message.base.0, refusal.message.title.0, refusal.message.0, refusal.error_description, refusal.message, refusal.error}
+copy {answer.name}
+say The branch and the draft are there. The name of the branch is copied
+
+[do * approve]
+use site
+fetch {host}/api/v4/projects/{value.1}/merge_requests/{value.2}/approve
+  method POST
+  header PRIVATE-TOKEN: {secret:token}
+  failed 401 You may not approve this, or have done so already
+  failed 403 You may not do that, or the access token lacks the scope api
+  failed * {refusal.message.base.0, refusal.message.title.0, refusal.message.0, refusal.error_description, refusal.message, refusal.error}
+say Approved
+
+[do * unapprove]
+use site
+fetch {host}/api/v4/projects/{value.1}/merge_requests/{value.2}/unapprove
+  method POST
+  header PRIVATE-TOKEN: {secret:token}
+  failed 404 You have not approved this
+  failed 401 GitLab does not take this access token
+  failed 403 You may not do that, or the access token lacks the scope api
+  failed * {refusal.message.base.0, refusal.message.title.0, refusal.message.0, refusal.error_description, refusal.message, refusal.error}
+say Your approval is taken back
+
+[do * merge]
+use site
+fetch {host}/api/v4/projects/{value.1}/merge_requests/{value.2}
+  header PRIVATE-TOKEN: {secret:token}
+  as it
+  failed 401 GitLab does not take this access token
+  failed 404 GitLab finds nothing here, or you may not see it
+  failed * {refusal.error_description, refusal.message, refusal.error}
+let more_ {none}
+when answer.how = later
+  set more_ ,"auto_merge":true
+end
+when answer.squash != usual
+  set more_ {more_},"squash":{answer.squash}
+end
+fetch {host}/api/v4/projects/{value.1}/merge_requests/{value.2}/merge
+  method PUT
+  header PRIVATE-TOKEN: {secret:token}
+  header Content-Type: application/json
+  body {"sha":"{it.sha}","should_remove_source_branch":{answer.branch|or:false}{more_|raw}}
+  as new_
+  failed 401 You may not merge this
+  failed 405 This cannot be merged yet
+  failed 409 Someone pushed to the branch just now. Look at it again
+  failed 422 This cannot be merged yet
+  failed 403 You may not do that, or the access token lacks the scope api
+  failed * {refusal.message.base.0, refusal.message.title.0, refusal.message.0, refusal.error_description, refusal.message, refusal.error}
+when new_.state = merged
+  say Merged into {it.target_branch}
+else
+  say It is merged as soon as all checks pass
+end
+
+[do * rebase]
+use site
+fetch {host}/api/v4/projects/{value.1}/merge_requests/{value.2}/rebase
+  method PUT
+  header PRIVATE-TOKEN: {secret:token}
+  failed 401 GitLab does not take this access token
+  failed 403 You may not do that, or the access token lacks the scope api
+  failed * {refusal.message.base.0, refusal.message.title.0, refusal.message.0, refusal.error_description, refusal.message, refusal.error}
+say GitLab rebases it now
+
+[do * comment-mr]
+use site
+fetch {host}/api/v4/projects/{value.1}/merge_requests/{value.2}/notes
+  method POST
+  header PRIVATE-TOKEN: {secret:token}
+  header Content-Type: application/json
+  body {"body":"{answer.text}"}
+  failed 401 GitLab does not take this access token
+  failed 403 You may not do that, or the access token lacks the scope api
+  failed * {refusal.message.base.0, refusal.message.title.0, refusal.message.0, refusal.error_description, refusal.message, refusal.error}
+say Said
+
+[do * assign-mr]
+use site
+fetch {host}/api/v4/projects/{value.1}/merge_requests/{value.2}/notes
+  method POST
+  header PRIVATE-TOKEN: {secret:token}
+  header Content-Type: application/json
+  body {"body":"/assign me"}
+  failed 401 GitLab does not take this access token
+  failed 403 You may not do that, or the access token lacks the scope api
+  failed * {refusal.message.base.0, refusal.message.title.0, refusal.message.0, refusal.error_description, refusal.message, refusal.error}
+say It is yours
+
+[do * unassign-mr]
+use site
+fetch {host}/api/v4/projects/{value.1}/merge_requests/{value.2}/notes
+  method POST
+  header PRIVATE-TOKEN: {secret:token}
+  header Content-Type: application/json
+  body {"body":"/unassign me"}
+  failed 401 GitLab does not take this access token
+  failed 403 You may not do that, or the access token lacks the scope api
+  failed * {refusal.message.base.0, refusal.message.title.0, refusal.message.0, refusal.error_description, refusal.message, refusal.error}
+say It is not yours any more
+
+[do * rename-mr]
+use site
+fetch {host}/api/v4/projects/{value.1}/merge_requests/{value.2}
+  method PUT
+  header PRIVATE-TOKEN: {secret:token}
+  header Content-Type: application/json
+  body {"title":"{answer.name}"}
+  failed 401 GitLab does not take this access token
+  failed 403 You may not do that, or the access token lacks the scope api
+  failed * {refusal.message.base.0, refusal.message.title.0, refusal.message.0, refusal.error_description, refusal.message, refusal.error}
+say It is called {answer.name} now
+
+[do * close-mr]
+use site
+fetch {host}/api/v4/projects/{value.1}/merge_requests/{value.2}
+  method PUT
+  header PRIVATE-TOKEN: {secret:token}
+  header Content-Type: application/json
+  body {"state_event":"close"}
+  failed 401 GitLab does not take this access token
+  failed 403 You may not do that, or the access token lacks the scope api
+  failed * {refusal.message.base.0, refusal.message.title.0, refusal.message.0, refusal.error_description, refusal.message, refusal.error}
+say Closed
+
+[do * reopen-mr]
+use site
+fetch {host}/api/v4/projects/{value.1}/merge_requests/{value.2}
+  method PUT
+  header PRIVATE-TOKEN: {secret:token}
+  header Content-Type: application/json
+  body {"state_event":"reopen"}
+  failed 401 GitLab does not take this access token
+  failed 403 You may not do that, or the access token lacks the scope api
+  failed * {refusal.message.base.0, refusal.message.title.0, refusal.message.0, refusal.error_description, refusal.message, refusal.error}
+say Open again
+
+[do * todo-mr]
+use site
+fetch {host}/api/v4/projects/{value.1}/merge_requests/{value.2}/todo
+  method POST
+  header PRIVATE-TOKEN: {secret:token}
+  failed 304 It is on your to-do list already
+  failed 401 GitLab does not take this access token
+  failed 403 You may not do that, or the access token lacks the scope api
+  failed * {refusal.message.base.0, refusal.message.title.0, refusal.message.0, refusal.error_description, refusal.message, refusal.error}
+say It is on your to-do list
+
+[do * comment-issue]
+use site
+fetch {host}/api/v4/projects/{value.1}/issues/{value.2}/notes
+  method POST
+  header PRIVATE-TOKEN: {secret:token}
+  header Content-Type: application/json
+  body {"body":"{answer.text}"}
+  failed 401 GitLab does not take this access token
+  failed 403 You may not do that, or the access token lacks the scope api
+  failed * {refusal.message.base.0, refusal.message.title.0, refusal.message.0, refusal.error_description, refusal.message, refusal.error}
+say Said
+
+[do * assign-issue]
+use site
+fetch {host}/api/v4/projects/{value.1}/issues/{value.2}/notes
+  method POST
+  header PRIVATE-TOKEN: {secret:token}
+  header Content-Type: application/json
+  body {"body":"/assign me"}
+  failed 401 GitLab does not take this access token
+  failed 403 You may not do that, or the access token lacks the scope api
+  failed * {refusal.message.base.0, refusal.message.title.0, refusal.message.0, refusal.error_description, refusal.message, refusal.error}
+say It is yours
+
+[do * unassign-issue]
+use site
+fetch {host}/api/v4/projects/{value.1}/issues/{value.2}/notes
+  method POST
+  header PRIVATE-TOKEN: {secret:token}
+  header Content-Type: application/json
+  body {"body":"/unassign me"}
+  failed 401 GitLab does not take this access token
+  failed 403 You may not do that, or the access token lacks the scope api
+  failed * {refusal.message.base.0, refusal.message.title.0, refusal.message.0, refusal.error_description, refusal.message, refusal.error}
+say It is not yours any more
+
+[do * rename-issue]
+use site
+fetch {host}/api/v4/projects/{value.1}/issues/{value.2}
+  method PUT
+  header PRIVATE-TOKEN: {secret:token}
+  header Content-Type: application/json
+  body {"title":"{answer.name}"}
+  failed 401 GitLab does not take this access token
+  failed 403 You may not do that, or the access token lacks the scope api
+  failed * {refusal.message.base.0, refusal.message.title.0, refusal.message.0, refusal.error_description, refusal.message, refusal.error}
+say It is called {answer.name} now
+
+[do * close-issue]
+use site
+fetch {host}/api/v4/projects/{value.1}/issues/{value.2}
+  method PUT
+  header PRIVATE-TOKEN: {secret:token}
+  header Content-Type: application/json
+  body {"state_event":"close"}
+  failed 401 GitLab does not take this access token
+  failed 403 You may not do that, or the access token lacks the scope api
+  failed * {refusal.message.base.0, refusal.message.title.0, refusal.message.0, refusal.error_description, refusal.message, refusal.error}
+say Closed
+
+[do * reopen-issue]
+use site
+fetch {host}/api/v4/projects/{value.1}/issues/{value.2}
+  method PUT
+  header PRIVATE-TOKEN: {secret:token}
+  header Content-Type: application/json
+  body {"state_event":"reopen"}
+  failed 401 GitLab does not take this access token
+  failed 403 You may not do that, or the access token lacks the scope api
+  failed * {refusal.message.base.0, refusal.message.title.0, refusal.message.0, refusal.error_description, refusal.message, refusal.error}
+say Open again
+
+[do * todo-issue]
+use site
+fetch {host}/api/v4/projects/{value.1}/issues/{value.2}/todo
+  method POST
+  header PRIVATE-TOKEN: {secret:token}
+  failed 304 It is on your to-do list already
+  failed 401 GitLab does not take this access token
+  failed 403 You may not do that, or the access token lacks the scope api
+  failed * {refusal.message.base.0, refusal.message.title.0, refusal.message.0, refusal.error_description, refusal.message, refusal.error}
+say It is on your to-do list
+
+[do * draft]
+use site
+fetch {host}/api/v4/projects/{value.1}/merge_requests/{value.2}/notes
+  method POST
+  header PRIVATE-TOKEN: {secret:token}
+  header Content-Type: application/json
+  body {"body":"/draft"}
+  failed 401 GitLab does not take this access token
+  failed 403 You may not do that, or the access token lacks the scope api
+  failed * {refusal.message.base.0, refusal.message.title.0, refusal.message.0, refusal.error_description, refusal.message, refusal.error}
+say It is a draft now
+
+[do * ready]
+use site
+fetch {host}/api/v4/projects/{value.1}/merge_requests/{value.2}/notes
+  method POST
+  header PRIVATE-TOKEN: {secret:token}
+  header Content-Type: application/json
+  body {"body":"/ready"}
+  failed 401 GitLab does not take this access token
+  failed 403 You may not do that, or the access token lacks the scope api
+  failed * {refusal.message.base.0, refusal.message.title.0, refusal.message.0, refusal.error_description, refusal.message, refusal.error}
+say It is ready now
+
+[do * review]
+use site
+fetch {host}/api/v4/projects/{value.1}/merge_requests/{value.2}/notes
+  method POST
+  header PRIVATE-TOKEN: {secret:token}
+  header Content-Type: application/json
+  body {"body":"/request_review @{answer.name}"}
+  failed 401 GitLab does not take this access token
+  failed 403 You may not do that, or the access token lacks the scope api
+  failed * {refusal.message.base.0, refusal.message.title.0, refusal.message.0, refusal.error_description, refusal.message, refusal.error}
+say {answer.name} is asked for a review
+
+[do * describe]
+use site
+fetch {host}/api/v4/projects/{value.1}/issues/{value.2}
+  method PUT
+  header PRIVATE-TOKEN: {secret:token}
+  header Content-Type: application/json
+  body {"description":"{answer.text}"}
+  failed 401 GitLab does not take this access token
+  failed 403 You may not do that, or the access token lacks the scope api
+  failed * {refusal.message.base.0, refusal.message.title.0, refusal.message.0, refusal.error_description, refusal.message, refusal.error}
+say The description is changed
+
+[do * due]
+use site
+fetch {host}/api/v4/projects/{value.1}/issues/{value.2}
+  method PUT
+  header PRIVATE-TOKEN: {secret:token}
+  header Content-Type: application/json
+  body {"due_date":"{answer.day}"}
+  failed 401 GitLab does not take this access token
+  failed 403 You may not do that, or the access token lacks the scope api
+  failed * {refusal.message.base.0, refusal.message.title.0, refusal.message.0, refusal.error_description, refusal.message, refusal.error}
+say The day is changed
+
+[do * label]
+use site
+let kind {value.3|map:mr=merge_requests,*=issues}
+fetch {host}/api/v4/projects/{value.1}/{kind}/{value.2}
+  method PUT
+  header PRIVATE-TOKEN: {secret:token}
+  header Content-Type: application/json
+  body {"add_labels":"{value.4}"}
+  failed 401 GitLab does not take this access token
+  failed 403 You may not do that, or the access token lacks the scope api
+  failed * {refusal.message.base.0, refusal.message.title.0, refusal.message.0, refusal.error_description, refusal.message, refusal.error}
+say Put on
+
+[do * unlabel]
+use site
+let kind {value.3|map:mr=merge_requests,*=issues}
+fetch {host}/api/v4/projects/{value.1}/{kind}/{value.2}
+  method PUT
+  header PRIVATE-TOKEN: {secret:token}
+  header Content-Type: application/json
+  body {"remove_labels":"{value.4}"}
+  failed 401 GitLab does not take this access token
+  failed 403 You may not do that, or the access token lacks the scope api
+  failed * {refusal.message.base.0, refusal.message.title.0, refusal.message.0, refusal.error_description, refusal.message, refusal.error}
+say Taken off
+
+[do * delete-comment]
+use site
+let kind {value.3|map:mr=merge_requests,*=issues}
+fetch {host}/api/v4/projects/{value.1}/{kind}/{value.2}/notes/{value.4}
+  method DELETE
+  header PRIVATE-TOKEN: {secret:token}
+  failed 401 GitLab does not take this access token
+  failed 403 You may not do that, or the access token lacks the scope api
+  failed * {refusal.message.base.0, refusal.message.title.0, refusal.message.0, refusal.error_description, refusal.message, refusal.error}
+say Deleted
+
+[do * branch]
+use site
+fetch {host}/api/v4/projects/{value.1}/repository/branches
+  method POST
+  header PRIVATE-TOKEN: {secret:token}
+  header Content-Type: application/json
+  body {"branch":"{answer.name}","ref":"{value.2}"}
+  failed 401 GitLab does not take this access token
+  failed 403 You may not do that, or the access token lacks the scope api
+  failed * {refusal.message.base.0, refusal.message.title.0, refusal.message.0, refusal.error_description, refusal.message, refusal.error}
+copy {answer.name}
+say {answer.name} is there, and its name is copied
+
+[do * delete-branch]
+use site
+fetch {host}/api/v4/projects/{value.1}/repository/branches/{value.2|replace:/=%2F|raw}
+  method DELETE
+  header PRIVATE-TOKEN: {secret:token}
+  failed 401 GitLab does not take this access token
+  failed 403 You may not do that, or the access token lacks the scope api
+  failed * {refusal.message.base.0, refusal.message.title.0, refusal.message.0, refusal.error_description, refusal.message, refusal.error}
+say Deleted
+
+[do * run]
+use site
+fetch {host}/api/v4/projects/{value.1}/pipeline
+  method POST
+  header PRIVATE-TOKEN: {secret:token}
+  header Content-Type: application/json
+  body {"ref":"{value.2}"}
+  failed 401 GitLab does not take this access token
+  failed 403 You may not do that, or the access token lacks the scope api
+  failed * {refusal.message.base.0, refusal.message.title.0, refusal.message.0, refusal.error_description, refusal.message, refusal.error}
+say A pipeline runs on {value.2}
+
+[do * retry]
+use site
+fetch {host}/api/v4/projects/{value.1}/pipelines/{value.2}/retry
+  method POST
+  header PRIVATE-TOKEN: {secret:token}
+  failed 401 GitLab does not take this access token
+  failed 403 You may not do that, or the access token lacks the scope api
+  failed * {refusal.message.base.0, refusal.message.title.0, refusal.message.0, refusal.error_description, refusal.message, refusal.error}
+say What failed runs again
+
+[do * cancel]
+use site
+fetch {host}/api/v4/projects/{value.1}/pipelines/{value.2}/cancel
+  method POST
+  header PRIVATE-TOKEN: {secret:token}
+  failed 401 GitLab does not take this access token
+  failed 403 You may not do that, or the access token lacks the scope api
+  failed * {refusal.message.base.0, refusal.message.title.0, refusal.message.0, refusal.error_description, refusal.message, refusal.error}
+say The pipeline stops
+
+[do * play]
+use site
+fetch {host}/api/v4/projects/{value.1}/jobs/{value.2}/play
+  method POST
+  header PRIVATE-TOKEN: {secret:token}
+  failed 401 GitLab does not take this access token
+  failed 403 You may not do that, or the access token lacks the scope api
+  failed * {refusal.message.base.0, refusal.message.title.0, refusal.message.0, refusal.error_description, refusal.message, refusal.error}
+say It runs
+
+[do * again]
+use site
+fetch {host}/api/v4/projects/{value.1}/jobs/{value.2}/retry
+  method POST
+  header PRIVATE-TOKEN: {secret:token}
+  failed 401 GitLab does not take this access token
+  failed 403 You may not do that, or the access token lacks the scope api
+  failed * {refusal.message.base.0, refusal.message.title.0, refusal.message.0, refusal.error_description, refusal.message, refusal.error}
+say It runs again
+
+[do * stop]
+use site
+fetch {host}/api/v4/projects/{value.1}/jobs/{value.2}/cancel
+  method POST
+  header PRIVATE-TOKEN: {secret:token}
+  failed 401 GitLab does not take this access token
+  failed 403 You may not do that, or the access token lacks the scope api
+  failed * {refusal.message.base.0, refusal.message.title.0, refusal.message.0, refusal.error_description, refusal.message, refusal.error}
+say It stops
+
+[do * star-project]
+use site
+fetch {host}/api/v4/projects/{value.1}/star
+  method POST
+  header PRIVATE-TOKEN: {secret:token}
+  failed 304 It has your star already
+  failed 401 GitLab does not take this access token
+  failed 403 You may not do that, or the access token lacks the scope api
+  failed * {refusal.message.base.0, refusal.message.title.0, refusal.message.0, refusal.error_description, refusal.message, refusal.error}
+say Starred
+
+[do * unstar-project]
+use site
+fetch {host}/api/v4/projects/{value.1}/unstar
+  method POST
+  header PRIVATE-TOKEN: {secret:token}
+  failed 304 It has no star of yours
+  failed 401 GitLab does not take this access token
+  failed 403 You may not do that, or the access token lacks the scope api
+  failed * {refusal.message.base.0, refusal.message.title.0, refusal.message.0, refusal.error_description, refusal.message, refusal.error}
+say The star is gone
+
+[do * done]
+use site
+fetch {host}/api/v4/todos/{value.1}/mark_as_done
+  method POST
+  header PRIVATE-TOKEN: {secret:token}
+  failed 401 GitLab does not take this access token
+  failed 403 You may not do that, or the access token lacks the scope api
+  failed * {refusal.message.base.0, refusal.message.title.0, refusal.message.0, refusal.error_description, refusal.message, refusal.error}
+say Done
+
+[do * all-done]
+use site
+fetch {host}/api/v4/todos/mark_as_done
+  method POST
+  header PRIVATE-TOKEN: {secret:token}
+  failed 401 GitLab does not take this access token
+  failed 403 You may not do that, or the access token lacks the scope api
+  failed * {refusal.message.base.0, refusal.message.title.0, refusal.message.0, refusal.error_description, refusal.message, refusal.error}
+say Your to-do list is empty
+
+[do * status]
+use site
+let more_ {none}
+when value.3 != never
+  set more_ ,"clear_status_after":"{value.3}"
+end
+fetch {host}/api/v4/user/status
+  method PUT
+  header PRIVATE-TOKEN: {secret:token}
+  header Content-Type: application/json
+  body {"emoji":"{value.1}","message":"{value.4}","availability":"{value.2}"{more_|raw}}
+  failed 401 GitLab does not take this access token
+  failed 403 You may not do that, or the access token lacks the scope api
+  failed * {refusal.message.base.0, refusal.message.title.0, refusal.message.0, refusal.error_description, refusal.message, refusal.error}
+keep moods {value.4}\t{value.1}\t{value.2}\t{value.3}
+say Your status is set
+
+[do * own-status]
+use site
+let more_ {none}
+when answer.after != never
+  set more_ ,"clear_status_after":"{answer.after}"
+end
+let emoji_ {answer.emoji|replace::=|or:speech_balloon}
+fetch {host}/api/v4/user/status
+  method PUT
+  header PRIVATE-TOKEN: {secret:token}
+  header Content-Type: application/json
+  body {"emoji":"{emoji_}","message":"{answer.text}","availability":"{answer.busy}"{more_|raw}}
+  failed 401 GitLab does not take this access token
+  failed 403 You may not do that, or the access token lacks the scope api
+  failed * {refusal.message.base.0, refusal.message.title.0, refusal.message.0, refusal.error_description, refusal.message, refusal.error}
+keep moods {answer.text}\t{emoji_}\t{answer.busy}\t{answer.after}
+say Your status is set
+
+[do * clear-status]
+use site
+fetch {host}/api/v4/user/status
+  method PUT
+  header PRIVATE-TOKEN: {secret:token}
+  header Content-Type: application/json
+  body {"emoji":"","message":"","availability":"not_set"}
+  failed 401 GitLab does not take this access token
+  failed 403 You may not do that, or the access token lacks the scope api
+  failed * {refusal.message.base.0, refusal.message.title.0, refusal.message.0, refusal.error_description, refusal.message, refusal.error}
+say Your status is empty
+
+[do * forget-mood]
+forget moods {value.1}
+say Taken out
+
+[do * pin]
+keep projects {value.1}\t{value.2}\t{value.3}\t{value.4}\t{value.5}\t{value.6}
+say {value.2} stays on top
+
+[do * unpin]
+forget projects {value.1}
+say Taken off the top
+
+[data moods]
+In a meeting	calendar	busy	30_minutes	calendar
+Focusing	headphones	busy	3_hours	headphones
+Out for lunch	fork_and_knife	not_set	30_minutes	utensils
+Working from home	house	not_set	8_hours	home
+Off sick	pill	busy	1_day	thermometer
+On vacation	palm_tree	busy	7_days	plane

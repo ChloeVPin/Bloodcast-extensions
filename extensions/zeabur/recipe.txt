@@ -1,0 +1,454 @@
+# Zeabur's GraphQL API, its email API and a list of its documentation pages.
+
+[part no-token]
+row Add Your Zeabur Token
+beside For projects, servers and AI Hub
+icon key
+settings token
+label Fill In
+
+[projects]
+when !set.token
+  use no-token
+else
+fetch https://api.zeabur.com/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  failed 401 Zeabur refused the token
+  body {"query":"query { projects { edges { node { _id name description region { name country city } environments { _id name } } } } }"}
+  nothing No projects yet
+  when filter = name
+    each data.projects.edges
+      match {node.name} {node.description} {node.region.name}
+      sort node.name
+      use project
+    end
+  else
+    each data.projects.edges
+      match {node.name} {node.description} {node.region.name}
+      sort node._id
+      use project
+    end
+  end
+end
+
+[part project]
+row {node.name}
+beside {node.region.city, node.region.name}
+note {node.description}
+icon folder
+go services {node._id}\t{node.environments.0._id}\t{node.name}
+label Show Services
+open https://zeabur.com/projects/{node._id}
+label Open Project Page
+copy {node._id}
+label Copy Project ID
+ask wipe {node._id} Delete the project {node.name} and all that runs in it?
+label Delete Project
+
+[do projects wipe]
+fetch https://api.zeabur.com/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  failed 401 Zeabur refused the token
+  body {"query":"mutation($p: ObjectID!) { deleteProject(_id: $p) }","variables":{"p":"{value}"}}
+when errors.0.message
+  say {errors.0.message}
+else
+  say Project deleted
+end
+
+[projects services]
+let pid {value.1}
+let eid {value.2}
+let pname {value.3}
+fetch https://api.zeabur.com/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  failed 401 Zeabur refused the token
+  body {"query":"query($p: ObjectID!, $e: ObjectID!) { project(_id: $p) { services { _id name status(environmentID: $e) domains(environmentID: $e) { _id domain } } } }","variables":{"p":"{pid}","e":"{eid}"}}
+nothing No services in this project
+section {pname}
+each data.project.services
+  match {name} {status}
+  row {name}
+  beside {status|replace:_= |lower|capital}
+  note {domains.0.domain}
+  icon dot #30d158
+  when status != RUNNING
+    icon dot #8e8e93
+  end
+  go deploys {pid}\t{_id}\t{eid}\t{name}
+  label Show Deployments
+  when domains.0.domain
+    open https://{domains.0.domain}
+    label Open Service Domain
+  end
+  open https://zeabur.com/projects/{pid}/services/{_id}?envID={eid}
+  label Open Service Page
+  do restart {_id}\t{eid}
+  label Restart Service
+  do redeploy {_id}\t{eid}
+  label Redeploy Service
+  ask suspend {_id}\t{eid} Suspend {name}? It stops serving until it is restarted.
+  label Suspend Service
+  ask remove {_id} Delete the service {name} and its data?
+  label Delete Service
+end
+
+[part mutate]
+fetch https://api.zeabur.com/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  failed 401 Zeabur refused the token
+  body {"query":"mutation($s: ObjectID!, $e: ObjectID!) { {what}Service(serviceID: $s, environmentID: $e) }","variables":{"s":"{value.1}","e":"{value.2}"}}
+when errors.0.message
+  say {errors.0.message}
+else
+  say {done}
+end
+
+[do projects restart]
+let what restart
+let done Restarting the service
+use mutate
+
+[do projects redeploy]
+let what redeploy
+let done Redeploying the service
+use mutate
+
+[do projects suspend]
+let what suspend
+let done Service suspended
+use mutate
+
+[do projects remove]
+fetch https://api.zeabur.com/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  failed 401 Zeabur refused the token
+  body {"query":"mutation($s: ObjectID!) { deleteService(_id: $s) }","variables":{"s":"{value}"}}
+when errors.0.message
+  say {errors.0.message}
+else
+  say Service deleted
+end
+
+[projects deploys]
+let pid {value.1}
+let sid {value.2}
+let eid {value.3}
+let sname {value.4}
+fetch https://api.zeabur.com/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  failed 401 Zeabur refused the token
+  body {"query":"query($s: ObjectID!, $e: ObjectID!) { deployments(serviceID: $s, environmentID: $e, perPage: 5) { edges { node { _id status commitMessage createdAt finishedAt } } } }","variables":{"s":"{sid}","e":"{eid}"}}
+nothing No deployments yet
+section {sname}
+each data.deployments.edges
+  match {node.commitMessage} {node.status}
+  row {node.commitMessage|line:1|or:Deployment}
+  beside {node.status|replace:_= |lower|capital}  {node.createdAt|ago}
+  icon dot #8e8e93
+  when node.status = RUNNING
+    icon dot #30d158
+  end
+  when node.status has FAIL || node.status has CRASH
+    icon dot #ff453a
+  end
+  open https://zeabur.com/projects/{pid}/services/{sid}/deployments/{node._id}?envID={eid}
+  label Open Deployment Page
+  copy {node._id}
+  label Copy Deployment ID
+end
+
+[templates]
+fetch https://api.zeabur.com/graphql
+  method POST
+  header Content-Type: application/json
+  body {"query":"query { templates { edges { node { code name description deploymentCnt } } } }"}
+  keep 1h
+nothing No template of that name
+each data.templates.edges
+  match {node.name} {node.description} {node.code}
+  sort node.deploymentCnt down
+  take 60
+  row {node.name}
+  beside {node.deploymentCnt|plural:deploy/deploys}
+  note {node.description|line:1}
+  icon cloud
+  open https://zeabur.com/templates/{node.code}
+  label Open Template Page
+  open https://zeabur.com/templates/{node.code}/deploy
+  label Deploy Template
+  copy https://zeabur.com/templates/{node.code}
+  label Copy Template URL
+end
+
+[servers]
+when !set.token
+  use no-token
+else
+fetch https://api.zeabur.com/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  failed 401 Zeabur refused the token
+  body {"query":"query { servers { _id name ip sshPort sshUsername providerInfo { name console } country city } }"}
+  each data.servers
+    match {name} {ip} {city} {country} {providerInfo.name}
+    row {name}
+    beside {ip}
+    note {providerInfo.name} · {city} · {country}
+    icon server
+    open https://zeabur.com/servers/{_id}
+    label Open Server Page
+    go health {_id}\t{name}\t{ip}\t{sshUsername}\t{sshPort}\t{providerInfo.console}
+    label Show Status and Projects
+    copy {ip}
+    label Copy IP Address
+    copy ssh {sshUsername}@{ip} -p {sshPort}
+    label Copy SSH Command
+    open https://zeabur.com/servers/buy
+    label Buy Server
+  end
+  row Buy a Server
+  icon plus
+  open https://zeabur.com/servers/buy
+end
+
+[servers health]
+let sid {value.1}
+let sname {value.2}
+fetch https://api.zeabur.com/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  failed 401 Zeabur refused the token
+  body {"query":"query($s: ObjectID!) { server(_id: $s) { _id status { isOnline totalCPU totalMemory usedCPU usedMemory vmStatus } } }","variables":{"s":"{sid}"}}
+section {sname}
+when data.server.status.isOnline
+  row Online
+  icon dot #30d158
+else
+  row Offline
+  icon dot #ff453a
+end
+beside {data.server.status.vmStatus|lower|capital}
+open https://zeabur.com/servers/{sid}
+label Open Server Page
+when data.server.status.totalCPU
+  row CPU
+  beside {data.server.status.usedCPU} of {data.server.status.totalCPU}
+  icon cpu
+  open https://zeabur.com/servers/{sid}
+end
+when data.server.status.totalMemory
+  row Memory
+  beside {data.server.status.usedMemory} of {data.server.status.totalMemory} MB
+  icon activity
+  open https://zeabur.com/servers/{sid}
+end
+fetch https://api.zeabur.com/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  failed 401 Zeabur refused the token
+  body {"query":"query { projects { edges { node { _id name region { id name } } } } }"}
+section Projects on It
+each data.projects.edges
+  when node.region.id has {sid}
+    row {node.name}
+    icon folder
+    open https://zeabur.com/projects/{node._id}
+    label Open Project Page
+  end
+end
+
+[ai]
+when !set.token
+  use no-token
+else
+fetch https://api.zeabur.com/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  failed 401 Zeabur refused the token
+  body {"query":"query { aihubTenant { balance keys { keyID alias cost } } }"}
+  section Balance
+  row ${=data.aihubTenant.balance / 100000|decimal:3}
+  beside Current balance
+  icon dollar
+  open https://zeabur.com/ai-hub
+  label Open AI Hub
+  section Usage
+  row This Month
+  beside Spend day by day
+  icon calendar
+  go month x
+  label View Monthly Usage
+  open https://zeabur.com/ai-hub
+  label Open AI Hub
+  section API Keys
+  each data.aihubTenant.keys
+    row {alias, keyID}
+    beside ${cost|fixed:2}
+    note {keyID}
+    icon key
+    copy {keyID}
+    label Copy Key ID
+    open https://zeabur.com/ai-hub
+    label Open AI Hub
+  end
+end
+
+[ai month]
+fetch https://api.zeabur.com/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  failed 401 Zeabur refused the token
+  body {"query":"query { aihubMonthlyUsage { totalSpend dailyUsage { date spend } } }"}
+nothing Nothing used this month
+section Total ${data.aihubMonthlyUsage.totalSpend|fixed:2}
+each data.aihubMonthlyUsage.dailyUsage
+  reverse
+  when spend > 0
+    row {date}
+    beside ${spend|fixed:2}
+    icon calendar
+    go day {date}
+    label View Daily Logs
+    open https://zeabur.com/ai-hub
+    label Open AI Hub
+  end
+end
+
+[ai day]
+let day {value}
+let from {value|unix}
+let to {=from + 86400 + 43200|iso|before:T}
+fetch https://api.zeabur.com/graphql
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  failed 401 Zeabur refused the token
+  body {"query":"query($p: Int!, $a: Time, $b: Time) { aihubSpendLogsPaginated(pageSize: 25, page: $p, startDate: $a, endDate: $b) { data { timestamp cost totalTokens promptTokens completionTokens model keyAlias } totalPages } }","variables":{"p":{more|or:1},"a":"{day}T00:00:00Z","b":"{to}T00:00:00Z"}}
+nothing No logs for this day
+section {day|date}
+each data.aihubSpendLogsPaginated.data
+  row {model}
+  beside ${cost|decimal:6}  {timestamp|clock}
+  note {totalTokens|thousands} tokens · {keyAlias}
+  icon sparkles
+  copy Model: {model}, key: {keyAlias}, cost: ${cost|decimal:6}, tokens: {totalTokens} ({promptTokens} in, {completionTokens} out), time: {timestamp}
+  label Copy Log Details
+  open https://zeabur.com/ai-hub
+  label Open AI Hub
+end
+let next {more|or:1|plus:1}
+when next <= data.aihubSpendLogsPaginated.totalPages
+  more {next}
+end
+
+[email]
+when !set.mail
+  row Add Your Email API Key
+  beside The one that begins with zs_
+  icon key
+  settings mail
+  label Fill In
+else
+  row Send an Email
+  beside With Zeabur Email
+  icon mail
+  do send
+  label Write
+  question from From
+  question to To
+    about Several addresses with commas between them
+  question subject Subject
+  question body Message
+    kind long
+  question form Written As
+    kind choice
+    choice text Plain Text
+    choice html HTML
+  question cc Cc
+  question bcc Bcc
+  question reply Reply To
+  question tags Tags
+    about Such as campaign:spring, team:growth
+  question when Send Later
+    about Empty sends now. Otherwise a time such as 2027-01-05 18:30
+  open https://zeabur.com/docs/en-US/zeabur-email
+  label Open the Email Docs
+end
+
+[do email send]
+let sep ","
+let kv ":"
+let to {answer.to|replace: =|replace:"=|replace:,={sep}}
+let tail }
+let path emails
+when answer.cc
+  let tail ,"cc":["{answer.cc|replace: =|replace:"=|replace:,={sep}}"]{tail}
+end
+when answer.bcc
+  let tail ,"bcc":["{answer.bcc|replace: =|replace:"=|replace:,={sep}}"]{tail}
+end
+when answer.reply
+  let tail ,"reply_to":["{answer.reply|replace: =|replace:"=|replace:,={sep}}"]{tail}
+end
+when answer.tags
+  let pairs {answer.tags|replace: =|replace:"=|replace::={kv}|replace:,={sep}}
+  let tail ,"tags":{"{pairs}"}{tail}
+end
+when answer.when
+  let at {answer.when|unix}
+  let path emails/schedule
+  let tail ,"scheduled_at":"{at|iso}"{tail}
+end
+fetch https://api.zeabur.com/api/v1/zsend/{path}
+  method POST
+  header Authorization: Bearer {secret:mail}
+  body {"from":"{answer.from}","to":["{to|raw}"],"subject":"{answer.subject}","{answer.form}":"{answer.body}"{tail|raw}
+  failed 401 Zeabur refused the email key
+  failed * {refusal.message}
+when answer.when
+  say Email scheduled
+else
+  say Email sent
+end
+
+[docs]
+fetch https://raw.githubusercontent.com/ridemountainpig/raycast-zeabur-docs-api/main/zeabur-docs.json
+  keep 1h
+nothing No page of that name
+let lang {filter|or:en-US}
+each pairs .
+  when key = {lang}
+    each pairs is
+      let part {key}
+      each pairs is
+        match {key} {part}
+        take 20
+        row {key}
+        beside {part}
+        icon book
+        open {is}
+        label Open Page
+        copy {is}
+        label Copy Documentation URL
+      end
+    end
+  end
+end

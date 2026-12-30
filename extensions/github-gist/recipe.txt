@@ -1,0 +1,258 @@
+[search]
+let tag {filter|or:default}
+when tag = default
+  set tag {set.tag|or:mine}
+end
+let path
+when tag = starred
+  set path /starred
+end
+when tag = public
+  set path /public
+end
+fetch https://api.github.com/gists{path}?per_page={set.per|or:50}
+header Authorization: Bearer {secret:token}
+header Accept: application/vnd.github+json
+failed 401 GitHub does not accept this token
+failed 403 GitHub says no: check what the token may do, or wait a moment
+each .
+  match {description} {files}
+  let names
+  let lead
+  each pairs files
+    when !lead
+      set lead {key}
+    end
+    set names {names} {key}
+  end
+  row {description|or:{lead}}
+  beside {lead}
+  note {public|map:true=Public,false=Secret} · {updated_at|ago}
+  icon code
+  go gist {id}
+  label Show Content
+  open {html_url}
+  label Open in Browser
+  copy {html_url}
+  label Copy Gist Link
+  copy {id}
+  label Copy Gist Id
+  copy git clone {git_pull_url}
+  label Clone Gist
+  when tag = starred
+    do unstar {id}
+    label Unstar Gist
+  else
+    do star {id}
+    label Star Gist
+  end
+  when tag = mine
+    go edit {id}
+    label Edit Gist
+    go addfile {id}
+    label Add File
+    ask delete {id}
+    label Delete Gist
+  end
+  go new
+  label Create Gist
+end
+nothing No gist is called that
+
+[* gist]
+fetch https://api.github.com/gists/{value}
+header Authorization: Bearer {secret:token}
+header Accept: application/vnd.github+json
+failed 401 GitHub does not accept this token
+failed 403 GitHub says no: check what the token may do, or wait a moment
+let md
+each pairs files
+  let body {is.content}
+  page ## {key}
+  page
+  page ```
+  page {body}
+  page ```
+  when set.primary = copy
+    copy {body}
+    label Copy {key}
+    paste {body}
+    label Paste {key}
+  else
+    paste {body}
+    label Paste {key}
+    copy {body}
+    label Copy {key}
+  end
+  copy {is.raw_url}
+  label Copy Raw Link
+  open https://ray.so/#title={key|encode}&code={body|base64}
+  label Open as a Picture of the Code
+end
+open {html_url}
+label Open in Browser
+
+[* edit]
+when typed
+  row New description: {typed}
+  icon note
+  do describe {value} {typed}
+  label Save
+else
+  fetch https://api.github.com/gists/{value}
+  header Authorization: Bearer {secret:token}
+  header Accept: application/vnd.github+json
+  failed 401 GitHub does not accept this token
+  failed 403 GitHub says no: check what the token may do, or wait a moment
+  row Type a new description
+  icon note
+  each pairs files
+    row Replace {key} with the copied text
+    icon clipboard
+    ask replace {value} {key}
+    label Replace
+    row Remove {key}
+    icon trash
+    ask remove {value} {key}
+    label Remove
+  end
+end
+
+[* addfile]
+when typed
+  row Add {typed} with the selected or copied text
+  icon plus
+  do add {value} {typed}
+  label Add File
+else
+  nothing Type the file’s name
+end
+
+[create]
+let text {selection, clipboard}
+let name {typed|before:;|trim}
+let about
+when typed has ;
+  set about {typed|after:;|trim}
+end
+when !text
+  nothing Select or copy the text first
+else
+  row Create Secret Gist
+  beside {name|or:gist.txt}
+  note {text|length|size}
+  icon lock
+  do make false {typed}
+  label Create Gist
+  row Create Public Gist
+  beside {name|or:gist.txt}
+  icon globe
+  do make true {typed}
+  label Create Gist
+end
+
+[* new]
+row Create a gist from the copied text
+icon plus
+do make false
+label Create Gist
+
+[do * make]
+let text {selection, clipboard}
+let public {value|word:1}
+let rest {value|after: }
+when rest = {value}
+  set rest
+end
+let name {rest|before:;|trim}
+let about
+when rest has ;
+  set about {rest|after:;|trim}
+end
+let name {name|or:gist.txt}
+fetch https://api.github.com/gists
+method POST
+body {"description":"{about}","public":{public},"files":{"{name}":{"content":"{text}"}}}
+header Authorization: Bearer {secret:token}
+header Accept: application/vnd.github+json
+failed 401 GitHub does not accept this token
+failed 403 GitHub says no: check what the token may do, or wait a moment
+copy {html_url}
+
+[do * star]
+fetch https://api.github.com/gists/{value}/star
+method PUT
+header Authorization: Bearer {secret:token}
+header Accept: application/vnd.github+json
+failed 401 GitHub does not accept this token
+failed 403 GitHub says no: check what the token may do, or wait a moment
+say Starred
+
+[do * unstar]
+fetch https://api.github.com/gists/{value}/star
+method DELETE
+header Authorization: Bearer {secret:token}
+header Accept: application/vnd.github+json
+failed 401 GitHub does not accept this token
+failed 403 GitHub says no: check what the token may do, or wait a moment
+say Unstarred
+
+[do * delete]
+fetch https://api.github.com/gists/{value}
+method DELETE
+header Authorization: Bearer {secret:token}
+header Accept: application/vnd.github+json
+failed 401 GitHub does not accept this token
+failed 403 GitHub says no: check what the token may do, or wait a moment
+say Deleted
+
+[do * describe]
+let id {value|word:1}
+let about {value|after: }
+fetch https://api.github.com/gists/{id}
+method PATCH
+body {"description":"{about}"}
+header Authorization: Bearer {secret:token}
+header Accept: application/vnd.github+json
+failed 401 GitHub does not accept this token
+failed 403 GitHub says no: check what the token may do, or wait a moment
+say Saved
+
+[do * add]
+let text {selection, clipboard}
+let id {value|word:1}
+let name {value|after: }
+fetch https://api.github.com/gists/{id}
+method PATCH
+body {"files":{"{name}":{"content":"{text}"}}}
+header Authorization: Bearer {secret:token}
+header Accept: application/vnd.github+json
+failed 401 GitHub does not accept this token
+failed 403 GitHub says no: check what the token may do, or wait a moment
+say Added
+
+[do * replace]
+let text {selection, clipboard}
+let id {value|word:1}
+let name {value|after: }
+fetch https://api.github.com/gists/{id}
+method PATCH
+body {"files":{"{name}":{"content":"{text}"}}}
+header Authorization: Bearer {secret:token}
+header Accept: application/vnd.github+json
+failed 401 GitHub does not accept this token
+failed 403 GitHub says no: check what the token may do, or wait a moment
+say Replaced
+
+[do * remove]
+let text {selection, clipboard}
+let id {value|word:1}
+let name {value|after: }
+fetch https://api.github.com/gists/{id}
+method PATCH
+body {"files":{"{name}":null}}
+header Authorization: Bearer {secret:token}
+header Accept: application/vnd.github+json
+failed 401 GitHub does not accept this token
+failed 403 GitHub says no: check what the token may do, or wait a moment
+say Removed

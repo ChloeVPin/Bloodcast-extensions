@@ -1,0 +1,85 @@
+/// A page of the documentation as one reads it: what only its site can show is left out.
+namespace tailwindcss
+
+/// Text without the marks around single words that a page does not know, and with whole addresses.
+priv fn told(line: str, address: str) -> str {
+    let out = line.replace("](/", "](https://tailwindcss.com/").replace("](#", "]($address#").replace("{<>", "").replace("</>}", "")
+    let parts: Vec<str> = []
+    let code = false
+    for p in out.split("`") {
+        parts.push(if code { p.clone() } else { "$p ".replace(" _", " ").replace("_ ", " ").replace("_,", ",").replace("_.", ".")[0u64..].clone() })
+        code = !code
+    }
+    out = ""
+    for i in 0u64..parts.len() {
+        if i > 0u64 { out.push("`") }
+        // The blank that was put behind each part goes again.
+        out.push(if i % 2u64 == 1u64 || !parts[i].ends_with(" ") { parts[i].clone() } else { parts[i][0u64..parts[i].len() - 1u64].clone() })
+    }
+    out
+}
+
+/// A line of code without the notes to the site that shows it. Nothing when it was only such a note.
+priv fn code_line(line: str) -> Option<str> {
+    if line.contains("prettier-ignore") { return .None }
+    let .Some(at) = find(line, "[!code") else { return .Some(line.clone()) }
+    let from = at
+    for sign in ["<!--", "/*", "//", "{/*"] {
+        let i = 0u64
+        while find_from(line, sign, i) is .Some(k) { if k > at { break }; from = std.num.min(from, k); i = k + 1u64 }
+    }
+    let end = (std.text.find_from(line, "]", at) ?? line.len() - 1u64) + 1u64
+    for sign in ["-->", "*/}", "*/"] { if line[end..].trim().starts_with(sign) { end = (std.text.find_from(line, sign, end) ?? end) + sign.len(); break } }
+    let rest = "${line[0u64..from]}${line[end..]}"
+    if rest.trim().len() == 0u64 { .None } else { .Some(rest.trim_end().clone()) }
+}
+
+/// The title and what the page is about, from its first lines.
+priv fn exported(text: str, name: str) -> str {
+    let .Some(at) = find(text, "export const $name =") else { return "" }
+    let from = at + name.len() + 15u64
+    while from < text.len() && (text.byte(from) == 32u8 || text.byte(from) == 10u8) { from += 1u64 }
+    if from >= text.len() { return "" }
+    let quote = text[from..from + 1u64].clone()
+    let end = std.text.find_from(text, quote, from + 1u64) ?? text.len()
+    text[from + 1u64..end].clone()
+}
+
+pub fn readable_page(text: str, slug: str, table: str) -> str {
+    let address = "https://tailwindcss.com/docs/$slug"
+    let title = exported(text, "title")
+    let out = "# ${if title.len() > 0u64 { title } else { slug.clone() }}\n\n${told(exported(text, "description"), address)}\n\n$table"
+    // What ends the part that is passed over now.
+    let until = ""
+    let code = false
+    for line in text.lines() {
+        let l = line.trim()
+        if code {
+            if l == "```" { code = false }
+            if code_line(line) is .Some(c) { out.push("$c\n") }
+        } else if until.len() > 0u64 {
+            if line == until || line.starts_with(until) && until.len() > 2u64 { until = "" }
+        } else if l.starts_with("```") {
+            code = true
+            let (kind, _) = halves(l, " ") ?? (l, "")
+            out.push("$kind\n")
+        } else if line.starts_with("import ") || line.starts_with("export ") {
+            if !l.ends_with(";") && line.starts_with("export ") && !line.contains("description") { until = "}" }
+        } else if l.starts_with("{") {
+            if !l.ends_with("}") { until = "}" }
+        } else if line.starts_with("<Example") {
+            if !l.ends_with("/>") && !l.contains("</Example>") { until = "</Example>" }
+        } else if line.starts_with("<Tip") {
+            let from = std.text.find(line, ">") ?? 0u64
+            let to = std.text.find(line, "</Tip") ?? line.len()
+            if from + 1u64 < to { out.push("**${told(line[from + 1u64..to], address)}**\n\n") }
+        } else if l.starts_with("<") {
+            if !l.ends_with(">") { until = "/>" }
+        } else {
+            out.push("${told(line, address)}\n")
+        }
+    }
+    // Empty lines that were left behind.
+    while out.contains("\n\n\n") { out = out.replace("\n\n\n", "\n\n") }
+    out.trim().clone()
+}

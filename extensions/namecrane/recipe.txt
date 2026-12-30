@@ -1,0 +1,113 @@
+[search]
+fetch https://namecrane.com/api/v1/domains
+  header Authorization: Bearer {secret:key}
+each .
+  match {domain}
+  row {domain}
+  beside {status}
+  note {expiry_date|date}
+  icon globe
+  go records {domain}
+  label Manage DNS Records
+  go ns {domain}
+  label Manage Nameservers
+  open https://{domain}
+  label Open in Browser
+  open https://namecrane.com/domains/search
+  label Register a Domain
+  copy {domain}
+  label Copy
+end
+row Register a Domain
+icon plus
+open https://namecrane.com/domains/search
+label Register a Domain
+
+[balance]
+fetch https://namecrane.com/api/v1/account/balance
+  header Authorization: Bearer {secret:key}
+row ${credit_balance|fixed:2}
+note Credit balance
+icon dollar
+copy {credit_balance}
+label Copy
+
+[search records]
+fetch https://namecrane.com/api/v1/dns/{value}/records
+  header Authorization: Bearer {secret:key}
+let domain {value}
+each .
+  match {name} {content} {type}
+  row {name|or:@}
+  beside {content}
+  note {type} · TTL {ttl}
+  icon list
+  copy {content}
+  label Copy
+  ask delete {domain} {id}
+  label Delete Record
+end
+row Create Record
+icon plus
+go create {domain}
+label Create Record
+
+[search create]
+row Create a record on {value}
+icon plus
+do create {value}
+label Create
+question type Type
+kind choice
+start A
+choice A A
+choice AAAA AAAA
+choice TXT TXT
+question name Name
+about @ for the domain itself
+question content Content
+question ttl TTL
+start 3600
+
+[search ns]
+fetch https://namecrane.com/api/v1/domains/{value}/nameservers
+  header Authorization: Bearer {secret:key}
+let list {nameservers|list|replace:\n=, }
+row {list}
+note Nameservers of {value}
+icon server
+copy {list}
+label Copy
+do nameservers {value}
+label Update
+question ns Nameservers
+about With commas between them
+start {list}
+
+[do search create]
+fetch https://namecrane.com/api/v1/dns/{value}/records
+  method POST
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/json
+  body {"type":"{answer.type}","name":"{answer.name}","content":"{answer.content}","ttl":{answer.ttl}}
+say Record created
+
+[do search delete]
+fetch https://namecrane.com/api/v1/dns/{value|word:1}/records/{value|word:2}
+  method DELETE
+  header Authorization: Bearer {secret:key}
+say Record deleted
+
+[do search nameservers]
+let out
+let sep
+each words {answer.ns|replace:,= }
+  set out {out}{sep}@{.}@
+  set sep ,
+end
+fetch https://namecrane.com/api/v1/domains/{value}/nameservers
+  method PUT
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/json
+  body {"nameservers":[{out|replace:@="|raw}]}
+say Nameservers updated

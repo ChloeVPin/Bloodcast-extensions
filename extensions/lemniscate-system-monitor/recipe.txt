@@ -1,0 +1,110 @@
+[search]
+run sysctl
+  with -n
+  with hw.memsize
+  with hw.ncpu
+  as s
+run vm_stat
+  as v
+run ps
+  with -A
+  with -c
+  with -r
+  with -o
+  with pid=,pcpu=,rss=,comm=
+  as p
+let total 0
+let cores 0
+let page 16384
+each lines s
+  when total = 0
+    set total {.}
+  else
+    set cores {.}
+  end
+end
+let used 0
+each lines v
+  let n {.|after::|replace:.=|trim}
+  when . has page size of
+    set page {.|after:page size of |before: }
+  end
+  when . has Pages active
+    set used {=used + n}
+  end
+  when . has Pages wired down
+    set used {=used + n}
+  end
+  when . has occupied by compressor
+    set used {=used + n}
+  end
+end
+let cpu 0
+each lines p
+  let c {2|replace:,=.}
+  set cpu {=cpu + c}
+end
+when !typed
+  when total > 0
+    let percent {=used * page / total * 100}
+    let load {=cpu / cores}
+    section This Mac
+    row Processor {load|fixed:1}%
+    beside {cores} cores
+    icon cpu
+    copy {load|fixed:1}%
+    label Copy
+    row Memory {percent|fixed:1}%
+    beside {=used * page|size} of {total|size}
+    icon server
+    copy {percent|fixed:1}%
+    label Copy
+  end
+end
+let order {filter|or:cpu}
+when order = memory
+  run ps
+    with -A
+    with -c
+    with -m
+    with -o
+    with pid=,pcpu=,rss=,comm=
+    as p
+end
+let shown 0
+each lines p
+  let name {4}
+  when 5
+    set name {4} {5}
+  end
+  when 6
+    set name {4} {5} {6}
+  end
+  when 7
+    set name {4} {5} {6} {7}
+  end
+  let show
+  when !typed
+    set show 1
+  end
+  when name has {typed}
+    set show 1
+  end
+  when show
+    when =shown < 25
+      set shown {=shown + 1}
+      section Processes
+      row {name}
+      beside {2}% processor
+      let kb {3}
+      note {=kb * 1024|size} of memory, PID {1}
+      icon terminal
+      copy {1}
+      label Copy PID
+      copy {name}
+      label Copy Name
+    end
+  end
+end
+nothing No process of that name
+again 5

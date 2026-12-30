@@ -1,0 +1,217 @@
+[mail]
+when typed
+  fetch https://api.mail.tm/domains
+  header Accept: application/json
+  let name {typed|slug:.}
+  section New Address
+  each .
+    when isActive
+      row {name}@{domain}
+      do create {name}@{domain}
+      label Create Address
+    end
+  end
+else
+  kept boxes
+  let address -
+  let password -
+  each lines
+  take 1
+    set address {1}
+    set password {2}
+  end
+  when address = -
+    row Create a Random Address
+    note A throwaway mailbox at Mail.tm
+    icon plus
+    do create random
+    label Create Address
+  else
+    fetch https://api.mail.tm/token
+    method POST
+    header Content-Type: application/json
+    body {"address":"{address}","password":"{password}"}
+    failed * This address has expired. Use Reset TempMail, then make a new one
+    as auth
+    fetch https://api.mail.tm/messages
+    header Accept: application/json
+    header Authorization: Bearer {auth.token|raw}
+    section Your Address
+    row {address}
+    note Copy it where a site asks for your email
+    icon mail
+    copy {address}
+    label Copy Address
+    open https://mail.tm
+    label Open Mail.tm
+    do create random
+    label New Random Address
+    section Inbox
+    each .
+      row {subject|or:(no subject)}
+      beside {from.name|or:{from.address}}
+      note {createdAt|ago}
+      when !seen
+        icon dot #0090ff
+      else
+        icon mail
+      end
+      go open {id}
+      label View Email
+      do delete {id}
+      label Delete Email
+    end
+    when !0.id
+      row Nothing has arrived yet
+      note Open the mailbox again to look
+      icon clock
+    end
+  end
+end
+
+[mail open]
+kept boxes
+let address -
+let password -
+each lines
+take 1
+  set address {1}
+  set password {2}
+end
+fetch https://api.mail.tm/token
+method POST
+header Content-Type: application/json
+body {"address":"{address}","password":"{password}"}
+failed * This address has expired. Use Reset TempMail, then make a new one
+as auth
+fetch https://api.mail.tm/messages/{value}
+header Accept: application/json
+header Authorization: Bearer {auth.token|raw}
+also https://api.mail.tm/messages/{value}
+method PATCH
+header Content-Type: application/merge-patch+json
+header Authorization: Bearer {auth.token|raw}
+body {"seen":true}
+failed * go on
+as read
+page {subject|or:(no subject)}
+page
+page From {from.name} {from.address}
+page
+page {createdAt|date}
+page
+page {text|or:(this mail has no plain text)}
+copy {text}
+label Copy Email
+copy {from.address}
+label Copy Sender
+each attachments
+  do save {value} {id}
+  label Download {filename}
+end
+do source {id}
+label Download Email
+do delete {id}
+label Delete Email
+
+[do mail create]
+fetch https://api.mail.tm/domains
+header Accept: application/json
+let address {value}
+when value = random
+  let new {new.uuid|replace:-=|cut:0,10}
+  set address {new}@{0.domain}
+end
+let password {new.uuid}
+fetch https://api.mail.tm/accounts
+method POST
+header Content-Type: application/json
+body {"address":"{address}","password":"{password}"}
+failed 422 That address is taken or not allowed
+keep boxes {address}\t{password}
+copy {address}
+
+[do mail delete]
+kept boxes
+let address -
+let password -
+each lines
+take 1
+  set address {1}
+  set password {2}
+end
+fetch https://api.mail.tm/token
+method POST
+header Content-Type: application/json
+body {"address":"{address}","password":"{password}"}
+failed * This address has expired. Use Reset TempMail, then make a new one
+as auth
+fetch https://api.mail.tm/messages/{value}
+method DELETE
+header Authorization: Bearer {auth.token|raw}
+say Email deleted
+
+[do mail save]
+kept boxes
+let address -
+let password -
+each lines
+take 1
+  set address {1}
+  set password {2}
+end
+fetch https://api.mail.tm/token
+method POST
+header Content-Type: application/json
+body {"address":"{address}","password":"{password}"}
+failed * This address has expired. Use Reset TempMail, then make a new one
+as auth
+fetch https://api.mail.tm/messages/{value.1}
+header Accept: application/json
+header Authorization: Bearer {auth.token|raw}
+each attachments
+  when id = {value.2}
+    let file {filename|replace:/=_}
+    let kind {filename|last:.|lower}
+    fetch https://api.mail.tm{downloadUrl|raw}
+    header Authorization: Bearer {auth.token|raw}
+    save {file}
+    let safe ,pdf,png,jpg,jpeg,gif,txt,
+    when safe has ,{kind},
+      open kept/{file}
+    else
+      open kept/
+    end
+  end
+end
+
+[do mail source]
+kept boxes
+let address -
+let password -
+each lines
+take 1
+  set address {1}
+  set password {2}
+end
+fetch https://api.mail.tm/token
+method POST
+header Content-Type: application/json
+body {"address":"{address}","password":"{password}"}
+failed * This address has expired. Use Reset TempMail, then make a new one
+as auth
+fetch https://api.mail.tm/messages/{value}/download
+header Authorization: Bearer {auth.token|raw}
+save mail.eml
+open kept/
+
+[do reset]
+forget boxes
+say TempMail has been reset
+
+[reset]
+row Forget This Address
+note Its mail can no longer be read from here
+icon warning-triangle
+do reset
+label Reset

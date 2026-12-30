@@ -1,0 +1,67 @@
+/// Conversations with the models of Mistral. How they are kept and sent is in the kit.
+namespace mistral
+
+priv const SITE: str = "https://api.mistral.ai/v1"
+priv const FILE: str = "model.txt"
+priv const MODELS: [(str, str); 4] = [("mistral-small-latest", "Mistral Small"), ("mistral-medium-latest", "Mistral Medium"), ("mistral-large-latest", "Mistral Large"), ("codestral-latest", "Codestral")]
+
+priv fn chosen(a: kit.Ask) -> str needs { std.sys.Fs } {
+    let set_ = kit.setting(a, "model").trim().clone()
+    if set_ == "own" { set_ = std.text.from_utf8_lossy((std.sys.Fs.read(FILE) catch { _ => [] }).view_of()).trim().clone() }
+    if set_.len() > 0u64 { set_ } else { MODELS[0].0.clone() }
+}
+
+/// The models that can hold a conversation, each once: the same one has several names there.
+pub fn models_in(text: str) -> Vec<(str, str, str)> {
+    let out: Vec<(str, str, str)> = []
+    let known: Set<str> = Set.new()
+    for m in kit.json(text).list("data") {
+        let id = m.say("id")
+        if id.len() == 0u64 || !m.is("capabilities.completion_chat") || !known.insert(id.clone()) { continue }
+        let can = ""
+        if m.is("capabilities.vision") { can.push(", sees pictures") }
+        if m.is("capabilities.reasoning") { can.push(", thinks first") }
+        let long = m.count("max_context_length")
+        out.push((id, m.say("description"), "${if long > 0 { "${kit.short(long)} tokens" } else { "Chat" }}$can"))
+    }
+    out.sort_by { x, y => x.0.cmp(y.0) }
+    out
+}
+
+priv fn models(mut r: kit.Rows, a: kit.Ask) needs { std.sys.Fs } {
+    if a.does {
+        let good = (try std.sys.Fs.write_atomic(FILE, std.bytes.of_str(a.value))) is .Ok(_)
+        kit.say(mut r, if !good { "It can’t be written to the disk" } else if kit.setting(a, "model") == "own" { "New conversations begin with ${a.value}" } else { "Now set Default Model to The One Chosen Under Mistral Models" })
+        return
+    }
+    if a.came.len() == 0u64 { kit.fetch(mut r, "$SITE/models"); kit.header(mut r, "Authorization", "Bearer {secret:key}"); return }
+    let .Some(text) = kit.got(mut r, a, 0u64, "Mistral") else { return }
+    let now = chosen(a)
+    let all = models_in(text)
+    if all.len() == 0u64 { kit.nothing(mut r, "Mistral names no model for this key"); return }
+    for (id, about, can) in all {
+        kit.row(mut r, id); kit.beside(mut r, about); kit.note(mut r, can)
+        kit.icon(mut r, if id == now { "check" } else { "sparkles" })
+        kit.do_it(mut r, id, "Begin New Conversations with It")
+        kit.copy(mut r, id, "Copy ID")
+        kit.settings(mut r, "model")
+    }
+}
+
+pub fn rows_for(a: kit.Ask) -> kit.Rows needs { std.sys.Fs } {
+    let r = kit.Rows {}
+    let system = kit.setting(a, "system").trim().clone()
+    if a.command == "models" { models(mut r, a); return r }
+    if a.command == "system" {
+        if system.len() == 0u64 { kit.row(mut r, "Add a System Prompt"); kit.beside(mut r, "Such as: answer briefly, and in the language of the question"); kit.icon(mut r, "plus"); kit.settings(mut r, "system"); return r }
+        kit.page(mut r, "# System Prompt\n$system")
+        kit.settings(mut r, "system"); kit.copy(mut r, system, "Copy")
+        return r
+    }
+    let model = chosen(a)
+    let all: Vec<(str, str)> = [(m.0.clone(), m.1.clone()) for m in MODELS]
+    kit.chat(mut r, a, kit.Chat { name: "Mistral", url: SITE.clone(), model, models: all, system })
+    r
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } { kit.answer(rows_for(kit.asked())) }

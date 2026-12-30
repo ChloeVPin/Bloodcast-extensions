@@ -1,0 +1,524 @@
+[part money]
+# `cents` is set and `$` in front of `sum` is what it costs.
+let sum {=cents/100|fixed:2}
+
+[part brew]
+# One coffee, inside `each products.data`.
+let pid {id}
+let vid {variants.0.id}
+let vname {variants.0.name}
+let cents {variants.0.price}
+use money
+let qty 0
+each cart.data.items
+  when productVariantID = {vid}
+    set qty {quantity}
+  end
+end
+let tint {tags.color|or:#000000}
+row {name}
+icon dot {tint}
+when vname has |
+  beside {vname|before: }
+else
+  when subscription
+    beside Membership
+  end
+end
+when qty != 0
+  note {qty} in cart · ${sum}
+else
+  note ${sum}
+end
+when subscription = required
+  go address sub¤{pid}¤{vid}
+  label Subscribe
+  go item {pid}
+  label Show Details
+else
+  do add {vid}
+  label Add to Cart
+  when qty != 0
+    do less {vid}
+    label Remove from Cart
+  end
+  when items != 0
+    go address cart
+    label Checkout
+  end
+  go item {pid}
+  label Show Details
+end
+copy {name}
+label Copy Name
+
+[shop]
+fetch https://api.terminal.shop/product
+header Authorization: Bearer {secret:token}
+failed 401 terminal.shop refused the access token
+failed * {message|or:terminal.shop did not answer}
+as products
+also https://api.terminal.shop/cart
+header Authorization: Bearer {secret:token}
+failed 401 terminal.shop refused the access token
+failed * {message|or:terminal.shop did not answer}
+as cart
+let items 0
+each cart.data.items
+  set items {=items + quantity}
+end
+section Cart
+let cents {cart.data.subtotal|or:0}
+use money
+when items != 0
+  row Checkout
+  icon check #ff5c00
+  beside {items|plural:item/items}
+  note ${sum}
+  go address cart
+  label Checkout
+  go cart now
+  label Show Cart
+  ask clear all
+  label Clear Cart
+else
+  row Your Cart Is Empty
+  icon box
+  note Add a coffee
+  go cart now
+  label Show Cart
+end
+section Featured
+each products.data
+  when tags.featured
+    use brew
+  end
+end
+section Originals
+each products.data
+  when !tags.featured
+    use brew
+  end
+end
+nothing The shop has nothing for sale
+
+[shop item]
+fetch https://api.terminal.shop/product/{value}
+header Authorization: Bearer {secret:token}
+failed 401 terminal.shop refused the access token
+failed * {message|or:terminal.shop did not answer}
+as one
+also https://api.terminal.shop/cart
+header Authorization: Bearer {secret:token}
+failed 401 terminal.shop refused the access token
+failed * {message|or:terminal.shop did not answer}
+as cart
+when !one.data.name
+  nothing No such coffee
+else
+  let vid {one.data.variants.0.id}
+  let cents {one.data.variants.0.price}
+  use money
+  let qty 0
+  each cart.data.items
+    when productVariantID = {vid}
+      set qty {quantity}
+    end
+  end
+  page # {one.data.name}
+  page
+  page **{one.data.variants.0.name}** · ${sum}
+  page
+  page {one.data.description}
+  page
+  when one.data.subscription = required
+    page Sold as a subscription
+    go address sub¤{one.data.id}¤{vid}
+    label Subscribe
+  else
+    page In your cart: {qty}
+    do add {vid}
+    label Add to Cart
+    when qty != 0
+      do less {vid}
+      label Remove from Cart
+    end
+    go address cart
+    label Checkout
+  end
+end
+
+[part lines]
+# The coffees in the cart, as lines of a page.
+fetch https://api.terminal.shop/cart
+header Authorization: Bearer {secret:token}
+failed 401 terminal.shop refused the access token
+failed * {message|or:terminal.shop did not answer}
+as cart
+also https://api.terminal.shop/product
+header Authorization: Bearer {secret:token}
+failed 401 terminal.shop refused the access token
+failed * {message|or:terminal.shop did not answer}
+as products
+let n 0
+each cart.data.items
+  when quantity > 0
+    let vid {productVariantID}
+    let q {quantity}
+    let cents {subtotal}
+    use money
+    let what
+    each products.data
+      when variants.0.id = {vid}
+        set what {name}
+      end
+    end
+    page - {q} × {what|or:{vid}}, ${sum}
+    set n {=n+1}
+  end
+end
+
+[shop cart]
+page # Your Cart
+page
+use lines
+when n = 0
+  page Your cart is empty.
+end
+page
+let cents {cart.data.amount.subtotal, cart.data.subtotal|or:0}
+use money
+page **Subtotal:** ${sum}
+when n != 0
+  go address cart
+  label Checkout
+  ask clear all
+  label Clear Cart
+end
+
+[part what]
+# `value` begins with `cart`, or with `sub¤product¤variant`.
+let kind {value|before:¤}
+let pid
+let vid
+let carry cart
+when kind = sub
+  let rest {value|after:¤}
+  set pid {rest|before:¤}
+  set vid {rest|after:¤|before:¤}
+  set carry sub¤{pid}¤{vid}
+end
+
+[shop address]
+use what
+fetch https://api.terminal.shop/address
+header Authorization: Bearer {secret:token}
+failed 401 terminal.shop refused the access token
+failed * {message|or:terminal.shop did not answer}
+as addresses
+section Delivery Addresses
+each addresses.data
+  row {name}
+  icon globe
+  beside {street1}
+  note {city} · {country}
+  go card {carry}¤{id}
+  label Set Address
+  ask noaddress {id}
+  label Remove Address
+  copy {street1}, {zip} {city}, {country}
+  label Copy Address
+end
+section New
+row New Delivery Address
+icon plus
+do newaddress all
+label Create Address
+question name Name
+question street1 Address Line 1
+question street2 Address Line 2
+start
+question city City
+question province State or Province
+start
+question zip Zip Code
+question phone Phone Number
+start
+question country Country
+kind choice
+choice US United States
+choice AT Austria
+choice BE Belgium
+choice BG Bulgaria
+choice HR Croatia
+choice CY Cyprus
+choice CZ Czech Republic
+choice DK Denmark
+choice EE Estonia
+choice FI Finland
+choice FR France
+choice DE Germany
+choice GR Greece
+choice HU Hungary
+choice IE Ireland
+choice IT Italy
+choice LV Latvia
+choice LT Lithuania
+choice LU Luxembourg
+choice MT Malta
+choice NL Netherlands
+choice PL Poland
+choice PT Portugal
+choice RO Romania
+choice SK Slovakia
+choice SI Slovenia
+choice ES Spain
+choice SE Sweden
+choice GB United Kingdom
+
+[shop card]
+# The address stands last.
+let addr {value|last:¤}
+let kind {value|before:¤}
+fetch https://api.terminal.shop/card
+header Authorization: Bearer {secret:token}
+failed 401 terminal.shop refused the access token
+failed * {message|or:terminal.shop did not answer}
+as cards
+section Cards
+each cards.data
+  row ****-{last4}
+  icon lock
+  beside {brand}
+  note {expiration.month}/{expiration.year}
+  go confirm {value}¤{id}
+  label Set Card
+  ask nocard {id}
+  label Remove Card
+end
+section New
+row New Card
+icon plus
+beside via Stripe
+note Typed on the shop’s own page
+do collect all
+label Open the Card Form
+
+[shop confirm]
+let card {value|last:¤}
+let rest {value|replace:¤{card}=}
+let addr {rest|last:¤}
+use what
+fetch https://api.terminal.shop/address/{addr}
+header Authorization: Bearer {secret:token}
+failed 401 terminal.shop refused the access token
+failed * {message|or:terminal.shop did not answer}
+as address
+also https://api.terminal.shop/card/{card}
+header Authorization: Bearer {secret:token}
+failed 401 terminal.shop refused the access token
+failed * {message|or:terminal.shop did not answer}
+as paid
+when kind = sub
+  fetch https://api.terminal.shop/product/{pid}
+  header Authorization: Bearer {secret:token}
+  failed 401 terminal.shop refused the access token
+  failed * {message|or:terminal.shop did not answer}
+  as product
+  page # Confirm Subscription
+  page
+  let cents {product.data.variants.0.price}
+  use money
+  page - 1 × {product.data.name}, ${sum}
+else
+  fetch https://api.terminal.shop/cart/address
+  method PUT
+  header Content-Type: application/json
+  body {"addressID":"{addr}"}
+  header Authorization: Bearer {secret:token}
+  failed 401 terminal.shop refused the access token
+  failed * {message|or:terminal.shop did not answer}
+  also https://api.terminal.shop/cart/card
+  method PUT
+  header Content-Type: application/json
+  body {"cardID":"{card}"}
+  header Authorization: Bearer {secret:token}
+  failed 401 terminal.shop refused the access token
+  failed * {message|or:terminal.shop did not answer}
+  page # Confirm Order
+  page
+  use lines
+  page
+  let cents {cart.data.amount.subtotal, cart.data.subtotal|or:0}
+  use money
+  page **Subtotal:** ${sum}
+  page
+  let cents {cart.data.amount.shipping|or:0}
+  use money
+  page **Shipping:** ${sum}
+  when cart.data.shipping.timeframe
+    page
+    page **Delivery:** {cart.data.shipping.service} {cart.data.shipping.timeframe}
+  end
+  let cents {cart.data.amount.total|or:0}
+  when cents != 0
+    use money
+    page
+    page **Total:** ${sum}
+  end
+end
+page
+page ## Ship To
+page
+page {address.data.name}, {address.data.street1}, {address.data.zip} {address.data.city}, {address.data.country}
+page
+page ## Card
+page
+page {paid.data.brand} ****-{paid.data.last4}
+when kind = sub
+  ask subscribe {vid}¤{addr}¤{card}¤{pid}
+  label Subscribe
+else
+  ask order {addr}¤{card}
+  label Order!
+end
+
+[do shop add]
+fetch https://api.terminal.shop/cart
+header Authorization: Bearer {secret:token}
+failed 401 terminal.shop refused the access token
+failed * {message|or:terminal.shop did not answer}
+as cart
+let q 1
+each cart.data.items
+  when productVariantID = {value}
+    set q {=quantity + 1}
+  end
+end
+fetch https://api.terminal.shop/cart/item
+method PUT
+header Content-Type: application/json
+body {"productVariantID":"{value}","quantity":{q}}
+header Authorization: Bearer {secret:token}
+failed 401 terminal.shop refused the access token
+failed * {message|or:terminal.shop did not answer}
+say Added to the cart
+
+[do shop less]
+fetch https://api.terminal.shop/cart
+header Authorization: Bearer {secret:token}
+failed 401 terminal.shop refused the access token
+failed * {message|or:terminal.shop did not answer}
+as cart
+let q 0
+each cart.data.items
+  when productVariantID = {value} && quantity > 0
+    set q {=quantity - 1}
+  end
+end
+fetch https://api.terminal.shop/cart/item
+method PUT
+header Content-Type: application/json
+body {"productVariantID":"{value}","quantity":{q}}
+header Authorization: Bearer {secret:token}
+failed 401 terminal.shop refused the access token
+failed * {message|or:terminal.shop did not answer}
+say Removed from the cart
+
+[do shop clear]
+fetch https://api.terminal.shop/cart
+method DELETE
+header Authorization: Bearer {secret:token}
+failed 401 terminal.shop refused the access token
+failed * {message|or:terminal.shop did not answer}
+say Cart cleared
+
+[do shop newaddress]
+let extra ,"country":{answer.country|json}
+when answer.street2
+  set extra {extra},"street2":{answer.street2|json}
+end
+when answer.province
+  set extra {extra},"province":{answer.province|json}
+end
+when answer.phone
+  set extra {extra},"phone":{answer.phone|json}
+end
+fetch https://api.terminal.shop/address
+method POST
+header Content-Type: application/json
+body {"name":{answer.name|json},"street1":{answer.street1|json},"city":{answer.city|json},"zip":{answer.zip|json}{extra|raw}}
+header Authorization: Bearer {secret:token}
+failed 401 terminal.shop refused the access token
+failed * {message|or:terminal.shop did not answer}
+say Address added
+
+[do shop noaddress]
+fetch https://api.terminal.shop/address/{value}
+method DELETE
+header Authorization: Bearer {secret:token}
+failed 401 terminal.shop refused the access token
+failed * {message|or:terminal.shop did not answer}
+say Address removed
+
+[do shop nocard]
+fetch https://api.terminal.shop/card/{value}
+method DELETE
+header Authorization: Bearer {secret:token}
+failed 401 terminal.shop refused the access token
+failed * {message|or:terminal.shop did not answer}
+say Card removed
+
+[do shop collect]
+fetch https://api.terminal.shop/card/collect
+method POST
+header Authorization: Bearer {secret:token}
+failed 401 terminal.shop refused the access token
+failed * {message|or:terminal.shop did not answer}
+as form
+open {form.data.url|raw}
+
+[do shop order]
+let addr {value|before:¤}
+let card {value|after:¤}
+fetch https://api.terminal.shop/cart/address
+method PUT
+header Content-Type: application/json
+body {"addressID":"{addr}"}
+header Authorization: Bearer {secret:token}
+failed 401 terminal.shop refused the access token
+failed * {message|or:terminal.shop did not answer}
+also https://api.terminal.shop/cart/card
+method PUT
+header Content-Type: application/json
+body {"cardID":"{card}"}
+header Authorization: Bearer {secret:token}
+failed 401 terminal.shop refused the access token
+failed * {message|or:terminal.shop did not answer}
+fetch https://api.terminal.shop/cart/convert
+method POST
+header Authorization: Bearer {secret:token}
+failed 401 terminal.shop refused the access token
+failed * {message|or:terminal.shop did not answer}
+as order
+when order.data.index
+  say Order #{order.data.index} placed
+else
+  say Order placed
+end
+
+[do shop subscribe]
+let vid {value|before:¤}
+let rest {value|after:¤}
+let addr {rest|before:¤}
+set rest {rest|after:¤}
+let card {rest|before:¤}
+let pid {rest|after:¤}
+fetch https://api.terminal.shop/subscription
+method POST
+header Content-Type: application/json
+body {"id":"{pid}","productVariantID":"{vid}","quantity":1,"addressID":"{addr}","cardID":"{card}"}
+header Authorization: Bearer {secret:token}
+failed 401 terminal.shop refused the access token
+failed * {message|or:terminal.shop did not answer}
+say Subscribed

@@ -1,0 +1,1503 @@
+[part who]
+# The organization in the settings, or the one that was chosen, or the first that the token sees. In Europe it lies on another site.
+let server_ {set.server|site|or:https://sentry.io}
+let at_ {server_}
+let org_ {set.org}
+let name_ {none}
+when !org_
+  kept organization
+  each lines
+    take 1
+    when 4 = {server_}
+      set org_ {1}
+      set name_ {2}
+      set at_ {3}
+    end
+  end
+end
+when !org_
+  fetch {server_}/api/0/organizations/
+    header Authorization: Bearer {secret:token}
+    as orgs
+    failed 404 Sentry finds nothing here, or the token may not see it
+    failed 403 The token lacks a right for this
+    failed * Sentry says: {refusal.detail, refusal}
+  when !set.server
+    also https://de.sentry.io/api/0/organizations/
+      header Authorization: Bearer {secret:token}
+      as more_
+      failed * go on
+  end
+  set org_ {orgs.0.slug, more_.0.slug}
+  set name_ {orgs.0.name, more_.0.name}
+  when !set.server
+    set at_ {orgs.0.links.regionUrl, more_.0.links.regionUrl, server_}
+  end
+end
+
+[part face]
+let many_ {count|plural:time/times}
+when count >= 1000
+  set many_ {count|short} times
+end
+let hit_ {none}
+when userCount > 0
+  set hit_ {userCount|plural:person/people}
+end
+when userCount >= 1000
+  set hit_ {userCount|short} people
+end
+let one_ {assignedTo.name|word:1}
+when assignedTo.type = team
+  set one_ #{assignedTo.name}
+end
+let where_ {project.slug}
+when one_
+  set where_ {where_} · {one_}
+end
+when culprit
+  set where_ {where_} · {culprit}
+end
+row {title}
+beside {where_}
+words {shortId} {assignedTo.name} {assignedTo.email} {metadata.value} {substatus|replace:_= }
+note {many_} · {hit_} · {lastSeen|ago}
+icon dot {level|map:fatal=#e5484d,error=#f76b15,warning=#ffb224,info=#0090ff,debug=#8e4ec6,*=#8b8d98}
+when status = resolved
+  icon check #30a46c
+end
+when status = ignored
+  icon archive
+end
+
+[mine]
+use who
+let how_ date
+let what_ is:unresolved assigned_or_suggested:[me, my_teams]
+when filter = me
+  set what_ is:unresolved assigned:me
+end
+when filter = marked
+  set what_ bookmarks:me
+end
+fetch {at_}/api/0/organizations/{org_}/issues/?limit=100&sort={how_}&query={what_}
+  header Authorization: Bearer {secret:token}
+  failed 404 Sentry finds nothing here, or the token may not see it
+  failed 403 The token lacks a right for this
+  failed * Sentry says: {refusal.detail, refusal}
+when filter = marked
+  each .
+    section Bookmarked
+    use face
+    go issue {id}
+    label Show Details
+
+    open {permalink}
+    label Open in Sentry
+    when status = unresolved
+      do state {id}\tresolved
+      label Resolve
+      do state {id}\tnext
+      label Resolve with the Next Release
+      do state {id}\tarchive
+      label Archive until It Gets Worse
+      do state {id}\tforever
+      label Archive for Good
+    else
+      do state {id}\topen
+      label Open It Again
+    end
+    do me {id}
+    label Assign to Me
+    go assign {id}\t{project.slug}
+    label Assign To
+    go priority {id}
+    label Change the Priority
+    when isBookmarked = true
+      do unmark {id}
+      label Take Out of the Bookmarks
+    else
+      do mark {id}
+      label Bookmark
+    end
+    go events {id}\t{permalink}
+    label Show Every Event
+    do brief {id}
+    label Copy the Last Event as Markdown
+    copy {shortId}
+    label Copy Its ID
+    copy {permalink}
+    label Copy Link
+    ask delete {id}
+    label Delete This Issue
+  end
+else
+  each .
+    when substatus = escalating
+      section Getting Worse
+      use face
+      go issue {id}
+      label Show Details
+
+      open {permalink}
+      label Open in Sentry
+      when status = unresolved
+        do state {id}\tresolved
+        label Resolve
+        do state {id}\tnext
+        label Resolve with the Next Release
+        do state {id}\tarchive
+        label Archive until It Gets Worse
+        do state {id}\tforever
+        label Archive for Good
+      else
+        do state {id}\topen
+        label Open It Again
+      end
+      do me {id}
+      label Assign to Me
+      go assign {id}\t{project.slug}
+      label Assign To
+      go priority {id}
+      label Change the Priority
+      when isBookmarked = true
+        do unmark {id}
+        label Take Out of the Bookmarks
+      else
+        do mark {id}
+        label Bookmark
+      end
+      go events {id}\t{permalink}
+      label Show Every Event
+      do brief {id}
+      label Copy the Last Event as Markdown
+      copy {shortId}
+      label Copy Its ID
+      copy {permalink}
+      label Copy Link
+      ask delete {id}
+      label Delete This Issue
+    end
+  end
+  each .
+    when substatus = regressed
+      section Came Back
+      use face
+      go issue {id}
+      label Show Details
+
+      open {permalink}
+      label Open in Sentry
+      when status = unresolved
+        do state {id}\tresolved
+        label Resolve
+        do state {id}\tnext
+        label Resolve with the Next Release
+        do state {id}\tarchive
+        label Archive until It Gets Worse
+        do state {id}\tforever
+        label Archive for Good
+      else
+        do state {id}\topen
+        label Open It Again
+      end
+      do me {id}
+      label Assign to Me
+      go assign {id}\t{project.slug}
+      label Assign To
+      go priority {id}
+      label Change the Priority
+      when isBookmarked = true
+        do unmark {id}
+        label Take Out of the Bookmarks
+      else
+        do mark {id}
+        label Bookmark
+      end
+      go events {id}\t{permalink}
+      label Show Every Event
+      do brief {id}
+      label Copy the Last Event as Markdown
+      copy {shortId}
+      label Copy Its ID
+      copy {permalink}
+      label Copy Link
+      ask delete {id}
+      label Delete This Issue
+    end
+  end
+  each .
+    when substatus = new
+      section New
+      use face
+      go issue {id}
+      label Show Details
+
+      open {permalink}
+      label Open in Sentry
+      when status = unresolved
+        do state {id}\tresolved
+        label Resolve
+        do state {id}\tnext
+        label Resolve with the Next Release
+        do state {id}\tarchive
+        label Archive until It Gets Worse
+        do state {id}\tforever
+        label Archive for Good
+      else
+        do state {id}\topen
+        label Open It Again
+      end
+      do me {id}
+      label Assign to Me
+      go assign {id}\t{project.slug}
+      label Assign To
+      go priority {id}
+      label Change the Priority
+      when isBookmarked = true
+        do unmark {id}
+        label Take Out of the Bookmarks
+      else
+        do mark {id}
+        label Bookmark
+      end
+      go events {id}\t{permalink}
+      label Show Every Event
+      do brief {id}
+      label Copy the Last Event as Markdown
+      copy {shortId}
+      label Copy Its ID
+      copy {permalink}
+      label Copy Link
+      ask delete {id}
+      label Delete This Issue
+    end
+  end
+  each .
+    when substatus != escalating && substatus != regressed && substatus != new
+      section Still Going On
+      use face
+      go issue {id}
+      label Show Details
+
+      open {permalink}
+      label Open in Sentry
+      when status = unresolved
+        do state {id}\tresolved
+        label Resolve
+        do state {id}\tnext
+        label Resolve with the Next Release
+        do state {id}\tarchive
+        label Archive until It Gets Worse
+        do state {id}\tforever
+        label Archive for Good
+      else
+        do state {id}\topen
+        label Open It Again
+      end
+      do me {id}
+      label Assign to Me
+      go assign {id}\t{project.slug}
+      label Assign To
+      go priority {id}
+      label Change the Priority
+      when isBookmarked = true
+        do unmark {id}
+        label Take Out of the Bookmarks
+      else
+        do mark {id}
+        label Bookmark
+      end
+      go events {id}\t{permalink}
+      label Show Every Event
+      do brief {id}
+      label Copy the Last Event as Markdown
+      copy {shortId}
+      label Copy Its ID
+      copy {permalink}
+      label Copy Link
+      ask delete {id}
+      label Delete This Issue
+    end
+  end
+end
+nothing {filter|or:mine|map:marked=Nothing is bookmarked,me=No open issue is assigned to you,*=No open issue is yours or your team's}
+
+[search]
+use who
+let link_ {none}
+when typed has sentry && typed has /issues/
+  set link_ {typed|after:/issues/|before:/|before:?}
+end
+when link_
+  fetch {at_}/api/0/organizations/{org_}/issues/{link_}/
+    header Authorization: Bearer {secret:token}
+    as it
+    failed 404 This issue is gone, or the token may not see it
+    failed 403 The token lacks a right for this
+    failed * Sentry says: {refusal.detail, refusal}
+  read hits_ [{it|json}]
+  each hits_
+    section This One
+    use face
+    go issue {id}
+    label Show Details
+
+    open {permalink}
+    label Open in Sentry
+    when status = unresolved
+      do state {id}\tresolved
+      label Resolve
+      do state {id}\tnext
+      label Resolve with the Next Release
+      do state {id}\tarchive
+      label Archive until It Gets Worse
+      do state {id}\tforever
+      label Archive for Good
+    else
+      do state {id}\topen
+      label Open It Again
+    end
+    do me {id}
+    label Assign to Me
+    go assign {id}\t{project.slug}
+    label Assign To
+    go priority {id}
+    label Change the Priority
+    when isBookmarked = true
+      do unmark {id}
+      label Take Out of the Bookmarks
+    else
+      do mark {id}
+      label Bookmark
+    end
+    go events {id}\t{permalink}
+    label Show Every Event
+    do brief {id}
+    label Copy the Last Event as Markdown
+    copy {shortId}
+    label Copy Its ID
+    copy {permalink}
+    label Copy Link
+    ask delete {id}
+    label Delete This Issue
+  end
+else
+  let kind_ {filter|or:open}
+  let how_ {kind_|map:often=freq,people=user,new=new,*=date}
+  let is_ {kind_|map:new=is:new,worse=is:escalating,back=is:regressed,archived=is:archived,resolved=is:resolved,all=,*=is:unresolved}
+  let up_ {typed|upper}
+  let said_ {typed}
+  when typed has is:
+    set is_ {none}
+  end
+  when typed has - && typed = {up_} && !typed has :
+    set said_ issue:{typed}
+    set is_ {none}
+  end
+  let what_ {is_} {said_}
+  fetch {at_}/api/0/organizations/{org_}/issues/?limit=100&sort={how_}&query={what_}
+    header Authorization: Bearer {secret:token}
+    failed 404 Sentry finds nothing here, or the token may not see it
+    failed 403 The token lacks a right for this
+    failed * Sentry says: {refusal.detail, refusal}
+  each .
+    when typed
+      section Issues
+    else
+      section {kind_|map:often=Most Often,people=Most People,new=New,worse=Getting Worse,back=Came Back,archived=Archived,resolved=Resolved,all=All of Them,*=Open}
+    end
+    use face
+    go issue {id}
+    label Show Details
+
+    open {permalink}
+    label Open in Sentry
+    when status = unresolved
+      do state {id}\tresolved
+      label Resolve
+      do state {id}\tnext
+      label Resolve with the Next Release
+      do state {id}\tarchive
+      label Archive until It Gets Worse
+      do state {id}\tforever
+      label Archive for Good
+    else
+      do state {id}\topen
+      label Open It Again
+    end
+    do me {id}
+    label Assign to Me
+    go assign {id}\t{project.slug}
+    label Assign To
+    go priority {id}
+    label Change the Priority
+    when isBookmarked = true
+      do unmark {id}
+      label Take Out of the Bookmarks
+    else
+      do mark {id}
+      label Bookmark
+    end
+    go events {id}\t{permalink}
+    label Show Every Event
+    do brief {id}
+    label Copy the Last Event as Markdown
+    copy {shortId}
+    label Copy Its ID
+    copy {permalink}
+    label Copy Link
+    ask delete {id}
+    label Delete This Issue
+  end
+end
+nothing {typed|then:No issue says that|or:There is no such issue}
+
+[part story]
+# What the event ev_ says: where it broke, how it came there, who it hit.
+let text_ {none}
+each ev_.entries
+  when type = message
+    set text_ {text_}\n\n{data.formatted}
+  end
+  when type = exception || type = threads
+    each data.values
+      reverse
+      let left_ 8
+      let stack_ {none}
+      each stacktrace.frames
+        reverse
+        when inApp = true && left_ > 0
+          let spot_ {filename, module, absPath}
+          when lineNo
+            set spot_ {spot_}:{lineNo}
+          end
+          set stack_ {stack_}\n- **{function|or:?}** {spot_}
+          when left_ = 8 && context.0.0
+            let code_ {none}
+            let bad_ {lineNo}
+            each context
+              let mark_ {none}
+              let at_line_ {.0}
+              when at_line_ = {bad_}
+                set mark_ →
+              end
+              set code_ {code_}\n{mark_|or: } {.0}  {.1|replace: = |clip:110}
+            end
+            set stack_ {stack_}\n\n```{code_}\n```\n
+          end
+          set left_ {=left_ - 1}
+        end
+      end
+      when stack_
+        set text_ {text_}\n\n## {type|or:Where It Broke}\n\n{.value}\n{stack_}
+      else
+        when .value
+          set text_ {text_}\n\n## {type|or:Where It Broke}\n\n{.value}
+        end
+      end
+    end
+  end
+  when type = request
+    set text_ {text_}\n\n## The Request\n\n{data.method|or:GET} {data.url}
+  end
+end
+each ev_.entries
+  when type = breadcrumbs
+    let steps_ {none}
+    each data.values
+      reverse
+      take 15
+      let step_ {message}
+      when data.url
+        set step_ {data.method} {data.url} {data.status_code}
+      end
+      when step_
+        set steps_ {steps_}\n- {timestamp|clock} {category|then:**}{category}{category|then:** }{step_|line|clip:200}
+      end
+    end
+    when steps_
+      set text_ {text_}\n\n## What Happened before It\n{steps_}
+    end
+  end
+end
+let who_ {ev_.user.name, ev_.user.username, ev_.user.email, ev_.user.id, ev_.user.ip_address}
+let facts_ {none}
+when who_
+  set facts_ {facts_}\n- **who** {who_}
+  when ev_.user.email && ev_.user.email != {who_}
+    set facts_ {facts_}, {ev_.user.email}
+  end
+end
+when ev_.contexts.device.model
+  set facts_ {facts_}\n- **device** {ev_.contexts.device.family} {ev_.contexts.device.model}
+end
+when ev_.contexts.os.name
+  set facts_ {facts_}\n- **system** {ev_.contexts.os.name} {ev_.contexts.os.version}
+end
+when ev_.contexts.app.app_version
+  set facts_ {facts_}\n- **app** {ev_.contexts.app.app_name} {ev_.contexts.app.app_version}
+end
+when ev_.sdk.name
+  set facts_ {facts_}\n- **SDK** {ev_.sdk.name} {ev_.sdk.version}
+end
+each ev_.tags
+  when key != level && key != user && key != handled && key != mechanism
+    set facts_ {facts_}\n- **{key}** {.value}
+  end
+end
+when facts_
+  set text_ {text_}\n\n## Who and Where\n{facts_}
+end
+
+[* issue]
+use who
+fetch {at_}/api/0/organizations/{org_}/issues/{value}/
+  header Authorization: Bearer {secret:token}
+  as it
+  failed 404 This issue is gone, or the token may not see it
+  failed 403 The token lacks a right for this
+  failed * Sentry says: {refusal.detail, refusal}
+also {at_}/api/0/organizations/{org_}/issues/{value}/events/latest/?collapse=adjacentEvents
+  header Authorization: Bearer {secret:token}
+  as ev_
+  failed * go on
+
+let state_ {it.status|map:unresolved=Open,resolved=Resolved,ignored=Archived,*=Being changed}
+when it.status = unresolved
+  set state_ {it.substatus|or:x|map:escalating=Getting worse,regressed=Came back,new=New,*=Open}
+end
+let by_ {none}
+when it.userCount > 0
+  set by_ {it.userCount|plural:person/people}
+end
+page # {it.title}
+page **{state_}**{it.priority|then:, }{it.priority}{it.priority|then: priority}, in {it.project.name, it.project.slug}
+page
+page Seen {it.count|plural:time/times}{by_|then: by }{by_}, last {it.lastSeen|ago}, first {it.firstSeen|date}
+page
+page Assigned to {it.assignedTo.name}
+page
+page {it.culprit}
+page
+page Since release {it.firstRelease.shortVersion, it.firstRelease.version}
+use story
+page
+page {text_}
+
+open {it.permalink}
+label Open in Sentry
+when it.status = unresolved
+  do state {it.id}\tresolved
+  label Resolve
+  do state {it.id}\tnext
+  label Resolve with the Next Release
+  do state {it.id}\tarchive
+  label Archive until It Gets Worse
+  do state {it.id}\tforever
+  label Archive for Good
+else
+  do state {it.id}\topen
+  label Open It Again
+end
+do me {it.id}
+label Assign to Me
+go assign {it.id}\t{it.project.slug}
+label Assign To
+go priority {it.id}
+label Change the Priority
+when it.isBookmarked = true
+  do unmark {it.id}
+  label Take Out of the Bookmarks
+else
+  do mark {it.id}
+  label Bookmark
+end
+go events {it.id}\t{it.permalink}
+label Show Every Event
+do brief {it.id}
+label Copy the Last Event as Markdown
+copy {it.shortId}
+label Copy Its ID
+copy {it.permalink}
+label Copy Link
+ask delete {it.id}
+label Delete This Issue
+
+[* event]
+use who
+fetch {at_}/api/0/organizations/{org_}/issues/{value.1}/events/{value.2}/?collapse=adjacentEvents
+  header Authorization: Bearer {secret:token}
+  as ev_
+  failed 404 This event is gone
+  failed 403 The token lacks a right for this
+  failed * Sentry says: {refusal.detail, refusal}
+
+use story
+page # {ev_.title}
+page
+page {ev_.dateCreated|date}, {ev_.dateCreated|clock}
+page
+page {text_}
+open {value.3}events/{value.2}/
+label Open in Sentry
+copy {value.2}
+label Copy Its ID
+
+[* events]
+use who
+fetch {at_}/api/0/organizations/{org_}/issues/{value.1}/events/?per_page=100
+  header Authorization: Bearer {secret:token}
+  failed 404 Sentry finds nothing here, or the token may not see it
+  failed 403 The token lacks a right for this
+  failed * Sentry says: {refusal.detail, refusal}
+each .
+  let by_ {user.name, user.username, user.email, user.id, user.ip_address}
+  let rel_ {none}
+  let env_ {none}
+  each .tags
+    when key = release
+      set rel_ {.value}
+    end
+    when key = environment
+      set env_ {.value}
+    end
+  end
+  section Events
+  row {dateCreated|date}, {dateCreated|clock}
+  beside {by_, message, title}
+  words {title} {message} {eventID}
+  note {rel_} · {env_} · {dateCreated|ago}
+  icon clock
+  go event {value.1}\t{eventID}\t{value.2}
+  label Show Details
+  open {value.2}events/{eventID}/
+  label Open in Sentry
+  copy {eventID}
+  label Copy Its ID
+end
+nothing No event is kept any more
+
+[* assign]
+use who
+fetch {at_}/api/0/organizations/{org_}/members/
+  header Authorization: Bearer {secret:token}
+  as all_
+  failed 404 Sentry finds nothing here, or the token may not see it
+  failed 403 The token lacks a right for this
+  failed * Sentry says: {refusal.detail, refusal}
+also {at_}/api/0/projects/{org_}/{value.2}/teams/
+  header Authorization: Bearer {secret:token}
+  as teams_
+  failed * go on
+also {at_}/api/0/organizations/{org_}/issues/{value.1}/
+  header Authorization: Bearer {secret:token}
+  as it
+  failed * go on
+
+let has_ {it.assignedTo.id}
+each teams_
+  section Teams
+  row #{slug}
+  words {name}
+  icon users
+  do assign {value.1}\tteam:{id}\t{slug}
+  label Assign
+end
+each all_
+  when user.id
+    section People
+    row {user.name, name, email}
+    beside {email}
+    icon user
+    when user.id = {has_}
+      icon check #30a46c
+      note Has It
+    end
+    do assign {value.1}\tuser:{user.id}\t{user.name, name, email}
+    label Assign
+  end
+end
+when it.assignedTo.id
+  section Or
+  row Nobody
+  icon close
+  do assign {value.1}\t\tnobody
+  label Take It from {it.assignedTo.name}
+end
+nothing Nobody else is here
+
+[* priority]
+use who
+fetch {at_}/api/0/organizations/{org_}/issues/{value}/
+  header Authorization: Bearer {secret:token}
+  as it
+  failed 404 Sentry finds nothing here, or the token may not see it
+  failed 403 The token lacks a right for this
+  failed * Sentry says: {refusal.detail, refusal}
+section Priority
+row High
+icon dot #e5484d
+when it.priority = high
+  note Now
+end
+do priority {value}\thigh
+label Set It
+section Priority
+row Medium
+icon dot #ffb224
+when it.priority = medium
+  note Now
+end
+do priority {value}\tmedium
+label Set It
+section Priority
+row Low
+icon dot #8b8d98
+when it.priority = low
+  note Now
+end
+do priority {value}\tlow
+label Set It
+
+[do * state]
+use who
+when !set.org && name_
+  keep organization {org_}\t{name_}\t{at_}\t{server_}
+end
+let to_ {"status":"resolved"}
+when value.2 = next
+  set to_ {"status":"resolvedInNextRelease"}
+end
+when value.2 = archive
+  set to_ {"status":"ignored","substatus":"archived_until_escalating"}
+end
+when value.2 = forever
+  set to_ {"status":"ignored","substatus":"archived_forever"}
+end
+when value.2 = open
+  set to_ {"status":"unresolved"}
+end
+fetch {at_}/api/0/organizations/{org_}/issues/{value.1}/
+  method PUT
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {to_|raw}
+  as done_
+  failed 404 This issue is gone, or the token may not see it
+  failed 403 The token lacks a right for this
+  failed * Sentry says: {refusal.detail, refusal}
+say {value.2|map:next=Resolved with the next release,archive=Archived until it gets worse,forever=Archived for good,open=It is open again,*=Resolved}
+
+[do * me]
+use who
+when !set.org && name_
+  keep organization {org_}\t{name_}\t{at_}\t{server_}
+end
+fetch {server_}/api/0/users/me/
+  header Authorization: Bearer {secret:token}
+  as me
+  failed 404 Sentry finds nothing here, or the token may not see it
+  failed 403 The token lacks a right for this
+  failed * Sentry says: {refusal.detail, refusal}
+fetch {at_}/api/0/organizations/{org_}/issues/{value}/
+  method PUT
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"assignedTo":"user:{me.id}"}
+  as done_
+  failed 404 This issue is gone, or the token may not see it
+  failed 403 The token lacks a right for this
+  failed * Sentry says: {refusal.detail, refusal}
+say It is yours
+
+[do * assign]
+use who
+when !set.org && name_
+  keep organization {org_}\t{name_}\t{at_}\t{server_}
+end
+fetch {at_}/api/0/organizations/{org_}/issues/{value.1}/
+  method PUT
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"assignedTo":"{value.2}"}
+  as done_
+  failed 404 This issue is gone, or the token may not see it
+  failed 403 The token lacks a right for this
+  failed * Sentry says: {refusal.detail, refusal}
+say Assigned to {value.3}
+
+[do * priority]
+use who
+when !set.org && name_
+  keep organization {org_}\t{name_}\t{at_}\t{server_}
+end
+fetch {at_}/api/0/organizations/{org_}/issues/{value.1}/
+  method PUT
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"priority":"{value.2}"}
+  as done_
+  failed 404 This issue is gone, or the token may not see it
+  failed 403 The token lacks a right for this
+  failed * Sentry says: {refusal.detail, refusal}
+say The priority is {value.2}
+
+[do * mark]
+use who
+when !set.org && name_
+  keep organization {org_}\t{name_}\t{at_}\t{server_}
+end
+fetch {at_}/api/0/organizations/{org_}/issues/{value}/
+  method PUT
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"isBookmarked":true}
+  as done_
+  failed 404 This issue is gone, or the token may not see it
+  failed 403 The token lacks a right for this
+  failed * Sentry says: {refusal.detail, refusal}
+say Bookmarked. It is among your issues
+
+[do * unmark]
+use who
+when !set.org && name_
+  keep organization {org_}\t{name_}\t{at_}\t{server_}
+end
+fetch {at_}/api/0/organizations/{org_}/issues/{value}/
+  method PUT
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"isBookmarked":false}
+  as done_
+  failed 404 This issue is gone, or the token may not see it
+  failed 403 The token lacks a right for this
+  failed * Sentry says: {refusal.detail, refusal}
+say Out of the bookmarks
+
+[do * brief]
+use who
+when !set.org && name_
+  keep organization {org_}\t{name_}\t{at_}\t{server_}
+end
+fetch {at_}/api/0/organizations/{org_}/issues/{value}/events/latest/?collapse=adjacentEvents&llmFormat=markdown
+  header Authorization: Bearer {secret:token}
+  failed 404 No event is kept any more
+  failed 403 The token lacks a right for this
+  failed * Sentry says: {refusal.detail, refusal}
+when formatted
+  copy {formatted}
+else
+  say This Sentry cannot write it as Markdown
+end
+
+[do * delete]
+use who
+when !set.org && name_
+  keep organization {org_}\t{name_}\t{at_}\t{server_}
+end
+fetch {at_}/api/0/organizations/{org_}/issues/{value}/
+  method DELETE
+  header Authorization: Bearer {secret:token}
+  failed 404 This issue is gone already
+  failed 403 The token lacks a right for this
+  failed * Sentry says: {refusal.detail, refusal}
+say Deleted
+
+[releases]
+use who
+fetch {at_}/api/0/organizations/{org_}/releases/?per_page=50&health=1
+  header Authorization: Bearer {secret:token}
+  failed 404 Sentry finds nothing here, or the token may not see it
+  failed 403 The token lacks a right for this
+  failed * Sentry says: {refusal.detail, refusal}
+each .
+  let safe_ {none}
+  let fresh_ {none}
+  let calm_ {none}
+  each projects
+    when healthData.crashFreeSessions && !safe_
+      set safe_ {healthData.crashFreeSessions}
+    end
+  end
+  section Newest First
+  row {shortVersion, version}
+  beside {projects|list:slug}
+  words {version} {ref} {lastDeploy.environment}
+  icon tag
+  when newGroups > 0
+    set fresh_ {newGroups} new
+  end
+  when safe_
+    icon check #30a46c
+    set calm_ {safe_|decimal:2}% crash-free
+    when safe_ < 99
+      icon dot #ffb224
+    end
+    when safe_ < 95
+      icon dot #e5484d
+    end
+  end
+  note {fresh_} · {calm_} · {dateReleased, dateCreated|ago}
+  go release {version}\t{shortVersion, version}
+  label Show Its Issues
+  go commits {version}\t{shortVersion, version}
+  label Show Its Commits
+  open {server_}/organizations/{org_}/releases/{version}/
+  label Open in Sentry
+  copy {version}
+  label Copy Version
+  copy {server_}/organizations/{org_}/releases/{version}/
+  label Copy Link
+end
+nothing There is no release yet
+
+[* releases]
+use who
+fetch {at_}/api/0/organizations/{org_}/releases/?per_page=50&health=1&project={value}
+  header Authorization: Bearer {secret:token}
+  failed 404 Sentry finds nothing here, or the token may not see it
+  failed 403 The token lacks a right for this
+  failed * Sentry says: {refusal.detail, refusal}
+each .
+  let safe_ {none}
+  let fresh_ {none}
+  let calm_ {none}
+  each projects
+    when healthData.crashFreeSessions && !safe_
+      set safe_ {healthData.crashFreeSessions}
+    end
+  end
+  section Newest First
+  row {shortVersion, version}
+  beside {projects|list:slug}
+  words {version} {ref} {lastDeploy.environment}
+  icon tag
+  when newGroups > 0
+    set fresh_ {newGroups} new
+  end
+  when safe_
+    icon check #30a46c
+    set calm_ {safe_|decimal:2}% crash-free
+    when safe_ < 99
+      icon dot #ffb224
+    end
+    when safe_ < 95
+      icon dot #e5484d
+    end
+  end
+  note {fresh_} · {calm_} · {dateReleased, dateCreated|ago}
+  go release {version}\t{shortVersion, version}
+  label Show Its Issues
+  go commits {version}\t{shortVersion, version}
+  label Show Its Commits
+  open {server_}/organizations/{org_}/releases/{version}/
+  label Open in Sentry
+  copy {version}
+  label Copy Version
+  copy {server_}/organizations/{org_}/releases/{version}/
+  label Copy Link
+end
+nothing There is no release yet
+
+[* release]
+use who
+let how_ freq
+let what_ firstRelease:"{value.1}"
+fetch {at_}/api/0/organizations/{org_}/issues/?limit=100&sort={how_}&query={what_}
+  header Authorization: Bearer {secret:token}
+  failed 404 Sentry finds nothing here, or the token may not see it
+  failed 403 The token lacks a right for this
+  failed * Sentry says: {refusal.detail, refusal}
+set what_ release:"{value.1}" !firstRelease:"{value.1}"
+also {at_}/api/0/organizations/{org_}/issues/?limit=100&sort={how_}&query={what_}
+  header Authorization: Bearer {secret:token}
+  as old_
+  failed * go on
+each .
+  section New in {value.2}
+  use face
+  go issue {id}
+  label Show Details
+
+  open {permalink}
+  label Open in Sentry
+  when status = unresolved
+    do state {id}\tresolved
+    label Resolve
+    do state {id}\tnext
+    label Resolve with the Next Release
+    do state {id}\tarchive
+    label Archive until It Gets Worse
+    do state {id}\tforever
+    label Archive for Good
+  else
+    do state {id}\topen
+    label Open It Again
+  end
+  do me {id}
+  label Assign to Me
+  go assign {id}\t{project.slug}
+  label Assign To
+  go priority {id}
+  label Change the Priority
+  when isBookmarked = true
+    do unmark {id}
+    label Take Out of the Bookmarks
+  else
+    do mark {id}
+    label Bookmark
+  end
+  go events {id}\t{permalink}
+  label Show Every Event
+  do brief {id}
+  label Copy the Last Event as Markdown
+  copy {shortId}
+  label Copy Its ID
+  copy {permalink}
+  label Copy Link
+  ask delete {id}
+  label Delete This Issue
+end
+each old_
+  section Older Ones That Are Still in It
+  use face
+  go issue {id}
+  label Show Details
+
+  open {permalink}
+  label Open in Sentry
+  when status = unresolved
+    do state {id}\tresolved
+    label Resolve
+    do state {id}\tnext
+    label Resolve with the Next Release
+    do state {id}\tarchive
+    label Archive until It Gets Worse
+    do state {id}\tforever
+    label Archive for Good
+  else
+    do state {id}\topen
+    label Open It Again
+  end
+  do me {id}
+  label Assign to Me
+  go assign {id}\t{project.slug}
+  label Assign To
+  go priority {id}
+  label Change the Priority
+  when isBookmarked = true
+    do unmark {id}
+    label Take Out of the Bookmarks
+  else
+    do mark {id}
+    label Bookmark
+  end
+  go events {id}\t{permalink}
+  label Show Every Event
+  do brief {id}
+  label Copy the Last Event as Markdown
+  copy {shortId}
+  label Copy Its ID
+  copy {permalink}
+  label Copy Link
+  ask delete {id}
+  label Delete This Issue
+end
+nothing No issue was seen in {value.2}
+
+[* commits]
+use who
+fetch {at_}/api/0/organizations/{org_}/releases/{value.1}/commits/
+  header Authorization: Bearer {secret:token}
+  failed 404 Sentry finds nothing here, or the token may not see it
+  failed 403 The token lacks a right for this
+  failed * Sentry says: {refusal.detail, refusal}
+each .
+  section Commits of {value.2}
+  row {message|line}
+  beside {author.name, author.email}
+  words {id} {message}
+  note {repository.name} · {dateCreated|ago}
+  icon git-branch
+  page # {message|line}
+  page
+  page {message}
+  page
+  page {author.name, author.email}, {dateCreated|date}
+  open {pullRequest.externalUrl}
+  label Open the Pull Request
+  copy {id}
+  label Copy the Commit
+end
+nothing Sentry knows no commit of this release
+
+[projects]
+use who
+fetch {at_}/api/0/organizations/{org_}/projects/?per_page=100
+  header Authorization: Bearer {secret:token}
+  failed 404 Sentry finds nothing here, or the token may not see it
+  failed 403 The token lacks a right for this
+  failed * Sentry says: {refusal.detail, refusal}
+each .
+  when isBookmarked = true
+    section On Top
+    row {name}
+    when slug != {name}
+      beside {slug}
+    end
+    words {slug} {teams|list:slug}
+    note {platform} · {teams|list:slug}
+    icon folder
+    go in {slug}\t{name}
+    label Show Its Issues
+    go releases {id}
+    label Show Its Releases
+    go keys {slug}\t{name}
+    label Show Its DSN
+    open {server_}/organizations/{org_}/projects/{slug}/
+    label Open in Sentry
+    when isBookmarked = true
+      do unlike {slug}
+      label Take Off the Top
+    else
+      do like {slug}
+      label Keep on Top
+    end
+    copy {slug}
+    label Copy Its Name in Addresses
+    copy {id}
+    label Copy Its ID
+  end
+end
+each .
+  when isBookmarked != true
+    section {name_, org_}
+    row {name}
+    when slug != {name}
+      beside {slug}
+    end
+    words {slug} {teams|list:slug}
+    note {platform} · {teams|list:slug}
+    icon folder
+    go in {slug}\t{name}
+    label Show Its Issues
+    go releases {id}
+    label Show Its Releases
+    go keys {slug}\t{name}
+    label Show Its DSN
+    open {server_}/organizations/{org_}/projects/{slug}/
+    label Open in Sentry
+    when isBookmarked = true
+      do unlike {slug}
+      label Take Off the Top
+    else
+      do like {slug}
+      label Keep on Top
+    end
+    copy {slug}
+    label Copy Its Name in Addresses
+    copy {id}
+    label Copy Its ID
+  end
+end
+when !set.org
+  section Elsewhere
+  row Another Organization
+  icon briefcase
+  go organizations
+  label Choose It
+end
+nothing There is no project yet
+
+[* in]
+use who
+let how_ date
+let what_ is:unresolved project:{value.1}
+fetch {at_}/api/0/organizations/{org_}/issues/?limit=100&sort={how_}&query={what_}
+  header Authorization: Bearer {secret:token}
+  failed 404 Sentry finds nothing here, or the token may not see it
+  failed 403 The token lacks a right for this
+  failed * Sentry says: {refusal.detail, refusal}
+each .
+  section Open in {value.2}
+  use face
+  go issue {id}
+  label Show Details
+
+  open {permalink}
+  label Open in Sentry
+  when status = unresolved
+    do state {id}\tresolved
+    label Resolve
+    do state {id}\tnext
+    label Resolve with the Next Release
+    do state {id}\tarchive
+    label Archive until It Gets Worse
+    do state {id}\tforever
+    label Archive for Good
+  else
+    do state {id}\topen
+    label Open It Again
+  end
+  do me {id}
+  label Assign to Me
+  go assign {id}\t{project.slug}
+  label Assign To
+  go priority {id}
+  label Change the Priority
+  when isBookmarked = true
+    do unmark {id}
+    label Take Out of the Bookmarks
+  else
+    do mark {id}
+    label Bookmark
+  end
+  go events {id}\t{permalink}
+  label Show Every Event
+  do brief {id}
+  label Copy the Last Event as Markdown
+  copy {shortId}
+  label Copy Its ID
+  copy {permalink}
+  label Copy Link
+  ask delete {id}
+  label Delete This Issue
+end
+nothing Nothing is open in {value.2}
+
+[* keys]
+use who
+fetch {at_}/api/0/projects/{org_}/{value.1}/keys/?status=active
+  header Authorization: Bearer {secret:token}
+  failed 404 Sentry finds nothing here, or the token may not see it
+  failed 403 The token lacks a right for this
+  failed * Sentry says: {refusal.detail, refusal}
+each .
+  section DSN of {value.2}
+  row {dsn.public}
+  beside {name, label}
+  icon key
+  copy {dsn.public}
+  label Copy the DSN
+  copy SENTRY_DSN={dsn.public}
+  label Copy It for an .env File
+  copy {dsn.crons}
+  label Copy the Address for Cron Jobs
+  open {server_}/settings/{org_}/projects/{value.1}/keys/
+  label Open in Sentry
+end
+nothing This project has no key in use
+
+[do * like]
+use who
+when !set.org && name_
+  keep organization {org_}\t{name_}\t{at_}\t{server_}
+end
+fetch {at_}/api/0/projects/{org_}/{value}/
+  method PUT
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"isBookmarked":true}
+  as done_
+  failed 404 Sentry finds nothing here, or the token may not see it
+  failed 403 The token lacks a right for this
+  failed * Sentry says: {refusal.detail, refusal}
+say It stands on top now
+
+[do * unlike]
+use who
+when !set.org && name_
+  keep organization {org_}\t{name_}\t{at_}\t{server_}
+end
+fetch {at_}/api/0/projects/{org_}/{value}/
+  method PUT
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"isBookmarked":false}
+  as done_
+  failed 404 Sentry finds nothing here, or the token may not see it
+  failed 403 The token lacks a right for this
+  failed * Sentry says: {refusal.detail, refusal}
+say It is back among the others
+
+[* organizations]
+use who
+fetch {server_}/api/0/organizations/
+  header Authorization: Bearer {secret:token}
+  as all_
+  failed 404 Sentry finds nothing here, or the token may not see it
+  failed 403 The token lacks a right for this
+  failed * Sentry says: {refusal.detail, refusal}
+when !set.server
+  also https://de.sentry.io/api/0/organizations/
+    header Authorization: Bearer {secret:token}
+    as more_
+    failed * go on
+end
+let seen_ -
+each all_
+  let here_ {at_}
+  when !set.server
+    set here_ {links.regionUrl, server_}
+  end
+  when !seen_ has  {slug},
+    set seen_ {seen_} {slug},
+    section Organizations
+    row {name}
+    beside {slug}
+    icon briefcase
+    when slug = {org_}
+      icon check #30a46c
+      note Now
+    end
+    do use {slug}\t{name}\t{here_}
+    label Take Everything from Here
+  end
+end
+each more_
+  let here_ {at_}
+  when !set.server
+    set here_ {links.regionUrl, server_}
+  end
+  when !seen_ has  {slug},
+    set seen_ {seen_} {slug},
+    section Organizations
+    row {name}
+    beside {slug}
+    icon briefcase
+    when slug = {org_}
+      icon check #30a46c
+      note Now
+    end
+    do use {slug}\t{name}\t{here_}
+    label Take Everything from Here
+  end
+end
+nothing The token sees no organization
+
+[do * use]
+keep organization {value.1}\t{value.2}\t{value.3}\t{set.server|site|or:https://sentry.io}
+say Everything comes from {value.2} now
+
+[crons]
+use who
+fetch {at_}/api/0/organizations/{org_}/monitors/
+  header Authorization: Bearer {secret:token}
+  failed 404 Sentry finds nothing here, or the token may not see it
+  failed 403 The token lacks a right for this
+  failed * Sentry says: {refusal.detail, refusal}
+each .
+  let bad_ {environments|list:status}
+  when bad_ has error && isMuted != true && status != disabled
+    let plan_ {config.schedule}
+    when config.schedule_type = interval
+      set plan_ every {config.schedule.0} {config.schedule.1}s
+      when plan_ = every 1 {config.schedule.1}s
+        set plan_ every {config.schedule.1}
+      end
+    end
+    let last_ {none}
+    let next_ {none}
+    each environments
+      set last_ {lastCheckIn}
+      set next_ {nextCheckIn}
+    end
+    section In Trouble
+    row {name}
+    beside {plan_}
+    words {slug} {project.slug} {environments|list:name}
+    note {project.slug} · {last_|ago}
+    icon dot #e5484d
+    go runs {project.slug}\t{slug}\t{name}
+    label Show Its Runs
+    open {server_}/organizations/{org_}/crons/{project.slug}/{slug}/
+    label Open in Sentry
+    copy {slug}
+    label Copy Its Name in Addresses
+  end
+end
+each .
+  let bad_ {environments|list:status}
+  when !bad_ has error && isMuted != true && status != disabled
+    let plan_ {config.schedule}
+    when config.schedule_type = interval
+      set plan_ every {config.schedule.0} {config.schedule.1}s
+      when plan_ = every 1 {config.schedule.1}s
+        set plan_ every {config.schedule.1}
+      end
+    end
+    let last_ {none}
+    let next_ {none}
+    each environments
+      set last_ {lastCheckIn}
+      set next_ {nextCheckIn}
+    end
+    section As Planned
+    row {name}
+    beside {plan_}
+    words {slug} {project.slug} {environments|list:name}
+    note {project.slug} · {last_|ago}
+    icon dot #30a46c
+    go runs {project.slug}\t{slug}\t{name}
+    label Show Its Runs
+    open {server_}/organizations/{org_}/crons/{project.slug}/{slug}/
+    label Open in Sentry
+    copy {slug}
+    label Copy Its Name in Addresses
+  end
+end
+each .
+  let bad_ {environments|list:status}
+  when isMuted = true || status = disabled
+    let plan_ {config.schedule}
+    when config.schedule_type = interval
+      set plan_ every {config.schedule.0} {config.schedule.1}s
+      when plan_ = every 1 {config.schedule.1}s
+        set plan_ every {config.schedule.1}
+      end
+    end
+    let last_ {none}
+    let next_ {none}
+    each environments
+      set last_ {lastCheckIn}
+      set next_ {nextCheckIn}
+    end
+    section Switched Off or Muted
+    row {name}
+    beside {plan_}
+    words {slug} {project.slug} {environments|list:name}
+    note {project.slug} · {last_|ago}
+    icon dot #8b8d98
+    go runs {project.slug}\t{slug}\t{name}
+    label Show Its Runs
+    open {server_}/organizations/{org_}/crons/{project.slug}/{slug}/
+    label Open in Sentry
+    copy {slug}
+    label Copy Its Name in Addresses
+  end
+end
+nothing Sentry watches no cron job yet
+
+[* runs]
+use who
+fetch {at_}/api/0/projects/{org_}/{value.1}/monitors/{value.2}/checkins/
+  header Authorization: Bearer {secret:token}
+  failed 404 Sentry finds nothing here, or the token may not see it
+  failed 403 The token lacks a right for this
+  failed * Sentry says: {refusal.detail, refusal}
+each .
+  section Runs of {value.3}
+  let ms_ {duration}
+  let took_ {none}
+  when duration > 0
+    set took_ {=duration / 1000|decimal:1} s
+  end
+  row {dateCreated|date}, {dateCreated|clock}
+  beside {status|map:ok=Went well,error=Failed,missed=Did not start,timeout=Took too long,in_progress=Running,*=Unknown}
+  note {environment} · {took_} · {dateCreated|ago}
+  icon dot {status|map:ok=#30a46c,in_progress=#0090ff,unknown=#8b8d98,*=#e5484d}
+  copy {id}
+  label Copy Its ID
+end
+nothing It has not run yet

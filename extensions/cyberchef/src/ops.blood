@@ -1,0 +1,300 @@
+/// All that can be done with a text. Each operation has a short name, so a chain of them is `unbase64+json`, and what it was told
+/// stands behind a colon: `head:5`.
+namespace cyberchef
+
+pub struct Op {
+    pub id: str
+    pub title: str
+    pub group: str
+    /// More words to find it by.
+    pub words: str
+    /// What it wants to be told, or `""`.
+    pub ask: str
+    /// Its name in CyberChef, or `""` when that has none.
+    pub there: str
+}
+
+priv const ALL: str = "#Read and Write
+base64|To Base64|encode b64||To_Base64
+unbase64|From Base64|decode b64||From_Base64
+url|To URL Text|url encode percent escape||URL_Encode
+unurl|From URL Text|url decode percent unescape||URL_Decode
+html|To HTML Text|html entity encode escape||To_HTML_Entity
+unhtml|From HTML Text|html entity decode unescape||From_HTML_Entity
+hex|To Hex|encode bytes hexadecimal||To_Hex
+unhex|From Hex|decode bytes hexadecimal||From_Hex
+binary|To Binary|encode bits||To_Binary
+unbinary|From Binary|decode bits||From_Binary
+escape|Escape a Text|string backslash quote encode||Escape_string
+unescape|Unescape a Text|string backslash quote decode||Unescape_string
+jwt|Read a JWT|decode json web token||JWT_Decode
+#Data and Code
+json|JSON Beautify|format pretty indent||JSON_Beautify
+jsonmin|JSON Minify|compact one line||JSON_Minify
+csvjson|CSV to JSON|convert table||CSV_to_JSON
+jsoncsv|JSON to CSV|convert table spreadsheet||JSON_to_CSV
+table|To Table|csv ascii columns||To_Table
+mdtable|To Markdown Table|csv columns||
+js|JavaScript Beautify|format pretty indent typescript||JavaScript_Beautify
+jsmin|JavaScript Minify|compact pack||JavaScript_Minify
+css|CSS Beautify|format pretty indent style||CSS_Beautify
+cssmin|CSS Minify|compact pack style||CSS_Minify
+sql|SQL Beautify|format pretty indent query||SQL_Beautify
+sqlmin|SQL Minify|compact one line query||SQL_Minify
+code|Code Beautify|generic c java c# php format pretty||Generic_Code_Beautify
+diff|Diff|compare difference two texts||Diff
+#Letters
+upper|UPPER CASE|uppercase capitals large||To_Upper_case
+lower|lower case|lowercase small||To_Lower_case
+titlecase|Title Case|capitalize words||
+swap|sWAP cASE|swap case||Swap_case
+snake|snake_case|to snake case||To_Snake_case
+kebab|kebab-case|to kebab case dash||To_Kebab_case
+camel|camelCase|to camel case||To_Camel_case
+pascal|PascalCase|to pascal case||
+constant|CONSTANT_CASE|to constant screaming case||
+backwards|Reverse|characters letters backwards||Reverse
+nospace|Remove Whitespace|spaces lines tabs strip||Remove_whitespace
+#Lines
+sort|Sort|strings lines alphabet a-z||Sort
+sortdown|Sort from Z to A|strings lines reverse descending||Sort
+sortnumbers|Sort by Number|strings lines numeric||Sort
+unique|Unique|strings lines duplicates remove||Unique
+shuffle|Shuffle|strings lines random order||Shuffle
+flip|Reverse the Lines|strings backwards||Reverse
+number|Add Line Numbers|count||Add_line_numbers
+unnumber|Remove Line Numbers|||Remove_line_numbers
+trim|Trim the Lines|strip spaces empty blank||
+head|Head|first lines top|How many lines, such as 5, or -5 for all but the last five|Head
+tail|Tail|last lines bottom|How many lines, such as 5, or -5 for all but the first five|Tail
+pad|Pad Lines|indent before after add|How many, and which sign: 4, or 2 - or 2 # end|Pad_lines
+split|Split|strings delimiter cut break|The sign to split at, such as a comma. \\\\t is a tab|Split
+join|Join the Lines|strings delimiter merge glue|The sign to put between, such as a comma|
+#Search
+replace|Find and Replace|substitute swap|What / with what, or /pattern/ / $1|Find_/_Replace
+regex|Regular Expression|regexp search match pattern|A pattern, such as \\\\d+|Regular_expression
+count|Count Occurrences|how many times|What to count|Count_occurrences
+urls|Extract Links|urls web addresses find||Extract_URLs
+emails|Extract Email Addresses|mail find||Extract_email_addresses
+domains|Extract Domains|hosts sites find||Extract_domains
+ips|Extract IP Addresses|ipv4 ipv6 find||Extract_IP_addresses
+files|Extract File Paths|folders find||Extract_file_paths
+dates|Extract Dates|days find||Extract_dates
+#Hash
+md5|MD5|hash checksum||MD5
+sha1|SHA-1|hash checksum||SHA1
+sha256|SHA-256|hash checksum||SHA2
+sha384|SHA-384|hash checksum||SHA2
+sha512|SHA-512|hash checksum||SHA2
+crc32|CRC-32|hash checksum||CRC-32_Checksum
+#Time
+unix|To Unix Time|timestamp date epoch parse||To_UNIX_Timestamp
+date|From Unix Time|timestamp date epoch||From_UNIX_Timestamp
+dates-all|Read a Date|parse datetime timestamp formats||Parse_DateTime
+dateform|Date in Another Form|translate datetime format|A form such as DD/MM/YYYY HH:mm|Translate_DateTime_Format
+#Units and Colors
+distance|Convert Distance|units length km mi|Units, such as km to mi|Convert_distance
+mass|Convert Mass|units weight kg lb|Units, such as kg to lb|Convert_mass
+area|Convert Area|units m2 acres|Units, such as acres to m2|Convert_area
+speed|Convert Speed|units km/h mph|Units, such as km/h to mph|Convert_speed
+color|Read a Color|parse color code hex rgb hsl hsv cmyk||Parse_colour_code"
+
+pub fn all_ops() -> Vec<Op> {
+    let out: Vec<Op> = []
+    let group = ""
+    for l in ALL.split("\n") {
+        if l.starts_with("#") { group = l[1u64..].clone(); continue }
+        let p = l.split("|")
+        out.push(Op { id: p[0u64].clone(), title: p[1u64].clone(), group: group.clone(), words: p[2u64].clone(), ask: p[3u64].clone(), there: p[4u64].clone() })
+    }
+    out
+}
+
+/// What an operation can use beside the text.
+pub struct Around { pub zone: i64 = 0, pub seed: u64 = 1 }
+
+priv fn or_why(t: Option<str>, why: str) -> Result<str, str> { match t { .Some(x) => .Ok(x.clone()), .None => .Err(why.clone()) } }
+
+priv fn in_lines(all: Vec<(str, str)>) -> str { std.text.join(["${p.0}: ${p.1}" for p in all], "\n") }
+
+priv const NO_DATE: str = "No date can be read in it"
+
+priv fn each_date(text: str, o: Around, form: str) -> Result<str, str> {
+    let out: Vec<str> = []
+    for l in kit.lines_of(text) {
+        if l.trim() == "" { continue }
+        let .Some(t) = kit.read_moment(l, o.zone) else { return .Err("“${kit.clipped(l.trim(), 40)}” can't be read as a date") }
+        out.push(if form == "unix" { "${t.0}" } else { kit.moment_as(t.0, t.1, o.zone, form) })
+    }
+    if out.len() == 0u64 { .Err(NO_DATE.clone()) } else { .Ok(std.text.join(out, "\n")) }
+}
+
+priv fn jwt(text: str) -> Result<str, str> {
+    let p = without_spaces(text).split(".")
+    if p.len() != 3u64 { return .Err("A JWT has three parts with dots between them") }
+    let head = base64_read(p[0u64]) ?? ""
+    let body = base64_read(p[1u64]) ?? ""
+    if !kit.is_json(head) || !kit.is_json(body) { return .Err("This is no JWT") }
+    .Ok("${kit.readable(head)}\n\n${kit.readable(body)}")
+}
+
+priv fn replaced(text: str, said: str) -> Result<str, str> {
+    let at = std.text.find(said, " / ") ?? return .Err("Write what is to be found, then / and what comes there: cat / dog")
+    let (what, with) = (said[0u64..at].clone(), sign_of(said[at + 3u64..].clone()))
+    if what.len() > 2u64 && what.starts_with("/") && what.ends_with("/") {
+        let p = kit.pattern(what[1u64..what.len() - 1u64], "gm")
+        if p.wrong.len() > 0u64 { return .Err(p.wrong.clone()) }
+        return .Ok(p.replaced(text, with))
+    }
+    if what.len() == 0u64 { return .Err("Write what is to be found first") }
+    .Ok(text.replace(sign_of(what), with))
+}
+
+priv fn matched(text: str, said: str) -> Result<str, str> {
+    let p = kit.pattern(said, "gm")
+    if p.wrong.len() > 0u64 { return .Err(p.wrong.clone()) }
+    let out: Vec<str> = []
+    for f in p.all_in(text, 5000u64).all {
+        let groups: Vec<str> = [f.group(text, k) for k in 1u64..f.groups.len()]
+        out.push(if groups.len() > 0u64 { std.text.join(groups, "\t") } else { text[f.from..f.to].clone() })
+    }
+    if out.len() == 0u64 { .Err("Nothing fits that pattern") } else { .Ok(std.text.join(out, "\n")) }
+}
+
+priv fn found(text: str, pattern: str, what: str) -> Result<str, str> {
+    let t = taken_out(text, pattern)
+    if t.len() == 0u64 { .Err("There is no $what in it") } else { .Ok(t) }
+}
+
+priv fn shuffled(text: str, seed: u64) -> str {
+    let all = kit.lines_of(text)
+    let dice = std.rand.seeded(seed)
+    let i = all.len()
+    while i > 1u64 { let k = dice.below(i); i -= 1u64; all.swap(i, k) }
+    std.text.join(all, "\n")
+}
+
+priv fn compared(text: str) -> Result<str, str> {
+    let gap = std.text.find(text, "\n\n\n") ?? std.text.find(text, "\n\n") ?? return .Err("Put an empty line between the two texts")
+    let all = kit.changes(kit.lines_of(text[0u64..gap].clone().trim_end()), kit.lines_of(text[gap..].clone().trim_matches("\n")))
+    let out: Vec<str> = []
+    for c in all { let sign = match c.way { .Same => " ", .Gone => "-", .New => "+" }; out.push("$sign${c.text}") }
+    .Ok(std.text.join(out, "\n"))
+}
+
+/// One operation done, or why it can't be.
+pub fn done(id: str, said: str, text: str, o: Around) -> Result<str, str> {
+    match id {
+        "text" => .Ok(said.clone())
+        "base64" => .Ok(std.enc.base64_str(text, .Standard))
+        "unbase64" => or_why(base64_read(text), "This is no Base64 of a text")
+        "url" => .Ok(kit.encoded(text))
+        "unurl" => .Ok(url_read(text))
+        "html" => .Ok(text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;"))
+        "unhtml" => .Ok(kit.unescaped(text))
+        "hex" | "binary" => .Ok(in_bytes(text, id))
+        "unhex" => or_why(of_bytes(text, "hex"), "This is no hex of a text")
+        "unbinary" => or_why(of_bytes(text, "binary"), "This is no binary of a text")
+        "escape" => .Ok(escaped(text))
+        "unescape" => .Ok(unescaped(text))
+        "jwt" => jwt(text)
+        "json" => if kit.is_json(text.trim()) { .Ok(kit.readable(text.trim())) } else { .Err("This is no JSON") }
+        "jsonmin" => if kit.is_json(text.trim()) { .Ok(json_line(text.trim())) } else { .Err("This is no JSON") }
+        "csvjson" => .Ok(csv_json(text))
+        "jsoncsv" => or_why(json_csv(text), "This is no JSON")
+        "table" => .Ok(table(text, false))
+        "mdtable" => .Ok(table(text, true))
+        "js" | "code" => .Ok(laid_out(text))
+        "jsmin" => .Ok(packed(text))
+        "css" => .Ok(css(text))
+        "cssmin" => .Ok(css_packed(text))
+        "sql" => .Ok(kit.sql(text, kit.SqlStyle { words: kit.SqlWords.Large }))
+        "sqlmin" => .Ok(kit.sql_line(text))
+        "diff" => compared(text)
+        "upper" => .Ok(std.text.upper(text))
+        "lower" => .Ok(std.text.lower(text))
+        "titlecase" => .Ok(titled(text))
+        "swap" => .Ok(swapped(text))
+        "snake" | "kebab" | "camel" | "pascal" | "constant" => .Ok(as_name(text, id))
+        "backwards" => .Ok(backwards(text))
+        "nospace" => .Ok(without_spaces(text))
+        "sort" => .Ok(sorted(text, "up"))
+        "sortdown" => .Ok(sorted(text, "down"))
+        "sortnumbers" => .Ok(sorted(text, "numbers"))
+        "unique" => .Ok(unique(text))
+        "shuffle" => .Ok(shuffled(text, o.seed))
+        "flip" => .Ok(lines_backwards(text))
+        "number" => .Ok(numbered(text))
+        "unnumber" => .Ok(unnumbered(text))
+        "trim" => .Ok(trimmed(text))
+        "head" => or_why(ends(text, said, false), "Write how many lines, such as 5")
+        "tail" => or_why(ends(text, said, true), "Write how many lines, such as 5")
+        "pad" => or_why(padded(text, said), "Write how many, from 0 to 200, and which sign: 4 -")
+        "split" => .Ok(std.text.join([p.trim_matches(" ").clone() for p in text.split(sign_of(said))], "\n"))
+        "join" => .Ok(std.text.join(kit.lines_of(text), sign_of(said)))
+        "replace" => replaced(text, said)
+        "regex" => matched(text, said)
+        "count" => .Ok("${std.text.count(text, sign_of(said))}")
+        "urls" => found(text, "https?://[^\\s<>\"'`)\\]]+[^\\s<>\"'`)\\].,;:!?]", "link")
+        "emails" => found(text, "[a-z0-9._%+-]+@[a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.[a-z]{2,}", "email address")
+        "domains" => found(text, "\\b(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)+[a-z]{2,}\\b", "domain")
+        "ips" => found(text, "\\b(?:(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)\\b|(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}|(?:[0-9a-f]{1,4}:){1,6}(?::[0-9a-f]{1,4}){1,6}|::1\\b", "IP address")
+        "files" => found(text, "(?:[a-z]:\\\\(?:[^\\\\/:*?\"<>|\\s]+\\\\)*[^\\\\/:*?\"<>|\\s]*)|(?:~|\\.{1,2})?(?:/[\\w.@+-]+)+/?", "file path")
+        "dates" => found(text, "\\b(?:\\d{4}[-/.]\\d{1,2}[-/.]\\d{1,2}|\\d{1,2}[-/.]\\d{1,2}[-/.]\\d{4})\\b", "date")
+        "md5" => .Ok(std.enc.hex_str(std.crypto.md5(text)))
+        "sha1" => .Ok(std.enc.hex_str(std.crypto.sha1(text)))
+        "sha256" => .Ok(std.enc.hex_str(std.crypto.sha256(text)))
+        "sha384" => .Ok(std.enc.hex_str(std.crypto.sha384(text)))
+        "sha512" => .Ok(std.enc.hex_str(std.crypto.sha512(text)))
+        "crc32" => .Ok(std.text.fmt_hex_u64(std.hash.crc32(text).to_u64(), 8u64))
+        "unix" => each_date(text, o, "unix")
+        "date" => each_date(text, o, "ddd D MMMM YYYY HH:mm:ss Z")
+        "dates-all" => if kit.read_moment(text, o.zone) is .Some(t) { .Ok(in_lines(kit.moment_forms(t.0, t.1, o.zone))) } else { .Err(NO_DATE.clone()) }
+        "dateform" => each_date(text, o, said)
+        "distance" | "mass" | "area" | "speed" => converted(text, said, id)
+        "color" => if color(text) is .Some(c) { .Ok(in_lines(color_forms(c))) } else { .Err("This is no color") }
+        _ => .Err("This version doesn't know “$id”")
+    }
+}
+
+/// JSON without the spaces between its parts, and nothing else changed.
+priv fn json_line(t: str) -> str {
+    let out = ""
+    let from = 0u64
+    let inside = false
+    let i = 0u64
+    while i < t.len() {
+        let b = t.byte(i)
+        if inside { if b == 92u8 { i += 1u64 } else if b == 34u8 { inside = false } }
+        else if b == 34u8 { inside = true }
+        else if b <= 32u8 { out.push(t[from..i]); from = i + 1u64 }
+        i += 1u64
+    }
+    out.push(t[from..])
+    out
+}
+
+/// What a text looks like, by the operations that fit it best.
+pub fn likely(text: str) -> Vec<str> {
+    let t = text.trim()
+    let out: Vec<str> = []
+    if t.len() == 0u64 || t.len() > 200000u64 { return out }
+    let first = t.byte(0u64)
+    if t.starts_with("eyJ") && jwt(t) is .Ok(_) { out.push("jwt"); return out }
+    if first is 123u8 | 91u8 && kit.is_json(t) { return [w.clone() for w in ["json", "jsonmin", "jsoncsv"]] }
+    if color(t) is .Some(_) && (first == 35u8 || t.contains("(")) { out.push("color") }
+    let one = !t.contains("\n")
+    if one && t.len() < 60u64 && kit.read_moment(t, 0) is .Some(_) && t.len() > 5u64 { out.push("dates-all") }
+    if one && t.contains("%") && url_read(t) != t && !t.contains(" ") { out.push("unurl") }
+    if t.contains("&") && t.contains(";") && kit.unescaped(t) != t { out.push("unhtml") }
+    if t.contains("\\n") || t.contains("\\u") || t.contains("\\\"") { out.push("unescape") }
+    if t.len() >= 8u64 && !t.contains(" ") {
+        let digits = std.text.skip_bytes(t, 0u64, |b| std.text.is_ascii_digit(b)) == t.len()
+        if !digits && of_bytes(t, "hex") is .Some(_) { out.push("unhex") }
+        else if !digits && base64_read(t) is .Some(x) { if std.text.skip_bytes(x, 0u64, |b| b >= 32u8 || b is 9u8 | 10u8 | 13u8) == x.len() { out.push("unbase64") } }
+    } else if t.len() >= 8u64 && (of_bytes(t, "binary") is .Some(_)) { out.push("unbinary") } else if t.len() >= 8u64 && of_bytes(t, "hex") is .Some(_) { out.push("unhex") }
+    let low = t[0u64..std.text.floor_char_boundary(t, std.num.min(t.len(), 12u64))].lower()
+    if low.starts_with("select ") || low.starts_with("insert ") || low.starts_with("update ") || low.starts_with("with ") || low.starts_with("create ") { out.push("sql") }
+    if !one && !t.contains("{") && (cells(t).all(|r| r.len() > 1u64)) { for w in ["csvjson", "mdtable"] { out.push(w.clone()) } }
+    out
+}

@@ -1,0 +1,286 @@
+[part days]
+let zero_ 2000-01-01
+let zero_ {zero_|unix}
+let off_ {=946684800 - zero_}
+let today_ {=floor((now + off_) / 86400)}
+let today {=today_ * 86400|iso|before:T}
+let yesterday {=today_ * 86400 - 86400|iso|before:T}
+
+[part color]
+icon dot #e5484d
+when points >= 70
+  icon dot #f5a524
+end
+when points >= 85
+  icon dot #30a46c
+end
+
+[part day-head]
+let head {day}
+when day = {today}
+  set head Today
+end
+when day = {yesterday}
+  set head Yesterday
+end
+section {head}
+
+[part score]
+let points {score}
+when points
+  row {name} Score
+  note {points}
+  use color
+  copy {points}
+  label Copy Score
+end
+
+[part contributors]
+read c {contributors|json}
+each words {keys}
+  let points {c.{.}}
+  when points
+    row {.|replace:_= |capital:words|replace:Hrv=HRV|replace:Rem =REM }
+    note {points}
+    use color
+    copy {points}
+    label Copy
+  end
+end
+
+[search]
+use days
+let from {=now - 172800|iso|before:T}
+let to {=now + 86400|iso|before:T}
+fetch https://api.ouraring.com/v2/usercollection/daily_readiness?start_date={from}&end_date={to}
+  header Authorization: Bearer {secret:account}
+  as r
+also https://api.ouraring.com/v2/usercollection/daily_sleep?start_date={from}&end_date={to}
+  header Authorization: Bearer {secret:account}
+  as s
+also https://api.ouraring.com/v2/usercollection/daily_activity?start_date={from}&end_date={to}
+  header Authorization: Bearer {secret:account}
+  as a
+each r.data
+  reverse
+  take 1
+  use day-head
+  row Readiness
+  note {score}
+  let points {score}
+  use color
+  copy {score}
+  label Copy Score
+  go readiness
+  label Show Readiness
+end
+each s.data
+  reverse
+  take 1
+  use day-head
+  row Sleep
+  note {score}
+  let points {score}
+  use color
+  copy {score}
+  label Copy Score
+  go sleep
+  label Show Sleep
+end
+each a.data
+  reverse
+  take 1
+  use day-head
+  row Activity
+  note {score}
+  let points {score}
+  use color
+  copy {score}
+  label Copy Score
+  go activity
+  label Show Activity
+  let meters {equivalent_walking_distance}
+  when steps
+    row Steps
+    note {steps|thousands}
+    icon next
+    copy {steps}
+    label Copy Steps
+  end
+  when meters
+    let d {=meters / 1000|fixed:2} km
+    when set.units = imperial
+      set d {=meters / 1609.344|fixed:2} mi
+    end
+    row Distance
+    note {d|date}
+    icon globe
+    copy {d}
+    label Copy
+    settings units
+    label Change Unit of Measurement
+  end
+end
+nothing No data for today or yesterday
+
+[info]
+fetch https://api.ouraring.com/v2/usercollection/personal_info
+  header Authorization: Bearer {secret:account}
+row {email}
+note Email
+icon mail
+row {age}
+note Age
+icon user
+when set.units = imperial
+  row {=weight * 2.2046|fixed:1} lb
+  note Weight
+  icon dot #8b8d98
+  row {=height * 39.37|fixed:1} in
+  note Height
+  icon dot #8b8d98
+else
+  row {weight} kg
+  note Weight
+  icon dot #8b8d98
+  row {height} m
+  note Height
+  icon dot #8b8d98
+end
+row {biological_sex|capital}
+note Sex
+icon user
+settings units
+label Change Unit of Measurement
+
+[workouts]
+let days {typed|or:14}
+let from {=now - days * 86400|iso|before:T}
+let to {=now + 86400|iso|before:T}
+fetch https://api.ouraring.com/v2/usercollection/workout?start_date={from}&end_date={to}
+  header Authorization: Bearer {secret:account}
+each data
+  reverse
+  let meters {distance}
+  let d
+  when meters
+    when set.units = imperial
+      set d {=meters / 1609.344|fixed:2} mi
+    else
+      set d {=meters / 1000|fixed:2} km
+    end
+  end
+  row {activity|replace:_= |capital}
+  beside {intensity}
+  note {calories|fixed:0} kcal · {d|date} · {day|date}
+  icon next
+  settings units
+  label Change Unit of Measurement
+end
+nothing No workout in these days
+
+[readiness]
+use all-readiness
+
+[* readiness]
+use all-readiness
+
+[sleep]
+use all-sleep
+
+[* sleep]
+use all-sleep
+
+[activity]
+use all-activity
+
+[* activity]
+use all-activity
+
+[resilience]
+let from {=now - 1209600|iso|before:T}
+let to {=now + 86400|iso|before:T}
+fetch https://api.ouraring.com/v2/usercollection/daily_resilience?start_date={from}&end_date={to}
+  header Authorization: Bearer {secret:account}
+each data
+  reverse
+  row {day|date}
+  beside {level|capital}
+  note {contributors.sleep_recovery|then:Sleep }{contributors.sleep_recovery} · {contributors.daytime_recovery|then:Daytime }{contributors.daytime_recovery} · {contributors.stress|then:Stress }{contributors.stress}
+  icon heart
+  copy {level}
+  label Copy
+end
+nothing No resilience data
+
+[stress]
+let from {=now - 1209600|iso|before:T}
+let to {=now + 86400|iso|before:T}
+fetch https://api.ouraring.com/v2/usercollection/daily_stress?start_date={from}&end_date={to}
+  header Authorization: Bearer {secret:account}
+each data
+  reverse
+  row {day|date}
+  beside {day_summary|capital}
+  note Stress {=round(stress_high / 60)} min · Recovery {=round(recovery_high / 60)} min
+  icon thermometer
+  copy {day_summary}
+  label Copy
+end
+nothing No stress data
+
+[part all-readiness]
+use days
+let name Readiness
+let keys activity_balance body_temperature hrv_balance previous_day_activity previous_night recovery_index resting_heart_rate sleep_balance
+let from {=now - 1209600|iso|before:T}
+let to {=now + 86400|iso|before:T}
+fetch https://api.ouraring.com/v2/usercollection/daily_readiness?start_date={from}&end_date={to}
+  header Authorization: Bearer {secret:account}
+each data
+  reverse
+  use day-head
+  use score
+  use contributors
+end
+nothing No readiness data for the last two weeks
+
+[part all-sleep]
+use days
+let name Sleep
+let keys total_sleep efficiency restfulness rem_sleep deep_sleep latency timing
+let from {=now - 1209600|iso|before:T}
+let to {=now + 86400|iso|before:T}
+fetch https://api.ouraring.com/v2/usercollection/daily_sleep?start_date={from}&end_date={to}
+  header Authorization: Bearer {secret:account}
+each data
+  reverse
+  use day-head
+  use score
+  use contributors
+end
+nothing No sleep data for the last two weeks
+
+[part all-activity]
+use days
+let name Activity
+let keys meet_daily_targets move_every_hour recovery_time stay_active training_frequency training_volume
+let from {=now - 1209600|iso|before:T}
+let to {=now + 86400|iso|before:T}
+fetch https://api.ouraring.com/v2/usercollection/daily_activity?start_date={from}&end_date={to}
+  header Authorization: Bearer {secret:account}
+each data
+  reverse
+  use day-head
+  use score
+  when steps
+    row Steps
+    note {steps|thousands}
+    icon next
+    copy {steps}
+    label Copy Steps
+  end
+  use contributors
+end
+nothing No activity data for the last two weeks
+

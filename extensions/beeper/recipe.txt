@@ -1,0 +1,743 @@
+[part chat-row]
+let cid {id}
+let cname {title|or:Chat}
+let net {network, accountID}
+let unread
+when unreadCount > 0
+  set unread {unreadCount} unread
+end
+let quiet
+when isMuted = true
+  set quiet Muted
+end
+let arch
+when isArchived = true
+  set arch Archived
+end
+row {cname}
+beside {net}
+note {unread} · {quiet} · {arch} · {lastActivity|ago}
+when isPinned = true
+  icon pin
+else
+  when unreadCount > 0
+    icon dot #2684ff
+  else
+    icon message-circle
+  end
+end
+do open {cid}
+label Open in Beeper
+go chat {cid}
+label Open Chat
+do send {cid}
+label New Message
+question text Message
+kind long
+do remind {cid} 1h
+label Remind Me in 1 Hour
+do remind {cid} 2h
+label Remind Me in 2 Hours
+do remind {cid} morning
+label Remind Me Tomorrow Morning
+do remind {cid} week
+label Remind Me Next Week
+do remindat {cid}
+label Remind Me at…
+question at Remind At
+about Such as 2027-01-05 09:30
+ask unremind {cid}
+label Dismiss Reminder
+when isArchived = true
+  do unarchive {cid}
+  label Unarchive
+else
+  do archive {cid}
+  label Archive
+end
+go details {cid}
+label Show Details
+copy {cid}
+label Copy Chat ID
+copy {title}
+label Copy Chat Title
+
+[chats]
+let base {set.url|or:http://localhost:23373|site}
+let f {filter|or:all}
+let q {typed|trim}
+let extra
+when more
+  set extra &cursor={more|encode}&direction=before
+end
+let path chats/search?limit=50{extra|raw}
+when q
+  set path {path|raw}&query={q|encode}
+end
+when f = primary || f = low-priority || f = archive
+  set path {path|raw}&inbox={f}
+end
+when f = single || f = group
+  set path {path|raw}&type={f}
+end
+when f = all && !q
+  set path chats?limit=50{extra|raw}
+end
+fetch {base|raw}/v1/{path|raw}
+header Authorization: Bearer {secret:token}
+failed 401 Beeper does not accept this access token
+failed * {refusal.message|or:Beeper did not answer. Is it open, with its API turned on?}
+each items
+  when isPinned = true
+    section Pinned
+  else
+    section Recent
+  end
+  use chat-row
+end
+when hasMore = true
+  more {oldestCursor}
+end
+nothing No chats found
+
+[unread]
+let base {set.url|or:http://localhost:23373|site}
+let extra
+when more
+  set extra &cursor={more|encode}&direction=before
+end
+fetch {base|raw}/v1/chats/search?unreadOnly=true&includeMuted=true&limit=50{extra|raw}
+header Authorization: Bearer {secret:token}
+failed 401 Beeper does not accept this access token
+failed * {refusal.message|or:Beeper did not answer. Is it open, with its API turned on?}
+each items
+  use chat-row
+end
+when hasMore = true
+  more {oldestCursor}
+end
+nothing Nothing unread
+
+[part chat-page]
+# {value} is the chat: its messages, the newest first
+let base {set.url|or:http://localhost:23373|site}
+let extra
+when more
+  set extra &cursor={more|encode}&direction=before
+end
+fetch {base|raw}/v1/chats/{value}/messages?limit=50{extra|raw}
+header Authorization: Bearer {secret:token}
+failed 401 Beeper does not accept this access token
+failed * {refusal.message|or:Beeper did not answer. Is it open, with its API turned on?}
+let last
+each items
+  sort timestamp down
+  let mid {id}
+  let said {text|or:Attachment}
+  when isDeleted != true && isHidden != true
+    set last {sortKey}
+    let who {senderName}
+    when isSender = true
+      let who You
+    end
+    row {said|line}
+    beside {who}
+    note {timestamp|ago}
+    icon message-circle
+    do reply {value} {mid}
+    label Reply to Message
+    question text Message
+    kind long
+    do openat {value} {mid}
+    label Open in Beeper
+    page ## {who}
+    page
+    page {said}
+    page
+    page {timestamp|date}
+    copy {text}
+    label Copy Message Text
+    paste {text}
+    label Paste Message Text
+    copy {mid}
+    label Copy Message ID
+  end
+end
+when hasMore = true && last
+  more {last}
+end
+row New Message
+icon plus
+do send {value}
+label Send
+question text Message
+kind long
+row Open in Beeper
+icon external-link
+do open {value}
+label Show Beeper
+
+[part details]
+let base {set.url|or:http://localhost:23373|site}
+fetch {base|raw}/v1/chats/{value}
+header Authorization: Bearer {secret:token}
+failed 401 Beeper does not accept this access token
+failed * {refusal.message|or:Beeper did not answer. Is it open, with its API turned on?}
+page # {title|or:Chat}
+page - **Network** {network, accountID}
+page - **Unread** {unreadCount|or:0}
+page - **Type** {type}
+page - **Muted** {isMuted|map:true=Yes,*=No}
+page - **Archived** {isArchived|map:true=Yes,*=No}
+page - **Last Activity** {lastActivity|date}
+page - **Chat ID** {id}
+page - **Account ID** {accountID}
+copy {id}
+label Copy Chat ID
+do open {value}
+label Open in Beeper
+
+[part open]
+let base {set.url|or:http://localhost:23373|site}
+fetch {base|raw}/v1/focus
+header Authorization: Bearer {secret:token}
+method POST
+header Content-Type: application/json
+body {"chatID":{value|json}}
+failed 401 Beeper does not accept this access token
+failed * {refusal.message|or:Beeper did not answer. Is it open, with its API turned on?}
+say Beeper is in front
+
+[part openat]
+let base {set.url|or:http://localhost:23373|site}
+fetch {base|raw}/v1/focus
+header Authorization: Bearer {secret:token}
+method POST
+header Content-Type: application/json
+body {"chatID":{value|word:1|json},"messageID":{value|word:2|json}}
+failed 401 Beeper does not accept this access token
+failed * {refusal.message|or:Beeper did not answer. Is it open, with its API turned on?}
+say Beeper is in front
+
+[part send]
+let text {answer.text|trim}
+when !text
+  say Write a message first
+else
+  let base {set.url|or:http://localhost:23373|site}
+  fetch {base|raw}/v1/chats/{value}/messages
+  header Authorization: Bearer {secret:token}
+  method POST
+  header Content-Type: application/json
+  body {"text":{text|json}}
+  failed 401 Beeper does not accept this access token
+  failed * {refusal.message|or:Beeper did not answer. Is it open, with its API turned on?}
+  say Message sent
+end
+
+[part reply]
+let text {answer.text|trim}
+when !text
+  say Write a message first
+else
+  let cid {value|word:1}
+  let base {set.url|or:http://localhost:23373|site}
+  fetch {base|raw}/v1/chats/{cid}/messages
+  header Authorization: Bearer {secret:token}
+  method POST
+  header Content-Type: application/json
+  body {"text":{text|json},"replyToMessageID":{value|word:2|json}}
+  failed 401 Beeper does not accept this access token
+  failed * {refusal.message|or:Beeper did not answer. Is it open, with its API turned on?}
+  say Reply sent
+end
+
+[part archive]
+let base {set.url|or:http://localhost:23373|site}
+fetch {base|raw}/v1/chats/{value}/archive
+header Authorization: Bearer {secret:token}
+method POST
+header Content-Type: application/json
+body {"archived":true}
+failed 401 Beeper does not accept this access token
+failed * {refusal.message|or:Beeper did not answer. Is it open, with its API turned on?}
+say Archived
+
+[part unarchive]
+let base {set.url|or:http://localhost:23373|site}
+fetch {base|raw}/v1/chats/{value}/archive
+header Authorization: Bearer {secret:token}
+method POST
+header Content-Type: application/json
+body {"archived":false}
+failed 401 Beeper does not accept this access token
+failed * {refusal.message|or:Beeper did not answer. Is it open, with its API turned on?}
+say Unarchived
+
+[part remind-send]
+when =at < now
+  say That time has passed
+else
+  let base {set.url|or:http://localhost:23373|site}
+  fetch {base|raw}/v1/chats/{cid}/reminders
+  header Authorization: Bearer {secret:token}
+  method POST
+  header Content-Type: application/json
+  body {"remindAtMs":{at}000}
+  failed 401 Beeper does not accept this access token
+  failed * {refusal.message|or:Beeper did not answer. Is it open, with its API turned on?}
+  say Reminder set
+end
+
+[part remind]
+let cid {value|word:1}
+let kind {value|word:2}
+let at {=now + 3600}
+when kind = 2h
+  set at {=now + 7200}
+end
+when kind = morning || kind = week
+  let later {=now + 86400}
+  when kind = week
+    set later {=now + 604800}
+  end
+  let iso {later|iso}
+  let day {iso|before:T}
+  let when_ {day} 09:00
+  set at {when_|unix}
+end
+use remind-send
+
+[part remindat]
+let cid {value}
+let at {answer.at|trim|unix}
+when !at
+  say Type a time such as 2027-01-05 09:30
+else
+  use remind-send
+end
+
+[part unremind]
+let base {set.url|or:http://localhost:23373|site}
+fetch {base|raw}/v1/chats/{value}/reminders
+header Authorization: Bearer {secret:token}
+method DELETE
+header Content-Type: application/json
+failed 401 Beeper does not accept this access token
+failed * {refusal.message|or:Beeper did not answer. Is it open, with its API turned on?}
+say Reminder dismissed
+
+[awaiting]
+let base {set.url|or:http://localhost:23373|site}
+let f {filter|or:waiting}
+let q {typed|trim}
+let days {set.days|or:14}
+let since {=now - 86400 * days}
+let extra
+when more
+  set extra &cursor={more|encode}&direction=before
+end
+fetch {base|raw}/v1/chats?limit=100{extra|raw}
+header Authorization: Bearer {secret:token}
+failed 401 Beeper does not accept this access token
+failed * {refusal.message|or:Beeper did not answer. Is it open, with its API turned on?}
+let old
+each items
+  match {title} {network} {preview.text}
+  let cid {id}
+  let mid {preview.id}
+  let mark {cid}~{mid}
+  let at {lastActivity|unix}
+  let stale
+  when at && at < since
+    set old yes
+    set stale yes
+  end
+  let hushed
+  when isMuted = true && set.muted != yes
+    set hushed yes
+  end
+  when type = single && preview.id && preview.isSender != true && !stale
+    when isArchived != true && !hushed
+      let done
+      when mark in handled
+        set done yes
+      end
+      when f = handled && done || f = waiting && !done
+        section {network, accountID}
+        row {title|or:Chat}
+        beside {preview.text|line}
+        note {lastActivity|ago}
+        icon message-circle
+        do open {cid}
+        label Open Conversation in Beeper
+        do draft {cid}
+        label Prepare Draft
+        question text Message
+        kind long
+        when done
+          do unhandle {mark}
+          label Show as Waiting Again
+        else
+          do handle {mark}
+          label Mark as Handled
+        end
+        go chat {cid}
+        label Read the Conversation
+        copy {preview.text}
+        label Copy Message Text
+      end
+    end
+  end
+end
+when hasMore = true && !old
+  more {oldestCursor}
+end
+nothing Nobody is waiting for your reply
+
+[part draft]
+let base {set.url|or:http://localhost:23373|site}
+fetch {base|raw}/v1/focus
+header Authorization: Bearer {secret:token}
+method POST
+header Content-Type: application/json
+body {"chatID":{value|json},"draftText":{answer.text|json}}
+failed 401 Beeper does not accept this access token
+failed * {refusal.message|or:Beeper did not answer. Is it open, with its API turned on?}
+say The draft is in Beeper, not sent
+
+[do awaiting handle]
+keep handled {value}
+say Marked as handled
+
+[do awaiting unhandle]
+forget handled {value}
+say Waiting again
+
+[contacts]
+let base {set.url|or:http://localhost:23373|site}
+let q {typed|trim}
+when !q
+  nothing Type a name
+else
+  fetch {base|raw}/v1/accounts
+  header Authorization: Bearer {secret:token}
+  failed 401 Beeper does not accept this access token
+  failed * {refusal.message|or:Beeper did not answer. Is it open, with its API turned on?}
+  let all {.|json}
+  read accounts {all}
+  each accounts
+    take 6
+    let acc {accountID}
+    let net {network, accountID}
+    fetch {base|raw}/v1/accounts/{acc}/contacts?query={q}
+    header Authorization: Bearer {secret:token}
+    failed * go on
+    each items
+      row {fullName, username, id}
+      beside {username}
+      note {net}
+      icon user
+      when isSelf != true
+        do start {acc} {id}
+        label Start Chat
+      end
+      copy {id}
+      label Copy Participant ID
+      do front
+      label Open Beeper
+    end
+  end
+  nothing Nobody found
+end
+
+[do contacts start]
+let base {set.url|or:http://localhost:23373|site}
+fetch {base|raw}/v1/chats
+header Authorization: Bearer {secret:token}
+method POST
+header Content-Type: application/json
+body {"accountID":{value|word:1|json},"participantIDs":[{value|word:2|json}],"type":"single"}
+failed 401 Beeper does not accept this access token
+failed * {refusal.message|or:Beeper did not answer. Is it open, with its API turned on?}
+let cid {chatID, id}
+fetch {base|raw}/v1/focus
+header Authorization: Bearer {secret:token}
+method POST
+header Content-Type: application/json
+body {"chatID":{cid|json}}
+failed 401 Beeper does not accept this access token
+failed * {refusal.message|or:Beeper did not answer. Is it open, with its API turned on?}
+say Chat opened in Beeper
+
+[do contacts front]
+use front
+
+[part front]
+let base {set.url|or:http://localhost:23373|site}
+fetch {base|raw}/v1/focus
+header Authorization: Bearer {secret:token}
+method POST
+header Content-Type: application/json
+body {}
+failed 401 Beeper does not accept this access token
+failed * {refusal.message|or:Beeper did not answer. Is it open, with its API turned on?}
+say Beeper is in front
+
+[do focus]
+use front
+
+[messages]
+let base {set.url|or:http://localhost:23373|site}
+let q {typed|trim}
+let f {filter|or:any}
+let path messages/search?limit=20
+when q
+  set path {path|raw}&query={q|encode}
+end
+when f != any
+  set path {path|raw}&sender={f}
+end
+when more
+  set path {path|raw}&cursor={more|encode}&direction=before
+end
+fetch {base|raw}/v1/{path|raw}
+header Authorization: Bearer {secret:token}
+failed 401 Beeper does not accept this access token
+failed * {refusal.message|or:Beeper did not answer. Is it open, with its API turned on?}
+use found
+row Search Between Dates…
+icon calendar
+do between
+label Choose the Dates
+question from From
+about Such as 2026-12-01
+question to To
+about Empty for today
+
+[part found]
+each items
+  let cid {chatID}
+  let mid {id}
+  let said {text|or:Attachment}
+  let who {senderName}
+  when isSender = true
+    let who You
+  end
+  row {said|line}
+  beside {who}
+  note {timestamp|date}
+  icon message-circle
+  do openat {cid} {mid}
+  label Open in Beeper
+  do open {cid}
+  label Open Chat in Beeper
+  go chat {cid}
+  label Open Chat
+  do reply {cid} {mid}
+  label Reply to Message
+  question text Message
+  kind long
+  copy {text}
+  label Copy Message Text
+  paste {text}
+  label Paste Message Text
+  copy {mid}
+  label Copy Message ID
+  page ## {who}
+  page
+  page {said}
+  page
+  page - **Time** {timestamp|date}
+  page - **Chat ID** {cid}
+  page - **Message ID** {mid}
+end
+when hasMore = true
+  more {oldestCursor}
+end
+nothing No messages found
+
+[do messages between]
+let a {answer.from|trim|unix}
+let b {answer.to|trim|unix}
+when !a
+  say Type a day such as 2026-12-01
+else
+  when !b
+    set b {=now}
+  else
+    set b {=b + 86399}
+  end
+  let ai {a|iso}
+  let bi {b|iso}
+  go between {ai} {bi}
+end
+
+[messages between]
+let base {set.url|or:http://localhost:23373|site}
+fetch {base|raw}/v1/messages/search?limit=20&dateAfter={value|word:1}&dateBefore={value|word:2}
+header Authorization: Bearer {secret:token}
+failed 401 Beeper does not accept this access token
+failed * {refusal.message|or:Beeper did not answer. Is it open, with its API turned on?}
+use found
+
+[accounts]
+let base {set.url|or:http://localhost:23373|site}
+fetch {base|raw}/v1/accounts
+header Authorization: Bearer {secret:token}
+failed 401 Beeper does not accept this access token
+failed * {refusal.message|or:Beeper did not answer. Is it open, with its API turned on?}
+each .
+  row {user.fullName, user.username, network, accountID}
+  beside {network}
+  note {accountID}
+  icon user
+  copy {accountID}
+  label Copy Account ID
+  copy {user.username, user.id}
+  label Copy User
+end
+nothing No accounts connected
+
+[do chats open]
+use open
+
+[do chats send]
+use send
+
+[do chats archive]
+use archive
+
+[do chats unarchive]
+use unarchive
+
+[do chats remind]
+use remind
+
+[do chats remindat]
+use remindat
+
+[do chats unremind]
+use unremind
+
+[do chats reply]
+use reply
+
+[do chats openat]
+use openat
+
+[chats chat]
+use chat-page
+
+[chats details]
+use details
+
+[do unread open]
+use open
+
+[do unread send]
+use send
+
+[do unread archive]
+use archive
+
+[do unread unarchive]
+use unarchive
+
+[do unread remind]
+use remind
+
+[do unread remindat]
+use remindat
+
+[do unread unremind]
+use unremind
+
+[do unread reply]
+use reply
+
+[do unread openat]
+use openat
+
+[unread chat]
+use chat-page
+
+[unread details]
+use details
+
+[do awaiting open]
+use open
+
+[do awaiting send]
+use send
+
+[do awaiting reply]
+use reply
+
+[do awaiting openat]
+use openat
+
+[do awaiting draft]
+use draft
+
+[awaiting chat]
+use chat-page
+
+[do messages open]
+use open
+
+[do messages send]
+use send
+
+[do messages reply]
+use reply
+
+[do messages openat]
+use openat
+
+[messages chat]
+use chat-page
+
+[do count]
+let base {set.url|or:http://localhost:23373|site}
+fetch {base|raw}/v1/chats?limit=100
+header Authorization: Bearer {secret:token}
+failed 401 Beeper does not accept this access token
+failed * {refusal.message|or:Beeper did not answer. Is it open, with its API turned on?}
+let old
+let days {set.days|or:14}
+let since {=now - 86400 * days}
+let n 0
+each items
+  let mid {preview.id}
+  let mark {id}~{mid}
+  let at {lastActivity|unix}
+  let out
+  when at && at < since
+    set out yes
+  end
+  when isArchived = true || mark in handled
+    set out yes
+  end
+  when isMuted = true && set.muted != yes
+    set out yes
+  end
+  when type = single && mid && preview.isSender != true && !out
+    set n {=n + 1}
+  end
+end
+when every = yes
+  kept told
+  each lines
+    take 1
+    set old {.}
+  end
+  when n > 0 && n != {old}
+    say {n|plural:conversation} waiting for your reply
+  end
+  forget told {old}
+  keep told {n}
+else
+  say {n|plural:conversation} waiting for your reply
+end
+

@@ -1,0 +1,169 @@
+[account]
+data account
+each lines
+  match {1}
+  row {1}
+  open https://wordpress.com/{2|raw}
+  label Open
+  copy https://wordpress.com/{2|raw}
+  label Copy Link
+end
+nothing Try Reader, purchases or domains
+
+[sites]
+when set.token
+  fetch https://public-api.wordpress.com/rest/v1.2/me/sites?site_visibility=all&include_domain_only=true&site_activity=active&fields=ID,URL,name,jetpack,is_wpcom_atomic
+  header Authorization: Bearer {secret:token}
+  each sites
+    match {URL} {name|plain}
+    let slug {URL|replace:https://=|replace:http://=|replace:/=::}
+    row {name|plain|or:{slug}}
+    beside {URL|after://}
+    go tools {slug} {ID} {is_wpcom_atomic} {jetpack}
+    label Show Site Tools
+    open https://wordpress.com/home/{slug}
+    label Open Dashboard
+    open {URL}
+    label Open Site
+    copy {URL}
+    label Copy Link
+  end
+  nothing No site matched. Check the connected account
+else
+  let host {typed|replace:https://=|replace:http://=|before:/|trim}
+  when host has .
+    row {host}
+    go tools {host}
+    label Show Site Tools
+    open https://wordpress.com/home/{host}
+    label Open Dashboard
+  else
+    row My WordPress Sites
+    open https://wordpress.com/sites
+    label Open
+    row Search Connected Sites
+    settings token
+    label Add Access Token
+    row Connect a Site to Jetpack
+    open https://wordpress.com/jetpack/connect
+    label Connect
+  end
+end
+
+[sites tools]
+let slug {value.1}
+section {slug}
+data links
+each lines
+  match {1}
+  let path {2|replace:@={slug}}
+  let link https://wordpress.com/{path}
+  when path has https://
+    let link {path}
+  end
+  when value.4 = true && value.3 != true
+    when path has activity-log/ || path has backup/
+      let link https://cloud.jetpack.com/{path}
+    end
+    when path has marketing/connections/
+      let link https://cloud.jetpack.com/jetpack-social/{slug}
+    end
+  end
+  row {1}
+  open {link}
+  label Open
+  copy {link}
+  label Copy Link
+end
+when value.3 = true && set.token
+  data host
+  each lines
+    match {1}
+    row {1}
+    when 2 = ssh
+      do ssh {value.2}
+      label Copy SSH Login
+    else
+      ask clear {value.2}
+      label Clear Cache
+    end
+  end
+end
+nothing Try plugins, posts or hosting
+
+[do sites ssh]
+fetch https://public-api.wordpress.com/wpcom/v2/sites/{value}/hosting/ssh-users
+header Authorization: Bearer {secret:token}
+when users.0
+  copy ssh {users.0}@sftp.wp.com
+else
+  say Set up an SSH user in Hosting first
+end
+
+[do sites clear]
+fetch https://public-api.wordpress.com/wpcom/v2/sites/{value}/hosting/edge-cache/active
+header Authorization: Bearer {secret:token}
+when . = true
+  fetch https://public-api.wordpress.com/wpcom/v2/sites/{value}/hosting/edge-cache/purge
+  method POST
+  header Authorization: Bearer {secret:token}
+else
+  fetch https://public-api.wordpress.com/wpcom/v2/sites/{value}/hosting/clear-cache
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"reason":"Requested from Bloodcast"}
+end
+when . = false
+  say WordPress could not clear the cache
+else
+  say Requested a cache refresh
+end
+
+[data host]
+Copy SSH Login	ssh
+Clear Cache	clear
+
+[data account]
+Create a Site	start
+Import a Site	start/import
+My Profile	me
+Reader	read
+Account Settings	me/account
+Purchases	me/purchases
+My Sites	sites
+Connect a Site to Jetpack	jetpack/connect
+My Domains	me/purchases/domains
+Register a Domain	start/domains/domain-only
+
+[data links]
+Dashboard	home/@
+Write a Post	post/@
+Create a Page	page/@
+Posts	posts/@
+Pages	pages/@
+Comments	comments/@
+Statistics	stats/day/@
+Media Library	media/@
+Upload Media	media/@
+Themes	themes/@
+Browse Themes	themes/@
+Plugins	plugins/@
+Install a Plugin	plugins/@
+Users	people/team/@
+Invite a User	people/new/@
+General Settings	settings/general/@
+DNS Records	domains/manage/@/dns/@
+Activity Log	activity-log/@
+Backups	backup/@
+Security Scan	https://cloud.jetpack.com/scan/@
+Social Accounts	marketing/connections/@
+Site Health Metrics	site-monitoring/@
+PHP Logs	site-monitoring/@/php
+Server Logs	site-monitoring/@/web
+Hosting	hosting-config/@
+Staging	hosting-config/@#staging-site
+PHP Version	hosting-config/@#web-server-settings
+Cache Settings	hosting-config/@#cache
+Admin Interface	hosting-config/@#admin-interface-style
+SSH and SFTP Credentials	hosting-config/@#sftp-credentials

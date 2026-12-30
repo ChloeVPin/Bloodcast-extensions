@@ -1,0 +1,117 @@
+/// Says how many tries a password takes, worked out here, and asks whether it is in a list of stolen ones. For that only the first five
+/// letters of its SHA-1 go out, which hundreds of others share (https://haveibeenpwned.com/API/v3#PwnedPasswords).
+namespace password_strength
+
+/// What people take most. Each is among the first hundred tries.
+priv const COMMON: [str; 60] = ["password", "123456", "qwerty", "admin", "welcome", "letmein", "iloveyou", "monkey", "dragon", "football", "baseball", "master", "sunshine", "princess", "shadow", "superman", "michael", "jordan", "abc123", "login", "secret", "hello", "freedom", "whatever", "trustno1", "starwars", "batman", "summer", "winter", "spring", "autumn", "flower", "passwort", "hallo", "schatz", "ficken", "berlin", "azerty", "motdepasse", "soleil", "bonjour", "chocolat", "contraseña", "hola", "amor", "teamo", "senha", "wachtwoord", "welkom", "salasana", "haslo", "polska", "ciao", "juventus", "rahasia", "sayang", "sakura", "doraemon", "computer", "internet"]
+priv const ROWS: [str; 8] = ["abcdefghijklmnopqrstuvwxyz", "zyxwvutsrqponmlkjihgfedcba", "01234567890", "09876543210", "qwertyuiop", "asdfghjkl", "zxcvbnm", "qwertzuiopü"]
+
+/// Letters as they were before somebody made them look like others: `p4$$w0rd`.
+priv fn plain_of(text: str) -> str { text.lower().replace("4", "a").replace("@", "a").replace("3", "e").replace("0", "o").replace("$", "s").replace("5", "s").replace("1", "i").replace("!", "i") }
+
+/// How many letters from `at` on are the next ones of a row, such as `3456` or `qwert`, or the same one.
+priv fn row_from(all: Vec<str>, at: u64) -> u64 {
+    let same: u64 = 1
+    while at + same < all.len() && all[at + same] == all[at] { same += 1u64 }
+    let most = same
+    for row in ROWS {
+        let n: u64 = 1
+        while at + n < all.len() && row.contains(std.text.join(all.slice(at, at + n + 1u64), "")) { n += 1u64 }
+        most = std.num.max(most, n)
+    }
+    most
+}
+
+/// How many bits a password is worth, and what makes it weak.
+pub fn worth(password: str) -> (f64, Vec<str>) {
+    let low = password.lower()
+    let letters: Vec<str> = []
+    for c in low.chars() { let one = ""; std.text.push_scalar(mut one, c); letters.push(one) }
+    let (small, large, digit, other): (bool, bool, bool, bool) = (false, false, false, false)
+    for b in std.bytes.of_str(password) { if b >= 97u8 && b <= 122u8 { small = true } else if b >= 65u8 && b <= 90u8 { large = true } else if b >= 48u8 && b <= 57u8 { digit = true } else { other = true } }
+    let signs = (if small { 26.0 } else { 0.0 }) + (if large { 26.0 } else { 0.0 }) + (if digit { 10.0 } else { 0.0 }) + (if other { 33.0 } else { 0.0 })
+    let each = if signs > 0.0 { std.f64.ln(signs) / std.f64.ln(2.0) } else { 0.0 }
+    let why: Vec<str> = []
+    // A word that everybody takes counts as one sign of a small alphabet, however it is written.
+    let left = letters.len().to_f64()
+    for form in [low.clone(), plain_of(low)] {
+        for w in COMMON { if w.len() > 3u64 && form.contains(w) && why.len() == 0u64 {
+            left -= w.len().to_f64() - 1.5
+            why.push("It has a word that is tried first")
+        } }
+    }
+    let i: u64 = 0
+    let rows = false
+    while i < letters.len() {
+        let n = row_from(letters, i)
+        if n >= 3u64 { left -= n.to_f64() - 1.5; rows = true }
+        i += std.num.max(n, 1u64)
+    }
+    if rows { why.push("Letters in a row or the same ones are guessed at once") }
+    for year in 1950u64..2036u64 { if low.contains("$year") { left -= 2.0; why.push("Years are guessed at once"); break } }
+    if letters.len() < 12u64 { why.push("It is short, take 12 letters or more") }
+    if left < 1.0 { left = if letters.len() > 0u64 { 1.0 } else { 0.0 } }
+    (left * each, why)
+}
+
+/// How long it takes to try them all, ten thousand million in a second.
+pub fn time_for(bits: f64) -> str {
+    let seconds = std.f64.pow(2.0, bits - 1.0) / 10000000000.0
+    if seconds < 1.0 { return "less than a second" }
+    if seconds < 60.0 { return kit.plural(seconds.to_i64(), "second", "") }
+    if seconds < 3600.0 { return kit.plural((seconds / 60.0).to_i64(), "minute", "") }
+    if seconds < 86400.0 { return kit.plural((seconds / 3600.0).to_i64(), "hour", "") }
+    if seconds < 2629800.0 { return kit.plural((seconds / 86400.0).to_i64(), "day", "") }
+    if seconds < 31557600.0 { return kit.plural((seconds / 2629800.0).to_i64(), "month", "") }
+    let years = seconds / 31557600.0
+    if years < 1000000.0 { kit.plural(years.to_i64(), "year", "") } else if years < 1000000000.0 { "${kit.plural((years / 1000000.0).to_i64(), "million", "million")} years" } else { "longer than the Earth is old" }
+}
+
+priv const NAMES: [(f64, str, str); 5] = [(28.0, "Very weak", "#e5484d"), (45.0, "Weak", "#f76b15"), (60.0, "Fair", "#f5a524"), (80.0, "Strong", "#30a46c"), (100000.0, "Very strong", "#30a46c")]
+
+priv fn hash_of(password: str) -> str { std.enc.hex_str(std.crypto.sha1(std.bytes.of_str(password).view_of())).upper() }
+
+pub fn strength_rows(mut r: kit.Rows, password: str) {
+    let (bits, why) = worth(password)
+    // The next list is given the hash, so the password itself stays with what was typed.
+    let hash = hash_of(password)
+    let i = NAMES.find_index(|n| bits < n.0) ?? 4u64
+    kit.section(mut r, "Password Strength")
+    kit.row(mut r, NAMES[i].1)
+    kit.beside(mut r, "Tried out in ${time_for(bits)}")
+    kit.note(mut r, "${kit.decimal(bits, 0u64)} bits")
+    kit.icon(mut r, "shield ${NAMES[i].2}")
+    kit.go(mut r, "stolen $hash", "See if It Was Stolen")
+    kit.copy(mut r, "{\"strength\":\"${NAMES[i].1}\",\"bits\":${kit.decimal(bits, 1u64)},\"tried out in\":\"${time_for(bits)}\"}", "Copy Result as JSON")
+    for w in why {
+        kit.row(mut r, w)
+        kit.icon(mut r, "warning-triangle #f5a524")
+        kit.go(mut r, "stolen $hash", "See if It Was Stolen")
+    }
+}
+
+/// How often `rest`, the hash without its first five letters, is in what the site said: `REST:COUNT` in each line.
+pub fn times_stolen(said: str, rest: str) -> i64 {
+    for l in said.lines() { if l.upper().starts_with("$rest:") { return std.num.parse_i64(l[rest.len() + 1u64..].trim()) ?? 0 } }
+    0
+}
+
+pub fn rows_for(a: kit.Ask) -> kit.Rows {
+    let r = kit.Rows {}
+    if a.value.starts_with("stolen ") {
+        let hash = a.value[7u64..].clone()
+        if hash.len() != 40u64 { return r }
+        let .Some(said) = kit.get(mut r, a, "https://api.pwnedpasswords.com/range/${hash[0u64..5u64]}", "Have I Been Pwned") else { return r }
+        let n = times_stolen(said, hash[5u64..].clone())
+        kit.row(mut r, if n > 0 { "It was stolen ${kit.plural(n, "time", "")}" } else { "It is in no known breach" })
+        kit.beside(mut r, if n > 0 { "Never use it, and change it where you do" } else { "Only five letters of its hash were asked for" })
+        kit.icon(mut r, if n > 0 { "warning-triangle #e5484d" } else { "check #30a46c" })
+        kit.open(mut r, "https://haveibeenpwned.com/Passwords", "Open Have I Been Pwned")
+        return r
+    }
+    if a.typed.len() == 0u64 { kit.nothing(mut r, "Type a password. It stays on this computer"); return r }
+    strength_rows(mut r, a.typed)
+    r
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } { kit.answer(rows_for(kit.asked())) }

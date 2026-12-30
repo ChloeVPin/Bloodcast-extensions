@@ -1,0 +1,132 @@
+[search]
+when set.key
+  fetch https://api.pulsemcp.com/v0.1/servers?search={typed}&limit=50&version=latest
+  header X-API-Key: {secret:key}
+  header X-Tenant-ID: {set.tenant|or:pulsemcp-all}
+  failed 401 PulseMCP did not take this API key
+  read all {.|json|replace:com.pulsemcp/=pm_|replace:io.modelcontextprotocol.registry/official=reg}
+else
+  fetch https://registry.modelcontextprotocol.io/v0.1/servers?search={typed}&limit=50&version=latest
+  read all {.|json|replace:com.pulsemcp/=pm_|replace:io.modelcontextprotocol.registry/official=reg}
+end
+when filter = name
+  each all.servers
+    sort server.name
+    use row
+  end
+else
+  each all.servers
+    sort _meta.pm_server.visitorsEstimateTotal down
+    use row
+  end
+end
+nothing No server was found
+
+[part row]
+let kinds {server.remotes|list:type} {server.packages|list:transport.type}
+let fits yes
+when filter = http
+  set fits
+  when kinds has http
+    set fits yes
+  end
+  when kinds has sse
+    set fits yes
+  end
+end
+when filter = stdio
+  set fits
+  when kinds has stdio
+    set fits yes
+  end
+end
+when fits
+  row {server.title, server.name}
+  beside {server.description|line}
+  let visitors {_meta.pm_server.visitorsEstimateTotal|short}
+  when visitors
+    note {visitors} visitors
+  else
+    note {server.version}
+  end
+  icon box
+  when _meta.pm_server.isOfficial = true
+    icon check #30a46c
+  end
+  words {server.name}
+  go show {server.name}
+  label Show Details
+  open {server.websiteUrl, server.repository.url}
+  label Open Homepage
+  open {server.repository.url}
+  label View Source Code
+  open https://pulsemcp.com/servers/{server.name}
+  label Open on PulseMCP
+  copy {server.name}
+  label Copy Server Name
+  copy {server.repository.url}
+  label Copy Source URL
+end
+
+[search show]
+when set.key
+  fetch https://api.pulsemcp.com/v0.1/servers?search={value}&limit=50&version=latest
+  header X-API-Key: {secret:key}
+  header X-Tenant-ID: {set.tenant|or:pulsemcp-all}
+  failed 401 PulseMCP did not take this API key
+  read all {.|json|replace:com.pulsemcp/=pm_|replace:io.modelcontextprotocol.registry/official=reg}
+else
+  fetch https://registry.modelcontextprotocol.io/v0.1/servers?search={value}&limit=50&version=latest
+  read all {.|json|replace:com.pulsemcp/=pm_|replace:io.modelcontextprotocol.registry/official=reg}
+end
+each all.servers
+  when server.name = {value}
+    page # {server.title, server.name}
+    page {server.description}
+    page - **Name:** `{server.name}`
+    when server.version
+      page - **Version:** `{server.version}`
+    end
+    when _meta.pm_server.isOfficial = true
+      page - **Official**
+    end
+    let published {_meta.pm_server-version.publishedAt, _meta.reg.publishedAt|date}
+    let updated {_meta.pm_server-version.updatedAt, _meta.reg.updatedAt|date}
+    when published
+      page - **Published:** {published}
+    end
+    when updated
+      page - **Updated:** {updated}
+    end
+    when _meta.pm_server.visitorsEstimateTotal
+      page - **Visitors:** {_meta.pm_server.visitorsEstimateTotal|thousands} in all, {_meta.pm_server.visitorsEstimateLastFourWeeks|thousands} in 4 weeks, {_meta.pm_server.visitorsEstimateMostRecentWeek|thousands} this week
+    end
+    when server.remotes.0.type
+      page ## Remote Connection
+      each server.remotes
+        page - **{type}** `{url}`
+      end
+    end
+    when server.packages.0.identifier, server.packages.0.name
+      page ## Local Installation
+      each server.packages
+        page - **{registry_name, registryType}** `{name, identifier}` {version} {transport.type}
+      end
+    end
+    open {server.websiteUrl, server.repository.url}
+    label Open Homepage
+    open {server.repository.url}
+    label View Source Code
+    open https://pulsemcp.com/servers/{server.name}
+    label Open on PulseMCP
+    copy {server.name}
+    label Copy Server Name
+    copy {server.repository.url}
+    label Copy Source URL
+    each server.remotes
+      copy {url}
+      label Copy Connection URL
+    end
+  end
+end
+nothing This server is not listed any more

@@ -1,0 +1,120 @@
+/// Draws a line of letters in one of the styles.
+namespace figlet
+
+pub const STYLES: [(str, str); 12] = [("half", "Half Blocks"), ("blocks", "Blocks"), ("shadow", "Shadow"), ("outline", "Outline"), ("round", "Rounded"), ("double", "Double Lines"), ("slant", "Slanted"), ("hash", "Hash Signs"), ("stars", "Stars"), ("own", "Its Own Letters"), ("dots", "Dots"), ("small", "Small Dots")]
+
+/// The signs that a style is made of, short enough for a row.
+pub fn sample(style: str) -> str {
+    match style { "half" => "█▀▄", "blocks" => "████", "shadow" => "██░░", "outline" => "┌─┐│", "round" => "╭─╮│", "double" => "╔═╗║", "slant" => "# / #", "stars" => "***", "own" => "AAA", "dots" => "● ●", "small" => "⣿⠛⣤", _ => "###" }
+}
+
+/// The dots of a line: for each of eight rows the letter that a dot belongs to, or 0.
+priv fn dots(text: str) -> Vec<Vec<u32>> {
+    let rows: Vec<Vec<u32>> = [Vec.new<u32>() for _ in 0u64..8u64]
+    for c in text.chars() {
+        let l = letter(c) ?? letter(63) ?? continue
+        let gap = rows[0].len() > 0u64
+        for r in 0u64..8u64 {
+            if gap { rows[r].push(0) }
+            for x in 0u64..l.wide { rows[r].push(if (l.rows[r] >> (4u64 - x)) & 1u64 == 1u64 { c } else { 0u32 }) }
+        }
+    }
+    // The row for what hangs below only stays when something does.
+    if rows[7].all(|c| c == 0u32) { rows.truncate(7) }
+    rows
+}
+
+priv fn on(d: Vec<Vec<u32>>, r: i64, x: i64) -> bool { if r < 0 || x < 0 || r.to_u64() >= d.len() || x.to_u64() >= d[r.to_u64()].len() { false } else { d[r.to_u64()][x.to_u64()] != 0u32 } }
+
+/// How many signs a dot is wide.
+priv fn width(style: str) -> u64 { if style is "blocks" | "shadow" | "outline" | "round" | "double" | "dots" { 2 } else { 1 } }
+
+/// The lines between the dots and what is around them.
+priv fn outline(d: Vec<Vec<u32>>, signs: str) -> Vec<str> {
+    let s = [std.text.from_scalar(c) for c in signs.chars()]
+    let (high, wide) = (d.len().to_i64(), d[0].len().to_i64())
+    let out: Vec<str> = []
+    for r in 0i64..=high {
+        let line = ""
+        for x in 0i64..=wide {
+            let (a, b, c, e) = (on(d, r - 1, x - 1), on(d, r - 1, x), on(d, r, x - 1), on(d, r, x))
+            // Up, down, left and right of this corner: a line wherever one side has a dot and the other none.
+            let at = (if a != b { 8u64 } else { 0u64 }) + (if c != e { 4u64 } else { 0u64 }) + (if a != c { 2u64 } else { 0u64 }) + (if b != e { 1u64 } else { 0u64 })
+            line.push(s[at])
+            if x < wide { line.push(if b != e { s[3] } else { " " }) }
+        }
+        out.push(line.trim_end())
+    }
+    out
+}
+
+priv fn drawn_line(text: str, style: str) -> Vec<str> {
+    let d = dots(text)
+    let wide = d[0].len()
+    // For each of the sixteen ways that lines can meet in a corner: up 8, down 4, left 2, right 1.
+    match style { "outline" => return outline(d, "   ─ ┌┐┬ └┘┴│├┤┼"), "round" => return outline(d, "   ─ ╭╮┬ ╰╯┴│├┤┼"), "double" => return outline(d, "   ═ ╔╗╦ ╚╝╩║╠╣╬"), _ => {} }
+    let out: Vec<str> = []
+    if style == "half" {
+        let r: u64 = 0
+        while r < d.len() {
+            let line = ""
+            for x in 0u64..wide { line.push(match (d[r][x] != 0u32, r + 1u64 < d.len() && d[std.num.min(r + 1u64, d.len() - 1u64)][x] != 0u32) { (true, true) => "█", (true, false) => "▀", (false, true) => "▄", _ => " " }) }
+            out.push(line.trim_end())
+            r += 2u64
+        }
+        return out
+    }
+    if style == "small" {
+        // Two dots beside each other and four below each other are one sign.
+        let r: i64 = 0
+        while r < d.len().to_i64() {
+            let line = ""
+            let x: i64 = 0
+            while x < wide.to_i64() {
+                let bits: u32 = 0
+                for (dr, dx, bit) in [(0i64, 0i64, 1u32), (1i64, 0i64, 2u32), (2i64, 0i64, 4u32), (0i64, 1i64, 8u32), (1i64, 1i64, 16u32), (2i64, 1i64, 32u32), (3i64, 0i64, 64u32), (3i64, 1i64, 128u32)] { if on(d, r + dr, x + dx) { bits += bit } }
+                line.push(std.text.from_scalar(10240u32 + bits))
+                x += 2
+            }
+            out.push(line)
+            r += 4
+        }
+        return out
+    }
+    for r in 0u64..d.len() {
+        let line = if style == "slant" { " ".repeat((d.len() - 1u64 - r) / 2u64) } else { "" }
+        for x in 0u64..wide {
+            let c = d[r][x]
+            line.push(match style {
+                "blocks" => if c != 0u32 { "██" } else { "  " }
+                "shadow" => if c != 0u32 { "██" } else if on(d, r.to_i64() - 1, x.to_i64() - 1) { "░░" } else { "  " }
+                "dots" => if c != 0u32 { "● " } else { "  " }
+                "stars" => if c != 0u32 { "*" } else { " " }
+                "own" => if c != 0u32 { std.text.from_scalar(c) } else { " " }
+                _ => if c != 0u32 { "#" } else { " " }
+            })
+        }
+        // The last letter throws its shadow beyond its edge.
+        if style == "shadow" && wide > 0u64 && on(d, r.to_i64() - 1, wide.to_i64() - 1) { line.push("░░") }
+        out.push(line.trim_end())
+    }
+    if style == "shadow" { let line = ""; for x in 0u64..=wide { line.push(if on(d, d.len().to_i64() - 1, x.to_i64() - 1) { "░░" } else { "  " }) }; out.push(line.trim_end()) }
+    out
+}
+
+/// A text in a style, no line wider than `most` signs, or as wide as it gets for 0.
+pub fn drawn_text(text: str, style: str, most: u64) -> str {
+    let out: Vec<str> = []
+    for l in text.trim().replace("\t", " ").lines() {
+        let line = ""
+        for word in l.split(" ") {
+            let more = if line.len() == 0u64 { word.clone() } else { "$line $word" }
+            if most > 0u64 && line.len() > 0u64 && dots(more)[0].len() * width(style) > most { out.append_move(drawn_line(line, style)); out.push(""); line = word.clone() } else { line = more }
+        }
+        if out.len() > 0u64 && out[out.len() - 1u64].len() > 0u64 { out.push("") }
+        if line.trim().len() > 0u64 { out.append_move(drawn_line(line, style)) }
+    }
+    while out.len() > 0u64 && out[0].len() == 0u64 { out = out.slice(1, out.len()) }
+    while out.len() > 0u64 && out[out.len() - 1u64].len() == 0u64 { out.truncate(out.len() - 1u64) }
+    std.text.join(out, "\n")
+}

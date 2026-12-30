@@ -1,0 +1,90 @@
+/// Reads types only to know where they end, and which names stand in them.
+namespace ts_to_js
+
+/// Notes the names from here up to the word `to`.
+fn Reader.names_to(mut r: Reader, to: u64) { for i in r.at..std.num.min(to, r.all.len()) { if r.all[i].kind is .Name { let w = r.word_at(i); if !r.types.contains(w) { r.types.push(w) } } } }
+
+/// Over this word, or over all that is in a bracket.
+fn Reader.jump(mut r: Reader) {
+    let w = r.all[r.at]
+    if w.pair > r.at { r.names_to(w.pair); r.at = w.pair }
+    r.next()
+}
+
+/// `<T extends A = B, const C>` where something is made.
+fn Reader.parameters_of_type(mut r: Reader) fails { Wrong } {
+    r.want("<")?
+    while !r.is(">") {
+        while (r.is("const") || r.is("in") || r.is("out")) && r.named_at(r.at + 1u64) { r.next() }
+        if !r.named() { fail Wrong { why: r.lost() } }
+        r.next()
+        if r.is("extends") { r.next(); r.type()? }
+        if r.is("=") { r.next(); r.type()? }
+        if r.is(",") { r.next() } else if !r.is(">") { fail Wrong { why: r.lost() } }
+    }
+    r.next()
+}
+
+/// `<A, B>` where something is used.
+fn Reader.arguments_of_type(mut r: Reader) fails { Wrong } {
+    r.want("<")?
+    while !r.is(">") { r.type()?; if r.is(",") { r.next() } else if !r.is(">") { fail Wrong { why: r.lost() } } }
+    r.next()
+}
+
+fn Reader.type(mut r: Reader) fails { Wrong } {
+    r.deeper()?
+    r.type_part()?
+    // x is T, and A extends B ? C : D
+    if r.is("is") && !r.new_line() { r.next(); r.type()? }
+    if r.is("extends") && !r.new_line() || (r.is("extends") && r.is_type_choice()) {
+        r.next(); r.type()?
+        if r.is("?") { r.next(); r.type()?; r.want(":")?; r.type()? }
+    }
+    r.deep -= 1u64
+}
+
+/// Whether a `?` comes before the end of this type, for an `extends` that begins a line.
+priv fn Reader.is_type_choice(r: Reader) -> bool {
+    let i = r.at + 1u64
+    while i < r.all.len() && !(r.all[i].kind is .End) { if r.is_at(i, "?") { return true }; if r.is_at(i, ";") || r.is_at(i, "=") || r.is_at(i, ")") { return false }; i = if r.all[i].pair > i { r.all[i].pair + 1u64 } else { i + 1u64 } }
+    false
+}
+
+priv fn Reader.type_part(mut r: Reader) fails { Wrong } {
+    if r.is("|") || r.is("&") { r.next() }
+    loop {
+        r.one_type()?
+        if !(r.is("|") || r.is("&")) { return }
+        r.next()
+    }
+}
+
+priv fn Reader.one_type(mut r: Reader) fails { Wrong } {
+    let n = r.at + 1u64
+    if r.named() && (r.is("keyof") || r.is("unique") || r.is("readonly") || r.is("infer") || r.is("asserts") || r.is("typeof") || r.is("abstract")) && n < r.all.len() && !r.all[n].line && (r.all[n].kind is .Name | .Text | .Open || r.is_at(n, "(") || r.is_at(n, "[") || r.is_at(n, "{")) && !r.is_at(n, "is") {
+        let checks = r.is("infer")
+        r.next()
+        r.one_type()?
+        // infer U extends V, but only when that is not the question itself
+        if checks && r.is("extends") && !r.is_type_choice() { r.next(); r.one_type()? }
+        return
+    }
+    if r.is("new") { r.next() }
+    if r.is("<") { r.parameters_of_type()? }
+    if r.is("(") && r.is_at(r.all[r.at].pair + 1u64, "=>") { r.jump(); r.next(); return r.type()? }
+    let w = r.all[r.at]
+    match w.kind {
+        .Name => {
+            r.names_to(r.at + 1u64)
+            r.next()
+            if r.is("(") && r.is_at(r.at - 1u64, "import") { r.jump() }
+            while r.is(".") { r.next(); if !r.named() { fail Wrong { why: r.lost() } }; r.next() }
+            if r.is("<") && !r.new_line() { r.arguments_of_type()? }
+        }
+        .Text | .Number => r.next()
+        .Open => { while !(r.all[r.at].kind is .Shut) { let p = r.all[r.at].pair; r.names_to(p); r.at = p }; r.next() }
+        _ => if r.is("(") || r.is("[") || r.is("{") { r.jump() } else if r.is("-") && r.all[r.at + 1u64].kind is .Number { r.next(); r.next() } else { fail Wrong { why: r.lost() } }
+    }
+    while r.is("[") && !r.new_line() { r.jump() }
+}

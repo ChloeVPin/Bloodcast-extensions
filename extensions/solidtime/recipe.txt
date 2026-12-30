@@ -1,0 +1,107 @@
+[entries]
+let base {set.server|or:app.solidtime.io|site}
+when filter = projects
+  fetch {base}/api/v1/users/me/memberships
+  header Authorization: Bearer {secret:token}
+  each data
+    take 1
+    let org {organization.id}
+    let member {id}
+    fetch {base}/api/v1/organizations/{org}/projects
+    header Authorization: Bearer {secret:token}
+    each data
+      when is_archived != true
+        row {name}
+        icon play
+        do project {org} {member} {id}
+        label Start the Timer
+        question what What are you working on
+      end
+    end
+  end
+  nothing No project yet
+else
+  when filter = clients
+    fetch {base}/api/v1/users/me/memberships
+    header Authorization: Bearer {secret:token}
+    each data
+      take 1
+      fetch {base}/api/v1/organizations/{organization.id}/clients
+      header Authorization: Bearer {secret:token}
+      each data
+        row {name}
+        icon users
+        copy {name}
+        label Copy Name
+      end
+    end
+    nothing No client yet
+  else
+    fetch {base}/api/v1/users/me/memberships
+    header Authorization: Bearer {secret:token}
+    as mine
+    also {base}/api/v1/users/me/time-entries/active
+    header Authorization: Bearer {secret:token}
+    as active
+    failed 404 go on
+    when active.data.start
+      section Running
+      row Stop the Timer
+      beside {active.data.description|or:No description}
+      note since {active.data.start|clock}
+      icon dot #30a46c
+      do stop {active.data.organization_id} {active.data.id} {active.data.start}
+      label Stop the Timer
+    else
+      each mine.data
+        section Start
+        row Start the Timer
+        beside {organization.name}
+        icon play
+        do start {organization.id} {id}
+        label Start the Timer
+        question what What are you working on
+      end
+    end
+    each mine.data
+      take 1
+      fetch {base}/api/v1/organizations/{organization.id}/time-entries?member_id={id}&limit=25
+      header Authorization: Bearer {secret:token}
+      each data
+        when end
+          section Last Entries
+          row {description|or:No description}
+          note {start|ago}
+          copy {description}
+        end
+      end
+    end
+  end
+end
+
+[do entries project]
+let base {set.server|or:app.solidtime.io|site}
+fetch {base}/api/v1/organizations/{value.1}/time-entries
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"member_id":"{value.2}","project_id":"{value.3}","start":"{now|iso}","billable":false,"description":"{answer.what}"}
+say The timer runs
+
+[do entries start]
+let base {set.server|or:app.solidtime.io|site}
+fetch {base}/api/v1/organizations/{value.1}/time-entries
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"member_id":"{value.2}","start":"{now|iso}","billable":false,"description":"{answer.what}"}
+say The timer runs
+
+[do entries stop]
+let base {set.server|or:app.solidtime.io|site}
+fetch {base}/api/v1/organizations/{value.1}/time-entries/{value.2}
+method PUT
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"start":"{value.3}","end":"{now|iso}"}
+say The timer is stopped

@@ -1,0 +1,810 @@
+[part elapsed]
+# `t` is the timer. `hm` says how long it has run, without the breaks.
+let began {t.task.startDateTime|unix}
+let until {now}
+when t.status = paused && t.pause.startDateTime
+  set until {t.pause.startDateTime|unix}
+end
+let br 0
+each t.task.pauses
+  when !deleted && startDateTime && endDateTime
+    let a {startDateTime|unix}
+    let b {endDateTime|unix}
+    when b > {a}
+      set br {=br + b - a}
+    end
+  end
+end
+let sec 0
+when began
+  set sec {=max(0, until - began - br)}
+end
+let hm {=floor(sec / 3600)}:{=floor(sec % 3600 / 60)|pad:2}
+
+[part day]
+# `today` is the date here, `totals` what was logged on it.
+let zero 00:00
+let mid {zero|unix}
+let today {=mid + 43200|iso|clip:10}
+fetch https://api.timesheet.io/v1/tasks/search
+method POST
+header Content-Type: application/json
+body {"startDate":"{today}","endDate":"{today}","sort":"dateTime","order":"desc","limit":200}
+header Authorization: ApiKey {secret:token}
+failed 401 Timesheet refused the API token
+failed * {message, error|or:Timesheet did not answer}
+as tasks
+let total 0
+let many 0
+each tasks.items
+  set total {=total + duration|or:0}
+  set many {=many + 1}
+end
+let totals {=floor(total / 3600)}h {=floor(total % 3600 / 60)}m
+
+[part getprojects]
+fetch https://api.timesheet.io/v1/projects?status={status}&limit=200&sort=alpha&order=asc
+header Authorization: ApiKey {secret:token}
+failed 401 Timesheet refused the API token
+failed * {message, error|or:Timesheet did not answer}
+as projects
+
+[part dot]
+# The color of a project is a number with its strength in front.
+let c {color|or:0}
+let hex {=(c % 16777216 + 16777216) % 16777216 + 16777216|base:16|cut:1,6}
+icon dot #{hex}
+
+[toggle]
+fetch https://api.timesheet.io/v1/timer
+header Authorization: ApiKey {secret:token}
+failed 401 Timesheet refused the API token
+failed * {message, error|or:Timesheet did not answer}
+as t
+let status active
+use getprojects
+when t.status = running || t.status = paused
+  use elapsed
+  when t.status = running
+    section Running Timer
+  else
+    section Paused Timer
+  end
+  row {t.task.project.title|or:Timer}
+  beside {t.task.description|line}
+  note {hm}
+  when t.status = running
+    icon dot #30a46c
+    do stop now
+    label Stop Timer
+    do pause now
+    label Pause Timer
+  else
+    icon dot #f5a524
+    do resume now
+    label Resume Timer
+    do stop now
+    label Stop Timer
+  end
+  copy {t.task.project.title} {hm}
+  label Copy Project and Time
+  do again now
+  label Refresh
+else
+  section Start Timer for Project
+  each projects.items
+    when !archived
+      row {title}
+      use dot
+      beside {employer, team.name}
+      do start {id}
+      label Start Timer
+      open https://my.timesheet.io/projects/show/{id}
+      label Open in Timesheet
+      do again now
+      label Refresh
+    end
+  end
+end
+nothing No projects
+
+[status]
+fetch https://api.timesheet.io/v1/timer
+header Authorization: ApiKey {secret:token}
+failed 401 Timesheet refused the API token
+failed * {message, error|or:Timesheet did not answer}
+as t
+use day
+when t.status = running || t.status = paused
+  use elapsed
+  when t.status = running
+    page # Timer Running
+  else
+    page # Timer Paused
+  end
+  page
+  page ## Current Session
+  page - **Project:** {t.task.project.title|or:Unknown}
+  page - **Duration:** {hm}
+  when t.task.description
+    page - **Description:** {t.task.description|line}
+  end
+else
+  page # Timer Stopped
+  page
+  page No timer running.
+end
+page
+page ## Today's Summary
+page - **Total Time:** {totals}
+page - **Tasks Completed:** {many}
+let n 0
+each tasks.items
+  when n = 0
+    page
+    page ### Tasks
+  end
+  set n {=n + 1}
+  when n <= 5
+    let d {duration|or:0}
+    page - {project.title|or:Unknown}: {=floor(d / 3600)}h {=floor(d % 3600 / 60)}m
+  end
+end
+when n > 5
+  page
+  page *...and {=n - 5} more*
+end
+open https://my.timesheet.io
+label Open Timesheet
+do again now
+label Refresh
+copy {totals}
+label Copy Total of Today
+
+[projects]
+let status {filter|or:active}
+use getprojects
+let last -
+each projects.items
+  sort team.name
+  let group {team.name|or:No Team}
+  when group != {last}
+    section {group}
+    set last {group}
+  end
+  row {title}
+  use dot
+  beside {employer}
+  when archived
+    note Archived
+  end
+  do start {id}
+  label Start Timer
+  open https://my.timesheet.io/projects/show/{id}
+  label Open in Timesheet
+  copy {id}
+  label Copy Project ID
+  do again now
+  label Refresh
+end
+nothing No projects
+
+[today]
+use day
+section Today's Tasks · Total: {totals}
+each tasks.items
+  let from {startDateTime|clock}
+  let to {endDateTime|clock}
+  let d {duration|or:0}
+  row {project.title|or:Unknown Project}
+  beside {description|line}
+  note {from|or:--:--} - {to|or:--:--} · {=floor(d / 3600)}h {=floor(d % 3600 / 60)}m
+  when billable
+    icon dot #30a46c
+  else
+    icon clock
+  end
+  open https://my.timesheet.io/tasks/show/{id}
+  label Open in Timesheet
+  copy {id}
+  label Copy Task ID
+  do again now
+  label Refresh
+end
+when many = 0
+  row No Tasks Logged Today
+  icon clock
+  note Start a timer to begin
+  open https://my.timesheet.io
+  label Open Timesheet
+end
+
+[log]
+let status active
+use getprojects
+section Log Time on a Project
+each projects.items
+  when !archived
+    row {title}
+    use dot
+    beside {employer, team.name}
+    do log {id}
+    label Log Time
+    question start Start Time
+    about Such as 14:30 or 2026-12-29 14:30. Empty for an hour ago
+    question end End Time
+    about Empty for now
+    question description Description
+    kind long
+    question billable Billable
+    kind switch
+  end
+end
+nothing No projects
+
+[part timer]
+fetch https://api.timesheet.io/v1/timer
+header Authorization: ApiKey {secret:token}
+failed 401 Timesheet refused the API token
+failed * {message, error|or:Timesheet did not answer}
+as t
+let task
+when t.status != stopped
+  set task {t.task.id}
+end
+let name {t.task.project.title|or:Unknown project}
+
+[note]
+use timer
+when task
+  section Adding to {name}
+  row Add a Note
+  icon file-text
+  do note {task}
+  label Add Note
+  question text Note
+  about What are you working on?
+  kind long
+  row Add a Note with a File
+  icon file-text
+  do notefile {task}
+  label Add Note and File
+  question text Note
+  kind long
+  question file Attach File
+  kind file
+else
+  row No Timer Running
+  icon warning-triangle
+  note Start one first
+  do again now
+  label Refresh
+end
+
+[expense]
+use timer
+when task
+  section Adding to {name}
+  row Add an Expense
+  icon plus
+  do expense {task}
+  label Add Expense
+  question amount Amount
+  question description Description
+  row Add an Expense with a Receipt
+  icon plus
+  do receipt {task}
+  label Add Expense and Receipt
+  question amount Amount
+  question description Description
+  question file Attach Receipt
+  kind file
+else
+  row No Timer Running
+  icon warning-triangle
+  note Start one first
+  do again now
+  label Refresh
+end
+
+[break]
+use timer
+when task
+  let since {t.task.startDateTime|clock}
+  section Break on {name}
+  row Add a Break
+  icon clock
+  note Timer started {since}
+  do break {task}
+  label Add Break
+  question start Start
+  about Such as 12:00. Empty for 15 minutes ago
+  question end End
+  about Empty for now
+  question description Description
+  about Optional, such as Lunch
+else
+  row No Timer Running
+  icon warning-triangle
+  note Start one first
+  do again now
+  label Refresh
+end
+
+[todos]
+let pick {filter|or:open}
+let only ,"status":"{pick}"
+when pick = all
+  set only ,"sort":"dueDate"
+end
+fetch https://api.timesheet.io/v1/todos/search
+method POST
+header Content-Type: application/json
+body {"limit":200{only|raw}}
+header Authorization: ApiKey {secret:token}
+failed 401 Timesheet refused the API token
+failed * {message, error|or:Timesheet did not answer}
+as todos
+let last -
+each todos.items
+  sort project.title
+  let group {project.title|or:No Project}
+  when group != {last}
+    section {group}
+    set last {group}
+  end
+  let due {dueDate|unix}
+  let late
+  when due && due < {now}
+    set late Overdue
+  end
+  let pct
+  when progress > 0
+    set pct {=round(progress)}%
+  end
+  row {name}
+  beside {description|line}
+  note {late} · {dueDate|date} · {pct}
+  when status > 0
+    icon check #30a46c
+    do reopen {id}
+    label Reopen Todo
+  else
+    let color {project.color}
+    use dot
+    do close {id}
+    label Mark as Closed
+  end
+  open https://my.timesheet.io/todos/show/{id}
+  label Open in Timesheet
+  copy {id}
+  label Copy Todo ID
+  do again now
+  label Refresh
+end
+nothing No todos
+
+[part members]
+# `team` is the team whose people are shown.
+fetch https://api.timesheet.io/v1/teams/getMemberStatus
+method POST
+header Content-Type: application/json
+body {"teamId":"{team}","limit":100}
+header Authorization: ApiKey {secret:token}
+failed 401 Timesheet refused the API token
+failed * {message, error|or:Timesheet did not answer}
+as members
+let working 0
+let idle 0
+each members.items
+  when activity.running
+    set working {=working + 1}
+  else
+    set idle {=idle + 1}
+  end
+end
+when working != 0
+  section Working · {working|plural:member/members}
+end
+each members.items
+  when activity.running
+    let who {displayName|or:{firstname}}
+    let mins 0
+    let at {activity.startDateTime|unix}
+    when at
+      set mins {=max(0, floor((now - at) / 60))}
+    end
+    let color {activity.projectColor}
+    row {who|or:{email}}
+    use dot
+    beside {activity.projectTitle, email}
+    note {=floor(mins / 60)}:{=mins % 60|pad:2}
+    copy {email}
+    label Copy Email
+    do again now
+    label Refresh
+  end
+end
+when idle != 0
+  section Idle · {idle|plural:member/members}
+end
+each members.items
+  when !activity.running
+    let who {displayName|or:{firstname}}
+    row {who|or:{email}}
+    icon user
+    beside {email}
+    note Idle
+    copy {email}
+    label Copy Email
+    do again now
+    label Refresh
+  end
+end
+
+[team]
+fetch https://api.timesheet.io/v1/teams?limit=100
+header Authorization: ApiKey {secret:token}
+failed 401 Timesheet refused the API token
+failed * {message, error|or:Timesheet did not answer}
+as teams
+let team {teams.items.0.id}
+when team
+  use members
+  section Teams
+  each teams.items
+    row {name}
+    icon user
+    go members {id}
+    label Show Team
+  end
+end
+nothing You are not a member of any team yet
+
+[team members]
+let team {value}
+use members
+nothing Nobody is in this team
+
+[part away]
+# `org` is the organization, `pick` the status.
+let only ,"status":"{pick}"
+when pick = all
+  set only ,"sort":"startDate"
+end
+fetch https://api.timesheet.io/v1/organizations/{org}/absences/search
+method POST
+header Content-Type: application/json
+body {"limit":200{only|raw}}
+header Authorization: ApiKey {secret:token}
+failed 401 Timesheet refused the API token
+failed * {message, error|or:Timesheet did not answer}
+as absences
+let last -
+each absences.items
+  sort absenceType.name
+  let group {absenceType.name|or:Other}
+  when group != {last}
+    section {group}
+    set last {group}
+  end
+  let from {startDateTime|date}
+  let to {endDateTime|date}
+  let range {from}
+  when to && to != {from}
+    set range {from} – {to}
+  end
+  row {range}
+  beside {reason|line|or:{member.displayName}}
+  let days
+  when totalDays
+    set days {totalDays}d
+  end
+  note {days} · {status|lower|capital}
+  let state {status|lower}
+  icon calendar
+  when state = approved
+    icon dot #30a46c
+  end
+  when state = rejected
+    icon dot #e5484d
+  end
+  when state = requested
+    icon dot #f5a524
+  end
+  open https://my.timesheet.io/organizations/{org}/absences/edit/{id}
+  label Open in Timesheet
+  copy {id}
+  label Copy Absence ID
+  do again now
+  label Refresh
+end
+
+[absences]
+let pick {filter|or:all}
+fetch https://api.timesheet.io/v1/organizations?limit=100
+header Authorization: ApiKey {secret:token}
+failed 401 Timesheet refused the API token
+failed * {message, error|or:Timesheet did not answer}
+as orgs
+let org {orgs.items.0.id}
+when org
+  use away
+  section Organizations
+  each orgs.items
+    row {name}
+    icon user
+    go org {id}
+    label Show Absences
+  end
+end
+nothing You do not belong to any organization yet
+
+[absences org]
+let org {value}
+let pick {filter|or:all}
+use away
+nothing No absences
+
+[profile]
+fetch https://api.timesheet.io/v1/profiles/me
+header Authorization: ApiKey {secret:token}
+failed 401 Timesheet refused the API token
+failed * {message, error|or:Timesheet did not answer}
+as p
+let plan Unknown
+when p.planBasic
+  set plan Basic
+end
+when p.planPlus
+  set plan Plus
+end
+when p.planPro
+  set plan Pro
+end
+when p.planBusiness
+  set plan Business
+end
+when p.planEnterprise
+  set plan Enterprise
+end
+let state Inactive
+when p.valid
+  set state Active
+end
+let trial No
+when p.trial
+  set trial Yes
+end
+let expires
+when p.expires
+  set expires {=floor(p.expires / 1000)|date}
+end
+page # {p.displayName|or:Your Profile}
+page
+page {p.email}
+page
+page ---
+page
+page ## Subscription
+page - **Plan:** {plan}
+page - **Status:** {state}
+page - **Trial:** {trial}
+page - **Expires:** {expires|or:–}
+when p.country
+  page
+  page ## Location
+  page - **Country:** {p.country}
+end
+when p.language
+  page - **Language:** {p.language}
+end
+open https://my.timesheet.io/profile
+label Manage Account
+open https://my.timesheet.io
+label Open Timesheet
+copy {p.email}
+label Copy Email
+settings token
+label Change the Token
+
+[do * again]
+say Refreshed
+
+[do * start]
+fetch https://api.timesheet.io/v1/timer/start
+method POST
+header Content-Type: application/json
+body {"projectId":"{value}","startDateTime":"{now|iso}"}
+header Authorization: ApiKey {secret:token}
+failed 401 Timesheet refused the API token
+failed * {message, error|or:Timesheet did not answer}
+say Timer started
+
+[do * stop]
+fetch https://api.timesheet.io/v1/timer/stop
+method POST
+header Content-Type: application/json
+body {"endDateTime":"{now|iso}"}
+header Authorization: ApiKey {secret:token}
+failed 401 Timesheet refused the API token
+failed * {message, error|or:Timesheet did not answer}
+say Timer stopped
+
+[do * pause]
+fetch https://api.timesheet.io/v1/timer/pause
+method POST
+header Content-Type: application/json
+body {"startDateTime":"{now|iso}"}
+header Authorization: ApiKey {secret:token}
+failed 401 Timesheet refused the API token
+failed * {message, error|or:Timesheet did not answer}
+say Timer paused
+
+[do * resume]
+fetch https://api.timesheet.io/v1/timer/resume
+method POST
+header Content-Type: application/json
+body {"endDateTime":"{now|iso}"}
+header Authorization: ApiKey {secret:token}
+failed 401 Timesheet refused the API token
+failed * {message, error|or:Timesheet did not answer}
+say Timer resumed
+
+[do * log]
+let a {answer.start|unix}
+let b {answer.end|unix}
+let good yes
+when answer.start && !a
+  set good no
+  say Write the start as 14:30 or 2026-12-29 14:30
+end
+when answer.end && !b
+  set good no
+  say Write the end as 15:30 or 2026-12-29 15:30
+end
+when !answer.start
+  set a {=floor((now - 3600) / 900) * 900}
+end
+when !answer.end
+  set b {=ceil(now / 900) * 900}
+end
+when good = yes && b <= {a}
+  set good no
+  say The end must be after the start
+end
+when good = yes
+  fetch https://api.timesheet.io/v1/tasks
+  method POST
+  header Content-Type: application/json
+  body {"projectId":"{value}","startDateTime":"{a|iso}","endDateTime":"{b|iso}","description":{answer.description|json},"billable":{answer.billable|map:yes=true,*=false}}
+  header Authorization: ApiKey {secret:token}
+  failed 401 Timesheet refused the API token
+  failed * {message, error|or:Timesheet did not answer}
+  say Time logged: {=floor((b - a) / 3600)}h {=floor((b - a) % 3600 / 60)}m
+end
+
+[do * note]
+fetch https://api.timesheet.io/v1/notes
+method POST
+header Content-Type: application/json
+body {"taskId":"{value}","text":{answer.text|json},"dateTime":"{now|iso}"}
+header Authorization: ApiKey {secret:token}
+failed 401 Timesheet refused the API token
+failed * {message, error|or:Timesheet did not answer}
+say Note added
+
+[do * notefile]
+fetch https://api.timesheet.io/v1/notes
+method POST
+header Content-Type: application/json
+body {"taskId":"{value}","text":{answer.text|json},"dateTime":"{now|iso}"}
+header Authorization: ApiKey {secret:token}
+failed 401 Timesheet refused the API token
+failed * {message, error|or:Timesheet did not answer}
+as made
+fetch https://api.timesheet.io/v1/notes/{made.id}/file
+method POST
+header Authorization: ApiKey {secret:token}
+failed 401 Timesheet refused the API token
+failed * {message, error|or:Timesheet did not answer}
+attach file {answer.file}
+say Note added with file
+
+[do * expense]
+fetch https://api.timesheet.io/v1/expenses
+method POST
+header Content-Type: application/json
+body {"taskId":"{value}","amount":{answer.amount|replace:,=.|json},"description":{answer.description|json},"dateTime":"{now|iso}"}
+header Authorization: ApiKey {secret:token}
+failed 401 Timesheet refused the API token
+failed * {message, error|or:Timesheet did not answer}
+say Expense added
+
+[do * receipt]
+fetch https://api.timesheet.io/v1/expenses
+method POST
+header Content-Type: application/json
+body {"taskId":"{value}","amount":{answer.amount|replace:,=.|json},"description":{answer.description|json},"dateTime":"{now|iso}"}
+header Authorization: ApiKey {secret:token}
+failed 401 Timesheet refused the API token
+failed * {message, error|or:Timesheet did not answer}
+as made
+fetch https://api.timesheet.io/v1/expenses/{made.id}/file
+method POST
+header Authorization: ApiKey {secret:token}
+failed 401 Timesheet refused the API token
+failed * {message, error|or:Timesheet did not answer}
+attach file {answer.file}
+say Expense added with receipt
+
+[do * break]
+fetch https://api.timesheet.io/v1/timer
+header Authorization: ApiKey {secret:token}
+failed 401 Timesheet refused the API token
+failed * {message, error|or:Timesheet did not answer}
+as t
+let began {t.task.startDateTime|unix}
+let a {answer.start|unix}
+let b {answer.end|unix}
+let good yes
+when answer.start && !a
+  set good no
+  say Write the start as 12:00
+end
+when answer.end && !b
+  set good no
+  say Write the end as 12:30
+end
+when !answer.start
+  set a {=max(began, now - 900)}
+end
+when !answer.end
+  set b {now}
+end
+when good = yes && a < {began}
+  set good no
+  say The break starts before the timer did
+end
+when good = yes && b > {now}
+  set good no
+  say The break can't end after now
+end
+when good = yes && b <= {a}
+  set good no
+  say The end must be after the start
+end
+when good = yes
+  let words
+  when answer.description
+    set words ,"description":{answer.description|json}
+  end
+  fetch https://api.timesheet.io/v1/pauses
+  method POST
+  header Content-Type: application/json
+  body {"taskId":"{value}","startDateTime":"{a|iso}","endDateTime":"{b|iso}"{words|raw|or:,"deleted":false}}
+  header Authorization: ApiKey {secret:token}
+  failed 401 Timesheet refused the API token
+  failed * {message, error|or:Timesheet did not answer}
+  say Break added
+end
+
+[do * close]
+fetch https://api.timesheet.io/v1/todos/{value}
+method PUT
+header Content-Type: application/json
+body {"status":1}
+header Authorization: ApiKey {secret:token}
+failed 401 Timesheet refused the API token
+failed * {message, error|or:Timesheet did not answer}
+say Todo closed
+
+[do * reopen]
+fetch https://api.timesheet.io/v1/todos/{value}
+method PUT
+header Content-Type: application/json
+body {"status":0}
+header Authorization: ApiKey {secret:token}
+failed 401 Timesheet refused the API token
+failed * {message, error|or:Timesheet did not answer}
+say Todo reopened

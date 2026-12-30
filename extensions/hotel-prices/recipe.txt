@@ -1,0 +1,178 @@
+[search]
+section Booking Sites
+kept sites
+each lines
+  sort 2
+  match {1}
+  row {1}
+  beside {5}
+  note {7|map:true=Official site,*=} · {4} / night · {3}
+  icon globe
+  open {6}
+  label Open Offer
+  copy {8}: {3} on {1}, {9}, {10|plural:night/nights}
+  label Copy Price
+end
+kept search
+each lines
+  section {1} · {2|date} · {3|plural:night/nights}
+end
+when filter = price
+  kept hotels
+  each lines
+    sort 3
+    match {2} {7}
+    row {2}
+    beside {7}
+    note {12} · {5|fixed:1|then:★ }{5} · {4} / night
+    icon building
+    do compare {1}
+    label Compare Booking Sites
+    open {10}
+    label Open in Google Hotels
+    open {9}
+    label Open Hotel Website
+    open {11}
+    label Show on Map
+    copy {2}, {7}, {5|then:rated }{5}, {4} per night, {8} for {14|plural:night/nights}, check-in {13}, {10}
+    label Copy Summary
+  end
+else
+  when filter = rating
+    kept hotels
+    each lines
+      sort 5 down
+      match {2} {7}
+      row {2}
+      beside {7}
+      note {12} · {5|fixed:1|then:★ }{5} · {4} / night
+      icon building
+      do compare {1}
+      label Compare Booking Sites
+      open {10}
+      label Open in Google Hotels
+      open {9}
+      label Open Hotel Website
+      open {11}
+      label Show on Map
+      copy {2}, {7}, {5|then:rated }{5}, {4} per night, {8} for {14|plural:night/nights}, check-in {13}, {10}
+      label Copy Summary
+    end
+  else
+    kept hotels
+    each lines
+      match {2} {7}
+      row {2}
+      beside {7}
+      note {12} · {5|fixed:1|then:★ }{5} · {4} / night
+      icon building
+      do compare {1}
+      label Compare Booking Sites
+      open {10}
+      label Open in Google Hotels
+      open {9}
+      label Open Hotel Website
+      open {11}
+      label Show on Map
+      copy {2}, {7}, {5|then:rated }{5}, {4} per night, {8} for {14|plural:night/nights}, check-in {13}, {10}
+      label Copy Summary
+    end
+  end
+end
+section Search
+row New Search
+icon search
+do new
+label Search Hotels
+question place Place
+about A city or a place, such as hotels near Times Square
+question checkin Check-In Date
+start {=now + 14 * 86400|iso|cut:0,10}
+question nights Nights
+start 2
+question adults Adults
+start 2
+question currency Currency
+kind choice
+choice USD USD
+choice EUR EUR
+choice GBP GBP
+choice AUD AUD
+choice CAD CAD
+choice CHF CHF
+choice CZK CZK
+choice DKK DKK
+choice HUF HUF
+choice INR INR
+choice JPY JPY
+choice NOK NOK
+choice NZD NZD
+choice PLN PLN
+choice SEK SEK
+start {set.currency|or:USD}
+question max Hotels to Show
+about Each hotel with a price uses about $0.0025 of your Apify credit
+kind choice
+choice 10 10
+choice 20 20
+choice 50 50
+start 20
+do clear
+label Forget These Results
+
+[do search new]
+let day {=now + 14 * 86400}
+let day {day|iso|cut:0,10}
+when answer.place
+  fetch https://api.apify.com/v2/acts/clearcaption~google-hotels-scraper/run-sync-get-dataset-items
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Content-Type: application/json
+    body {"locations":["{answer.place}"],"checkInDate":"{answer.checkin}","nights":{answer.nights|or:2},"adults":{answer.adults|or:2},"currency":"{answer.currency|or:USD}","maxHotelsPerLocation":{answer.max|or:20}}
+    failed 401 Apify did not accept the API token
+    failed 402 Apify could not run the search: the credit or a limit of the plan is used up
+    failed * The search did not work, try again
+  forget hotels
+  forget sites
+  forget search
+  keep search {answer.place}\t{answer.checkin}\t{answer.nights|or:2}\t{answer.adults|or:2}\t{answer.currency|or:USD}
+  each .
+    reverse
+    let price {pricePerNightDisplay, pricePerNight}
+    let total {totalPriceDisplay, totalPrice}
+    keep hotels {hotelId, name}\t{name}\t{totalPrice|or:999999999}\t{price|or:No price}\t{rating}\t{reviewCount}\t{hotelClass}\t{total}\t{website}\t{googleHotelsUrl}\t{googleMapsUrl}\t{dealLabel}\t{answer.checkin}\t{answer.nights|or:2}
+  end
+  say Found the hotels
+end
+
+[do search compare]
+let id {value|after: }
+kept search
+each lines
+  let day {2}
+  let nights {3}
+  let adults {4}
+  let currency {5}
+  fetch https://api.apify.com/v2/acts/clearcaption~google-hotels-scraper/run-sync-get-dataset-items
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Content-Type: application/json
+    body {"locations":[],"hotels":["{id}"],"checkInDate":"{day}","nights":{nights},"adults":{adults},"currency":"{currency}","includeBookingPrices":true}
+    failed 401 Apify did not accept the API token
+    failed 402 Apify could not run the search: the credit or a limit of the plan is used up
+    failed * The search did not work, try again
+  forget sites
+  let hotel {0.name}
+  each 0.bookingPrices
+    let price {pricePerNightDisplay, pricePerNight}
+    let total {totalPriceDisplay, totalPrice}
+    keep sites {vendor}\t{totalPrice|or:999999999}\t{total|or:No price}\t{price}\t{freeCancellationUntil|then:Free cancellation until }{freeCancellationUntil|date}\t{bookingUrl}\t{isOfficialSite}\t{hotel}\t{day}\t{nights}
+  end
+end
+say Booking sites are at the top
+
+[do search clear]
+forget hotels
+forget sites
+forget search
+say Forgotten

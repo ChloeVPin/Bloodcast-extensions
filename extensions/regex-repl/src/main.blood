@@ -1,0 +1,158 @@
+/// Tries a regular expression on the selected text, on the copied one, or on a text of one's own. Nothing leaves the computer.
+namespace regex_repl
+
+priv const MOST: u64 = 200
+priv const MOST_KEPT: u64 = 100
+
+/// What the signs mean: the sign, and what it finds.
+priv const SIGNS: [(str, str, str); 32] = [
+    ("Letters", "[abc]", "One of a, b or c"), ("Letters", "[^abc]", "Anything but a, b or c"), ("Letters", "[a-z]", "A letter from a to z"), ("Letters", "[a-zA-Z0-9]", "A letter or a digit")
+    ("Letters", ".", "Anything but a new line"), ("Letters", "\\d", "A digit"), ("Letters", "\\D", "Anything but a digit"), ("Letters", "\\w", "A letter, a digit or _"), ("Letters", "\\W", "Anything but a letter, a digit or _")
+    ("Letters", "\\s", "A space, a tab or a new line"), ("Letters", "\\S", "Anything but a space"), ("Letters", "\\p{L}", "A letter of any language"), ("Letters", "\\.", "A dot itself")
+    ("How Often", "a?", "a or nothing"), ("How Often", "a*", "a as often as there is, or nothing"), ("How Often", "a+", "a at least once"), ("How Often", "a{3}", "a three times"), ("How Often", "a{3,}", "a at least three times"), ("How Often", "a{3,6}", "a three to six times"), ("How Often", "a+?", "a at least once, as little as possible")
+    ("Where", "^", "The start, with m of each line"), ("Where", "$", "The end, with m of each line"), ("Where", "\\b", "The edge of a word"), ("Where", "\\B", "Not at the edge of a word"), ("Where", "a(?=b)", "a before b"), ("Where", "a(?!b)", "a that is not before b"), ("Where", "(?<=b)a", "a behind b")
+    ("Groups", "(abc)", "A group, told apart in the result"), ("Groups", "(?:abc)", "A group that is not told apart"), ("Groups", "(?<name>abc)", "A group with a name"), ("Groups", "\\1", "What the first group found, again"), ("Groups", "a|b", "a or b")
+]
+
+/// An expression as it was typed: `\d+`, or `/\d+/i` with its flags.
+pub fn taken_apart(typed: str) -> (str, str) {
+    if !typed.starts_with("/") || typed.len() < 3u64 { return (typed.clone(), "") }
+    let parts = typed.split("/")
+    let flags = parts[parts.len() - 1u64].clone()
+    if parts.len() < 3u64 || !std.bytes.of_str(flags).all(|b| b >= 97u8 && b <= 122u8) { return (typed.clone(), "") }
+    (typed[1u64..typed.len() - flags.len() - 1u64].clone(), flags)
+}
+
+priv fn kept(name: str) -> str needs { std.sys.Fs } { std.text.from_utf8_lossy((std.sys.Fs.read(name) catch { _ => [] }).view_of()) }
+
+priv fn keep(name: str, text: str) needs { std.sys.Fs } { let _ = try std.sys.Fs.write_atomic(name, std.bytes.of_str(text)) }
+
+/// The expressions that were kept, the newest first. One that is pinned has a `*` in front.
+priv fn history() -> Vec<str> needs { std.sys.Fs } { [l.clone() for l in kept("history.txt").lines() if l.len() > 1u64] }
+
+/// `line` on top of `all`, once.
+pub fn on_top(all: Vec<str>, line: str) -> Vec<str> {
+    let out = [line.clone()]
+    for l in all { if l[1u64..] != line[1u64..] && out.len() < MOST_KEPT { out.push(l.clone()) } }
+    out
+}
+
+/// The number of the line that `at` is in, from 1.
+priv fn line_at(text: str, at: u64) -> u64 { text[0u64..at].clone().split("\n").len() }
+
+/// The text with what was found as code.
+priv fn marked(text: str, all: Vec<kit.Found>) -> str {
+    let out = ""
+    let from: u64 = 0
+    for f in all {
+        if f.to == f.from { continue }
+        out.push(text[from..f.from])
+        out.push("`${text[f.from..f.to].clone().replace("\n", "`\n`")}`")
+        from = f.to
+    }
+    out.push(text[from..])
+    out.replace("\n", "\n\n")
+}
+
+/// What `typed` finds in `text`.
+pub fn found_rows(mut r: kit.Rows, typed: str, text: str) {
+    let (raw, flags) = taken_apart(typed)
+    let p = kit.pattern(raw, flags)
+    if p.wrong.len() > 0u64 {
+        kit.row(mut r, p.wrong)
+        kit.icon(mut r, "warning-triangle #f5a524")
+        kit.copy(mut r, typed, "Copy Expression")
+        return
+    }
+    let got = p.all_in(text, MOST)
+    let n = got.all.len()
+    kit.section(mut r, "Result")
+    kit.row(mut r, if got.slow { "It takes too long on this text" } else if n == 0u64 { "Nothing fits" } else { "${kit.plural(n.to_i64(), "match", "matches")}${if n == MOST { ", or more" } else { "" }}" })
+    kit.icon(mut r, if got.slow { "warning-triangle #f5a524" } else if n == 0u64 { "close #e5484d" } else { "check #30a46c" })
+    if n > 0u64 { kit.page(mut r, "# /$raw/$flags\n${marked(text, got.all)}"); kit.write(mut r, "label", "Show in the Text") }
+    kit.copy(mut r, typed, "Copy Expression")
+    if n > 0u64 { kit.copy(mut r, std.text.join([text[f.from..f.to].clone() for f in got.all], "\n"), "Copy All Matches") }
+    kit.do_it(mut r, "keep $typed", "Save to History")
+    if n > 0u64 { kit.section(mut r, "Matches") }
+    for f in got.all {
+        let whole = text[f.from..f.to].clone()
+        kit.row(mut r, if whole.trim().len() == 0u64 { "Something empty" } else { whole.trim() })
+        let groups: Vec<str> = []
+        for g in 1u64..f.groups.len() {
+            let name = p.names.find_index(|x| x.1 == g)
+            groups.push("${if name is .Some(i) { p.names[i].0.clone() } else { "$g" }}: ${f.group(text, g)}")
+        }
+        kit.beside(mut r, std.text.join(groups, " · "))
+        kit.note(mut r, "Line ${line_at(text, f.from)}")
+        kit.copy(mut r, whole, "Copy Match")
+        for g in 1u64..f.groups.len() { if g < 6u64 { kit.copy(mut r, f.group(text, g), "Copy Group ${groups[g - 1u64].split(":")[0u64]}") } }
+    }
+}
+
+priv fn history_rows(mut r: kit.Rows, all: Vec<str>) {
+    for pinned in [true, false] {
+        let some = all.filter(|l| l.starts_with("*") == pinned)
+        if some.len() > 0u64 { kit.section(mut r, if pinned { "Pinned" } else { "History" }) }
+        for l in some {
+            let one = l[1u64..].clone()
+            kit.row(mut r, one)
+            kit.icon(mut r, if pinned { "pin" } else { "history" })
+            kit.go(mut r, one, "Use This Expression")
+            kit.copy(mut r, one, "Copy Expression")
+            kit.do_it(mut r, "${if pinned { "unpin" } else { "pin" }} $one", if pinned { "Unpin" } else { "Pin" })
+            kit.do_it(mut r, "forget $one", "Delete")
+            kit.ask_and_do(mut r, "clear", "Clear History")
+        }
+    }
+}
+
+priv fn done_for(a: kit.Ask) -> kit.Rows needs { std.sys.Fs } {
+    let r = kit.Rows {}
+    let at = std.text.find(a.value, " ") ?? a.value.len()
+    let one = if at < a.value.len() { a.value[at + 1u64..].clone() } else { "" }
+    let all = history()
+    match a.value[0u64..at].clone() {
+        "keep" | "unpin" => keep("history.txt", std.text.join(on_top(all, "-$one"), "\n"))
+        "pin" => keep("history.txt", std.text.join(on_top(all, "*$one"), "\n"))
+        "forget" => keep("history.txt", std.text.join(all.filter(|l| l[1u64..] != one), "\n"))
+        "clear" => keep("history.txt", "")
+        "text" => keep("text.txt", kit.answered(a, "text"))
+        "notext" => keep("text.txt", "")
+        _ => {}
+    }
+    r
+}
+
+pub fn rows_for(a: kit.Ask) -> kit.Rows needs { std.sys.Fs } {
+    if a.does { return done_for(a) }
+    let r = kit.Rows {}
+    if a.command == "reference" {
+        let last = ""
+        for (group, sign, means) in SIGNS {
+            if group != last { kit.section(mut r, group) }
+            last = group.clone()
+            kit.row(mut r, sign)
+            kit.beside(mut r, means)
+            kit.copy(mut r, sign, "")
+            kit.paste(mut r, sign, "")
+        }
+        return r
+    }
+    let own = kept("text.txt")
+    let (marked_text, copied) = (kit.fact(a, "selection"), kit.fact(a, "clipboard"))
+    let text = if own.len() > 0u64 { own.clone() } else if marked_text.len() > 0u64 { marked_text } else { copied }
+    let all = history()
+    let typed = if a.typed.len() > 0u64 { a.typed.clone() } else if a.value.len() > 0u64 { a.value.clone() } else if kit.setting(a, "last") == "yes" && all.len() > 0u64 { all[0u64][1u64..].clone() } else { "" }
+    if typed.len() > 0u64 && text.len() > 0u64 { found_rows(mut r, typed, text) } else if a.value.len() == 0u64 { history_rows(mut r, all) }
+    kit.section(mut r, "Text")
+    kit.row(mut r, if text.len() > 0u64 { kit.clipped(text.trim().replace("\n", " "), 80u64) } else { "Type the Text to Try It On" })
+    kit.beside(mut r, if text.len() == 0u64 { "Or select one in another app, or copy it" } else { "" })
+    kit.note(mut r, if own.len() > 0u64 { "Your own" } else if text.len() == 0u64 { "" } else if kit.fact(a, "selection").len() > 0u64 { "Selected" } else { "Copied" })
+    kit.icon(mut r, "file-text")
+    kit.do_it(mut r, "text", if text.len() > 0u64 { "Type Another Text" } else { "Type Text" })
+    kit.question(mut r, "text", "Text", "long", text)
+    if own.len() > 0u64 { kit.do_it(mut r, "notext", "Use What Is Selected or Copied") }
+    r
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } { kit.answer(rows_for(kit.asked())) }

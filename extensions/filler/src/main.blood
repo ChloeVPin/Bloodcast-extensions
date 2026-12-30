@@ -1,0 +1,126 @@
+/// Text to fill a layout with. The same question gets the same text, so that a page does not change under one's hands.
+namespace filler
+
+priv const WHO: str = "the river|a small lamp|the last train|our neighbour|every window|the old map|a quiet street|the garden|one paper boat|the morning|a borrowed coat|the clock|some distant hill|the baker|a pale moon|the harbour"
+priv const DOES: str = "waits for|remembers|passes|carries|follows|forgets|keeps|borrows|answers|leaves|counts|warms|crosses|draws|returns to|listens to"
+priv const WHAT: str = "the first snow|a longer road|the sound of rain|an open door|the smell of bread|a row of trees|yesterday’s letter|the far shore|a handful of seeds|the empty square|a slow song|the blue hour|two cups of tea|the edge of town|a folded note|nothing at all"
+priv const HOW: str = "before noon|without a word|as it always has|in early spring|for no reason|until the lights go out|once again|a little too late|with great care|by the water|somewhere else|all the same"
+
+/// The next number of a row that only looks like chance.
+priv fn next(mut seed: u64) -> u64 {
+    seed = (seed * 1103515245u64 + 12345u64) % 2147483648u64
+    seed / 65536u64
+}
+
+priv fn pick(list: str, mut seed: u64) -> str {
+    let all = list.split("|")
+    all[next(mut seed) % all.len()].clone()
+}
+
+priv fn capital(text: str) -> str { "${text[0u64..1u64].upper()}${text[1u64..]}" }
+
+pub fn sentence(mut seed: u64) -> str {
+    let out = "${capital(pick(WHO, mut seed))} ${pick(DOES, mut seed)} ${pick(WHAT, mut seed)}"
+    let shape = next(mut seed) % 4u64
+    if shape == 0u64 { out.push(" ${pick(HOW, mut seed)}") }
+    if shape == 1u64 { out.push(", and ${pick(WHO, mut seed)} ${pick(DOES, mut seed)} ${pick(WHAT, mut seed)}") }
+    "$out."
+}
+
+pub fn sentences(n: u64, mut seed: u64) -> str {
+    let out: Vec<str> = []
+    for _ in 0u64..n { out.push(sentence(mut seed)) }
+    std.text.join(out, " ")
+}
+
+pub fn paragraphs(n: u64, mut seed: u64) -> str {
+    let out: Vec<str> = []
+    for _ in 0u64..n {
+        let long = 4u64 + next(mut seed) % 3u64
+        out.push(sentences(long, mut seed))
+    }
+    std.text.join(out, "\n\n")
+}
+
+/// One noun for a text of one word.
+priv const NOUNS: str = "river|lamp|train|neighbour|window|map|street|garden|boat|morning|coat|clock|hill|baker|moon|harbour"
+/// Words that a text should never stop on.
+priv const WEAK: str = "the|a|an|and|or|but|of|to|in|on|at|by|for|with|from|as|into|onto|over|under|before|after|until|without|through|across|near|about|than|that|this|these|those|its|his|her|their|our|your|my|is|are|was|were|be|been|being|has|have|had|do|does|did|will|would|can|could|should|may|might|must|not|no|some|any|every|each|all|both|either|neither|so|if|when|while|where|because|although"
+
+pub fn is_weak(word: str) -> bool {
+    let low = std.text.ascii_lower_str(word)
+    let bare = if low.ends_with(".") || low.ends_with(",") { low[0u64..low.len() - 1u64].clone() } else { low.clone() }
+    WEAK.split("|").any(|w| w == bare)
+}
+
+/// Exactly `n` words, with a full stop at the end. One word is a noun, and none stops on a word such as `the` or `for`.
+pub fn words(n: u64, mut seed: u64) -> str {
+    if n == 1u64 {
+        let noun = pick(NOUNS, mut seed)
+        return "$noun."
+    }
+    let out: Vec<str> = []
+    let pool: Vec<str> = []
+    let at: u64 = 0
+    while out.len() < n {
+        if at >= pool.len() {
+            pool.clear()
+            for w in sentence(mut seed).split(" ") { pool.push(w.clone()) }
+            at = 0
+        }
+        out.push(pool[at].clone())
+        at += 1u64
+    }
+    let tries: u64 = 0
+    while is_weak(out[out.len() - 1u64]) && tries < 20u64 {
+        if at >= pool.len() {
+            pool.clear()
+            for w in sentence(mut seed).split(" ") { pool.push(w.clone()) }
+            at = 0
+        }
+        let next_word = pool[at].clone()
+        at += 1u64
+        if !is_weak(next_word) {
+            let _ = out.pop() ?? ""
+            out.push(next_word)
+            break
+        }
+        tries += 1u64
+    }
+    let text = std.text.join(out, " ")
+    let bare = std.text.strip_suffix(text, ",") ?? text
+    if bare.ends_with(".") { bare } else { "$bare." }
+}
+
+/// The number in `typed`, from 1 to 500. Without one it is `usual`.
+pub fn amount(typed: str, usual: u64) -> u64 {
+    for w in typed.split(" ") {
+        let n = std.num.parse_u64(w) ?? 0u64
+        if n > 0u64 { return if n > 500u64 { 500u64 } else { n } }
+    }
+    usual
+}
+
+priv fn plural(n: u64, one: str) -> str { if n == 1u64 { "1 $one" } else { "$n ${one}s" } }
+
+pub fn rows_for(typed: str) -> kit.Rows {
+    let r = kit.Rows {}
+    let low = std.text.ascii_lower_str(typed)
+    let kinds: Vec<str> = ["paragraph", "sentence", "word"]
+    let asked: Vec<str> = [k.clone() for k in kinds if low.contains(k)]
+    for k in if asked.len() > 0u64 { asked } else { kinds } {
+        let n = amount(low, match k { "paragraph" => 1u64, "sentence" => 3u64, _ => 40u64 })
+        let seed = n * 7919u64 + k.len()
+        let text = match k { "paragraph" => paragraphs(n, mut seed), "sentence" => sentences(n, mut seed), _ => words(n, mut seed) }
+        kit.section(mut r, "Filler Text")
+        kit.row(mut r, text)
+        kit.note(mut r, plural(n, k))
+        kit.paste(mut r, text, "")
+        kit.copy(mut r, text, "")
+        let html: Vec<str> = ["<p>$p</p>" for p in text.split("\n\n")]
+        kit.copy(mut r, std.text.join(html, "\n"), "Copy as HTML")
+    }
+    r
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } { kit.answer(rows_for(kit.asked().typed)) }

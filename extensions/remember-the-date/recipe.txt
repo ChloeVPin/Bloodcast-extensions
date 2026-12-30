@@ -1,0 +1,283 @@
+# A date is a line: ID, name, subtitle, first date, repeat, sign, color
+[part month]
+# The days of month mm in year yy
+let dim 31
+when mm = 4
+  set dim 30
+end
+when mm = 6
+  set dim 30
+end
+when mm = 9
+  set dim 30
+end
+when mm = 11
+  set dim 30
+end
+when mm = 2
+  set dim 28
+  when =yy % 4 == 0 && (yy % 100 != 0 || yy % 400 == 0)
+    set dim 29
+  end
+end
+
+# The day it comes next, and how many days that is from today
+[part next]
+let next {4}
+let diff {=round(({4|unix} - t0) / 86400, 0)}
+let rest {4|after:-}
+let bm {=0 + {rest|before:-}}
+let bd {=0 + {rest|after:-}}
+when 5 = weekly
+  set diff {=((diff % 7) + 7) % 7}
+  set next {=t0 + diff * 86400 + 43200|iso|before:T}
+end
+when 5 = monthly
+  let yy {=0 + {today|before:-}}
+  let mm {=0 + {later|before:-}}
+  use month
+  let at {yy}-{mm|pad:2}-{=min(bd, dim)|pad:2}
+  when ={at|unix} < t0
+    set mm {=mm + 1}
+    when mm = 13
+      set mm 1
+      set yy {=yy + 1}
+    end
+    use month
+    set at {yy}-{mm|pad:2}-{=min(bd, dim)|pad:2}
+  end
+  set next {at}
+  set diff {=round(({at|unix} - t0) / 86400, 0)}
+end
+when 5 = yearly
+  let yy {=0 + {today|before:-}}
+  let mm {=bm}
+  use month
+  let at {yy}-{mm|pad:2}-{=min(bd, dim)|pad:2}
+  when ={at|unix} < t0
+    set yy {=yy + 1}
+    use month
+    set at {yy}-{mm|pad:2}-{=min(bd, dim)|pad:2}
+  end
+  set next {at}
+  set diff {=round(({at|unix} - t0) / 86400, 0)}
+end
+
+[part all]
+let today {now|iso|before:T}
+let t0 {today|unix}
+let later {today|after:-}
+let all -
+kept dates
+each lines
+  use next
+  set all {all}{diff}^{1}^{2}^{3}^{next}^{5}^{6}^{7}^{4};;
+end
+let dated {all|after:-|replace:;;=\n|replace:^=\t}
+
+[part count]
+let n {1}
+let far {=abs(n)}
+let unit day
+let much {far}
+when set.days = no
+  when far > 25
+    set unit month
+    set much {=max(1, round(far / 30.4, 0))}
+  end
+  when far > 320
+    set unit year
+    set much {=max(1, round(far / 365, 0))}
+  end
+end
+let span {much} {unit}s
+when much = 1
+  set span 1 {unit}
+end
+let until in {span}
+when n < 0
+  set until {span} ago
+end
+when n = 0
+  set until today
+end
+
+[part ask]
+question name Name
+when was_name
+  start {was_name}
+end
+question sub Subtitle
+about Optional
+when was_sub
+  start {was_sub}
+end
+question date Date
+about Such as 2027-03-14
+when was_date
+  start {was_date}
+end
+question repeat Repeat
+kind choice
+choice none One-time
+choice weekly Weekly
+choice monthly Monthly
+choice yearly Yearly
+start {was_repeat|or:none}
+question icon Icon
+kind choice
+choice calendar Calendar
+choice gift Gift
+choice heart Heart
+choice star Star
+choice bell Bell
+choice clock Clock
+choice flag Flag
+choice home Home
+choice car Car
+choice briefcase Briefcase
+choice trophy Trophy
+choice music Music
+choice book Book
+choice sun Sun
+choice moon Moon
+choice globe Globe
+start {was_icon|or:calendar}
+question color Color
+kind choice
+choice - No Color
+choice #e5484d Red
+choice #f76b15 Orange
+choice #ffc53d Yellow
+choice #30a46c Green
+choice #0090ff Blue
+choice #8e4ec6 Purple
+choice #d6409f Magenta
+start {was_color|or:-}
+
+[part row]
+use count
+let id {2}
+let was_name {3}
+let was_sub {4}
+let was_repeat {6}
+let was_icon {7}
+let was_color {8}
+let was_date {9}
+let when {5}
+row {3}
+beside {until}
+when set.show != no
+  note {4} · {6|map:weekly=Weekly,monthly=Monthly,yearly=Yearly,none=} · {when|date}
+else
+  note {4} · {6|map:weekly=Weekly,monthly=Monthly,yearly=Yearly,none=}
+end
+when 8 = -
+  icon {7|or:calendar}
+else
+  icon {7|or:calendar} {8}
+end
+do edit {id}
+label Edit Date
+use ask
+ask remove {id}
+label Remove Date
+copy {3}: {when}
+label Copy
+
+[list]
+use all
+use all
+each lines dated
+  match {3}
+  sort 1
+  when 1 >= 0
+    section Upcoming Dates
+    use row
+  end
+end
+each lines dated
+  match {3}
+  sort 1 down
+  when 1 < 0
+    section Past Dates
+    use row
+  end
+end
+nothing No dates added: add one with Create Date
+
+[next]
+use all
+let found 0
+each lines dated
+  sort 1
+  when 1 >= 0
+    when found = 0
+      set found 1
+      use row
+    end
+  end
+end
+nothing No upcoming dates
+
+[do next]
+use all
+let found 0
+each lines dated
+  sort 1
+  when 1 >= 0
+    when found = 0
+      set found 1
+      use count
+      say {3} {until}
+    end
+  end
+end
+
+[create]
+let name {typed|trim}
+let was_name -
+set was_name {name}
+let was_sub
+let was_date {now|iso|before:T}
+let was_repeat none
+let was_icon calendar
+let was_color -
+when name
+  row Create {name}
+  beside The date is asked next
+  icon plus
+  do make {now}
+  label Create Date
+  use ask
+else
+  row Create Date
+  beside A name and a day
+  icon plus
+  do make {now}
+  label Create Date
+  use ask
+end
+
+[do * make]
+use save
+
+[do * edit]
+use save
+
+[part save]
+when !answer.name
+  say Name can not be empty
+else
+  let at {answer.date|unix}
+  when at
+    keep dates {value}\t{answer.name}\t{answer.sub}\t{answer.date}\t{answer.repeat}\t{answer.icon}\t{answer.color}
+    say Saved {answer.name}
+  else
+    say Please select a date such as 2027-03-14
+  end
+end
+
+[do * remove]
+forget dates {value}
+say Removed

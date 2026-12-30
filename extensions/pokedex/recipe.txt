@@ -1,0 +1,922 @@
+[part art]
+let art https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/
+let tail .png
+when !set.artwork || set.artwork = official
+  set art https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/
+end
+when set.artwork = bw
+  set art https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/versions/generation-v/black-white/
+end
+when set.shiny = yes
+  set art {art}shiny/
+end
+
+[part name]
+let name {pokemonspeciesnames.0.name|or:{name}}
+let types
+each pokemons.0.pokemontypes
+  set types {types}{types|then:, }{type.typenames.0.name}
+end
+
+[part mon]
+use name
+row {name|line}
+picture {art}{id}{tail}
+beside {types|trim}
+
+[pokemon]
+let q %{typed|trim}%
+let n 0
+let number {typed|trim|times:1}
+when number
+  set n {number}
+end
+let order id: asc
+when filter = down
+  set order id: desc
+end
+when filter = az
+  set order name: asc
+end
+when filter = za
+  set order name: desc
+end
+let from {more|or:0}
+use art
+fetch https://graphql.pokeapi.co/v1beta2
+  method POST
+  header Content-Type: application/json
+  body {"query":"query($q: String, $n: Int, $l: Int, $o: Int) { pokemonspecies(where: { _or: [{ id: { _eq: $n}}, { pokemonspeciesnames: { name: { _ilike: $q}, language_id: { _eq: $l}}}]}, order_by: { {order}}, limit: 40, offset: $o) { id name pokemonspeciesnames(where: { language_id: { _eq: $l}}) { name genus} pokemons(where: { is_default: { _eq: true}}) { pokemontypes(order_by: { slot: asc}) { type { id typenames(where: { language_id: { _eq: $l}}) { name}}} pokemonstats { base_stat}}}}","variables":{"q":"{q}","n":{n},"l":{set.lang|or:9},"o":{from}}}
+  as r
+nothing No Pokémon of that name or number
+section Pokédex
+each r.data.pokemonspecies
+  use mon
+  let sum {pokemons.0.pokemonstats|sum:base_stat}
+  note #{id|pad:4} · {sum} total
+  go p {id}
+  label Show Profile
+  copy {name}
+  label Copy Name
+end
+let count {r.data.pokemonspecies|count}
+when count = 40
+  more {=from + 40}
+end
+when !typed && !more
+  section Random
+  row Surprise Me!
+  icon dice
+  let random {=floor(random(1, 1025))}
+  go p {random}
+  label Open
+end
+
+[pokemon p]
+use art
+fetch https://graphql.pokeapi.co/v1beta2
+  method POST
+  header Content-Type: application/json
+  body {"query":"query($i: Int, $l: Int) { pokemonspecies(where: { id: { _eq: $i}}) { id name base_happiness capture_rate gender_rate hatch_counter is_baby is_legendary is_mythical generation_id growthrate { name} pokemoncolor { pokemoncolornames(where: { language_id: { _eq: $l}}) { name}} pokemonshape { name} pokemonhabitat { name} pokemonegggroups { egggroup { egggroupnames(where: { language_id: { _eq: $l}}) { name}}} pokemonspeciesnames(where: { language_id: { _eq: $l}}) { name genus} evolutionchain { pokemonspecies(order_by: { order: asc}) { id name evolves_from_species_id pokemonspeciesnames(where: { language_id: { _eq: $l}}) { name}}} pokemons(order_by: { id: asc}) { id name height weight base_experience is_default pokemontypes(order_by: { slot: asc}) { type { id typenames(where: { language_id: { _eq: $l}}) { name}}} pokemonabilities(order_by: { slot: asc}) { is_hidden ability { id abilitynames(where: { language_id: { _eq: $l}}) { name}}} pokemonstats(order_by: { stat_id: asc}) { base_stat effort stat { statnames(where: { language_id: { _eq: $l}}) { name}}}}}}","variables":{"i":{value},"l":{set.lang|or:9}}}
+  as r
+nothing No such Pokémon
+each r.data.pokemonspecies
+  use profile
+end
+
+[part profile]
+let name {pokemonspeciesnames.0.name|or:{name}}
+let english {name}
+let genus {pokemonspeciesnames.0.genus}
+let sid {id}
+let types
+each pokemons.0.pokemontypes
+  set types {types}{types|then:, }{type.typenames.0.name}
+end
+section #{id|pad:4} {name}
+row {name}
+picture {art}{id}{tail}
+beside {genus}
+note {types|trim}
+copy {name}
+label Copy Name
+copy {id}
+label Copy Number
+each pokemons.0.pokemonabilities
+  row {ability.abilitynames.0.name}
+  beside ability
+  when is_hidden = true
+    beside hidden ability
+  end
+  icon sparkles
+  go abil {ability.id}
+  label Show Ability
+  copy {ability.abilitynames.0.name}
+  label Copy
+end
+section Base Stats
+each pokemons.0.pokemonstats
+  row {stat.statnames.0.name}
+  beside {base_stat}
+  when effort > 0
+    note gives {effort} EV
+  end
+  icon bar-chart
+  copy {base_stat}
+end
+let total {pokemons.0.pokemonstats|sum:base_stat}
+row Total
+beside {total}
+icon bar-chart
+copy {total}
+section Profile
+let h {pokemons.0.height|over:10}
+let kg {pokemons.0.weight|over:10}
+row Height and Weight
+beside {h} m · {kg} kg
+icon activity
+copy {h} m, {kg} kg
+let male
+when gender_rate >= 0
+  set male {=100 - gender_rate * 12.5}% male, {=gender_rate * 12.5}% female
+else
+  set male Genderless
+end
+row Gender
+beside {male}
+icon users
+copy {male}
+row Training
+beside catch rate {capture_rate} · happiness {base_happiness} · {growthrate.name|replace:-= } growth · {pokemons.0.base_experience} base EXP
+icon star
+copy {capture_rate}
+let eggs
+each pokemonegggroups
+  set eggs {eggs}{eggs|then:, }{egggroup.egggroupnames.0.name}
+end
+row Breeding
+beside {eggs|trim} · {=hatch_counter * 255} steps to hatch
+icon heart
+copy {eggs}
+row Looks
+beside {pokemoncolor.pokemoncolornames.0.name} · {pokemonshape.name|replace:-= } · {pokemonhabitat.name|replace:-= }
+icon eye
+copy {pokemonshape.name}
+when is_legendary = true
+  row Legendary Pokémon
+  icon trophy
+  copy {name}
+end
+when is_mythical = true
+  row Mythical Pokémon
+  icon trophy
+  copy {name}
+end
+when is_baby = true
+  row Baby Pokémon
+  icon heart
+  copy {name}
+end
+section Evolution
+each evolutionchain.pokemonspecies
+  let from
+  when evolves_from_species_id
+    set from evolves from the one above
+  end
+  row {pokemonspeciesnames.0.name|or:{name}}
+  picture {art}{id}{tail}
+  beside {from}
+  when id = {sid}
+    note this one
+  end
+  go p {id}
+  label Show Profile
+end
+section More
+row Pokédex Entries
+icon file-text
+go entries {sid}
+row Learnset
+icon list
+go learn {sid}
+row Where to Find
+icon globe
+go where {sid}
+row Weaknesses and Resistances
+icon shield
+go weak {sid}
+let forms {pokemons|count}
+when =forms > 1
+  row Forms
+  beside {forms}
+  icon image
+  go forms {sid}
+end
+row Official Pokémon Website
+icon external-link
+open https://www.pokemon.com/us/pokedex/{english|lower|replace: =-}
+row Bulbapedia
+icon external-link
+open https://bulbapedia.bulbagarden.net/wiki/{english|replace: =_}_(Pok%C3%A9mon)
+
+[part forms]
+section Forms
+each r.data.pokemonspecies
+  each pokemons
+    let types
+    each pokemontypes
+      set types {types}{types|then:, }{type.typenames.0.name}
+    end
+    row {name|replace:-= |capital:words}
+    picture {art}{id}{tail}
+    beside {types|trim}
+    let sum {pokemonstats|sum:base_stat}
+    note {sum} total
+    copy {name}
+  end
+end
+
+[part entries]
+fetch https://graphql.pokeapi.co/v1beta2
+  method POST
+  header Content-Type: application/json
+  body {"query":"query($i: Int, $l: Int) { pokemonspeciesflavortext(where: { pokemon_species_id: { _eq: $i}, language_id: { _eq: $l}}, order_by: { version_id: desc}) { flavor_text version { name versionnames(where: { language_id: { _eq: $l}}) { name}}}}","variables":{"i":{value},"l":{set.lang|or:9}}}
+  as e
+nothing No entry in this language
+section Pokédex Entries
+each e.data.pokemonspeciesflavortext
+  let text {flavor_text|replace:\n= |replace:\f= }
+  row {version.versionnames.0.name|or:{version.name}}
+  beside {text|line}
+  icon book
+  copy {text}
+  label Copy
+end
+
+[part where]
+fetch https://graphql.pokeapi.co/v1beta2
+  method POST
+  header Content-Type: application/json
+  body {"query":"query($i: Int, $l: Int) { encounter(where: { pokemon_id: { _eq: $i}}, order_by: { version_id: desc}) { min_level max_level version { name versionnames(where: { language_id: { _eq: $l}}) { name}} locationarea { name locationareanames(where: { language_id: { _eq: $l}}) { name} location { locationnames(where: { language_id: { _eq: $l}}) { name}}}}}","variables":{"i":{value},"l":{set.lang|or:9}}}
+  as e
+nothing Not found in the wild
+section Where to Find
+each e.data.encounter
+  once {version.name}{locationarea.name}
+  let place {locationarea.location.locationnames.0.name|or:{locationarea.name}}
+  let area {locationarea.locationareanames.0.name}
+  row {place}
+  beside {area}
+  note {version.versionnames.0.name|or:{version.name}} · Lv {min_level}–{max_level}
+  icon globe
+  copy {place}
+end
+
+[part versions]
+fetch https://graphql.pokeapi.co/v1beta2
+  method POST
+  header Content-Type: application/json
+  body {"query":"query($i: Int, $l: Int) { versiongroup(where: { pokemonmoves: { pokemon_id: { _eq: $i}}}, order_by: { order: desc}) { id name versions { versionnames(where: { language_id: { _eq: $l}}) { name}}}}","variables":{"i":{value},"l":{set.lang|or:9}}}
+  as v
+nothing No moves listed
+section Choose a Game
+each v.data.versiongroup
+  let games
+  each versions
+    set games {games}{games|then:, }{versionnames.0.name}
+  end
+  row {games|trim|or:{name}}
+  icon gamepad
+  go moveset {value}-{id}
+  label Show Learnset
+end
+
+[part moveset]
+let pid {value|before:-}
+let vg {value|after:-}
+fetch https://graphql.pokeapi.co/v1beta2
+  method POST
+  header Content-Type: application/json
+  body {"query":"query($i: Int, $v: Int, $l: Int) { pokemonmove(where: { pokemon_id: { _eq: $i}, version_group_id: { _eq: $v}}, order_by: [{ move_learn_method_id: asc}, { level: asc}]) { level move_learn_method_id movelearnmethod { name} move { id power accuracy pp type { typenames(where: { language_id: { _eq: $l}}) { name}} movenames(where: { language_id: { _eq: $l}}) { name}}}}","variables":{"i":{pid},"v":{vg},"l":{set.lang|or:9}}}
+  as m
+nothing No moves listed
+each words 1 4 2 3
+  let way {.}
+  section {way|map:1=Level Up,4=Machine,2=Egg,3=Tutor}
+  each m.data.pokemonmove
+    match {move.movenames.0.name}
+    when move_learn_method_id = {way}
+      row {move.movenames.0.name}
+      beside {move.type.typenames.0.name}
+      when =level > 0
+        note Lv {level} · {move.power|or:—} power · {move.pp} PP
+      else
+        note {move.power|or:—} power · {move.pp} PP
+      end
+      icon sparkles
+      copy {move.movenames.0.name}
+    end
+  end
+end
+
+[part weak]
+fetch https://graphql.pokeapi.co/v1beta2
+  method POST
+  header Content-Type: application/json
+  body {"query":"query($i: Int, $l: Int) { pokemontype(where: { pokemon_id: { _eq: $i}}, order_by: { slot: asc}) { type_id} type(where: { id: { _lte: 18}}, order_by: { id: asc}) { id typenames(where: { language_id: { _eq: $l}}) { name} typeefficacies { damage_factor target_type_id}}}","variables":{"i":{value},"l":{set.lang|or:9}}}
+  as t
+let one
+let two
+each t.data.pokemontype
+  when !one
+    set one {type_id}
+  else
+    set two {type_id}
+  end
+end
+nothing No types
+each words 400 200 50 25 0 100
+  let want {.}
+  section {want|map:400=Takes 4× from,200=Takes 2× from,50=Takes ½× from,25=Takes ¼× from,0=Takes nothing from,100=Takes normal damage from}
+  each t.data.type
+    let f 100
+    each typeefficacies
+      when target_type_id = {one} || target_type_id = {two}
+        set f {=f * damage_factor / 100}
+      end
+    end
+    when f = {want}
+      row {typenames.0.name}
+      icon shield
+      when want >= 200
+        icon warning-triangle #e5484d
+      end
+      when want <= 50
+        icon shield #30a46c
+      end
+      copy {typenames.0.name}
+    end
+  end
+end
+
+[part abil]
+fetch https://graphql.pokeapi.co/v1beta2
+  method POST
+  header Content-Type: application/json
+  body {"query":"query($i: Int, $l: Int) { ability(where: { id: { _eq: $i}}) { name abilitynames(where: { language_id: { _eq: $l}}) { name} abilityeffecttexts(where: { language_id: { _eq: 9}}) { short_effect effect} abilityflavortexts(where: { language_id: { _eq: $l}}, order_by: { version_group_id: desc}, limit: 1) { flavor_text} pokemonabilities(where: { pokemon: { is_default: { _eq: true}}}, order_by: { pokemon_id: asc}) { is_hidden pokemon { pokemon_species_id pokemonspecy { name pokemonspeciesnames(where: { language_id: { _eq: $l}}) { name}}}}}}","variables":{"i":{value},"l":{set.lang|or:9}}}
+  as a
+use art
+each a.data.ability
+  section {abilitynames.0.name|or:{name}}
+  let text {abilityflavortexts.0.flavor_text|replace:\n= }
+  let effect {abilityeffecttexts.0.effect|replace:\n= }
+  row Description
+  beside {text|line}
+  icon book
+  copy {text}
+  row Effect
+  beside {effect|line}
+  icon info
+  copy {effect}
+  section Pokémon with this Ability
+  each pokemonabilities
+    match {pokemon.pokemonspecy.pokemonspeciesnames.0.name}
+    row {pokemon.pokemonspecy.pokemonspeciesnames.0.name|or:{pokemon.pokemonspecy.name}}
+    picture {art}{pokemon.pokemon_species_id}{tail}
+    when is_hidden = true
+      beside hidden ability
+    end
+    go p {pokemon.pokemon_species_id}
+    label Show Profile
+  end
+end
+
+[pokemon entries]
+use entries
+
+[pokemon where]
+use where
+
+[pokemon learn]
+use versions
+
+[pokemon moveset]
+use moveset
+
+[pokemon weak]
+use weak
+
+[pokemon forms]
+use art
+fetch https://graphql.pokeapi.co/v1beta2
+  method POST
+  header Content-Type: application/json
+  body {"query":"query($i: Int, $l: Int) { pokemonspecies(where: { id: { _eq: $i}}) { id name base_happiness capture_rate gender_rate hatch_counter is_baby is_legendary is_mythical generation_id growthrate { name} pokemoncolor { pokemoncolornames(where: { language_id: { _eq: $l}}) { name}} pokemonshape { name} pokemonhabitat { name} pokemonegggroups { egggroup { egggroupnames(where: { language_id: { _eq: $l}}) { name}}} pokemonspeciesnames(where: { language_id: { _eq: $l}}) { name genus} evolutionchain { pokemonspecies(order_by: { order: asc}) { id name evolves_from_species_id pokemonspeciesnames(where: { language_id: { _eq: $l}}) { name}}} pokemons(order_by: { id: asc}) { id name height weight base_experience is_default pokemontypes(order_by: { slot: asc}) { type { id typenames(where: { language_id: { _eq: $l}}) { name}}} pokemonabilities(order_by: { slot: asc}) { is_hidden ability { id abilitynames(where: { language_id: { _eq: $l}}) { name}}} pokemonstats(order_by: { stat_id: asc}) { base_stat effort stat { statnames(where: { language_id: { _eq: $l}}) { name}}}}}}","variables":{"i":{value},"l":{set.lang|or:9}}}
+  as r
+use forms
+
+[pokemon abil]
+use abil
+
+[region]
+fetch https://graphql.pokeapi.co/v1beta2
+  method POST
+  header Content-Type: application/json
+  body {"query":"query($l: Int) { pokedex(where: { is_main_series: { _eq: true}}, order_by: { id: asc}) { id name region { name} pokedexnames(where: { language_id: { _eq: $l}}) { name}}}","variables":{"l":{set.lang|or:9}}}
+  as d
+each d.data.pokedex
+  match {pokedexnames.0.name} {region.name}
+  let title {pokedexnames.0.name|or:{name}}
+  row {title}
+  beside {region.name|capital}
+  icon book
+  go dex {id}
+  label Show Pokédex
+end
+
+[region dex]
+use art
+let from {more|or:0}
+fetch https://graphql.pokeapi.co/v1beta2
+  method POST
+  header Content-Type: application/json
+  body {"query":"query($i: Int, $l: Int) { pokemondexnumber(where: { pokedex_id: { _eq: $i}}, order_by: { pokedex_number: asc}) { pokedex_number pokemonspecy { id name pokemonspeciesnames(where: { language_id: { _eq: $l}}) { name genus} pokemons(where: { is_default: { _eq: true}}) { pokemontypes(order_by: { slot: asc}) { type { id typenames(where: { language_id: { _eq: $l}}) { name}}} pokemonstats { base_stat}}}}}","variables":{"i":{value},"l":{set.lang|or:9}}}
+  as r
+nothing No Pokémon of that name
+section Entries
+each r.data.pokemondexnumber
+  match {pokedex_number} {pokemonspecy.pokemonspeciesnames.0.name} {pokemonspecy.name}
+  take 60
+  let id {pokemonspecy.id}
+  let name {pokemonspecy.pokemonspeciesnames.0.name|or:{pokemonspecy.name}}
+  let types
+  each pokemonspecy.pokemons.0.pokemontypes
+    set types {types}{types|then:, }{type.typenames.0.name}
+  end
+  row {name|line}
+  picture {art}{id}{tail}
+  beside {types|trim}
+  let sum {pokemonspecy.pokemons.0.pokemonstats|sum:base_stat}
+  note #{pokedex_number|pad:3} · {sum} total
+  go p {id}
+  label Show Profile
+  copy {name}
+  label Copy Name
+end
+
+[region p]
+use art
+fetch https://graphql.pokeapi.co/v1beta2
+  method POST
+  header Content-Type: application/json
+  body {"query":"query($i: Int, $l: Int) { pokemonspecies(where: { id: { _eq: $i}}) { id name base_happiness capture_rate gender_rate hatch_counter is_baby is_legendary is_mythical generation_id growthrate { name} pokemoncolor { pokemoncolornames(where: { language_id: { _eq: $l}}) { name}} pokemonshape { name} pokemonhabitat { name} pokemonegggroups { egggroup { egggroupnames(where: { language_id: { _eq: $l}}) { name}}} pokemonspeciesnames(where: { language_id: { _eq: $l}}) { name genus} evolutionchain { pokemonspecies(order_by: { order: asc}) { id name evolves_from_species_id pokemonspeciesnames(where: { language_id: { _eq: $l}}) { name}}} pokemons(order_by: { id: asc}) { id name height weight base_experience is_default pokemontypes(order_by: { slot: asc}) { type { id typenames(where: { language_id: { _eq: $l}}) { name}}} pokemonabilities(order_by: { slot: asc}) { is_hidden ability { id abilitynames(where: { language_id: { _eq: $l}}) { name}}} pokemonstats(order_by: { stat_id: asc}) { base_stat effort stat { statnames(where: { language_id: { _eq: $l}}) { name}}}}}}","variables":{"i":{value},"l":{set.lang|or:9}}}
+  as r
+nothing No such Pokémon
+each r.data.pokemonspecies
+  use profile
+end
+
+[region entries]
+use entries
+
+[region where]
+use where
+
+[region learn]
+use versions
+
+[region moveset]
+use moveset
+
+[region weak]
+use weak
+
+[region forms]
+use art
+fetch https://graphql.pokeapi.co/v1beta2
+  method POST
+  header Content-Type: application/json
+  body {"query":"query($i: Int, $l: Int) { pokemonspecies(where: { id: { _eq: $i}}) { id name base_happiness capture_rate gender_rate hatch_counter is_baby is_legendary is_mythical generation_id growthrate { name} pokemoncolor { pokemoncolornames(where: { language_id: { _eq: $l}}) { name}} pokemonshape { name} pokemonhabitat { name} pokemonegggroups { egggroup { egggroupnames(where: { language_id: { _eq: $l}}) { name}}} pokemonspeciesnames(where: { language_id: { _eq: $l}}) { name genus} evolutionchain { pokemonspecies(order_by: { order: asc}) { id name evolves_from_species_id pokemonspeciesnames(where: { language_id: { _eq: $l}}) { name}}} pokemons(order_by: { id: asc}) { id name height weight base_experience is_default pokemontypes(order_by: { slot: asc}) { type { id typenames(where: { language_id: { _eq: $l}}) { name}}} pokemonabilities(order_by: { slot: asc}) { is_hidden ability { id abilitynames(where: { language_id: { _eq: $l}}) { name}}} pokemonstats(order_by: { stat_id: asc}) { base_stat effort stat { statnames(where: { language_id: { _eq: $l}}) { name}}}}}}","variables":{"i":{value},"l":{set.lang|or:9}}}
+  as r
+use forms
+
+[region abil]
+use abil
+
+[types]
+fetch https://graphql.pokeapi.co/v1beta2
+  method POST
+  header Content-Type: application/json
+  body {"query":"query($l: Int) { type(where: { id: { _lte: 18}}, order_by: { id: asc}) { id typenames(where: { language_id: { _eq: $l}}) { name} typeefficacies { damage_factor target_type_id}}}","variables":{"l":{set.lang|or:9}}}
+  as t
+section Types
+each t.data.type
+  match {typenames.0.name}
+  row {typenames.0.name}
+  icon shield
+  go type {id}
+  label Show Matchups
+  copy {typenames.0.name}
+end
+
+[types type]
+fetch https://graphql.pokeapi.co/v1beta2
+  method POST
+  header Content-Type: application/json
+  body {"query":"query($l: Int) { type(where: { id: { _lte: 18}}, order_by: { id: asc}) { id typenames(where: { language_id: { _eq: $l}}) { name} typeefficacies { damage_factor target_type_id}}}","variables":{"l":{set.lang|or:9}}}
+  as t
+each words 200 50 0
+  let want {.}
+  section {want|map:200=Super effective against,50=Not very effective against,0=No effect on}
+  each t.data.type
+    when id = {value}
+      each typeefficacies
+        let target {target_type_id}
+        let factor {damage_factor}
+        when factor = {want}
+          each t.data.type
+            when id = {target}
+              row {typenames.0.name}
+              icon sparkles
+              go type {id}
+              label Show Matchups
+            end
+          end
+        end
+      end
+    end
+  end
+end
+each words 200 50 0
+  let want {.}
+  section {want|map:200=Weak to,50=Resists,0=Immune to}
+  each t.data.type
+    let attacker {id}
+    let title {typenames.0.name}
+    each typeefficacies
+      when target_type_id = {value} && damage_factor = {want}
+        row {title}
+        icon shield
+        go type {attacker}
+        label Show Matchups
+      end
+    end
+  end
+end
+
+[weakness]
+let q %{typed|trim}%
+let n 0
+let number {typed|trim|times:1}
+when number
+  set n {number}
+end
+when !typed
+  nothing Type the name or number of a Pokémon
+else
+  use art
+  fetch https://graphql.pokeapi.co/v1beta2
+    method POST
+    header Content-Type: application/json
+    body {"query":"query($q: String, $n: Int, $l: Int) { pokemonspecies(where: { _or: [{ id: { _eq: $n}}, { pokemonspeciesnames: { name: { _ilike: $q}, language_id: { _eq: $l}}}]}, order_by: { id: asc}, limit: 30) { id name pokemonspeciesnames(where: { language_id: { _eq: $l}}) { name genus} pokemons(where: { is_default: { _eq: true}}) { pokemontypes(order_by: { slot: asc}) { type { id typenames(where: { language_id: { _eq: $l}}) { name}}} pokemonstats { base_stat}}}}","variables":{"q":"{q}","n":{n},"l":{set.lang|or:9}}}
+    as r
+  nothing No Pokémon of that name
+  each r.data.pokemonspecies
+    use mon
+    note #{id|pad:4}
+    go weak {id}
+    label Show Weaknesses
+    go p {id}
+    label Show Profile
+  end
+end
+
+[weakness p]
+use art
+fetch https://graphql.pokeapi.co/v1beta2
+  method POST
+  header Content-Type: application/json
+  body {"query":"query($i: Int, $l: Int) { pokemonspecies(where: { id: { _eq: $i}}) { id name base_happiness capture_rate gender_rate hatch_counter is_baby is_legendary is_mythical generation_id growthrate { name} pokemoncolor { pokemoncolornames(where: { language_id: { _eq: $l}}) { name}} pokemonshape { name} pokemonhabitat { name} pokemonegggroups { egggroup { egggroupnames(where: { language_id: { _eq: $l}}) { name}}} pokemonspeciesnames(where: { language_id: { _eq: $l}}) { name genus} evolutionchain { pokemonspecies(order_by: { order: asc}) { id name evolves_from_species_id pokemonspeciesnames(where: { language_id: { _eq: $l}}) { name}}} pokemons(order_by: { id: asc}) { id name height weight base_experience is_default pokemontypes(order_by: { slot: asc}) { type { id typenames(where: { language_id: { _eq: $l}}) { name}}} pokemonabilities(order_by: { slot: asc}) { is_hidden ability { id abilitynames(where: { language_id: { _eq: $l}}) { name}}} pokemonstats(order_by: { stat_id: asc}) { base_stat effort stat { statnames(where: { language_id: { _eq: $l}}) { name}}}}}}","variables":{"i":{value},"l":{set.lang|or:9}}}
+  as r
+nothing No such Pokémon
+each r.data.pokemonspecies
+  use profile
+end
+
+[weakness entries]
+use entries
+
+[weakness where]
+use where
+
+[weakness learn]
+use versions
+
+[weakness moveset]
+use moveset
+
+[weakness weak]
+use weak
+
+[weakness forms]
+use art
+fetch https://graphql.pokeapi.co/v1beta2
+  method POST
+  header Content-Type: application/json
+  body {"query":"query($i: Int, $l: Int) { pokemonspecies(where: { id: { _eq: $i}}) { id name base_happiness capture_rate gender_rate hatch_counter is_baby is_legendary is_mythical generation_id growthrate { name} pokemoncolor { pokemoncolornames(where: { language_id: { _eq: $l}}) { name}} pokemonshape { name} pokemonhabitat { name} pokemonegggroups { egggroup { egggroupnames(where: { language_id: { _eq: $l}}) { name}}} pokemonspeciesnames(where: { language_id: { _eq: $l}}) { name genus} evolutionchain { pokemonspecies(order_by: { order: asc}) { id name evolves_from_species_id pokemonspeciesnames(where: { language_id: { _eq: $l}}) { name}}} pokemons(order_by: { id: asc}) { id name height weight base_experience is_default pokemontypes(order_by: { slot: asc}) { type { id typenames(where: { language_id: { _eq: $l}}) { name}}} pokemonabilities(order_by: { slot: asc}) { is_hidden ability { id abilitynames(where: { language_id: { _eq: $l}}) { name}}} pokemonstats(order_by: { stat_id: asc}) { base_stat effort stat { statnames(where: { language_id: { _eq: $l}}) { name}}}}}}","variables":{"i":{value},"l":{set.lang|or:9}}}
+  as r
+use forms
+
+[weakness abil]
+use abil
+
+[ability]
+let q %{typed|trim}%
+let from {more|or:0}
+fetch https://graphql.pokeapi.co/v1beta2
+  method POST
+  header Content-Type: application/json
+  body {"query":"query($q: String, $l: Int, $o: Int) { ability(where: { is_main_series: { _eq: true}, abilitynames: { name: { _ilike: $q}, language_id: { _eq: $l}}}, order_by: { name: asc}, limit: 60, offset: $o) { id name generation_id abilitynames(where: { language_id: { _eq: $l}}) { name} abilityflavortexts(where: { language_id: { _eq: $l}}, order_by: { version_group_id: desc}, limit: 1) { flavor_text}}}","variables":{"q":"{q}","l":{set.lang|or:9},"o":{from}}}
+  as r
+nothing No ability of that name
+section Abilities
+each r.data.ability
+  let text {abilityflavortexts.0.flavor_text|replace:\n= }
+  row {abilitynames.0.name|or:{name}}
+  beside {text|line}
+  note Gen {generation_id}
+  icon sparkles
+  go abil {id}
+  label Show Ability
+  copy {text}
+  label Copy Description
+end
+let count {r.data.ability|count}
+when count = 60
+  more {=from + 60}
+end
+
+[ability abil]
+use abil
+
+[ability p]
+use art
+fetch https://graphql.pokeapi.co/v1beta2
+  method POST
+  header Content-Type: application/json
+  body {"query":"query($i: Int, $l: Int) { pokemonspecies(where: { id: { _eq: $i}}) { id name base_happiness capture_rate gender_rate hatch_counter is_baby is_legendary is_mythical generation_id growthrate { name} pokemoncolor { pokemoncolornames(where: { language_id: { _eq: $l}}) { name}} pokemonshape { name} pokemonhabitat { name} pokemonegggroups { egggroup { egggroupnames(where: { language_id: { _eq: $l}}) { name}}} pokemonspeciesnames(where: { language_id: { _eq: $l}}) { name genus} evolutionchain { pokemonspecies(order_by: { order: asc}) { id name evolves_from_species_id pokemonspeciesnames(where: { language_id: { _eq: $l}}) { name}}} pokemons(order_by: { id: asc}) { id name height weight base_experience is_default pokemontypes(order_by: { slot: asc}) { type { id typenames(where: { language_id: { _eq: $l}}) { name}}} pokemonabilities(order_by: { slot: asc}) { is_hidden ability { id abilitynames(where: { language_id: { _eq: $l}}) { name}}} pokemonstats(order_by: { stat_id: asc}) { base_stat effort stat { statnames(where: { language_id: { _eq: $l}}) { name}}}}}}","variables":{"i":{value},"l":{set.lang|or:9}}}
+  as r
+nothing No such Pokémon
+each r.data.pokemonspecies
+  use profile
+end
+
+[ability entries]
+use entries
+
+[ability where]
+use where
+
+[ability learn]
+use versions
+
+[ability moveset]
+use moveset
+
+[ability weak]
+use weak
+
+[ability forms]
+use art
+fetch https://graphql.pokeapi.co/v1beta2
+  method POST
+  header Content-Type: application/json
+  body {"query":"query($i: Int, $l: Int) { pokemonspecies(where: { id: { _eq: $i}}) { id name base_happiness capture_rate gender_rate hatch_counter is_baby is_legendary is_mythical generation_id growthrate { name} pokemoncolor { pokemoncolornames(where: { language_id: { _eq: $l}}) { name}} pokemonshape { name} pokemonhabitat { name} pokemonegggroups { egggroup { egggroupnames(where: { language_id: { _eq: $l}}) { name}}} pokemonspeciesnames(where: { language_id: { _eq: $l}}) { name genus} evolutionchain { pokemonspecies(order_by: { order: asc}) { id name evolves_from_species_id pokemonspeciesnames(where: { language_id: { _eq: $l}}) { name}}} pokemons(order_by: { id: asc}) { id name height weight base_experience is_default pokemontypes(order_by: { slot: asc}) { type { id typenames(where: { language_id: { _eq: $l}}) { name}}} pokemonabilities(order_by: { slot: asc}) { is_hidden ability { id abilitynames(where: { language_id: { _eq: $l}}) { name}}} pokemonstats(order_by: { stat_id: asc}) { base_stat effort stat { statnames(where: { language_id: { _eq: $l}}) { name}}}}}}","variables":{"i":{value},"l":{set.lang|or:9}}}
+  as r
+use forms
+
+[nature]
+fetch https://graphql.pokeapi.co/v1beta2
+  method POST
+  header Content-Type: application/json
+  body {"query":"query($l: Int) { nature(order_by: { name: asc}) { name naturenames(where: { language_id: { _eq: $l}}) { name} stat { name statnames(where: { language_id: { _eq: $l}}) { name}} StatByIncreasedStatId { name statnames(where: { language_id: { _eq: $l}}) { name}} berryflavor { berryflavornames(where: { language_id: { _eq: $l}}) { name}} BerryflavorByLikesFlavorId { berryflavornames(where: { language_id: { _eq: $l}}) { name}}}}","variables":{"l":{set.lang|or:9}}}
+  as r
+section Natures
+each r.data.nature
+  match {naturenames.0.name} {name} {StatByIncreasedStatId.statnames.0.name} {stat.statnames.0.name}
+  let title {naturenames.0.name|or:{name}}
+  let up {StatByIncreasedStatId.statnames.0.name}
+  let down {stat.statnames.0.name}
+  row {title}
+  when StatByIncreasedStatId.name = {stat.name}
+    beside changes nothing
+  end
+  when StatByIncreasedStatId.name != {stat.name}
+    beside +{up} · −{down}
+  end
+  let likes {BerryflavorByLikesFlavorId.berryflavornames.0.name}
+  note likes {likes}
+  icon sliders
+  copy {title}
+  label Copy
+end
+
+[move]
+let q %{typed|trim}%
+let from {more|or:0}
+let class 0
+when filter = physical
+  set class 2
+end
+when filter = special
+  set class 3
+end
+when filter = status
+  set class 1
+end
+let low {=class == 0 ? 1 : class}
+let high {=class == 0 ? 3 : class}
+fetch https://graphql.pokeapi.co/v1beta2
+  method POST
+  header Content-Type: application/json
+  body {"query":"query($q: String, $l: Int, $o: Int, $a: Int, $b: Int) { move(where: { movenames: { name: { _ilike: $q}, language_id: { _eq: $l}}, move_damage_class_id: { _gte: $a, _lte: $b}}, order_by: { name: asc}, limit: 60, offset: $o) { id name power accuracy pp generation_id movenames(where: { language_id: { _eq: $l}}) { name} type { typenames(where: { language_id: { _eq: $l}}) { name}} movedamageclass { movedamageclassnames(where: { language_id: { _eq: $l}}) { name}}}}","variables":{"q":"{q}","l":{set.lang|or:9},"o":{from},"a":{low},"b":{high}}}
+  as r
+nothing No move of that name
+section Moves
+each r.data.move
+  row {movenames.0.name|or:{name}}
+  beside {type.typenames.0.name} · {movedamageclass.movedamageclassnames.0.name}
+  note {power|or:—} power · {accuracy|or:—} acc · {pp} PP
+  icon sparkles
+  go mv {id}
+  label Show Move
+  copy {movenames.0.name}
+  label Copy Name
+end
+let count {r.data.move|count}
+when count = 60
+  more {=from + 60}
+end
+
+[move mv]
+fetch https://graphql.pokeapi.co/v1beta2
+  method POST
+  header Content-Type: application/json
+  body {"query":"query($i: Int, $l: Int) { move(where: { id: { _eq: $i}}) { name power accuracy pp priority generation_id move_effect_chance movenames(where: { language_id: { _eq: $l}}) { name} type { typenames(where: { language_id: { _eq: $l}}) { name}} movedamageclass { movedamageclassnames(where: { language_id: { _eq: $l}}) { name}} movetarget { name} moveeffect { moveeffecteffecttexts(where: { language_id: { _eq: 9}}) { short_effect effect}} moveflavortexts(where: { language_id: { _eq: $l}}, order_by: { version_group_id: desc}) { flavor_text versiongroup { name}} pokemonmoves(where: { pokemon: { is_default: { _eq: true}}}, distinct_on: [pokemon_id], order_by: { pokemon_id: asc}) { pokemon { pokemon_species_id pokemonspecy { name pokemonspeciesnames(where: { language_id: { _eq: $l}}) { name}}}}}}","variables":{"i":{value},"l":{set.lang|or:9}}}
+  as m
+use art
+each m.data.move
+  section {movenames.0.name|or:{name}}
+  row {type.typenames.0.name}
+  beside type · {movedamageclass.movedamageclassnames.0.name}
+  note Gen {generation_id}
+  icon sparkles
+  copy {type.typenames.0.name}
+  row Power
+  beside {power|or:—}
+  icon activity
+  copy {power}
+  row Accuracy
+  beside {accuracy|or:—}
+  icon activity
+  copy {accuracy}
+  row PP
+  beside {pp}
+  icon hash
+  copy {pp}
+  row Priority
+  beside {priority}
+  icon hash
+  copy {priority}
+  row Target
+  beside {movetarget.name|replace:-= }
+  icon users
+  copy {movetarget.name}
+  let effect {moveeffect.moveeffecteffecttexts.0.effect|replace:$effect_chance={move_effect_chance}|replace:\n= }
+  row Effect
+  beside {effect|line}
+  icon info
+  copy {effect}
+  section Descriptions
+  each moveflavortexts
+    once {flavor_text}
+    let text {flavor_text|replace:\n= }
+    row {versiongroup.name|replace:-= |capital:words}
+    beside {text|line}
+    icon book
+    copy {text}
+  end
+  section Learned by
+  each pokemonmoves
+    row {pokemon.pokemonspecy.pokemonspeciesnames.0.name|or:{pokemon.pokemonspecy.name}}
+    picture {art}{pokemon.pokemon_species_id}{tail}
+    go p {pokemon.pokemon_species_id}
+    label Show Profile
+  end
+end
+
+[move p]
+use art
+fetch https://graphql.pokeapi.co/v1beta2
+  method POST
+  header Content-Type: application/json
+  body {"query":"query($i: Int, $l: Int) { pokemonspecies(where: { id: { _eq: $i}}) { id name base_happiness capture_rate gender_rate hatch_counter is_baby is_legendary is_mythical generation_id growthrate { name} pokemoncolor { pokemoncolornames(where: { language_id: { _eq: $l}}) { name}} pokemonshape { name} pokemonhabitat { name} pokemonegggroups { egggroup { egggroupnames(where: { language_id: { _eq: $l}}) { name}}} pokemonspeciesnames(where: { language_id: { _eq: $l}}) { name genus} evolutionchain { pokemonspecies(order_by: { order: asc}) { id name evolves_from_species_id pokemonspeciesnames(where: { language_id: { _eq: $l}}) { name}}} pokemons(order_by: { id: asc}) { id name height weight base_experience is_default pokemontypes(order_by: { slot: asc}) { type { id typenames(where: { language_id: { _eq: $l}}) { name}}} pokemonabilities(order_by: { slot: asc}) { is_hidden ability { id abilitynames(where: { language_id: { _eq: $l}}) { name}}} pokemonstats(order_by: { stat_id: asc}) { base_stat effort stat { statnames(where: { language_id: { _eq: $l}}) { name}}}}}}","variables":{"i":{value},"l":{set.lang|or:9}}}
+  as r
+nothing No such Pokémon
+each r.data.pokemonspecies
+  use profile
+end
+
+[move entries]
+use entries
+
+[move where]
+use where
+
+[move learn]
+use versions
+
+[move moveset]
+use moveset
+
+[move weak]
+use weak
+
+[move forms]
+use art
+fetch https://graphql.pokeapi.co/v1beta2
+  method POST
+  header Content-Type: application/json
+  body {"query":"query($i: Int, $l: Int) { pokemonspecies(where: { id: { _eq: $i}}) { id name base_happiness capture_rate gender_rate hatch_counter is_baby is_legendary is_mythical generation_id growthrate { name} pokemoncolor { pokemoncolornames(where: { language_id: { _eq: $l}}) { name}} pokemonshape { name} pokemonhabitat { name} pokemonegggroups { egggroup { egggroupnames(where: { language_id: { _eq: $l}}) { name}}} pokemonspeciesnames(where: { language_id: { _eq: $l}}) { name genus} evolutionchain { pokemonspecies(order_by: { order: asc}) { id name evolves_from_species_id pokemonspeciesnames(where: { language_id: { _eq: $l}}) { name}}} pokemons(order_by: { id: asc}) { id name height weight base_experience is_default pokemontypes(order_by: { slot: asc}) { type { id typenames(where: { language_id: { _eq: $l}}) { name}}} pokemonabilities(order_by: { slot: asc}) { is_hidden ability { id abilitynames(where: { language_id: { _eq: $l}}) { name}}} pokemonstats(order_by: { stat_id: asc}) { base_stat effort stat { statnames(where: { language_id: { _eq: $l}}) { name}}}}}}","variables":{"i":{value},"l":{set.lang|or:9}}}
+  as r
+use forms
+
+[move abil]
+use abil
+
+[item]
+let q %{typed|trim}%
+let from {more|or:0}
+let low 1
+let high 8
+when filter && filter != all
+  set low {filter}
+  set high {filter}
+end
+fetch https://graphql.pokeapi.co/v1beta2
+  method POST
+  header Content-Type: application/json
+  body {"query":"query($q: String, $l: Int, $o: Int, $a: Int, $b: Int) { item(where: { itemnames: { name: { _ilike: $q}, language_id: { _eq: $l}}, itemcategory: { item_pocket_id: { _gte: $a, _lte: $b}}}, order_by: { name: asc}, limit: 60, offset: $o) { id name itemnames(where: { language_id: { _eq: $l}}) { name} itemcategory { itemcategorynames(where: { language_id: { _eq: $l}}) { name} itempocket { itempocketnames(where: { language_id: { _eq: $l}}) { name}}} itemeffecttexts(where: { language_id: { _eq: 9}}) { short_effect}}}","variables":{"q":"{q}","l":{set.lang|or:9},"o":{from},"a":{low},"b":{high}}}
+  as r
+nothing No item of that name
+section Items
+each r.data.item
+  let effect {itemeffecttexts.0.short_effect|replace:\n= }
+  row {itemnames.0.name|or:{name}}
+  picture https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/{name}.png
+  beside {effect|line}
+  note {itemcategory.itempocket.itempocketnames.0.name}
+  go itm {id}
+  label Show Item
+  copy {itemnames.0.name}
+  label Copy Name
+end
+let count {r.data.item|count}
+when count = 60
+  more {=from + 60}
+end
+
+[item itm]
+fetch https://graphql.pokeapi.co/v1beta2
+  method POST
+  header Content-Type: application/json
+  body {"query":"query($i: Int, $l: Int) { item(where: { id: { _eq: $i}}) { name cost: itemprices(order_by: { version_group_id: desc}, limit: 1) { purchase_price sell_price currency { name currencynames(where: { language_id: { _eq: $l}}) { name}}} itemnames(where: { language_id: { _eq: $l}}) { name} itemcategory { itemcategorynames(where: { language_id: { _eq: $l}}) { name} itempocket { itempocketnames(where: { language_id: { _eq: $l}}) { name}}} itemeffecttexts(where: { language_id: { _eq: 9}}) { effect} itemflavortexts(where: { language_id: { _eq: $l}}, order_by: { version_group_id: desc}) { flavor_text versiongroup { name}}}}","variables":{"i":{value},"l":{set.lang|or:9}}}
+  as m
+each m.data.item
+  section {itemnames.0.name|or:{name}}
+  row Category
+  beside {itemcategory.itemcategorynames.0.name} · {itemcategory.itempocket.itempocketnames.0.name}
+  icon archive
+  copy {itemcategory.itemcategorynames.0.name}
+  each cost
+    row Price
+    beside buy {purchase_price|or:—} · sell {sell_price|or:—}
+    note {currency.currencynames.0.name|or:{currency.name}}
+    icon dollar
+    copy {purchase_price}
+  end
+  let effect {itemeffecttexts.0.effect|replace:\n= }
+  row Effect
+  beside {effect|line}
+  icon info
+  copy {effect}
+  section Descriptions
+  each itemflavortexts
+    once {flavor_text}
+    let text {flavor_text|replace:\n= }
+    row {versiongroup.name|replace:-= |capital:words}
+    beside {text|line}
+    icon book
+    copy {text}
+  end
+end

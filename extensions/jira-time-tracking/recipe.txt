@@ -1,0 +1,762 @@
+[log]
+when typed has -
+let key {typed|trim|upper}
+when set.type = server
+fetch {set.domain|site}/rest/api/2/issue/{key}?fields=summary,project
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+failed * go on
+else
+fetch {set.domain|site}/rest/api/3/issue/{key}?fields=summary,project
+header Authorization: Basic {base64:{set.user}:{secret:token}}
+header Accept: application/json
+failed * go on
+end
+let section Issue {key}
+when fields.summary
+section {section}
+row {key}: {fields.summary}
+go issue {key}
+label Log Time
+open {set.domain|site}/browse/{key}
+label Open in Jira
+copy {key}
+label Copy Issue Key
+end
+end
+when set.project
+let project {set.project}
+use issues
+end
+when set.type = server
+fetch {set.domain|site}/rest/api/2/project
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+else
+fetch {set.domain|site}/rest/api/3/project/search?maxResults=100
+header Authorization: Basic {base64:{set.user}:{secret:token}}
+header Accept: application/json
+end
+when set.type = server
+each .
+section Projects
+row {name}
+beside {key}
+go project {key}
+label Show Issues
+end
+else
+each values
+section Projects
+row {name}
+beside {key}
+go project {key}
+label Show Issues
+end
+end
+nothing No projects
+
+[log project]
+let project {value}
+use issues
+
+[log issue]
+use logform
+
+[part logform]
+let utcday {now|iso|before:T}
+let noon {utcday} 12:00
+let noonu {noon|unix}
+let shifted {=now + 43200 - noonu + floor(now / 86400) * 86400}
+let today {shifted|iso|before:T}
+when set.type = server
+fetch {set.domain|site}/rest/api/2/issue/{value}?fields=summary,project
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+else
+fetch {set.domain|site}/rest/api/3/issue/{value}?fields=summary,project
+header Authorization: Basic {base64:{set.user}:{secret:token}}
+header Accept: application/json
+end
+row {value}: {fields.summary}
+beside Return asks for the time
+do log {value}
+label Log Time
+question time Time (e.g., 2h 15m 30s)
+question date Date
+start {today}
+question text Description
+open {set.domain|site}/browse/{value}
+label Open in Jira
+copy {value}
+label Copy Issue Key
+
+[part issues]
+let jqlf {set.jql}
+let jqlo ORDER BY key ASC
+when set.jql has ORDER BY
+let jqlf {set.jql|before:ORDER BY}
+let jqlo ORDER BY {set.jql|after:ORDER BY}
+end
+let jql project = "{project}" {jqlo}
+when jqlf
+set jql project = "{project}" AND ({jqlf}) {jqlo}
+end
+when set.type = server
+fetch {set.domain|site}/rest/api/2/search?jql={jql}&fields=summary,project&maxResults=100
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+else
+fetch {set.domain|site}/rest/api/3/search/jql
+method POST
+header Authorization: Basic {base64:{set.user}:{secret:token}}
+header Accept: application/json
+header Content-Type: application/json
+body { "jql": "{jql}", "fields": ["summary","project"], "maxResults": 100 }
+end
+let section Issues of {project}
+each issues
+match {key} {fields.summary}
+section {section}
+row {key}: {fields.summary}
+go issue {key}
+label Log Time
+open {set.domain|site}/browse/{key}
+label Open in Jira
+copy {key}
+label Copy Issue Key
+end
+
+[logged]
+let utcday {now|iso|before:T}
+let noon {utcday} 12:00
+let noonu {noon|unix}
+let shifted {=now + 43200 - noonu + floor(now / 86400) * 86400}
+let today {shifted|iso|before:T}
+let month {today|cut:0,7}
+use month
+
+[logged month]
+let utcday {now|iso|before:T}
+let noon {utcday} 12:00
+let noonu {noon|unix}
+let shifted {=now + 43200 - noonu + floor(now / 86400) * 86400}
+let today {shifted|iso|before:T}
+let month {value}
+use month
+
+[logged project]
+let project {value}
+use issues
+
+[logged issue]
+use logform
+
+[logged projects]
+when set.type = server
+fetch {set.domain|site}/rest/api/2/project
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+else
+fetch {set.domain|site}/rest/api/3/project/search?maxResults=100
+header Authorization: Basic {base64:{set.user}:{secret:token}}
+header Accept: application/json
+end
+when set.type = server
+each .
+row {name}
+beside {key}
+go project {key}
+label Show Issues
+end
+else
+each values
+row {name}
+beside {key}
+go project {key}
+label Show Issues
+end
+end
+nothing No projects
+
+[part month]
+let y {month|cut:0,4}
+let m {month|cut:5,2}
+let firstat {month}-01 12:00
+let firstu {firstat|unix}
+let prev {=firstu - 15 * 86400|iso|cut:0,7}
+let next {=firstu + 40 * 86400|iso|cut:0,7}
+let nextat {next}-01 12:00
+let nextu {nextat|unix}
+let days {=round((nextu - firstu) / 86400)}
+let from {=firstu - 86400|iso|before:T}
+let to {=nextu|iso|before:T}
+when set.type = server
+fetch {set.domain|site}/rest/api/2/myself
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+else
+fetch {set.domain|site}/rest/api/3/myself
+header Authorization: Basic {base64:{set.user}:{secret:token}}
+header Accept: application/json
+end
+let me {accountId, name}
+let jql worklogDate >= "{from}" AND worklogDate <= "{to}" AND worklogAuthor = currentUser()
+when set.type = server
+fetch {set.domain|site}/rest/api/2/search?jql={jql}&fields=summary,project,worklog&maxResults=100
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+else
+fetch {set.domain|site}/rest/api/3/search/jql
+method POST
+header Authorization: Basic {base64:{set.user}:{secret:token}}
+header Accept: application/json
+header Content-Type: application/json
+body { "jql": "{jql}", "fields": ["summary","project","worklog"], "maxResults": 100 }
+end
+let all
+let big1
+let big2
+let big3
+let cut 0
+each issues
+let ikey {key}
+let isum {fields.summary}
+let pkey {fields.project.key}
+let pname {fields.project.name}
+let held {fields.worklog.worklogs|count}
+when fields.worklog.total > {held}
+when !big1
+set big1 {key}
+else
+when !big2
+set big2 {key}
+else
+when !big3
+set big3 {key}
+else
+set cut {=cut + 1}
+end
+end
+end
+else
+each fields.worklog.worklogs
+use line
+end
+end
+end
+let startms {=(firstu - 86400) * 1000}
+when big1
+when set.type = server
+fetch {set.domain|site}/rest/api/2/issue/{big1}/worklog?maxResults=1000&startedAfter={startms}
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+as w1
+else
+fetch {set.domain|site}/rest/api/3/issue/{big1}/worklog?maxResults=1000&startedAfter={startms}
+header Authorization: Basic {base64:{set.user}:{secret:token}}
+header Accept: application/json
+as w1
+end
+let ikey {big1}
+let isum
+let pkey
+let pname
+each issues
+when key = {big1}
+set isum {fields.summary}
+set pkey {fields.project.key}
+set pname {fields.project.name}
+end
+end
+each w1.worklogs
+use line
+end
+end
+when big2
+when set.type = server
+fetch {set.domain|site}/rest/api/2/issue/{big2}/worklog?maxResults=1000&startedAfter={startms}
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+as w2
+else
+fetch {set.domain|site}/rest/api/3/issue/{big2}/worklog?maxResults=1000&startedAfter={startms}
+header Authorization: Basic {base64:{set.user}:{secret:token}}
+header Accept: application/json
+as w2
+end
+let ikey {big2}
+let isum
+let pkey
+let pname
+each issues
+when key = {big2}
+set isum {fields.summary}
+set pkey {fields.project.key}
+set pname {fields.project.name}
+end
+end
+each w2.worklogs
+use line
+end
+end
+when big3
+when set.type = server
+fetch {set.domain|site}/rest/api/2/issue/{big3}/worklog?maxResults=1000&startedAfter={startms}
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+as w3
+else
+fetch {set.domain|site}/rest/api/3/issue/{big3}/worklog?maxResults=1000&startedAfter={startms}
+header Authorization: Basic {base64:{set.user}:{secret:token}}
+header Accept: application/json
+as w3
+end
+let ikey {big3}
+let isum
+let pkey
+let pname
+each issues
+when key = {big3}
+set isum {fields.summary}
+set pkey {fields.project.key}
+set pname {fields.project.name}
+end
+end
+each w3.worklogs
+use line
+end
+end
+let threshold {set.hours|or:7}
+let limit {=threshold * 3600}
+let total 0
+each lines all
+when 1
+set total {=total + {6}}
+end
+end
+let monthname {m|map:01=January,02=February,03=March,04=April,05=May,06=June,07=July,08=August,09=September,10=October,11=November,12=December}
+each numbers 1 to {days}
+let dd {=days + 1 - nr|pad:2}
+let day {month}-{dd}
+let du {=firstu + (days - nr) * 86400}
+let wd {=((floor(du / 86400) % 7) + 11) % 7}
+let dayname {wd|map:0=Sun,1=Mon,2=Tue,3=Wed,4=Thu,5=Fri,6=Sat}
+let sum 0
+let found 0
+each lines all
+when 1 = {day}
+set sum {=sum + {6}}
+set found 1
+end
+end
+let sumh {=floor(sum / 3600)}h {=floor(sum / 60) % 60}m
+let head {dayname}, {day|date} · {sumh}
+when sum = 0
+set head {dayname}, {day|date} · No time logged
+end
+each lines all
+when 1 = {day}
+let spent {=floor({6} / 3600)}h {=floor({6} / 60) % 60}m
+section {head}
+row {2}
+beside {3}
+note {spent}
+page ## {2}: {3}
+page {7}
+page
+page Project: {5} ({4})
+page
+page Time Spent: {spent}
+page
+page Started: {10}
+page
+page Logged By: {8}
+open {set.domain|site}/browse/{2}
+label Open in Jira
+do edit {2}\t{9}
+label Edit Worklog
+question time Time (e.g., 2h 15m 30s)
+when spent
+  start {spent}
+end
+question date Date
+when day
+  start {day}
+end
+question text New Description (empty keeps it)
+ask delete {2}\t{9}
+label Delete Worklog
+go issue {2}
+label Log More Time on This Issue
+go projects all
+label Log Time on Another Task
+copy {2}
+label Copy Issue Key
+go month {prev}
+label Previous Month
+go month {next}
+label Next Month
+end
+end
+when sum < {limit}
+let weekend {wd|map:0=1,6=1,*=0}
+when weekend = 0
+let left {=limit - sum}
+let lefttext {=floor(left / 3600)}h {=floor(left / 60) % 60}m
+section {head}
+row Log Time for This Day
+beside {sumh} logged, {lefttext} remaining
+go day {day}
+label Open Log Time
+go month {prev}
+label Previous Month
+go month {next}
+label Next Month
+end
+end
+end
+section Summary
+row Total for Month
+beside {=floor(total / 3600)}h {=floor(total / 60) % 60}m
+note {monthname} {y}
+when cut > 0
+page More issues than three have over twenty worklogs: {cut} of them are not counted
+end
+go month {prev}
+label Previous Month
+go month {next}
+label Next Month
+go month {today|cut:0,7}
+label Current Month
+
+[part line]
+let who {author.accountId, author.name}
+when who = {me}
+when started has {month}-
+let memo {comment}
+when set.type != server
+let memo
+each comment.content
+each content
+set memo {memo}{text, attrs.text}
+end
+end
+end
+set all {all}\n{started|cut:0,10}\t{ikey}\t{isum}\t{pkey}\t{pname}\t{timeSpentSeconds}\t{memo|line}\t{author.displayName}\t{id}\t{started|date} {started|cut:11,5}
+end
+end
+
+[logged day]
+let chosen {value}
+when set.type = server
+fetch {set.domain|site}/rest/api/2/project
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+else
+fetch {set.domain|site}/rest/api/3/project/search?maxResults=100
+header Authorization: Basic {base64:{set.user}:{secret:token}}
+header Accept: application/json
+end
+when set.type = server
+each .
+row {name}
+beside {key}
+go dayproject {chosen}\t{key}
+label Show Issues
+end
+else
+each values
+row {name}
+beside {key}
+go dayproject {chosen}\t{key}
+label Show Issues
+end
+end
+nothing No projects
+
+[logged dayproject]
+let project {value.2}
+let jqlf {set.jql}
+let jqlo ORDER BY key ASC
+when set.jql has ORDER BY
+let jqlf {set.jql|before:ORDER BY}
+let jqlo ORDER BY {set.jql|after:ORDER BY}
+end
+let jql project = "{project}" {jqlo}
+when jqlf
+set jql project = "{project}" AND ({jqlf}) {jqlo}
+end
+when set.type = server
+fetch {set.domain|site}/rest/api/2/search?jql={jql}&fields=summary,project&maxResults=100
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+else
+fetch {set.domain|site}/rest/api/3/search/jql
+method POST
+header Authorization: Basic {base64:{set.user}:{secret:token}}
+header Accept: application/json
+header Content-Type: application/json
+body { "jql": "{jql}", "fields": ["summary","project"], "maxResults": 100 }
+end
+each issues
+row {key}: {fields.summary}
+do logday {key}\t{value.1}
+label Log Time
+question time Time (e.g., 2h 15m 30s)
+question date Date
+when value.1
+  start {value.1}
+end
+question text Description
+end
+nothing No issues
+
+
+[do log log]
+use addlog
+
+[do logged log]
+use addlog
+
+[part addlog]
+let key {value}
+let left {answer.time|lower|trim}
+let h 0
+let mi 0
+let sec 0
+when left has h
+set h {left|before:h|trim}
+set left {left|after:h|trim}
+end
+when left has m
+set mi {left|before:m|trim}
+set left {left|after:m|trim}
+end
+when left has s
+set sec {left|before:s|trim}
+set left {left|after:s|trim}
+end
+let seconds {=h * 3600 + mi * 60 + sec}
+let at {answer.date|trim} 12:00
+let atu {at|unix}
+let started {atu|iso|replace:Z=.000+0000}
+when left
+say Please enter a valid time, such as 2h 15m
+else
+when seconds > 0
+when atu
+when answer.text
+when set.type = server
+fetch {set.domain|site}/rest/api/2/issue/{key}/worklog?notifyUsers=false
+method POST
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+header Content-Type: application/json
+body { "comment": "{answer.text}", "timeSpentSeconds": {seconds}, "started": "{started}" }
+failed * Jira did not take the worklog
+else
+fetch {set.domain|site}/rest/api/3/issue/{key}/worklog?notifyUsers=false
+method POST
+header Authorization: Basic {base64:{set.user}:{secret:token}}
+header Accept: application/json
+header Content-Type: application/json
+body { "comment": { "type": "doc", "version": 1, "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "{answer.text}" }] }] }, "timeSpentSeconds": {seconds}, "started": "{started}" }
+failed * Jira did not take the worklog
+end
+else
+when set.type = server
+fetch {set.domain|site}/rest/api/2/issue/{key}/worklog?notifyUsers=false
+method POST
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+header Content-Type: application/json
+body { "timeSpentSeconds": {seconds}, "started": "{started}" }
+failed * Jira did not take the worklog
+else
+fetch {set.domain|site}/rest/api/3/issue/{key}/worklog?notifyUsers=false
+method POST
+header Authorization: Basic {base64:{set.user}:{secret:token}}
+header Accept: application/json
+header Content-Type: application/json
+body { "timeSpentSeconds": {seconds}, "started": "{started}" }
+failed * Jira did not take the worklog
+end
+end
+say You logged {answer.time} against {key}.
+else
+say Type the date as 2027-04-02
+end
+else
+say Please enter a valid time, such as 2h 15m
+end
+end
+
+[do logged logday]
+let key {value.1}
+let left {answer.time|lower|trim}
+let h 0
+let mi 0
+let sec 0
+when left has h
+set h {left|before:h|trim}
+set left {left|after:h|trim}
+end
+when left has m
+set mi {left|before:m|trim}
+set left {left|after:m|trim}
+end
+when left has s
+set sec {left|before:s|trim}
+set left {left|after:s|trim}
+end
+let seconds {=h * 3600 + mi * 60 + sec}
+let at {answer.date|trim} 12:00
+let atu {at|unix}
+let started {atu|iso|replace:Z=.000+0000}
+when left
+say Please enter a valid time, such as 2h 15m
+else
+when seconds > 0
+when atu
+when answer.text
+when set.type = server
+fetch {set.domain|site}/rest/api/2/issue/{key}/worklog?notifyUsers=false
+method POST
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+header Content-Type: application/json
+body { "comment": "{answer.text}", "timeSpentSeconds": {seconds}, "started": "{started}" }
+failed * Jira did not take the worklog
+else
+fetch {set.domain|site}/rest/api/3/issue/{key}/worklog?notifyUsers=false
+method POST
+header Authorization: Basic {base64:{set.user}:{secret:token}}
+header Accept: application/json
+header Content-Type: application/json
+body { "comment": { "type": "doc", "version": 1, "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "{answer.text}" }] }] }, "timeSpentSeconds": {seconds}, "started": "{started}" }
+failed * Jira did not take the worklog
+end
+else
+when set.type = server
+fetch {set.domain|site}/rest/api/2/issue/{key}/worklog?notifyUsers=false
+method POST
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+header Content-Type: application/json
+body { "timeSpentSeconds": {seconds}, "started": "{started}" }
+failed * Jira did not take the worklog
+else
+fetch {set.domain|site}/rest/api/3/issue/{key}/worklog?notifyUsers=false
+method POST
+header Authorization: Basic {base64:{set.user}:{secret:token}}
+header Accept: application/json
+header Content-Type: application/json
+body { "timeSpentSeconds": {seconds}, "started": "{started}" }
+failed * Jira did not take the worklog
+end
+end
+say You logged {answer.time} against {key}.
+else
+say Type the date as 2027-04-02
+end
+else
+say Please enter a valid time, such as 2h 15m
+end
+end
+
+[do logged edit]
+use editlog
+
+[part editlog]
+let key {value.1}
+let wid {value.2}
+let left {answer.time|lower|trim}
+let h 0
+let mi 0
+let sec 0
+when left has h
+set h {left|before:h|trim}
+set left {left|after:h|trim}
+end
+when left has m
+set mi {left|before:m|trim}
+set left {left|after:m|trim}
+end
+when left has s
+set sec {left|before:s|trim}
+set left {left|after:s|trim}
+end
+let seconds {=h * 3600 + mi * 60 + sec}
+let at {answer.date|trim} 12:00
+let atu {at|unix}
+let started {atu|iso|replace:Z=.000+0000}
+when left
+say Please enter a valid time, such as 2h 15m
+else
+when seconds > 0
+when atu
+when answer.text
+when set.type = server
+fetch {set.domain|site}/rest/api/2/issue/{key}/worklog/{wid}?notifyUsers=false
+method PUT
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+header Content-Type: application/json
+body { "comment": "{answer.text}", "timeSpentSeconds": {seconds}, "started": "{started}" }
+failed * Jira did not take the worklog
+else
+fetch {set.domain|site}/rest/api/3/issue/{key}/worklog/{wid}?notifyUsers=false
+method PUT
+header Authorization: Basic {base64:{set.user}:{secret:token}}
+header Accept: application/json
+header Content-Type: application/json
+body { "comment": { "type": "doc", "version": 1, "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "{answer.text}" }] }] }, "timeSpentSeconds": {seconds}, "started": "{started}" }
+failed * Jira did not take the worklog
+end
+else
+when set.type = server
+fetch {set.domain|site}/rest/api/2/issue/{key}/worklog/{wid}?notifyUsers=false
+method PUT
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+header Content-Type: application/json
+body { "timeSpentSeconds": {seconds}, "started": "{started}" }
+failed * Jira did not take the worklog
+else
+fetch {set.domain|site}/rest/api/3/issue/{key}/worklog/{wid}?notifyUsers=false
+method PUT
+header Authorization: Basic {base64:{set.user}:{secret:token}}
+header Accept: application/json
+header Content-Type: application/json
+body { "timeSpentSeconds": {seconds}, "started": "{started}" }
+failed * Jira did not take the worklog
+end
+end
+say Updated the worklog of {key}
+else
+say Type the date as 2027-04-02
+end
+else
+say Please enter a valid time, such as 2h 15m
+end
+end
+
+[do logged delete]
+use dellog
+
+[part dellog]
+when set.type = server
+fetch {set.domain|site}/rest/api/2/issue/{value.1}/worklog/{value.2}?notifyUsers=false
+method DELETE
+header Authorization: Bearer {secret:token}
+header Accept: application/json
+failed * Jira did not delete the worklog
+else
+fetch {set.domain|site}/rest/api/3/issue/{value.1}/worklog/{value.2}?notifyUsers=false
+method DELETE
+header Authorization: Basic {base64:{set.user}:{secret:token}}
+header Accept: application/json
+failed * Jira did not delete the worklog
+end
+say Deleted the worklog of {value.1}

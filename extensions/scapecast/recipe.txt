@@ -1,0 +1,1290 @@
+# Prices from the wiki's price service, the wiki itself and Wise Old Man.
+
+[part prices]
+fetch https://prices.runescape.wiki/api/v1/osrs/mapping
+  most 8
+  as map
+also https://prices.runescape.wiki/api/v1/osrs/latest
+  most 8
+  as now
+also https://prices.runescape.wiki/api/v1/osrs/24h
+  most 8
+  as day
+
+[part money]
+let high {now.data.{id}.high}
+let low {now.data.{id}.low}
+let buy {high|thousands|or:unknown}
+let sell {low|thousands|or:unknown}
+let hv {day.data.{id}.highPriceVolume|or:0}
+let lv {day.data.{id}.lowPriceVolume|or:0}
+let volume {=hv + lv}
+let margin {none}
+when high && low
+  let tax {=high * 0.02 - 0.49|fixed:0}
+  when high < 50
+    set tax 0
+  end
+  when tax > 5000000
+    set tax 5000000
+  end
+  set margin {=high - tax - low}
+end
+
+[part itemactions]
+open https://oldschool.runescape.wiki/w/Special:Lookup?type=item&id={id}
+label Open on Wiki
+open https://prices.runescape.wiki/osrs/item/{id}
+label Open on Prices Site
+when high
+  copy {high}
+  label Copy Buy Price
+end
+when low
+  copy {low}
+  label Copy Sell Price
+end
+copy {id}
+label Copy Item ID
+when id in starred
+  do unstar {id}
+  label Remove from Favorites
+else
+  do star {id}
+  label Add to Favorites
+end
+
+[part item]
+use money
+row {name}
+beside {buy} gp
+picture https://oldschool.runescape.wiki/images/{icon|replace: =_}
+note margin {margin|thousands|or:unknown} · traded {volume|short|or:0}
+words {examine}
+go item {id}
+label Show Item Profile
+use itemactions
+
+[items]
+when typed
+  use prices
+  nothing No item of that name
+  section Items
+  each map
+    match {name}
+    take 30
+    use item
+  end
+else
+  let any {none}
+  kept starred
+  each lines
+    set any yes
+  end
+  nothing Type the name of an item
+  when any
+    use prices
+    section Favorites
+    each map
+      when id in starred
+        use item
+      end
+    end
+  end
+end
+
+[items item]
+use prices
+nothing No such item
+let want {value}
+each map
+  when id = {want}
+    use money
+    page # {name}
+    page {examine}
+    page - **Buy price** {buy} gp
+    page - **Sell price** {sell} gp
+    page - **Margin after tax** {margin|thousands|or:unknown} gp
+    page - **Traded in a day** {volume|thousands|or:0}
+    page - **Buy limit** {limit|thousands|or:unknown}
+    page - **High alchemy** {highalch|thousands|or:none} gp
+    page - **Members only** {members|replace:true=yes|replace:false=no}
+    use itemactions
+  end
+end
+
+[do items star]
+keep starred {value}
+say Added to favorites
+then again
+
+[do items unstar]
+forget starred {value}
+say Removed from favorites
+then again
+
+[wiki]
+when typed
+  fetch https://oldschool.runescape.wiki/api.php?action=query&generator=prefixsearch&gpssearch={typed}&gpslimit=15&prop=extracts%7Cinfo%7Cpageimages&exintro=1&explaintext=1&exsentences=2&exlimit=max&inprop=url&pithumbsize=96&format=json&formatversion=2
+    as w
+  nothing No article found
+  section Articles
+  each w.query.pages
+    sort index
+    row {title}
+    beside {extract|line}
+    icon M3 3H7A2 2 0 0 1 8 5A2 2 0 0 1 9 3H13V12H9A2 2 0 0 0 8 13A2 2 0 0 0 7 12H3Z
+    when thumbnail.source
+      picture {thumbnail.source}
+    end
+    open {fullurl}
+    label Open on Wiki
+    copy {fullurl}
+    label Copy URL
+    copy [{title}]({fullurl})
+    label Copy as Markdown Link
+  end
+else
+  nothing Type to search the Old School RuneScape Wiki
+end
+
+[player]
+let who {typed|trim|or:{set.me}}
+when typed
+  section Look Up
+  row {typed}
+  icon M8 3A3 3 0 1 0 8 9A3 3 0 1 0 8 3ZM3 14A5 5 0 0 1 13 14
+  go profile {typed}
+  label Look up Player
+else
+  nothing Type a username
+  when set.me
+    section You
+    row {set.me}
+    icon star
+    go profile {set.me}
+    label Show Profile
+  end
+  section Recent
+  kept recent
+  each lines
+    row {1}
+    icon M8 2A6 6 0 1 0 8 14A6 6 0 1 0 8 2ZM8 5V8L10 10
+    go profile {1}
+    label Show Profile
+    do forgetone {1}
+    label Remove from Recent
+  end
+end
+
+[do player forgetone]
+forget recent {value}
+say Removed
+then again
+
+[do player remember]
+keep recent {value}
+say Kept among the recent players
+then again
+
+[do player update]
+fetch https://api.wiseoldman.net/v2/players/{value}
+  method POST
+  header Content-Type: application/json
+  failed 400 No player of that name on the hiscores
+  failed 429 Wise Old Man asks to wait a moment
+  as u
+say Updated from the hiscores
+then again
+
+[part playeractions]
+open https://wiseoldman.net/players/{value}
+label Open on Wise Old Man
+do update {value}
+label Update from Hiscores
+do remember {value}
+label Keep in Recent
+
+[player profile]
+fetch https://api.wiseoldman.net/v2/players/{value}
+  failed * go on
+  most 8
+  as p
+also https://api.wiseoldman.net/v2/players/{value}/gained?period=week
+  failed * go on
+  most 8
+  as g
+let s {none}
+nothing Not tracked yet
+when !p.id
+  section Not on Wise Old Man Yet
+  row Read {value} from the hiscores
+  icon plus
+  use playeractions
+else
+  section {p.displayName} · combat {p.combatLevel}
+  row Overall level {p.latestSnapshot.data.skills.overall.level|thousands}
+  beside {p.latestSnapshot.data.skills.overall.experience|short} XP
+  icon star
+  note rank {p.latestSnapshot.data.skills.overall.rank|thousands}
+  use playeractions
+  section Skills
+  let level {p.latestSnapshot.data.skills.attack.level}
+  when level > 0
+    let gain {g.data.skills.attack.experience.gained}
+    row Attack {level}
+    beside {p.latestSnapshot.data.skills.attack.experience|short} XP
+    icon hash
+    when gain > 0
+      note +{gain|short} this week
+    else
+      note rank {p.latestSnapshot.data.skills.attack.rank|thousands}
+    end
+    open https://oldschool.runescape.wiki/w/Attack
+    label Open on Wiki
+    use playeractions
+  end
+  let level {p.latestSnapshot.data.skills.defence.level}
+  when level > 0
+    let gain {g.data.skills.defence.experience.gained}
+    row Defence {level}
+    beside {p.latestSnapshot.data.skills.defence.experience|short} XP
+    icon hash
+    when gain > 0
+      note +{gain|short} this week
+    else
+      note rank {p.latestSnapshot.data.skills.defence.rank|thousands}
+    end
+    open https://oldschool.runescape.wiki/w/Defence
+    label Open on Wiki
+    use playeractions
+  end
+  let level {p.latestSnapshot.data.skills.strength.level}
+  when level > 0
+    let gain {g.data.skills.strength.experience.gained}
+    row Strength {level}
+    beside {p.latestSnapshot.data.skills.strength.experience|short} XP
+    icon hash
+    when gain > 0
+      note +{gain|short} this week
+    else
+      note rank {p.latestSnapshot.data.skills.strength.rank|thousands}
+    end
+    open https://oldschool.runescape.wiki/w/Strength
+    label Open on Wiki
+    use playeractions
+  end
+  let level {p.latestSnapshot.data.skills.hitpoints.level}
+  when level > 0
+    let gain {g.data.skills.hitpoints.experience.gained}
+    row Hitpoints {level}
+    beside {p.latestSnapshot.data.skills.hitpoints.experience|short} XP
+    icon hash
+    when gain > 0
+      note +{gain|short} this week
+    else
+      note rank {p.latestSnapshot.data.skills.hitpoints.rank|thousands}
+    end
+    open https://oldschool.runescape.wiki/w/Hitpoints
+    label Open on Wiki
+    use playeractions
+  end
+  let level {p.latestSnapshot.data.skills.ranged.level}
+  when level > 0
+    let gain {g.data.skills.ranged.experience.gained}
+    row Ranged {level}
+    beside {p.latestSnapshot.data.skills.ranged.experience|short} XP
+    icon hash
+    when gain > 0
+      note +{gain|short} this week
+    else
+      note rank {p.latestSnapshot.data.skills.ranged.rank|thousands}
+    end
+    open https://oldschool.runescape.wiki/w/Ranged
+    label Open on Wiki
+    use playeractions
+  end
+  let level {p.latestSnapshot.data.skills.prayer.level}
+  when level > 0
+    let gain {g.data.skills.prayer.experience.gained}
+    row Prayer {level}
+    beside {p.latestSnapshot.data.skills.prayer.experience|short} XP
+    icon hash
+    when gain > 0
+      note +{gain|short} this week
+    else
+      note rank {p.latestSnapshot.data.skills.prayer.rank|thousands}
+    end
+    open https://oldschool.runescape.wiki/w/Prayer
+    label Open on Wiki
+    use playeractions
+  end
+  let level {p.latestSnapshot.data.skills.magic.level}
+  when level > 0
+    let gain {g.data.skills.magic.experience.gained}
+    row Magic {level}
+    beside {p.latestSnapshot.data.skills.magic.experience|short} XP
+    icon hash
+    when gain > 0
+      note +{gain|short} this week
+    else
+      note rank {p.latestSnapshot.data.skills.magic.rank|thousands}
+    end
+    open https://oldschool.runescape.wiki/w/Magic
+    label Open on Wiki
+    use playeractions
+  end
+  let level {p.latestSnapshot.data.skills.cooking.level}
+  when level > 0
+    let gain {g.data.skills.cooking.experience.gained}
+    row Cooking {level}
+    beside {p.latestSnapshot.data.skills.cooking.experience|short} XP
+    icon hash
+    when gain > 0
+      note +{gain|short} this week
+    else
+      note rank {p.latestSnapshot.data.skills.cooking.rank|thousands}
+    end
+    open https://oldschool.runescape.wiki/w/Cooking
+    label Open on Wiki
+    use playeractions
+  end
+  let level {p.latestSnapshot.data.skills.woodcutting.level}
+  when level > 0
+    let gain {g.data.skills.woodcutting.experience.gained}
+    row Woodcutting {level}
+    beside {p.latestSnapshot.data.skills.woodcutting.experience|short} XP
+    icon hash
+    when gain > 0
+      note +{gain|short} this week
+    else
+      note rank {p.latestSnapshot.data.skills.woodcutting.rank|thousands}
+    end
+    open https://oldschool.runescape.wiki/w/Woodcutting
+    label Open on Wiki
+    use playeractions
+  end
+  let level {p.latestSnapshot.data.skills.fletching.level}
+  when level > 0
+    let gain {g.data.skills.fletching.experience.gained}
+    row Fletching {level}
+    beside {p.latestSnapshot.data.skills.fletching.experience|short} XP
+    icon hash
+    when gain > 0
+      note +{gain|short} this week
+    else
+      note rank {p.latestSnapshot.data.skills.fletching.rank|thousands}
+    end
+    open https://oldschool.runescape.wiki/w/Fletching
+    label Open on Wiki
+    use playeractions
+  end
+  let level {p.latestSnapshot.data.skills.fishing.level}
+  when level > 0
+    let gain {g.data.skills.fishing.experience.gained}
+    row Fishing {level}
+    beside {p.latestSnapshot.data.skills.fishing.experience|short} XP
+    icon hash
+    when gain > 0
+      note +{gain|short} this week
+    else
+      note rank {p.latestSnapshot.data.skills.fishing.rank|thousands}
+    end
+    open https://oldschool.runescape.wiki/w/Fishing
+    label Open on Wiki
+    use playeractions
+  end
+  let level {p.latestSnapshot.data.skills.firemaking.level}
+  when level > 0
+    let gain {g.data.skills.firemaking.experience.gained}
+    row Firemaking {level}
+    beside {p.latestSnapshot.data.skills.firemaking.experience|short} XP
+    icon hash
+    when gain > 0
+      note +{gain|short} this week
+    else
+      note rank {p.latestSnapshot.data.skills.firemaking.rank|thousands}
+    end
+    open https://oldschool.runescape.wiki/w/Firemaking
+    label Open on Wiki
+    use playeractions
+  end
+  let level {p.latestSnapshot.data.skills.crafting.level}
+  when level > 0
+    let gain {g.data.skills.crafting.experience.gained}
+    row Crafting {level}
+    beside {p.latestSnapshot.data.skills.crafting.experience|short} XP
+    icon hash
+    when gain > 0
+      note +{gain|short} this week
+    else
+      note rank {p.latestSnapshot.data.skills.crafting.rank|thousands}
+    end
+    open https://oldschool.runescape.wiki/w/Crafting
+    label Open on Wiki
+    use playeractions
+  end
+  let level {p.latestSnapshot.data.skills.smithing.level}
+  when level > 0
+    let gain {g.data.skills.smithing.experience.gained}
+    row Smithing {level}
+    beside {p.latestSnapshot.data.skills.smithing.experience|short} XP
+    icon hash
+    when gain > 0
+      note +{gain|short} this week
+    else
+      note rank {p.latestSnapshot.data.skills.smithing.rank|thousands}
+    end
+    open https://oldschool.runescape.wiki/w/Smithing
+    label Open on Wiki
+    use playeractions
+  end
+  let level {p.latestSnapshot.data.skills.mining.level}
+  when level > 0
+    let gain {g.data.skills.mining.experience.gained}
+    row Mining {level}
+    beside {p.latestSnapshot.data.skills.mining.experience|short} XP
+    icon hash
+    when gain > 0
+      note +{gain|short} this week
+    else
+      note rank {p.latestSnapshot.data.skills.mining.rank|thousands}
+    end
+    open https://oldschool.runescape.wiki/w/Mining
+    label Open on Wiki
+    use playeractions
+  end
+  let level {p.latestSnapshot.data.skills.herblore.level}
+  when level > 0
+    let gain {g.data.skills.herblore.experience.gained}
+    row Herblore {level}
+    beside {p.latestSnapshot.data.skills.herblore.experience|short} XP
+    icon hash
+    when gain > 0
+      note +{gain|short} this week
+    else
+      note rank {p.latestSnapshot.data.skills.herblore.rank|thousands}
+    end
+    open https://oldschool.runescape.wiki/w/Herblore
+    label Open on Wiki
+    use playeractions
+  end
+  let level {p.latestSnapshot.data.skills.agility.level}
+  when level > 0
+    let gain {g.data.skills.agility.experience.gained}
+    row Agility {level}
+    beside {p.latestSnapshot.data.skills.agility.experience|short} XP
+    icon hash
+    when gain > 0
+      note +{gain|short} this week
+    else
+      note rank {p.latestSnapshot.data.skills.agility.rank|thousands}
+    end
+    open https://oldschool.runescape.wiki/w/Agility
+    label Open on Wiki
+    use playeractions
+  end
+  let level {p.latestSnapshot.data.skills.thieving.level}
+  when level > 0
+    let gain {g.data.skills.thieving.experience.gained}
+    row Thieving {level}
+    beside {p.latestSnapshot.data.skills.thieving.experience|short} XP
+    icon hash
+    when gain > 0
+      note +{gain|short} this week
+    else
+      note rank {p.latestSnapshot.data.skills.thieving.rank|thousands}
+    end
+    open https://oldschool.runescape.wiki/w/Thieving
+    label Open on Wiki
+    use playeractions
+  end
+  let level {p.latestSnapshot.data.skills.slayer.level}
+  when level > 0
+    let gain {g.data.skills.slayer.experience.gained}
+    row Slayer {level}
+    beside {p.latestSnapshot.data.skills.slayer.experience|short} XP
+    icon hash
+    when gain > 0
+      note +{gain|short} this week
+    else
+      note rank {p.latestSnapshot.data.skills.slayer.rank|thousands}
+    end
+    open https://oldschool.runescape.wiki/w/Slayer
+    label Open on Wiki
+    use playeractions
+  end
+  let level {p.latestSnapshot.data.skills.farming.level}
+  when level > 0
+    let gain {g.data.skills.farming.experience.gained}
+    row Farming {level}
+    beside {p.latestSnapshot.data.skills.farming.experience|short} XP
+    icon hash
+    when gain > 0
+      note +{gain|short} this week
+    else
+      note rank {p.latestSnapshot.data.skills.farming.rank|thousands}
+    end
+    open https://oldschool.runescape.wiki/w/Farming
+    label Open on Wiki
+    use playeractions
+  end
+  let level {p.latestSnapshot.data.skills.runecrafting.level}
+  when level > 0
+    let gain {g.data.skills.runecrafting.experience.gained}
+    row Runecrafting {level}
+    beside {p.latestSnapshot.data.skills.runecrafting.experience|short} XP
+    icon hash
+    when gain > 0
+      note +{gain|short} this week
+    else
+      note rank {p.latestSnapshot.data.skills.runecrafting.rank|thousands}
+    end
+    open https://oldschool.runescape.wiki/w/Runecrafting
+    label Open on Wiki
+    use playeractions
+  end
+  let level {p.latestSnapshot.data.skills.hunter.level}
+  when level > 0
+    let gain {g.data.skills.hunter.experience.gained}
+    row Hunter {level}
+    beside {p.latestSnapshot.data.skills.hunter.experience|short} XP
+    icon hash
+    when gain > 0
+      note +{gain|short} this week
+    else
+      note rank {p.latestSnapshot.data.skills.hunter.rank|thousands}
+    end
+    open https://oldschool.runescape.wiki/w/Hunter
+    label Open on Wiki
+    use playeractions
+  end
+  let level {p.latestSnapshot.data.skills.construction.level}
+  when level > 0
+    let gain {g.data.skills.construction.experience.gained}
+    row Construction {level}
+    beside {p.latestSnapshot.data.skills.construction.experience|short} XP
+    icon hash
+    when gain > 0
+      note +{gain|short} this week
+    else
+      note rank {p.latestSnapshot.data.skills.construction.rank|thousands}
+    end
+    open https://oldschool.runescape.wiki/w/Construction
+    label Open on Wiki
+    use playeractions
+  end
+  let level {p.latestSnapshot.data.skills.sailing.level}
+  when level > 0
+    let gain {g.data.skills.sailing.experience.gained}
+    row Sailing {level}
+    beside {p.latestSnapshot.data.skills.sailing.experience|short} XP
+    icon hash
+    when gain > 0
+      note +{gain|short} this week
+    else
+      note rank {p.latestSnapshot.data.skills.sailing.rank|thousands}
+    end
+    open https://oldschool.runescape.wiki/w/Sailing
+    label Open on Wiki
+    use playeractions
+  end
+  section Boss Kills
+  let n {p.latestSnapshot.data.bosses.abyssal_sire.kills}
+  when n > 0
+    row Abyssal Sire
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.abyssal_sire.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.alchemical_hydra.kills}
+  when n > 0
+    row Alchemical Hydra
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.alchemical_hydra.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.amoxliatl.kills}
+  when n > 0
+    row Amoxliatl
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.amoxliatl.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.araxxor.kills}
+  when n > 0
+    row Araxxor
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.araxxor.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.artio.kills}
+  when n > 0
+    row Artio
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.artio.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.barrows_chests.kills}
+  when n > 0
+    row Barrows Chests
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.barrows_chests.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.brutus.kills}
+  when n > 0
+    row Brutus
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.brutus.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.bryophyta.kills}
+  when n > 0
+    row Bryophyta
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.bryophyta.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.callisto.kills}
+  when n > 0
+    row Callisto
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.callisto.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.calvarion.kills}
+  when n > 0
+    row Calvarion
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.calvarion.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.cerberus.kills}
+  when n > 0
+    row Cerberus
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.cerberus.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.chambers_of_xeric.kills}
+  when n > 0
+    row Chambers of Xeric
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.chambers_of_xeric.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.chambers_of_xeric_challenge_mode.kills}
+  when n > 0
+    row Chambers of Xeric Challenge Mode
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.chambers_of_xeric_challenge_mode.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.chaos_elemental.kills}
+  when n > 0
+    row Chaos Elemental
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.chaos_elemental.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.chaos_fanatic.kills}
+  when n > 0
+    row Chaos Fanatic
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.chaos_fanatic.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.commander_zilyana.kills}
+  when n > 0
+    row Commander Zilyana
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.commander_zilyana.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.corporeal_beast.kills}
+  when n > 0
+    row Corporeal Beast
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.corporeal_beast.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.crazy_archaeologist.kills}
+  when n > 0
+    row Crazy Archaeologist
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.crazy_archaeologist.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.dagannoth_prime.kills}
+  when n > 0
+    row Dagannoth Prime
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.dagannoth_prime.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.dagannoth_rex.kills}
+  when n > 0
+    row Dagannoth Rex
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.dagannoth_rex.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.dagannoth_supreme.kills}
+  when n > 0
+    row Dagannoth Supreme
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.dagannoth_supreme.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.deranged_archaeologist.kills}
+  when n > 0
+    row Deranged Archaeologist
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.deranged_archaeologist.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.doom_of_mokhaiotl.kills}
+  when n > 0
+    row Doom of Mokhaiotl
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.doom_of_mokhaiotl.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.duke_sucellus.kills}
+  when n > 0
+    row Duke Sucellus
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.duke_sucellus.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.general_graardor.kills}
+  when n > 0
+    row General Graardor
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.general_graardor.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.giant_mole.kills}
+  when n > 0
+    row Giant Mole
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.giant_mole.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.grotesque_guardians.kills}
+  when n > 0
+    row Grotesque Guardians
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.grotesque_guardians.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.hespori.kills}
+  when n > 0
+    row Hespori
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.hespori.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.kalphite_queen.kills}
+  when n > 0
+    row Kalphite Queen
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.kalphite_queen.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.king_black_dragon.kills}
+  when n > 0
+    row King Black Dragon
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.king_black_dragon.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.kraken.kills}
+  when n > 0
+    row Kraken
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.kraken.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.kreearra.kills}
+  when n > 0
+    row Kreearra
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.kreearra.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.kril_tsutsaroth.kills}
+  when n > 0
+    row Kril Tsutsaroth
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.kril_tsutsaroth.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.lunar_chests.kills}
+  when n > 0
+    row Lunar Chests
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.lunar_chests.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.mad_angel.kills}
+  when n > 0
+    row Mad Angel
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.mad_angel.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.maggot_king.kills}
+  when n > 0
+    row Maggot King
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.maggot_king.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.mimic.kills}
+  when n > 0
+    row Mimic
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.mimic.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.nex.kills}
+  when n > 0
+    row Nex
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.nex.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.nightmare.kills}
+  when n > 0
+    row Nightmare
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.nightmare.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.phosanis_nightmare.kills}
+  when n > 0
+    row Phosanis Nightmare
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.phosanis_nightmare.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.obor.kills}
+  when n > 0
+    row Obor
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.obor.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.phantom_muspah.kills}
+  when n > 0
+    row Phantom Muspah
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.phantom_muspah.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.sarachnis.kills}
+  when n > 0
+    row Sarachnis
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.sarachnis.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.scorpia.kills}
+  when n > 0
+    row Scorpia
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.scorpia.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.scurrius.kills}
+  when n > 0
+    row Scurrius
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.scurrius.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.shellbane_gryphon.kills}
+  when n > 0
+    row Shellbane Gryphon
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.shellbane_gryphon.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.skotizo.kills}
+  when n > 0
+    row Skotizo
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.skotizo.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.sol_heredit.kills}
+  when n > 0
+    row Sol Heredit
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.sol_heredit.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.spindel.kills}
+  when n > 0
+    row Spindel
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.spindel.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.tempoross.kills}
+  when n > 0
+    row Tempoross
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.tempoross.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.the_gauntlet.kills}
+  when n > 0
+    row The Gauntlet
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.the_gauntlet.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.the_corrupted_gauntlet.kills}
+  when n > 0
+    row The Corrupted Gauntlet
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.the_corrupted_gauntlet.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.the_fractured_archive.kills}
+  when n > 0
+    row The Fractured Archive
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.the_fractured_archive.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.the_hueycoatl.kills}
+  when n > 0
+    row The Hueycoatl
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.the_hueycoatl.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.the_leviathan.kills}
+  when n > 0
+    row The Leviathan
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.the_leviathan.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.the_royal_titans.kills}
+  when n > 0
+    row The Royal Titans
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.the_royal_titans.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.the_whisperer.kills}
+  when n > 0
+    row The Whisperer
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.the_whisperer.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.theatre_of_blood.kills}
+  when n > 0
+    row Theatre of Blood
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.theatre_of_blood.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.theatre_of_blood_hard_mode.kills}
+  when n > 0
+    row Theatre of Blood Hard Mode
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.theatre_of_blood_hard_mode.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.thermonuclear_smoke_devil.kills}
+  when n > 0
+    row Thermonuclear Smoke Devil
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.thermonuclear_smoke_devil.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.tombs_of_amascut.kills}
+  when n > 0
+    row Tombs of Amascut
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.tombs_of_amascut.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.tombs_of_amascut_expert.kills}
+  when n > 0
+    row Tombs of Amascut Expert
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.tombs_of_amascut_expert.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.tzkal_zuk.kills}
+  when n > 0
+    row Tzkal Zuk
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.tzkal_zuk.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.tztok_jad.kills}
+  when n > 0
+    row Tztok Jad
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.tztok_jad.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.vardorvis.kills}
+  when n > 0
+    row Vardorvis
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.vardorvis.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.venenatis.kills}
+  when n > 0
+    row Venenatis
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.venenatis.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.vetion.kills}
+  when n > 0
+    row Vetion
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.vetion.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.vorkath.kills}
+  when n > 0
+    row Vorkath
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.vorkath.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.wintertodt.kills}
+  when n > 0
+    row Wintertodt
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.wintertodt.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.yama.kills}
+  when n > 0
+    row Yama
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.yama.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.zalcano.kills}
+  when n > 0
+    row Zalcano
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.zalcano.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.bosses.zulrah.kills}
+  when n > 0
+    row Zulrah
+    beside {n|thousands} kills
+    icon M8 2A5 5 0 0 0 5 11V14H11V11A5 5 0 0 0 8 2ZM6 7H7M9 7H10
+    note rank {p.latestSnapshot.data.bosses.zulrah.rank|thousands}
+    use playeractions
+  end
+  section Activities
+  let n {p.latestSnapshot.data.activities.bounty_hunter_hunter.score}
+  when n > 0
+    row Bounty Hunter Hunter
+    beside {n|thousands}
+    icon M3 14V2H12L10 5L12 8H4
+    note rank {p.latestSnapshot.data.activities.bounty_hunter_hunter.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.activities.bounty_hunter_rogue.score}
+  when n > 0
+    row Bounty Hunter Rogue
+    beside {n|thousands}
+    icon M3 14V2H12L10 5L12 8H4
+    note rank {p.latestSnapshot.data.activities.bounty_hunter_rogue.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.activities.clue_scrolls_all.score}
+  when n > 0
+    row Clue Scrolls All
+    beside {n|thousands}
+    icon M3 14V2H12L10 5L12 8H4
+    note rank {p.latestSnapshot.data.activities.clue_scrolls_all.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.activities.clue_scrolls_beginner.score}
+  when n > 0
+    row Clue Scrolls Beginner
+    beside {n|thousands}
+    icon M3 14V2H12L10 5L12 8H4
+    note rank {p.latestSnapshot.data.activities.clue_scrolls_beginner.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.activities.clue_scrolls_easy.score}
+  when n > 0
+    row Clue Scrolls Easy
+    beside {n|thousands}
+    icon M3 14V2H12L10 5L12 8H4
+    note rank {p.latestSnapshot.data.activities.clue_scrolls_easy.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.activities.clue_scrolls_medium.score}
+  when n > 0
+    row Clue Scrolls Medium
+    beside {n|thousands}
+    icon M3 14V2H12L10 5L12 8H4
+    note rank {p.latestSnapshot.data.activities.clue_scrolls_medium.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.activities.clue_scrolls_hard.score}
+  when n > 0
+    row Clue Scrolls Hard
+    beside {n|thousands}
+    icon M3 14V2H12L10 5L12 8H4
+    note rank {p.latestSnapshot.data.activities.clue_scrolls_hard.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.activities.clue_scrolls_elite.score}
+  when n > 0
+    row Clue Scrolls Elite
+    beside {n|thousands}
+    icon M3 14V2H12L10 5L12 8H4
+    note rank {p.latestSnapshot.data.activities.clue_scrolls_elite.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.activities.clue_scrolls_master.score}
+  when n > 0
+    row Clue Scrolls Master
+    beside {n|thousands}
+    icon M3 14V2H12L10 5L12 8H4
+    note rank {p.latestSnapshot.data.activities.clue_scrolls_master.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.activities.last_man_standing.score}
+  when n > 0
+    row Last Man Standing
+    beside {n|thousands}
+    icon M3 14V2H12L10 5L12 8H4
+    note rank {p.latestSnapshot.data.activities.last_man_standing.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.activities.pvp_arena.score}
+  when n > 0
+    row Pvp Arena
+    beside {n|thousands}
+    icon M3 14V2H12L10 5L12 8H4
+    note rank {p.latestSnapshot.data.activities.pvp_arena.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.activities.soul_wars_zeal.score}
+  when n > 0
+    row Soul Wars Zeal
+    beside {n|thousands}
+    icon M3 14V2H12L10 5L12 8H4
+    note rank {p.latestSnapshot.data.activities.soul_wars_zeal.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.activities.guardians_of_the_rift.score}
+  when n > 0
+    row Guardians of the Rift
+    beside {n|thousands}
+    icon M3 14V2H12L10 5L12 8H4
+    note rank {p.latestSnapshot.data.activities.guardians_of_the_rift.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.activities.colosseum_glory.score}
+  when n > 0
+    row Colosseum Glory
+    beside {n|thousands}
+    icon M3 14V2H12L10 5L12 8H4
+    note rank {p.latestSnapshot.data.activities.colosseum_glory.rank|thousands}
+    use playeractions
+  end
+  let n {p.latestSnapshot.data.activities.collections_logged.score}
+  when n > 0
+    row Collections Logged
+    beside {n|thousands}
+    icon M3 14V2H12L10 5L12 8H4
+    note rank {p.latestSnapshot.data.activities.collections_logged.rank|thousands}
+    use playeractions
+  end
+end

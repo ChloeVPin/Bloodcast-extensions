@@ -1,0 +1,33 @@
+namespace format_graphql
+
+priv fn out(t: str) -> str { match laid_out(t, "  ") { .Ok(x) => x.clone(), .Err(why) => "! $why" } }
+
+test "queries" {
+    for (t, want) in [
+        ("{a b{c}}", "{\n  a\n  b {\n    c\n  }\n}"), ("query Q($$id:ID!,$$n:Int=1)@live{user(id:$$id){name...F ...on Admin{role}}}fragment F on User{id}", "query Q($$id: ID!, $$n: Int = 1) @live {\n  user(id: $$id) {\n    name\n    ...F\n    ... on Admin {\n      role\n    }\n  }\n}\n\nfragment F on User {\n  id\n}")
+        ("{ small: pic(size: 64, where:{a:[1,2],b:\"x, y\"}) @include(if: $$x) big }", "{\n  small: pic(size: 64, where: { a: [1, 2], b: \"x, y\" }) @include(if: $$x)\n  big\n}")
+        ("{\n a # why\n\n\n # next\n b\n}", "{\n  a # why\n\n  # next\n  b\n}")
+        ("mutation { create(input: {title: \"A long title that needs its room\", body: \"And a long body as well\", tags: [\"one\"]}) { id } }", "mutation {\n  create(\n    input: {\n      title: \"A long title that needs its room\"\n      body: \"And a long body as well\"\n      tags: [\"one\"]\n    }\n  ) {\n    id\n  }\n}")
+    ] { assert out(t) == want }
+}
+
+test "schemas" {
+    for (t, want) in [
+        ("\"\"\"\n  A user\n\"\"\"\ntype User implements Node & Named @key(fields:\"id\"){\"the id\" id:ID! posts(first:Int=10,after:String):[Post!]! @deprecated}\nscalar Date\nunion U=A|B enum E{A B}", "\"\"\"\nA user\n\"\"\"\ntype User implements Node & Named @key(fields: \"id\") {\n  \"the id\"\n  id: ID!\n  posts(first: Int = 10, after: String): [Post!]! @deprecated\n}\n\nscalar Date\n\nunion U = A | B enum E {\n  A\n  B\n}")
+        ("extend type Query{type:String input:Int}\ninput I{a:Int=1 b:[Int]=[1,2]}", "extend type Query {\n  type: String\n  input: Int\n}\n\ninput I {\n  a: Int = 1\n  b: [Int] = [1, 2]\n}")
+        ("directive @a(x:Int) on FIELD|QUERY\ntype T", "directive @a(x: Int) on FIELD | QUERY\n\ntype T")
+        ("union Everything = FirstLongName | SecondLongName | ThirdLongName | FourthLongName | FifthLongName", "union Everything =\n  | FirstLongName\n  | SecondLongName\n  | ThirdLongName\n  | FourthLongName\n  | FifthLongName")
+    ] { assert out(t) == want }
+}
+
+test "what is wrong is said with its line" {
+    for (t, why) in [("{\na", "The { of line 1 is never closed"), ("{a}}", "Line 1 closes a } that was never opened"), ("{\na(b:1}", "Line 2 has a }, but the ( of line 2 is still open"), ("{a(b:\"c)}", "Line 1 begins a text that never ends"), ("{a ü}", "Line 1 has ü, which GraphQL does not know"), ("", "There is nothing in it"), ("# only", "# only")] { let got = out(t); assert got == why || got == "! $why" }
+}
+
+test "what is laid out already stays, and one line means the same" {
+    for t in ["query Q($$a: [In!] = [{ a: 1 }]) { a(x: {}) { b } }", "schema { query: Q mutation: M }", "type T { a(\n# note\nb: Int): Int }", "interface A implements B & C { a: Int }", "{ a(veryLongArgumentNumberOne: \"some text\", veryLongArgumentNumberTwo: [1, 2, 3], x: { y: 1 }) }"] {
+        let once = out(t)
+        assert !once.starts_with("!") && out(once) == once && out(in_line(t.replace("# note\n", ""))) == out(t.replace("# note\n", ""))
+    }
+    assert in_line("query A {\n  a(b: 1) # x\n  c\n  ...F\n}") == "query A{a(b:1)c...F}"
+}

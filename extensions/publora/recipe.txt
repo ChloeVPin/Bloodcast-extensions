@@ -1,0 +1,201 @@
+[search]
+let chosen ,
+let many 0
+kept accounts
+each lines
+  set chosen {chosen}{1},
+  set many {=many + 1}
+end
+fetch https://api.publora.com/api/v1/platform-connections
+header x-publora-key: {secret:key}
+failed 401 Publora did not take this API key
+when typed
+  when =many > 0
+    row Save as Draft
+    beside {typed|line}
+    note {typed|length} characters
+    icon M3 2.500h8l2 2v9H3zM5 2.500v3.500h5V2.500
+    do draft {typed}
+    label Save as Draft
+    do plan {typed}
+    label Schedule
+    question when When
+    about Such as 18:30 or 2027-01-05 09:00
+    row Schedule
+    beside {typed|line}
+    note {many|plural:account/accounts}
+    icon clock
+    do plan {typed}
+    label Schedule Post
+    question when When
+    about Such as 18:30 or 2027-01-05 09:00
+  end
+end
+section Publish To
+each connections
+  row {displayName, username}
+  beside {username}
+  note {platformId|before:-|map:twitter=X,x=X,bluesky=Bluesky,mastodon=Mastodon,linkedin=LinkedIn,threads=Threads,instagram=Instagram,facebook=Facebook,telegram=Telegram,youtube=YouTube,tiktok=TikTok,*=Network}
+  icon user
+  when chosen has ,{platformId},
+    icon check #30a46c
+  end
+  do toggle {platformId}
+  label Choose or Leave Out
+end
+nothing Connect an account in Publora first
+
+[do search toggle]
+kept accounts
+let had
+each lines
+  when 1 = {value}
+    set had yes
+  end
+end
+when had
+  forget accounts {value}
+  say Left out
+else
+  keep accounts {value}
+  say Chosen
+end
+
+[part chosen]
+let list
+kept accounts
+each lines
+  when !list
+    set list "{1}"
+  else
+    set list {list},"{1}"
+  end
+end
+
+[do search draft]
+use chosen
+when list
+  fetch https://api.publora.com/api/v1/create-post
+  method POST
+  header x-publora-key: {secret:key}
+  header Content-Type: application/json
+  body {"content":"{value}","platforms":[{list|raw}]}
+  failed * {refusal.error}
+  say Saved as a draft
+else
+  say Choose an account first
+end
+
+[do search plan]
+use chosen
+let at {answer.when|unix|iso}
+when !at
+  say That is not a time I can read
+else
+  fetch https://api.publora.com/api/v1/create-post
+  method POST
+  header x-publora-key: {secret:key}
+  header Content-Type: application/json
+  body {"content":"{value}","platforms":[{list|raw}],"scheduledTime":"{at}"}
+  failed * {refusal.error}
+  say Scheduled
+end
+
+[posts]
+fetch https://api.publora.com/api/v1/list-posts?page={more|or:1}&limit=20&sortBy=updatedAt&status={filter|map:all=}
+header x-publora-key: {secret:key}
+failed 401 Publora did not take this API key
+each posts
+  match {content} {platforms|list:platform} {status}
+  row {content|line|or:(no text)}
+  beside {platforms|list:platform|replace:twitter=X|replace:linkedin=LinkedIn|replace:youtube=YouTube|replace:tiktok=TikTok|capital}
+  note {status|replace:_= |capital} · {scheduledTime|date} · {scheduledTime|clock}
+  icon dot #8e8e93
+  when status = scheduled
+    icon dot #0a84ff
+  end
+  when status = published
+    icon dot #30a46c
+  end
+  when status = partially_published
+    icon dot #f76b15
+  end
+  when status = failed
+    icon dot #e5484d
+  end
+  copy {content}
+  label Copy Text
+  when status = draft
+    do edit {postGroupId}
+    label Edit Post
+    question content Post
+    kind long
+    when content
+      start {content}
+    end
+    question when Schedule
+    about Leave empty to keep a draft
+    start {scheduledTime}
+  end
+  when status = scheduled
+    do edit {postGroupId}
+    label Edit Post
+    question content Post
+    kind long
+    when content
+      start {content}
+    end
+    question when Schedule
+    about Leave empty to make it a draft again
+    start {scheduledTime}
+  end
+  ask delete {postGroupId}
+  label Delete Post
+end
+when pagination.hasNextPage = true
+  more {={more|or:1} + 1}
+end
+nothing No posts here yet
+
+[do posts edit]
+let at {answer.when|unix|iso}
+fetch https://api.publora.com/api/v1/list-posts?page=1&limit=100&sortBy=updatedAt
+header x-publora-key: {secret:key}
+failed 401 Publora did not take this API key
+let list
+each posts
+  when postGroupId = {value}
+    each platforms
+      when !list
+        set list "{platformId}"
+      else
+        set list {list},"{platformId}"
+      end
+    end
+  end
+end
+when !list
+  say This post is gone
+else
+  when at
+    fetch https://api.publora.com/api/v1/update-post/{value}
+    method PUT
+    header x-publora-key: {secret:key}
+    header Content-Type: application/json
+    body {"content":"{answer.content}","platforms":[{list|raw}],"scheduledTime":"{at}","status":"scheduled"}
+  else
+    fetch https://api.publora.com/api/v1/update-post/{value}
+    method PUT
+    header x-publora-key: {secret:key}
+    header Content-Type: application/json
+    body {"content":"{answer.content}","platforms":[{list|raw}],"status":"draft"}
+  end
+  say Post updated
+end
+
+[do posts delete]
+fetch https://api.publora.com/api/v1/delete-post/{value}
+method DELETE
+header x-publora-key: {secret:key}
+failed 401 Publora did not take this API key
+say Post deleted

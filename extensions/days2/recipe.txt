@@ -1,0 +1,331 @@
+[part today]
+let utcday {now|iso|before:T}
+let noon {utcday} 12:00
+let noonu {noon|unix}
+let shifted {=now + 43200 - noonu + floor(now / 86400) * 86400}
+let today {shifted|iso|before:T}
+let t0 {today|unix}
+
+[part count]
+let a {=abs(n)}
+let dn {a|plural:day/days}
+let text {dn}
+let w {=floor(a / 7)}
+let wr {=a % 7}
+let mo {=floor(a / 30)}
+let mr {=a % 30}
+when mode = weeks
+  when =w > 0
+    let wt {w|plural:week/weeks}
+    let rt {wr|plural:day/days}
+    set text {wt}
+    when =wr > 0
+      set text {wt}, {rt}
+    end
+  end
+end
+when mode = months
+  when =mo > 0
+    let mt {mo|plural:month/months}
+    let rt2 {mr|plural:day/days}
+    set text {mt}
+    when =mr > 0
+      set text {mt}, {rt2}
+    end
+  end
+end
+let count in {text}
+when =n < 0
+  set count {text} ago
+end
+when =n == 0
+  set count Today
+end
+when =n == 1
+  set count Tomorrow
+end
+when =n == -1
+  set count Yesterday
+end
+
+[part row]
+use count
+let shown {d|date}
+row {t}
+beside {c}
+note {shown} · {count}
+when has = yes
+  icon note
+else
+  icon calendar
+end
+open {link}
+label Open in Google Calendar
+when has = yes
+  go show {cal} {id}
+  label Show Description
+end
+go view {next}
+label Toggle Display Mode
+go manage
+label Manage Calendars
+copy {t}
+label Copy Title
+
+[part list]
+use today
+let off ,
+kept hidden
+each lines
+  set off {off}{1},
+end
+fetch https://www.googleapis.com/calendar/v3/users/me/calendarList?showHidden=false
+  header Authorization: Bearer {secret:account}
+  as cals
+let tmin {today}T00:00:00Z
+let tmaxv {=t0 + 365 * 86400}
+let tmax {tmaxv|iso}
+let soon
+let sep
+each cals.items
+  let cal {id}
+  when !off has ,{cal},
+    let calname {summaryOverride, summary}
+    let calj {calname|json}
+    fetch https://www.googleapis.com/calendar/v3/calendars/{cal}/events?singleEvents=true&orderBy=startTime&maxResults=250&timeMin={tmin}&timeMax={tmax}
+      header Authorization: Bearer {secret:account}
+      failed * go on
+      as got
+    each got.items
+      match {summary} {calname} {start.date}
+      when start.date
+        when status != cancelled
+          let title (No title)
+          let has
+          each pairs .
+            when key = summary
+              set title {is}
+            end
+            when key = description
+              set has yes
+            end
+          end
+          let t {title|json}
+          let link {htmlLink|json}
+          let u {start.date|unix}
+          let n {=round((u - t0) / 86400)}
+          when =n >= 0
+            set soon {soon}{sep}{"d":"{start.date}","n":{n},"t":{t|raw},"c":{calj|raw},"cal":"{cal}","id":"{id}","link":{link|raw},"has":"{has}"}
+            set sep ,
+          end
+        end
+      end
+    end
+  end
+end
+let next {mode|map:days=weeks,weeks=months,months=days,*=weeks}
+read ev [{soon|raw}]
+let k 0
+each ev
+  sort d
+  set k {=k + 1}
+  when k = 1
+    section Next Event
+  end
+  when k = 2
+    section Upcoming
+  end
+  use row
+end
+when typed
+  let pminv {=t0 - 365 * 86400}
+  let pmin {pminv|iso}
+  let past
+  set sep
+  each cals.items
+    let cal {id}
+    when !off has ,{cal},
+      let calname {summaryOverride, summary}
+      let calj {calname|json}
+      fetch https://www.googleapis.com/calendar/v3/calendars/{cal}/events?singleEvents=true&orderBy=startTime&maxResults=250&timeMin={pmin}&timeMax={tmin}
+        header Authorization: Bearer {secret:account}
+        failed * go on
+        as got
+      each got.items
+        match {summary} {calname} {start.date}
+        when start.date
+          when status != cancelled
+            let title (No title)
+            let has
+            each pairs .
+              when key = summary
+                set title {is}
+              end
+              when key = description
+                set has yes
+              end
+            end
+            let t {title|json}
+            let link {htmlLink|json}
+            let u {start.date|unix}
+            let n {=round((u - t0) / 86400)}
+            when =n < 0
+              set past {past}{sep}{"d":"{start.date}","n":{n},"t":{t|raw},"c":{calj|raw},"cal":"{cal}","id":"{id}","link":{link|raw},"has":"{has}"}
+              set sep ,
+            end
+          end
+        end
+      end
+    end
+  end
+  read pv [{past|raw}]
+  section Past Events
+  each pv
+    sort d down
+    use row
+  end
+end
+nothing No all-day events in your selected calendars
+
+[days]
+let mode {set.mode|or:days}
+use list
+
+[days view]
+let mode {value}
+use list
+
+[days show]
+use today
+fetch https://www.googleapis.com/calendar/v3/calendars/{value|word:1}/events/{value|word:2}
+  header Authorization: Bearer {secret:account}
+  failed 404 The event is gone
+page # {summary|or:(No title)}
+page 
+page **Date:** {start.date|date}
+page 
+page {description|plain|or:No description}
+open {htmlLink}
+label Open in Google Calendar
+
+[days manage]
+let off ,
+kept hidden
+each lines
+  set off {off}{1},
+end
+fetch https://www.googleapis.com/calendar/v3/users/me/calendarList?showHidden=false
+  header Authorization: Bearer {secret:account}
+row Select All
+icon check
+do show all
+label Select All
+row Deselect All
+icon dot
+do hide all
+label Deselect All
+section Google Calendars
+each items
+  match {summary} {description}
+  row {summary}
+  beside {description|line}
+  when off has ,{id},
+    icon dot
+    do show {id}
+    label Select Calendar
+  else
+    icon check
+    note {primary|map:true=Primary · ,*=}Selected
+    do hide {id}
+    label Deselect Calendar
+  end
+  do show all
+  label Select All
+  do hide all
+  label Deselect All
+end
+
+[manage]
+let off ,
+kept hidden
+each lines
+  set off {off}{1},
+end
+fetch https://www.googleapis.com/calendar/v3/users/me/calendarList?showHidden=false
+  header Authorization: Bearer {secret:account}
+row Select All
+icon check
+do show all
+label Select All
+row Deselect All
+icon dot
+do hide all
+label Deselect All
+section Google Calendars
+each items
+  match {summary} {description}
+  row {summary}
+  beside {description|line}
+  when off has ,{id},
+    icon dot
+    do show {id}
+    label Select Calendar
+  else
+    icon check
+    note {primary|map:true=Primary · ,*=}Selected
+    do hide {id}
+    label Deselect Calendar
+  end
+  do show all
+  label Select All
+  do hide all
+  label Deselect All
+end
+
+[do days hide]
+when value = all
+  fetch https://www.googleapis.com/calendar/v3/users/me/calendarList?showHidden=false
+    header Authorization: Bearer {secret:account}
+  each items
+    when primary != true
+      keep hidden {id}
+    end
+  end
+  say Only your own calendar is selected
+else
+  keep hidden {value}
+  say Calendar deselected
+end
+
+[do days show]
+when value = all
+  forget hidden
+  say All calendars are selected
+else
+  forget hidden {value}
+  say Calendar selected
+end
+
+[do manage hide]
+when value = all
+  fetch https://www.googleapis.com/calendar/v3/users/me/calendarList?showHidden=false
+    header Authorization: Bearer {secret:account}
+  each items
+    when primary != true
+      keep hidden {id}
+    end
+  end
+  say Only your own calendar is selected
+else
+  keep hidden {value}
+  say Calendar deselected
+end
+
+[do manage show]
+when value = all
+  forget hidden
+  say All calendars are selected
+else
+  forget hidden {value}
+  say Calendar selected
+end

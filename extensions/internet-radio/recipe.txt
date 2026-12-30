@@ -1,0 +1,250 @@
+[search]
+let field name
+let genre {filter|then:&tag={filter|encode}}
+when !filter || filter = all || filter = genre || filter = country
+  let genre {empty}
+  let field {filter|map:country=country,genre=tag,*=name|or:name}
+end
+fetch https://de1.api.radio-browser.info/json/stations/search?{field}={typed}{genre|raw}&hidebroken=true&order=clickcount&reverse=true&limit=40
+each .
+  once {url_resolved, url}
+  let stream {url_resolved, url}
+  let protocol {stream|before::}
+  when protocol = https || protocol = http
+    let title {name|trim|line|replace:\t= }
+    when title
+      row {title}
+      beside {tags|replace:,=, |capital}
+      note {countrycode} · {bitrate|then:{bitrate} kbps}
+      when set.logos = yes
+        picture {favicon}
+      end
+      do play {stream}\t{title}
+      label Play
+      when stream in stations
+        do remove {stream}
+        label Remove Station
+      else
+        do save {stream}\t{title}
+        label Save Station
+      end
+      go detail {stream}\t{title}\t{homepage|or:-}\t{country|or:Unknown country}\t{tags|or:{codec}|or:Radio}
+      label Station Details
+      open {homepage}
+      label Open Website
+      copy {stream}
+      label Copy Stream Link
+    end
+  end
+end
+nothing Try a shorter name or change the filter
+
+[search detail]
+page # {value.2}\n\n{value.4} · {value.5}
+do play {value.1}\t{value.2}
+label Play
+open {value.1}
+label Open Stream in Browser
+copy {value.1}
+label Copy Stream Link
+when value.3 != -
+  open {value.3}
+  label Open Website
+  copy {value.3}
+  label Copy Website Link
+end
+
+[add]
+let prefix {typed|before::}
+when typed
+  when prefix = http || prefix = https
+    row {typed}
+    do add {typed}
+    label Save Station
+    question name Station Name
+    start {typed|after://|before:/}
+  else
+    nothing Use a stream link starting with https:// or http://
+  end
+else
+  row Add a Station
+  do custom
+  label Enter Address
+  question stream Stream Address
+  question name Station Name
+  row Import Stations
+  beside One stream address and name per line, separated by a tab
+  do import
+  label Import
+  question list Stations
+  kind long
+  question merge Existing Stations
+  kind choice
+  choice keep Keep Existing
+  choice update Update Matching Links
+  choice replace Replace All
+end
+
+[do add custom]
+let url {answer.stream}
+let scheme {url|before::}
+when scheme = http || scheme = https
+  keep stations {url}\t{answer.name|or:{url}}
+  say Station saved
+else
+  say Enter an HTTP or HTTPS link
+end
+
+[do add add]
+keep stations {value}\t{answer.name|or:{value}}
+say Station saved
+
+[do add import]
+let count 0
+let batch {answer.list|replace: =␣|replace:\t=⇥|replace:\n= }
+each words {batch}
+  let url {.|before:⇥}
+  let title {.|after:⇥|replace:␣= }
+  let protocol {url|before::}
+  when protocol = https || protocol = http
+    when title
+      when answer.merge = replace && count = 0
+        forget stations
+      end
+      when answer.merge = update || !url in stations
+        keep stations {url}\t{title}
+        set count {count|plus:1}
+      end
+    end
+  end
+end
+say Imported {count|plural:station/stations}
+
+[saved]
+kept stations
+each lines
+  match {2} {1}
+  row {2}
+  beside {1|after://|before:/}
+  do play {1}\t{2}
+  label Play
+  do add {1}
+  label Rename
+  question name Station Name
+  start {2}
+  copy {1}
+  label Copy Stream Link
+  open {1}
+  label Open Stream in Browser
+  ask remove {1}
+  label Delete Station
+end
+when !typed && .
+  row Export Stations
+  do export
+  label Copy List
+  row Delete All Saved Stations
+  ask clear
+  label Delete All
+end
+nothing Save a station from Internet Radio or use Add Radio Station
+
+[do saved add]
+keep stations {value}\t{answer.name|or:{value}}
+say Station renamed
+
+[do saved export]
+kept stations
+when .
+  copy {.}
+else
+  say No saved stations yet
+end
+
+[do saved clear]
+forget stations
+say Saved stations cleared
+
+[do * save]
+keep stations {value}
+say Station saved
+
+[do * remove]
+forget stations {value}
+say Station removed
+
+[player]
+kept last
+each lines
+  row {2}
+  note Last played
+  do play {1}\t{2}
+  label Play Again
+  copy {1}
+  label Copy Stream Link
+end
+row Play or Pause
+beside {set.player|or:Music}
+do toggle
+label Toggle
+row Stop Playback
+do stop
+label Stop
+kept stations
+each lines
+  shuffle
+  take 1
+  row Play a Random Favorite
+  beside {2}
+  do play {1}\t{2}
+  label Play
+end
+
+[do * play]
+when set.player = VLC
+  script tell application "VLC" to open location "{value.1}"
+else
+  when set.player = Vox
+    script tell application "Vox" to playUrl "{value.1}"
+  else
+    when set.player = QuickTime
+      script tell application "QuickTime Player" to open location "{value.1}"
+    else
+      script tell application "Music" to open location "{value.1}"
+    end
+  end
+end
+forget last
+keep last {value}
+say Playing {value.2}
+
+[do player toggle]
+when set.player = VLC
+  script tell application "VLC" to play
+else
+  when set.player = Vox
+    script tell application "Vox" to playpause
+  else
+    when set.player = QuickTime
+      script tell application "QuickTime Player"\nif playing of front document then\npause front document\nelse\nplay front document\nend if\nend tell
+    else
+      script tell application "Music" to playpause
+    end
+  end
+end
+
+[do player stop]
+when set.player = VLC
+  script tell application "VLC" to stop
+else
+  when set.player = Vox
+    script tell application "Vox" to pause
+  else
+    when set.player = QuickTime
+      script tell application "QuickTime Player" to pause front document
+    else
+      script tell application "Music" to stop
+    end
+  end
+end
+say Playback stopped

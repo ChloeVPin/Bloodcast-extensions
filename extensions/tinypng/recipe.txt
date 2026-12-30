@@ -1,0 +1,255 @@
+# The images among what is selected in Finder
+[part images]
+let count 0
+each selection.files
+  let low {.|lower}
+  let kind {low|last:.|map:png=1,jpg=1,jpeg=1,webp=1,avif=1,*=}
+  when kind
+    set count {=count + 1}
+  end
+end
+
+# Upload the chosen ones, at most six, side by side
+[part shrink]
+let n 0
+let before 0
+let after 0
+let urls -
+each selection.files
+  let path {.}
+  let name {.|last:/}
+  let ext {name|last:.}
+  let kind {ext|lower|map:png=1,jpg=1,jpeg=1,webp=1,avif=1,*=}
+  let hit {pick|map:all=1,*=}
+  when path = {pick}
+    set hit 1
+  end
+  when kind
+   when hit
+    when =n < 6
+      set n {=n + 1}
+      also https://api.tinify.com/shrink
+        method POST
+        header Authorization: Basic {base64:api:{secret:key}}
+        send {path}
+        as got
+        failed 400 {refusal.message}
+        failed 415 {refusal.message}
+        failed 429 {refusal.message}
+      set urls {urls} {got.output.url};{name|replace:.{ext}=|replace: =_};{ext}
+      set before {=before + got.input.size}
+      set after {=after + got.output.size}
+    end
+   end
+  end
+end
+set urls {urls|after:- }
+
+# Once more over what came back
+[part pass]
+let next -
+set after 0
+each words {urls}
+  let from {.|before:;}
+  let rest {.|after:;}
+  also https://api.tinify.com/shrink
+    method POST
+    header Authorization: Basic {base64:api:{secret:key}}
+    header Content-Type: application/json
+    body {"source": {"url": "{from}"}}
+    as got
+    failed 429 {refusal.message}
+  set next {next} {got.output.url};{rest}
+  set after {=after + got.output.size}
+end
+set urls {next|after:- }
+
+[part keep]
+each words {urls}
+  let from {.|before:;}
+  let rest {.|after:;}
+  also {from|raw}
+    save {rest|before:;}{suffix}.{rest|after:;}
+end
+
+[part done]
+let one {urls|word:1|after:;}
+when =n > 0
+  show kept/{one|before:;}{suffix}.{one|after:;}
+end
+
+[compress]
+use images
+when =count > 1
+  row Compress {=min(count, 6)} Images
+  icon image
+  when =count > 6
+    note The first six of {count}
+  end
+  do all all
+  label Compress All
+end
+each selection.files
+  let low {.|lower}
+  let kind {low|last:.|map:png=1,jpg=1,jpeg=1,webp=1,avif=1,*=}
+  when kind
+    row Compress {.|last:/}
+    icon image
+    do all {.}
+    label Compress
+  end
+end
+nothing Select PNG, JPEG, WebP or AVIF images in Finder first
+
+[twice]
+use images
+let times {filter|or:2}
+when =count > 1
+  row Compress {=min(count, 6)} Images {times} Times
+  icon image
+  when =count > 6
+    note The first six of {count}
+  end
+  do again {times};all
+  label Compress All
+end
+each selection.files
+  let low {.|lower}
+  let kind {low|last:.|map:png=1,jpg=1,jpeg=1,webp=1,avif=1,*=}
+  when kind
+    row Compress {.|last:/} {times} Times
+    icon image
+    do again {times};{.}
+    label Compress
+  end
+end
+nothing Select PNG, JPEG, WebP or AVIF images in Finder first
+
+[resize]
+use images
+let how {filter|or:fit}
+let t {typed|lower|trim|replace: =x|replace:xx=x}
+let a {t|before:x}
+let b {t|after:x}
+when t has x
+else
+  set a {t}
+  set b -
+end
+let good 0
+let size -
+when how = width
+  when =a > 0
+    set good 1
+    set size {a} px wide
+  end
+else
+  when how = height
+    when =a > 0
+      set good 1
+      set size {a} px high
+    end
+  else
+    when =a > 0 && b > 0
+      set good 1
+      set size {a} × {b}
+    end
+  end
+end
+when count = 0
+  nothing Select PNG, JPEG, WebP or AVIF images in Finder first
+else
+  when good = 0
+    nothing {how|map:width=Type the width in pixels,height=Type the height in pixels,*=Type width and height in pixels}
+  else
+    when =count > 1
+      row Resize {=min(count, 6)} Images to {size}
+      icon image
+      when =count > 6
+        note The first six of {count}
+      end
+      do size {how};{a};{b};all
+      label Resize All
+    end
+    each selection.files
+      let low {.|lower}
+      let kind {low|last:.|map:png=1,jpg=1,jpeg=1,webp=1,avif=1,*=}
+      when kind
+        row Resize {.|last:/} to {size}
+        icon image
+        do size {how};{a};{b};{.}
+        label Resize
+      end
+    end
+  end
+end
+
+[do * all]
+let pick {value}
+let suffix -compressed
+use shrink
+use keep
+use done
+say {n|map:0=No image was compressed,*=Saved compressed}, {=round(100 - after / before * 100, 1)}% smaller
+
+[do * again]
+let times {value|before:;}
+let pick {value|after:;}
+let suffix -compressed-{times}x
+use shrink
+use pass
+when =times > 2
+  use pass
+end
+when =times > 3
+  use pass
+end
+when =times > 4
+  use pass
+end
+use keep
+use done
+say Saved compressed {times} times, {=round(100 - after / before * 100, 1)}% smaller
+
+[do * size]
+let how {value|before:;}
+let rest {value|after:;}
+let a {rest|before:;}
+let rest2 {rest|after:;}
+let b {rest2|before:;}
+let pick {rest2|after:;}
+let suffix -resized
+use shrink
+each words {urls}
+  let from {.|before:;}
+  let file {.|after:;}
+  when how = width
+    also {from|raw}
+      method POST
+      header Authorization: Basic {base64:api:{secret:key}}
+      header Content-Type: application/json
+      body {"resize": {"method": "scale", "width": {=a}}}
+      save {file|before:;}{suffix}.{file|after:;}
+      failed * {refusal.message}
+  else
+    when how = height
+      also {from|raw}
+        method POST
+        header Authorization: Basic {base64:api:{secret:key}}
+        header Content-Type: application/json
+        body {"resize": {"method": "scale", "height": {=a}}}
+        save {file|before:;}{suffix}.{file|after:;}
+        failed * {refusal.message}
+    else
+      also {from|raw}
+        method POST
+        header Authorization: Basic {base64:api:{secret:key}}
+        header Content-Type: application/json
+        body {"resize": {"method": "{how}", "width": {=a}, "height": {=b}}}
+        save {file|before:;}{suffix}.{file|after:;}
+        failed * {refusal.message}
+    end
+  end
+end
+use done
+say Saved resized

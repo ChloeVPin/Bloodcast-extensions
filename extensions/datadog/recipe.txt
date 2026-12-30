@@ -1,0 +1,72 @@
+[search]
+let region {set.region|or:datadoghq.com}
+# US3 and US5 have no app. before them
+let app app.{region}
+when region has us3
+  let app {region}
+end
+when region has us5
+  let app {region}
+end
+when filter = monitors
+  fetch https://api.{region}/api/v1/monitor?page_size=200
+  header DD-API-KEY: {secret:api}
+  header DD-APPLICATION-KEY: {secret:app}
+  each .
+    sort overall_state
+    row {name}
+    note {overall_state}
+    icon {overall_state|map:OK=dot #30a46c,Alert=dot #e5484d,Warn=dot #f5a524,*=dot #8b8d98}
+    open https://{app}/monitors/{id}
+    copy https://{app}/monitors/{id}
+    label Copy Link
+  end
+  nothing No monitors yet
+end
+when filter = notebooks
+  fetch https://api.{region}/api/v1/notebooks?count=100
+  header DD-API-KEY: {secret:api}
+  header DD-APPLICATION-KEY: {secret:app}
+  each data
+    row {attributes.name}
+    note {attributes.modified|ago}
+    icon file-text
+    open https://{app}/notebook/{id}
+    copy https://{app}/notebook/{id}
+    label Copy Link
+  end
+  nothing No notebooks yet
+end
+when filter = rum
+  fetch https://api.{region}/api/v2/rum/applications
+  header DD-API-KEY: {secret:api}
+  header DD-APPLICATION-KEY: {secret:app}
+  each data
+    row {attributes.name}
+    beside {attributes.type}
+    icon globe
+    open https://{app}/rum/explorer?query=%40application.id%3A{attributes.application_id|raw}
+    copy {attributes.application_id}
+    label Copy Application ID
+  end
+  nothing No RUM applications
+end
+when filter != monitors
+  when filter != notebooks
+    when filter != rum
+      fetch https://api.{region}/api/v1/dashboard?count=500
+      header DD-API-KEY: {secret:api}
+      header DD-APPLICATION-KEY: {secret:app}
+      each dashboards
+        sort modified_at down
+        row {title}
+        beside {description|line}
+        note {modified_at|ago}
+        open https://{app}{url|raw}
+        copy https://{app}{url|raw}
+        label Copy Link
+      end
+      nothing No dashboards yet
+    end
+  end
+end

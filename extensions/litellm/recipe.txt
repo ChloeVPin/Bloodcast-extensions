@@ -1,0 +1,159 @@
+[search]
+let today {now|iso|before:T}
+let month {today|cut:0,7}-01
+let thirty {=now - 2592000}
+let thirty {thirty|iso|before:T}
+let start {now|iso|before:T} 00:00
+let start {start|unix}
+let wd {=(floor(start / 86400 + 4.5) + 6) % 7}
+let week {=now - wd * 86400}
+let week {week|iso|before:T}
+let month0 {month} 00:00
+let month0 {month0|unix}
+let week0 {week} 00:00
+let week0 {week0|unix}
+fetch {set.base|site}/user/info
+  header Authorization: Bearer {secret:key}
+  as u
+fetch {set.base|site}/user/daily/activity?start_date={thirty}&end_date={today}&page=1&page_size=1000
+  header Authorization: Bearer {secret:key}
+let spend 0
+let tokens 0
+let calls 0
+each results
+  when date = {today}
+    let m1 {metrics.spend|or:0}
+    let m2 {metrics.total_tokens|or:0}
+    let m3 {metrics.api_requests|or:0}
+    set spend {=spend + m1}
+    set tokens {=tokens + m2}
+    set calls {=calls + m3}
+  end
+end
+section Totals
+row Today: ${spend|fixed:2}
+beside {tokens|short} tokens, {calls|thousands} requests
+icon dollar
+copy Today: ${spend|fixed:2}, {tokens|thousands} tokens, {calls|thousands} requests
+label Copy Usage
+paste Today: ${spend|fixed:2}
+label Paste Usage
+open {set.base|site}/ui
+label Open Dashboard
+let spend 0
+let tokens 0
+let calls 0
+let spend 0
+let tokens 0
+let calls 0
+each results
+  let d0 {date} 00:00
+  let d0 {d0|unix}
+  when =d0 >= week0
+    let m1 {metrics.spend|or:0}
+    let m2 {metrics.total_tokens|or:0}
+    let m3 {metrics.api_requests|or:0}
+    set spend {=spend + m1}
+    set tokens {=tokens + m2}
+    set calls {=calls + m3}
+  end
+end
+row This week: ${spend|fixed:2}
+beside {tokens|short} tokens, {calls|thousands} requests
+icon dollar
+copy This week: ${spend|fixed:2}, {tokens|thousands} tokens, {calls|thousands} requests
+label Copy Usage
+paste This week: ${spend|fixed:2}
+label Paste Usage
+open {set.base|site}/ui
+label Open Dashboard
+let spend 0
+let tokens 0
+let calls 0
+each results
+  let d0 {date} 00:00
+  let d0 {d0|unix}
+  when =d0 >= month0
+    let m1 {metrics.spend|or:0}
+    let m2 {metrics.total_tokens|or:0}
+    let m3 {metrics.api_requests|or:0}
+    set spend {=spend + m1}
+    set tokens {=tokens + m2}
+    set calls {=calls + m3}
+  end
+end
+row This month: ${spend|fixed:2}
+beside {tokens|short} tokens, {calls|thousands} requests
+icon dollar
+copy This month: ${spend|fixed:2}, {tokens|thousands} tokens, {calls|thousands} requests
+label Copy Usage
+paste This month: ${spend|fixed:2}
+label Paste Usage
+open {set.base|site}/ui
+label Open Dashboard
+let spend 0
+each results
+  let m1 {metrics.spend|or:0}
+  set spend {=spend + m1}
+end
+row Last 30 days: ${metadata.total_spend|fixed:2}
+beside {metadata.total_tokens|short} tokens, {metadata.total_api_requests|thousands} requests
+icon dollar
+copy Last 30 days: ${metadata.total_spend|fixed:2}
+label Copy Usage
+open {set.base|site}/ui
+label Open Dashboard
+when u.user_info.max_budget
+  section Budget
+  let used {u.user_info.spend|or:0}
+  let max {u.user_info.max_budget}
+  row Budget: ${used|fixed:2} of ${max|fixed:2}
+  beside ${=max - used|fixed:2} left
+  note {=used / max * 100|fixed:0}% used · Resets {u.user_info.budget_reset_at|date} · Every {u.user_info.budget_duration|replace:mo= months|replace:d= days|replace:h= hours}
+  icon credit-card
+  copy ${used|fixed:2} of ${max|fixed:2}
+  label Copy Value
+end
+let names
+let seen |
+each results
+  each pairs breakdown.models
+    when seen has |{key}|
+    else
+      set seen {seen}{key}|
+      set names {names}{key};
+    end
+  end
+end
+let table
+let list {names|replace:;=\n}
+each lines list
+  let model {.}
+  let spend 0
+  let tokens 0
+  let calls 0
+  each results
+    each pairs breakdown.models
+      when key = {model}
+        let m1 {is.metrics.spend, is.spend|or:0}
+        let m2 {is.metrics.total_tokens, is.total_tokens|or:0}
+        let m3 {is.metrics.api_requests, is.api_requests|or:0}
+        set spend {=spend + m1}
+        set tokens {=tokens + m2}
+        set calls {=calls + m3}
+      end
+    end
+  end
+  set table {table}{spend} {model} {tokens} {calls};
+end
+let sorted {table|replace:;=\n}
+each lines sorted
+  sort 1 down
+  section By Model, 30 days
+  row {2}
+  beside ${1|fixed:2}
+  note {3|short} tokens, {4|thousands} requests
+  icon cpu
+  copy {2}: ${1|fixed:2}
+  label Copy Value
+end

@@ -1,0 +1,697 @@
+# A search in the list costs one of 100 a day, all else has 10,000. So it is only made on Return, never while typing.
+[search]
+let kind {filter|or:relevance}
+use start
+
+[live]
+let kind live
+use start
+
+[find-channel]
+let kind channel
+use start
+
+[part start]
+when typed
+  use typed
+else
+  use mine
+end
+
+[part typed]
+let kinds {kind|map:channel=Channels,playlist=Playlists,live=Live Streams,date=Newest Videos,viewCount=Most Watched Videos,rating=Best Rated Videos,*=Videos}
+let id
+when typed has youtu.be/
+  set id {typed|after:youtu.be/|before:?|before:&}
+end
+when typed has youtube.com/
+  set id {typed|after:v=|before:&}
+  when typed has /shorts/
+    set id {typed|after:/shorts/|before:?}
+  end
+  when typed has /live/
+    set id {typed|after:/live/|before:?}
+  end
+end
+when id
+  use linked
+else
+  use words
+end
+
+# A link that was pasted.
+[part linked]
+when set.key
+  fetch https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics,contentDetails,liveStreamingDetails&id={id}&key={secret:key}
+    use failed
+  each items
+    section This Video
+    use video
+  end
+else
+  fetch https://www.youtube.com/oembed?format=json&url=https://www.youtube.com/watch?v={id|raw}
+    failed * YouTube does not know this video
+  section This Video
+  row {title}
+  beside {author_name}
+  let id_ {id}
+  let title_ {title}
+  let by_ {author_name}
+  let of_ {none}
+  use acts
+end
+nothing YouTube does not know this video
+
+[part words]
+when set.key
+  section Search
+  when typed has @
+    row Go to {typed}
+    icon user
+    go channel {typed}
+    label Show the Channel
+  end
+  row Show {kinds} for “{typed}”
+  icon search
+  go find {typed}
+  label Show Them Here
+  do look {typed}
+  label Search in the Browser
+else
+  section Search
+  row Search YouTube for “{typed}”
+  icon search
+  do look {typed}
+  label Search in the Browser
+  copy https://www.youtube.com/results?search_query={typed|encode}
+  label Copy the Link
+end
+kept searches
+each lines
+  match {1}
+  take 3
+  section Searched Before
+  row {1}
+  icon history
+  use again
+  do unlook {1}
+  label Forget This Search
+end
+kept watched
+each lines
+  match {2} {3}
+  take 5
+  section Watched Before
+  use kept-video
+end
+when set.suggest != no
+  fetch https://suggestqueries.google.com/complete/search?ds=yt&client=chrome&oe=utf-8&q={typed}
+    failed * go on
+  each 1
+    when . != {typed}
+      when !. has ://
+        section Suggestions
+        row {.}
+        icon search
+        use again
+      end
+    end
+  end
+end
+
+[part again]
+let words_ {1, .}
+when set.key
+  go find {words_}
+  label Show {kinds} Here
+end
+do look {words_}
+label Search in the Browser
+copy {words_}
+label Copy the Words
+
+[part mine]
+kept pinned
+each lines
+  section Pinned
+  use kept-video
+end
+kept searches
+each lines
+  take 5
+  section Searched Last
+  row {1}
+  icon history
+  let kinds {kind|map:channel=Channels,playlist=Playlists,live=Live Streams,*=Videos}
+  use again
+  do unlook {1}
+  label Forget This Search
+  ask unlook
+  label Forget All Searches
+end
+kept watched
+each lines
+  take 20
+  section Watched Last
+  use kept-video
+  do unwatch {1}
+  label Forget That I Watched It
+  ask unwatch
+  label Forget All That I Watched
+end
+when kind = channel
+  nothing Type the name of a channel
+else
+  nothing Type what you want to watch
+end
+
+# One that is remembered: its ID, title, channel and the ID of that.
+[part kept-video]
+row {2}
+beside {3}
+let id_ {1}
+let title_ {2}
+let by_ {3}
+let of_ {4}
+use acts
+
+[* find]
+let kind {filter|or:relevance}
+use find
+
+[live find]
+let kind live
+use find
+
+[find-channel find]
+let kind channel
+use find
+
+[part find]
+when typed
+  use typed
+else
+  let asked {value}
+  use found
+end
+
+# In one channel. Only a command that hears what is typed can ask for words.
+[* inside]
+section Search in This Channel
+row {typed|or:Search on YouTube}
+icon search
+when typed
+  go within {value} {typed}
+  label Show Them Here
+end
+open https://www.youtube.com/channel/{value}/search?query={typed}
+label Search in the Browser
+
+[* within]
+let inside {value|before: }
+let asked {value|after: }
+let kind {filter|map:date=date,viewCount=viewCount,rating=rating,*=relevance|or:relevance}
+use found
+
+[* most]
+let inside {value}
+let kind viewCount
+use found
+
+[part failed]
+failed 400 YouTube does not know this key
+failed 403 The searches of today are used up, or this key is not made for YouTube
+
+[part found]
+when kind = channel
+  fetch https://www.googleapis.com/youtube/v3/search?part=snippet&type=channel&maxResults=25&q={asked}&key={secret:key}
+    as found
+    use failed
+  let ids {found.items|list:id.channelId|replace: =}
+  when ids
+    fetch https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics,contentDetails&maxResults=50&id={ids|raw}&key={secret:key}
+      use failed
+    each items
+      section Channels
+      use channel-row
+    end
+  end
+  nothing YouTube found no channel
+else
+  when kind = playlist
+    fetch https://www.googleapis.com/youtube/v3/search?part=snippet&type=playlist&maxResults=50&q={asked}&key={secret:key}
+      use failed
+    each items
+      section Playlists
+      row {snippet.title|unescape}
+      beside {snippet.channelTitle|unescape}
+      note {snippet.publishedAt|ago}
+      picture {snippet.thumbnails.medium.url}
+      let list_ {id.playlistId}
+      use playlist-acts
+    end
+    nothing YouTube found no playlist
+  else
+    when kind = live
+      fetch https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&eventType=live&maxResults=50&q={asked}&key={secret:key}
+        as found
+        use failed
+    else
+      when inside
+        fetch https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=50&order={kind}&channelId={inside}&q={asked}&key={secret:key}
+          as found
+          use failed
+      else
+        fetch https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=50&order={kind}&q={asked}&key={secret:key}
+          as found
+          use failed
+      end
+    end
+    let ids {found.items|list:id.videoId|replace: =}
+    use videos
+    nothing YouTube found nothing
+  end
+end
+
+# The videos whose IDs are in ids, with what the search does not say about them.
+[part videos]
+when ids
+  fetch https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics,contentDetails,liveStreamingDetails&maxResults=50&id={ids|raw}&key={secret:key}
+    use failed
+  use look
+  each items
+    section {kind|map:live=Live Now,new=New from Your Channels,date=Newest,viewCount=Most Watched,rating=Best Rated,*=Videos|or:Videos}
+    use video
+  end
+end
+
+[part look]
+when set.look = tiles
+  tiles
+end
+
+[part video]
+# PT1H2M3S is 1:02:03.
+let left {contentDetails.duration|after:T}
+let hours {none}
+when left has H
+  set hours {left|before:H}
+  set left {left|after:H}
+end
+let minutes 0
+when left has M
+  set minutes {left|before:M}
+  set left {left|after:M}
+end
+let long {none}
+when contentDetails.duration has T
+  set long {minutes}:{left|before:S|or:0|pad:2}
+  when hours
+    set long {hours}:{minutes|pad:2}:{left|before:S|or:0|pad:2}
+  end
+end
+let title_ {snippet.title|unescape}
+let by_ {snippet.channelTitle|unescape}
+let of_ {snippet.channelId}
+let id_ {id}
+row {title_}
+beside {by_}
+when snippet.liveBroadcastContent = live
+  note {liveStreamingDetails.concurrentViewers|short|then:{liveStreamingDetails.concurrentViewers|short} watching} · Live
+else
+  when snippet.liveBroadcastContent = upcoming
+    note Starts {liveStreamingDetails.scheduledStartTime|date} {liveStreamingDetails.scheduledStartTime|clock}
+  else
+    note {statistics.viewCount|short|or:0} views · {snippet.publishedAt|ago} · {long}
+  end
+end
+use acts
+
+# What can be done with a video: id_, title_, by_ and of_, the ID of its channel.
+[part acts]
+picture https://i.ytimg.com/vi/{id_}/mqdefault.jpg
+let line_ {id_}\t{title_}\t{by_}\t{of_}\t{asked}
+when set.first = details
+  when set.key
+    go video {id_}
+    label Show Details
+  end
+end
+do watch {line_}
+label Watch
+when set.first != details
+  when set.key
+    go video {id_}
+    label Show Details
+  end
+end
+when set.key
+  when of_
+    go channel {of_}
+    label Show the Channel
+  end
+  go comments {id_}
+  label Show Comments
+end
+when set.iina = yes
+  do iina {line_}
+  label Watch in IINA
+end
+copy https://www.youtube.com/watch?v={id_}
+label Copy the Link
+when id_ in pinned
+  do unpin {id_}
+  label Unpin
+else
+  do pin {line_}
+  label Pin
+end
+
+[* video]
+fetch https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics,contentDetails,liveStreamingDetails&id={value}&key={secret:key}
+  as it
+  use failed
+each it.items
+  let about_ {snippet.description|replace:\n\n=\n|replace:\n=\n\n}
+  page # {snippet.title}
+  page **{snippet.channelTitle}** · {snippet.publishedAt|date}\n
+  page {statistics.viewCount|thousands} views · {statistics.likeCount|thousands|then:{statistics.likeCount|thousands} likes} · {statistics.commentCount|thousands|then:{statistics.commentCount|thousands} comments}\n
+  page {about_}
+  let id_ {id}
+  let line_ {id}\t{snippet.title}\t{snippet.channelTitle}\t{snippet.channelId}
+  do watch {line_}
+  label Watch
+  go channel {snippet.channelId}
+  label Show the Channel
+  go comments {id}
+  label Show Comments
+  copy https://www.youtube.com/watch?v={id}
+  label Copy the Link
+  do pin {line_}
+  label Pin
+end
+nothing This video is not there any more
+
+[* comments]
+fetch https://www.googleapis.com/youtube/v3/commentThreads?part=snippet&order=relevance&textFormat=plainText&maxResults=50&videoId={value}&key={secret:key}
+  failed 403 This video has no comments
+  failed 404 This video is not there any more
+each items
+  section Comments
+  let said {snippet.topLevelComment.snippet.textDisplay}
+  row {said|line}
+  beside {snippet.topLevelComment.snippet.authorDisplayName}
+  note {snippet.topLevelComment.snippet.likeCount|short|then:{snippet.topLevelComment.snippet.likeCount|short} likes} · {snippet.topLevelComment.snippet.publishedAt|ago}
+  icon message-circle
+  page **{snippet.topLevelComment.snippet.authorDisplayName}** · {snippet.topLevelComment.snippet.publishedAt|date}\n
+  page {said|replace:\n\n=\n|replace:\n=\n\n}
+  label Read
+  open https://www.youtube.com/watch?v={value|raw}&lc={id|raw}
+  label Open in the Browser
+end
+nothing Nobody has said anything yet
+
+# Its ID, or a @handle.
+[* channel]
+when value has @
+  fetch https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics,contentDetails&forHandle={value}&key={secret:key}
+    as it
+    use failed
+else
+  fetch https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics,contentDetails&id={value}&key={secret:key}
+    as it
+    use failed
+end
+let uploads {it.items.0.contentDetails.relatedPlaylists.uploads}
+when uploads
+  fetch https://www.googleapis.com/youtube/v3/playlistItems?part=contentDetails&maxResults=49&playlistId={uploads}&key={secret:key}
+    as list
+    failed * go on
+  let ids {list.items|list:contentDetails.videoId|replace: =}
+  use channel-top
+end
+nothing YouTube does not know this channel
+
+[part channel-top]
+when ids
+  fetch https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics,contentDetails,liveStreamingDetails&maxResults=50&id={ids|raw}&key={secret:key}
+    as new
+    use failed
+end
+use look
+each it.items
+  section {snippet.title}
+  use channel-row
+end
+each new.items
+  section Newest Videos
+  use video
+end
+
+[part channel-row]
+row {snippet.title|unescape}
+beside {snippet.customUrl}
+when statistics.hiddenSubscriberCount = true
+  note {statistics.videoCount|short} videos
+else
+  note {statistics.subscriberCount|short} subscribers · {statistics.videoCount|short} videos
+end
+picture {snippet.thumbnails.medium.url, snippet.thumbnails.default.url}
+let id_ {id}
+let line_ {id}\t{snippet.title}\t{snippet.customUrl}\t{snippet.thumbnails.medium.url, snippet.thumbnails.default.url}\t{contentDetails.relatedPlaylists.uploads}
+when id != {value}
+  go channel {id}
+  label Show Its Videos
+end
+use channel-acts
+page # {snippet.title}
+page {statistics.subscriberCount|short} subscribers · {statistics.videoCount|thousands} videos · {statistics.viewCount|short} views · since {snippet.publishedAt|date}\n
+page {snippet.description|replace:\n\n=\n|replace:\n=\n\n}
+label Read About It
+
+# What can be done with a channel: id_ and line_, what is remembered of it.
+[part channel-acts]
+when id_ in channels
+  ask unfollow {id_}
+  label Stop Following
+else
+  do follow {line_}
+  label Follow
+end
+go most {id_}
+label Show Its Most Watched
+go lists {id_}
+label Show Its Playlists
+go inside {id_}
+label Search in It
+open https://www.youtube.com/channel/{id_}
+label Open in the Browser
+copy https://www.youtube.com/channel/{id_}
+label Copy the Link
+
+[* lists]
+fetch https://www.googleapis.com/youtube/v3/playlists?part=snippet,contentDetails&maxResults=50&channelId={value}&key={secret:key}
+  use failed
+each items
+  section Playlists
+  row {snippet.title}
+  note {contentDetails.itemCount} videos · {snippet.publishedAt|date}
+  picture {snippet.thumbnails.medium.url}
+  let list_ {id}
+  use playlist-acts
+end
+nothing This channel has no playlists
+
+[part playlist-acts]
+go list {list_}
+label Show Its Videos
+open https://www.youtube.com/playlist?list={list_}
+label Open in the Browser
+copy https://www.youtube.com/playlist?list={list_}
+label Copy the Link
+
+[* list]
+fetch https://www.googleapis.com/youtube/v3/playlistItems?part=contentDetails&maxResults=50&playlistId={value}&key={secret:key}
+  as list
+  use failed
+let ids {list.items|list:contentDetails.videoId|replace: =}
+use videos
+nothing This playlist is empty
+
+[channels]
+kept channels
+when filter = all
+  each lines
+    section Channels You Follow
+    row {2}
+    beside {3}
+    picture {4}
+    let id_ {1}
+    let line_ {1}\t{2}\t{3}\t{4}\t{5}
+    go channel {1}
+    label Show Its Videos
+    use channel-acts
+    do follow {line_}
+    label Put on Top
+  end
+else
+  when set.key
+    # Six at once and three times: the newest of 18 channels.
+    let all {none}
+    each lines
+      take 6
+      use newest
+    end
+    when all
+      kept channels
+      each lines
+        take 12
+        when nr > 6
+          use newest
+        end
+      end
+      kept channels
+      each lines
+        take 18
+        when nr > 12
+          use newest
+        end
+      end
+    end
+    when all
+      read sorted [{all}]
+      let ids {none}
+      let kind new
+      each sorted
+        sort d down
+        take 50
+        set ids {ids}{ids|then:,}{i}
+      end
+      use videos
+    end
+  else
+    use key
+  end
+end
+nothing Follow a channel in its menu, and its new videos stand here
+
+[part newest]
+also https://www.googleapis.com/youtube/v3/playlistItems?part=contentDetails&maxResults=8&playlistId={5}&key={secret:key}
+  as got
+  failed * go on
+each got.items
+  set all {all}{all|then:,}{"i":"{contentDetails.videoId}","d":"{contentDetails.videoPublishedAt}"}
+end
+
+[part key]
+row Add Your Key
+note YouTube wants a free one
+icon key
+settings key
+
+[popular]
+when set.key
+  let of_ {filter|or:all}
+  let where_ {set.country|upper|or:US}
+  when of_ = all
+    fetch https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics,contentDetails,liveStreamingDetails&chart=mostPopular&maxResults=50&regionCode={where_}&key={secret:key}
+      use failed
+  else
+    fetch https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics,contentDetails,liveStreamingDetails&chart=mostPopular&maxResults=50&regionCode={where_}&videoCategoryId={of_}&key={secret:key}
+      failed 404 YouTube has no list of these here
+      use failed
+  end
+  use look
+  each items
+    section Popular Now
+    use video
+  end
+else
+  use key
+end
+nothing YouTube has no list for this country
+
+[do * watch]
+let asked {value.5}
+when set.remember != no
+  keep watched {value.1}\t{value.2}\t{value.3}\t{value.4}
+  when asked
+    keep searches {asked}\t1
+  end
+end
+open https://www.youtube.com/watch?v={value.1}
+
+[do * iina]
+when set.remember != no
+  keep watched {value.1}\t{value.2}\t{value.3}\t{value.4}
+end
+open iina://weblink?url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3D{value.1}
+
+# What the browser shows for the same choice as here.
+[do * look]
+let only {filter|look:kinds}
+use look-up
+
+[do live look]
+let only EgJAAQ%3D%3D
+use look-up
+
+[do find-channel look]
+let only EgIQAg%3D%3D
+use look-up
+
+[part look-up]
+when set.remember != no
+  keep searches {value}\t1
+end
+when only
+  open https://www.youtube.com/results?search_query={value}&sp={only|raw}
+else
+  open https://www.youtube.com/results?search_query={value}
+end
+
+[do selected]
+when selection
+  open https://www.youtube.com/results?search_query={selection|trim}
+else
+  say Select a text first
+end
+
+[do * pin]
+keep pinned {value.1}\t{value.2}\t{value.3}\t{value.4}
+say Pinned: {value.2}
+
+[do * unpin]
+forget pinned {value}
+say Not pinned any more
+
+[do * follow]
+keep channels {value.1}\t{value.2}\t{value.3}\t{value.4}\t{value.5}
+say You follow {value.2} now
+
+[do * unfollow]
+forget channels {value}
+say You don't follow this channel any more
+
+[do * unlook]
+when value
+  forget searches {value}
+else
+  forget searches
+end
+say Forgotten
+
+[do * unwatch]
+when value
+  forget watched {value}
+else
+  forget watched
+end
+say Forgotten
+
+[data kinds]
+date	CAI%3D
+viewCount	CAM%3D
+channel	EgIQAg%3D%3D
+playlist	EgIQAw%3D%3D
+live	EgJAAQ%3D%3D

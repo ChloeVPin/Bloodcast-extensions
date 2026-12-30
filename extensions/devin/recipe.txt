@@ -1,0 +1,99 @@
+[sessions]
+let api {set.base|or:api.devin.ai|site}
+let app {set.app|or:app.devin.ai|site}
+let mail {set.email|then:&user_email=}{set.email|encode}
+fetch {api|raw}/v1/sessions?limit=100{mail|raw}
+header Authorization: Bearer {secret:key}
+each sessions
+  match {title} {status_enum}
+  let id {session_id|replace:devin-=}
+  row {title|line|or:{session_id}}
+  beside {status_enum, status|replace:_= |capital}
+  note {updated_at|ago}
+  icon {status_enum|map:working=dot #30a46c,blocked=dot #f5a524,expired=dot #889096,finished=dot #3b82f6,*=dot #889096}
+  open {app}/sessions/{id}
+  label Open in Devin
+  go session {session_id}
+  label Show Details and Messages
+  open {pull_request.url}
+  label Open Pull Request
+  copy {app}/sessions/{id}
+  label Copy Session URL
+  copy {session_id}
+  label Copy Session ID
+end
+nothing No session is called that
+
+[sessions session]
+let api {set.base|or:api.devin.ai|site}
+let app {set.app|or:app.devin.ai|site}
+let id {value|word:1}
+fetch {api|raw}/v1/sessions/{id}
+header Authorization: Bearer {secret:key}
+section {title|line}
+let short {id|replace:devin-=}
+row Send a Message
+icon message-circle
+go message {id}
+label Write Message
+row Open in Devin
+beside {status_enum, status|replace:_= |capital}
+icon external-link
+open {app}/sessions/{short}
+when pull_request.url
+  row Open Pull Request
+  beside {pull_request.url|after://}
+  icon git-pull-request
+  open {pull_request.url}
+end
+section Messages
+each messages
+  row {message|line}
+  beside {type|map:devin_message=Devin,*=You}
+  note {timestamp|ago}
+  copy {message}
+  label Copy Message
+end
+
+[sessions message]
+when typed
+  row {typed}
+  beside Send to this session
+  icon message-circle
+  do send {value} {typed}
+  label Send
+else
+  nothing Type your message
+end
+
+[do sessions send]
+let api {set.base|or:api.devin.ai|site}
+let id {value|word:1}
+let say {value|after: }
+fetch {api|raw}/v1/sessions/{id}/message
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"message":"{say}"}
+say Sent
+
+[create]
+when typed
+  row {typed}
+  beside Start a session with this
+  icon plus
+  do start {typed}
+  label Create Session
+else
+  nothing Type what Devin should do
+end
+
+[do create start]
+let api {set.base|or:api.devin.ai|site}
+fetch {api|raw}/v1/sessions
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"prompt":"{value}"}
+open {url}
+say Session started

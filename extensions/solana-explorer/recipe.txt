@@ -1,0 +1,446 @@
+[part explorer]
+let ex {set.explorer|or:SOLSCAN}
+let base https://solscan.io/
+let p_tx tx
+let p_addr address
+let p_block block
+let p_token token
+when ex = SOLANA_EXPLORER
+  set base https://explorer.solana.com/
+  set p_token address
+end
+when ex = SOLANA_BEACH
+  set base https://solanabeach.io/
+  set p_tx transaction
+end
+when ex = SOLANA_FM
+  set base https://solana.fm/
+  set p_token address
+end
+
+[part account]
+fetch https://api.{net}.solana.com
+method POST
+header Content-Type: application/json
+body {"jsonrpc":"2.0","id":1,"method":"getAccountInfo","params":["{a}",{"encoding":"base64","dataSlice":{"offset":0,"length":0}}]}
+as acc
+failed 429 The public Solana node asks to slow down. Try again in a moment
+failed * The Solana node did not answer
+also https://api.{net}.solana.com
+method POST
+header Content-Type: application/json
+body {"jsonrpc":"2.0","id":1,"method":"getSignaturesForAddress","params":["{a}",{"limit":50}]}
+as sigs
+failed 429 The public Solana node asks to slow down. Try again in a moment
+failed * The Solana node did not answer
+let lam {acc.result.value.lamports|or:0}
+let sol {=round(lam / 1000000000, 9)}
+section Details
+row {a}
+beside {sol} SOL
+note {acc.result.value.owner|then:Owner }{acc.result.value.owner}{acc.result.value.executable|map:true= · Executable,false= · Not executable,*=}
+icon dollar
+copy {a}
+label Copy Address
+open {base}{p_addr}/{a}?cluster={cluster}
+label Open in Explorer
+do remember Address~{a}
+label Keep in Previous Searches
+section Transactions
+each sigs.result
+  row {signature}
+  note {blockTime|then:{blockTime|date}}{blockTime|then: }{blockTime|then:{blockTime|clock}}{memo|then: · }{memo} · Slot {slot}
+  let e {err|json|line}
+  beside {e|then:Failed}
+  icon activity
+  go tx {signature}
+  label View Transaction Details
+  copy {signature}
+  label Copy Signature
+  open {base}{p_tx}/{signature}?cluster={cluster}
+  label Open in Explorer
+end
+when !acc.error.message
+  nothing No transactions for this address
+else
+  nothing Solana: {acc.error.message}
+end
+
+[part tx]
+fetch https://api.{net}.solana.com
+method POST
+header Content-Type: application/json
+body {"jsonrpc":"2.0","id":1,"method":"getTransaction","params":["{sig}",{"encoding":"jsonParsed","maxSupportedTransactionVersion":0,"commitment":"confirmed"}]}
+as t
+failed 429 The public Solana node asks to slow down. Try again in a moment
+failed * The Solana node did not answer
+when !t.result.slot
+  nothing {t.error.message|or:Transaction not found}
+else
+  let feel {t.result.meta.fee|or:0}
+  let fee {=round(feel / 1000000000, 9)}
+  let bt {t.result.blockTime}
+  let failed_ {t.result.meta.err|json|line}
+  section Transaction
+  row {sig}
+  beside {fee} SOL fee
+  note {bt|then:{bt|date} }{bt|then:{bt|clock} · }Slot {t.result.slot}{t.result.version|map:legacy= · Legacy,*=}
+  icon activity
+  copy {sig}
+  label Copy Signature
+  open {base}{p_tx}/{sig}?cluster={cluster}
+  label Open in Explorer
+  do remember Transaction~{sig}
+  label Keep in Previous Searches
+  copy {t.result.transaction.message.recentBlockhash}
+  label Copy Recent Blockhash
+  when failed_
+    row Failed
+    note {failed_}
+    icon close
+    icon dot #e5484d
+  end
+  when t.result.meta.postTokenBalances.0.mint
+    section Token Balances
+    each t.result.meta.postTokenBalances
+      let idx {accountIndex}
+      let post {uiTokenAmount.uiAmountString|or:0}
+      let mint_ {mint}
+      let pre 0
+      each t.result.meta.preTokenBalances
+        when accountIndex = {idx}
+          set pre {uiTokenAmount.uiAmountString|or:0}
+        end
+      end
+      let ch {=round(post - pre, 9)}
+      let who {t.result.transaction.message.accountKeys.{idx}.pubkey}
+      row {who}
+      beside {ch}
+      note Before {pre} · After {post} · Token {mint_}
+      icon database
+      when =ch > 0
+        icon dot #30a46c
+      end
+      when =ch < 0
+        icon dot #e5484d
+      end
+      go account {who}
+      label View Account Details
+      copy {who}
+      label Copy Address
+      copy {mint_}
+      label Copy Token Address
+    end
+  end
+  section Accounts
+  each t.result.transaction.message.accountKeys
+    let i {=nr - 1}
+    let a0 {t.result.meta.preBalances.{i}|or:0}
+    let a1 {t.result.meta.postBalances.{i}|or:0}
+    let pre {=round(a0 / 1000000000, 9)}
+    let post {=round(a1 / 1000000000, 9)}
+    let ch {=round((a1 - a0) / 1000000000, 9)}
+    row {pubkey}
+    beside {ch} SOL
+    note {signer|map:true=Signer · ,*=}{writable|map:true=Writable · ,*=}Before {pre} · After {post}
+    icon user
+    when =ch > 0
+      icon dot #30a46c
+    end
+    when =ch < 0
+      icon dot #e5484d
+    end
+    go account {pubkey}
+    label View Account Details
+    copy {pubkey}
+    label Copy Address
+    open {base}{p_addr}/{pubkey}?cluster={cluster}
+    label Open in Explorer
+  end
+end
+
+[part token]
+fetch https://lite-api.jup.ag/tokens/v2/search?query={id}
+as j
+failed 429 Jupiter asks to slow down. Try again in a moment
+failed * Jupiter did not answer
+each j.
+  when id = {id}
+    let ch {stats24h.priceChange}
+    let v1 {stats24h.buyVolume|or:0}
+    let v2 {stats24h.sellVolume|or:0}
+    page # {name}
+    page
+    when icon
+      page [See the Logo]({icon})
+      page
+    end
+    page - Name: {name}
+    page - Symbol: {symbol}
+    page - Address: {id}
+    page - Decimals: {decimals}
+    let pr {usdPrice}
+    when pr && =pr >= 1
+      set pr {pr|fixed:2}
+    end
+    when pr && =pr < 1
+      set pr {=round(usdPrice, 8)}
+    end
+    when pr
+      page - Price: ${pr}
+    end
+    when ch
+      page - Price change (24 hour): {=round(ch, 2)}%
+    end
+    when mcap
+      page - Market Cap: ${mcap|short}
+    end
+    let vol {=v1 + v2}
+    when =vol > 0
+      page - Total Volume (24 hour): ${vol|short}
+    end
+    copy {id}
+    label Copy Address
+    open {base}{p_token}/{id}?cluster={cluster}
+    label Open in Explorer
+    do remember Token~{symbol}
+    label Keep in Previous Searches
+  end
+end
+when !j.0.id
+  nothing Token not found
+end
+
+[part search]
+let q {typed|trim|replace:"=}
+let n {q|length}
+when !q
+  nothing Type an account address or transaction signature
+  kept recent
+  section Previous Searches
+  each lines
+    take {set.max|or:20}
+    when 3 = {cluster}
+      when 2 = Token
+        row {1}
+        note Token
+        icon database
+        go lookup {1}
+        label Find Token
+      end
+      when 2 = Address
+        row {1}
+        note Address
+        icon user
+        go account {1}
+        label View Account Details
+      end
+      when 2 = Transaction
+        row {1}
+        note Transaction
+        icon activity
+        go tx {1}
+        label View Transaction Details
+      end
+      when 2 = Block
+        row Slot #{1}
+        note Block
+        icon box
+        open {base}{p_block}/{1}?cluster={cluster}
+        label Open in Explorer
+      end
+      do forget {1}
+      label Remove from Previous Searches
+    end
+  end
+else
+  let isnum
+  when q = {=floor(q)}
+    set isnum yes
+  end
+  when =n >= 80
+    let sig {q}
+    use tx
+  else
+    when =n >= 32
+      let a {q}
+      use account
+    else
+      when cluster != testnet
+        use tokens
+      end
+      when isnum
+        section Block
+        row Slot #{q}
+        icon box
+        open {base}{p_block}/{q}?cluster={cluster}
+        label Open in Explorer
+        do remember Block~{q}
+        label Keep in Previous Searches
+      end
+    end
+  end
+end
+
+[part tokens]
+fetch https://lite-api.jup.ag/tokens/v2/search?query={q}
+as found
+failed * go on
+section Tokens
+each found.
+  take 10
+  let pr {usdPrice}
+  when pr && =pr >= 1
+    set pr {pr|fixed:2}
+  end
+  when pr && =pr < 1
+    set pr {=round(usdPrice, 8)}
+  end
+  row {symbol}
+  note {name} · {id}
+  beside {pr|then:$}{pr}
+  icon database
+  go token {id}
+  label View Token Details
+  copy {id}
+  label Copy Address
+  open {base}{p_token}/{id}?cluster={cluster}
+  label Open in Explorer
+  do remember Token~{symbol}
+  label Keep in Previous Searches
+end
+
+[mainnet]
+let cluster mainnet-beta
+let net mainnet-beta
+use explorer
+use search
+
+[mainnet account]
+let cluster mainnet-beta
+let net mainnet-beta
+use explorer
+let a {value}
+use account
+
+[mainnet tx]
+let cluster mainnet-beta
+let net mainnet-beta
+use explorer
+let sig {value}
+use tx
+
+[mainnet token]
+let cluster mainnet-beta
+let net mainnet-beta
+use explorer
+let id {value}
+use token
+
+[mainnet lookup]
+let cluster mainnet-beta
+let net mainnet-beta
+use explorer
+let q {value}
+use tokens
+nothing No token of that symbol
+
+[do mainnet remember]
+let t {value|before:~}
+let r {value|after:~}
+keep recent {r}\t{t}\tmainnet-beta
+say Kept in Previous Searches
+
+[do mainnet forget]
+forget recent {value}
+say Removed
+
+[testnet]
+let cluster testnet
+let net testnet
+use explorer
+use search
+
+[testnet account]
+let cluster testnet
+let net testnet
+use explorer
+let a {value}
+use account
+
+[testnet tx]
+let cluster testnet
+let net testnet
+use explorer
+let sig {value}
+use tx
+
+[testnet token]
+let cluster testnet
+let net testnet
+use explorer
+let id {value}
+use token
+
+[testnet lookup]
+let cluster testnet
+let net testnet
+use explorer
+let q {value}
+use tokens
+nothing No token of that symbol
+
+[do testnet remember]
+let t {value|before:~}
+let r {value|after:~}
+keep recent {r}\t{t}\ttestnet
+say Kept in Previous Searches
+
+[do testnet forget]
+forget recent {value}
+say Removed
+
+[devnet]
+let cluster devnet
+let net devnet
+use explorer
+use search
+
+[devnet account]
+let cluster devnet
+let net devnet
+use explorer
+let a {value}
+use account
+
+[devnet tx]
+let cluster devnet
+let net devnet
+use explorer
+let sig {value}
+use tx
+
+[devnet token]
+let cluster devnet
+let net devnet
+use explorer
+let id {value}
+use token
+
+[devnet lookup]
+let cluster devnet
+let net devnet
+use explorer
+let q {value}
+use tokens
+nothing No token of that symbol
+
+[do devnet remember]
+let t {value|before:~}
+let r {value|after:~}
+keep recent {r}\t{t}\tdevnet
+say Kept in Previous Searches
+
+[do devnet forget]
+forget recent {value}
+say Removed

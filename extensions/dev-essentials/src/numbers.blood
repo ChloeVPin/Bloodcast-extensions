@@ -1,0 +1,225 @@
+/// Large numbers and the curves that signatures are checked with. Only for what is public: nothing here hides how long it takes.
+namespace dev_essentials
+
+/// Four bytes in each part, the smallest first, all as long as the modulus.
+pub struct Mod { pub n: Vec<u32>, priv back: u32, priv one: Vec<u32>, priv square: Vec<u32> }
+
+/// Bytes with the largest first as `size` parts. What doesn't fit is cut off.
+pub fn number(b: [u8], size: u64) -> Vec<u32> {
+    let out = Vec.filled<u32>(size, 0u32)
+    for i in 0u64..b.len() {
+        let at = b.len() - 1u64 - i
+        if i / 4u64 < size { out[i / 4u64] = out[i / 4u64] | (b[at].to_u32() << ((i % 4u64) * 8u64).to_u32()) }
+    }
+    out
+}
+
+pub fn bytes_of(a: Vec<u32>, size: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i in 0u64..size { let k = size - 1u64 - i; out.push(if k / 4u64 < a.len() { ((a[k / 4u64] >> ((k % 4u64) * 8u64).to_u32()) & 255u32).to_u8() } else { 0u8 }) }
+    out
+}
+
+pub fn is_less(a: Vec<u32>, b: Vec<u32>) -> bool {
+    let i = a.len()
+    while i > 0u64 { i -= 1u64; if a[i] != b[i] { return a[i] < b[i] } }
+    false
+}
+
+pub fn is_zero(a: Vec<u32>) -> bool { a.all(|x| x == 0u32) }
+
+/// `a - b`, going round below zero.
+fn minus(a: Vec<u32>, b: Vec<u32>) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let less = 0u64
+    for i in 0u64..a.len() {
+        let x = a[i].to_u64() + 0x100000000u64 - b[i].to_u64() - less
+        out.push((x & 0xffffffffu64).to_u32())
+        less = if x < 0x100000000u64 { 1u64 } else { 0u64 }
+    }
+    out
+}
+
+pub fn Mod.plus(m: Mod, a: Vec<u32>, b: Vec<u32>) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let more = 0u64
+    for i in 0u64..a.len() { let x = a[i].to_u64() + b[i].to_u64() + more; out.push((x & 0xffffffffu64).to_u32()); more = x >> 32u64 }
+    if more > 0u64 || !is_less(out, m.n) { minus(out, m.n) } else { out }
+}
+
+pub fn Mod.less(m: Mod, a: Vec<u32>, b: Vec<u32>) -> Vec<u32> { if is_less(a, b) { minus(m.n, minus(b, a)) } else { minus(a, b) } }
+
+/// `None` for an even modulus or an absurd one.
+pub fn modulus(b: [u8]) -> Option<Mod> {
+    let from = 0u64
+    while from < b.len() && b[from] == 0u8 { from += 1u64 }
+    let size = (b.len() - from + 3u64) / 4u64
+    if size == 0u64 || size > 256u64 || b[b.len() - 1u64] % 2u8 == 0u8 { return .None }
+    let n = number(b, size)
+    // The inverse of the lowest part, by Newton's way.
+    let low = n[0u64].to_u64()
+    let inv = 1u64
+    for _ in 0u64..5u64 { inv = (inv * ((0x100000002u64 - (low * inv & 0xffffffffu64)) & 0xffffffffu64)) & 0xffffffffu64 }
+    let m = Mod { n: n.clone(), back: ((0x100000000u64 - inv) & 0xffffffffu64).to_u32(), one: [], square: [] }
+    let x = Vec.filled<u32>(size, 0u32)
+    x[0u64] = 1u32
+    if size == 1u64 && m.n[0u64] == 1u32 { return .None }
+    for i in 0u64..size * 64u64 { if i == size * 32u64 { m.one = x.clone() }; x = doubled(m.n, x) }
+    m.square = x
+    .Some(m)
+}
+
+priv fn doubled(n: Vec<u32>, a: Vec<u32>) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let more = 0u32
+    for i in 0u64..a.len() { out.push((a[i] << 1u32) | more); more = a[i] >> 31u32 }
+    if more > 0u32 || !is_less(out, n) { minus(out, n) } else { out }
+}
+
+/// Montgomery's product.
+pub fn Mod.times(m: Mod, a: Vec<u32>, b: Vec<u32>) -> Vec<u32> {
+    let k = m.n.len()
+    let t = Vec.filled<u64>(k + 2u64, 0u64)
+    for i in 0u64..k {
+        let c = 0u64
+        let x = a[i].to_u64()
+        for j in 0u64..k { let s = t[j] + x * b[j].to_u64() + c; t[j] = s & 0xffffffffu64; c = s >> 32u64 }
+        let s = t[k] + c
+        t[k] = s & 0xffffffffu64
+        t[k + 1u64] = s >> 32u64
+        let q = ((t[0u64] * m.back.to_u64()) & 0xffffffffu64)
+        let s = t[0u64] + q * m.n[0u64].to_u64()
+        let c = s >> 32u64
+        for j in 1u64..k { let s = t[j] + q * m.n[j].to_u64() + c; t[j - 1u64] = s & 0xffffffffu64; c = s >> 32u64 }
+        let s = t[k] + c
+        t[k - 1u64] = s & 0xffffffffu64
+        t[k] = t[k + 1u64] + (s >> 32u64)
+    }
+    let out: Vec<u32> = [t[i].to_u32() for i in 0u64..k]
+    if t[k] > 0u64 || !is_less(out, m.n) { minus(out, m.n) } else { out }
+}
+
+pub fn Mod.enter(m: Mod, a: Vec<u32>) -> Vec<u32> { m.times(a, m.square) }
+pub fn Mod.leave(m: Mod, a: Vec<u32>) -> Vec<u32> { let one = Vec.filled<u32>(m.n.len(), 0u32); one[0u64] = 1u32; m.times(a, one) }
+
+/// `a` to the power of `e`. `a` has entered, and so has what comes out.
+pub fn Mod.power(m: Mod, a: Vec<u32>, e: [u8]) -> Vec<u32> {
+    let out = m.one.clone()
+    for i in 0u64..e.len() { for k in 0u64..8u64 { out = m.times(out, out); if (e[i] >> (7u64 - k).to_u8()) & 1u8 == 1u8 { out = m.times(out, a) } } }
+    out
+}
+
+/// One divided by `a`, for a prime modulus.
+pub fn Mod.inverse(m: Mod, a: Vec<u32>) -> Vec<u32> {
+    let two = Vec.filled<u32>(m.n.len(), 0u32)
+    two[0u64] = 2u32
+    m.power(a, bytes_of(minus(m.n, two), m.n.len() * 4u64).view_of())
+}
+
+/// A curve with `a = -3`, as P-256, P-384 and P-521 are.
+struct Curve { p: Mod, n: Mod, b: Vec<u32>, g: Point }
+struct Point { x: Vec<u32>, y: Vec<u32>, z: Vec<u32> }
+
+priv const CURVES: [(str, str, str, str, str, str); 3] = [
+    ("P-256", "ffffffff00000001000000000000000000000000ffffffffffffffffffffffff", "5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b", "6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296", "4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5", "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551")
+    ("P-384", "fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000ffffffff", "b3312fa7e23ee7e4988e056be3f82d19181d9c6efe8141120314088f5013875ac656398d8a2ed19d2a85c8edd3ec2aef", "aa87ca22be8b05378eb1c71ef320ad746e1d3b628ba79b9859f741e082542a385502f25dbf55296c3a545e3872760ab7", "3617de4a96262c6f5d9e98bf9292dc29f8f41dbd289a147ce9da3113b5f0b8c00a60b1ce1d7e819d7a431d7c90ea0e5f", "ffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc52973")
+    ("P-521", "01ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff", "0051953eb9618e1c9a1f929a21a0b68540eea2da725b99b315f3b8b489918ef109e156193951ec7e937b1652c0bd3bb1bf073573df883d2c34f1ef451fd46b503f00", "00c6858e06b70404e9cd9e3ecb662395b4429c648139053fb521f828af606b4d3dbaa14b5e77efe75928fe1dc127a2ffa8de3348b3c1856a429bf97e7e31c2e5bd66", "011839296a789a3bc0045c8a5fb42c7d1bd998f54449579b446817afbd17273e662c97ee72995ef42640c550b9013fad0761353c7086a272c24088be94769fd16650", "01fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffa51868783bf2f966b7fcc0148f709a5d03bb5c9b8899c47aebb6fb71e91386409")
+]
+
+priv fn hex(t: str) -> Vec<u8> { std.enc.hex_decode_vec(t) ?? [] }
+
+fn curve_called(name: str) -> Option<Curve> {
+    for c in CURVES {
+        if c.0 != name { continue }
+        let p = modulus(hex(c.1).view_of())?
+        let k = p.n.len()
+        let g = Point { x: p.enter(number(hex(c.3).view_of(), k)), y: p.enter(number(hex(c.4).view_of(), k)), z: p.one.clone() }
+        let b = p.enter(number(hex(c.2).view_of(), k))
+        return .Some(Curve { n: modulus(hex(c.5).view_of())?, b: b, g: g, p: p })
+    }
+    .None
+}
+
+fn Curve.has(c: Curve, q: Point) -> bool {
+    let m = c.p
+    let x3 = m.times(m.times(q.x, q.x), q.x)
+    let right = m.plus(m.less(m.less(m.less(x3, q.x), q.x), q.x), c.b)
+    m.times(q.y, q.y) == right
+}
+
+priv fn twice(m: Mod, q: Point) -> Point {
+    if is_zero(q.z) { return q.clone() }
+    let zz = m.times(q.z, q.z)
+    let yy = m.times(q.y, q.y)
+    let b = m.times(q.x, yy)
+    let w = m.times(m.less(q.x, zz), m.plus(q.x, zz))
+    let a = m.plus(m.plus(w, w), w)
+    let b2 = m.plus(b, b)
+    let b4 = m.plus(b2, b2)
+    let x = m.less(m.times(a, a), m.plus(b4, b4))
+    let z = m.plus(q.y, q.y)
+    let y4 = m.times(yy, yy)
+    let y8 = m.plus(y4, y4)
+    let y8 = m.plus(y8, y8)
+    Point { x: x.clone(), y: m.less(m.times(a, m.less(b4, x)), m.plus(y8, y8)), z: m.times(z, q.z) }
+}
+
+priv fn sum(m: Mod, a: Point, b: Point) -> Point {
+    if is_zero(a.z) { return b.clone() }
+    if is_zero(b.z) { return a.clone() }
+    let (za, zb) = (m.times(a.z, a.z), m.times(b.z, b.z))
+    let (ua, ub) = (m.times(a.x, zb), m.times(b.x, za))
+    let (sa, sb) = (m.times(a.y, m.times(zb, b.z)), m.times(b.y, m.times(za, a.z)))
+    let h = m.less(ub, ua)
+    let r = m.less(sb, sa)
+    if is_zero(h) { return if is_zero(r) { twice(m, a) } else { Point { x: a.x.clone(), y: a.y.clone(), z: h } } }
+    let hh = m.times(h, h)
+    let hhh = m.times(hh, h)
+    let v = m.times(ua, hh)
+    let x = m.less(m.less(m.times(r, r), hhh), m.plus(v, v))
+    Point { x: x.clone(), y: m.less(m.times(r, m.less(v, x)), m.times(sa, hhh)), z: m.times(h, m.times(a.z, b.z)) }
+}
+
+/// Whether `signature`, two numbers of the length of the curve, fits the hash and the public key.
+pub fn ecdsa_fits(curve: str, x: [u8], y: [u8], hash: [u8], signature: [u8]) -> bool {
+    let c = curve_called(curve) ?? return false
+    let (p, n) = (c.p.clone(), c.n.clone())
+    let long = match curve { "P-256" => 32u64, "P-384" => 48u64, _ => 66u64 }
+    let k = p.n.len()
+    if signature.len() != long * 2u64 || x.len() > long || y.len() > long { return false }
+    let (r, s) = (number(signature[0u64..long], k), number(signature[long..], k))
+    if is_zero(r) || is_zero(s) || !is_less(r, n.n) || !is_less(s, n.n) { return false }
+    let (qx, qy) = (number(x, k), number(y, k))
+    if !is_less(qx, p.n) || !is_less(qy, p.n) { return false }
+    let q = Point { x: p.enter(qx), y: p.enter(qy), z: p.one.clone() }
+    if !c.has(q) { return false }
+    let z = number(hash[0u64..std.num.min(hash.len(), long)], k)
+    let z = if is_less(z, n.n) { z } else { minus(z, n.n) }
+    let w = n.inverse(n.enter(s))
+    // One factor has entered and the other not, so the product is outside again.
+    let u = bytes_of(n.times(z, w), long)
+    let v = bytes_of(n.times(r, w), long)
+    let both = sum(p, c.g, q)
+    let at = Point { x: p.one.clone(), y: p.one.clone(), z: Vec.filled<u32>(k, 0u32) }
+    for i in 0u64..long { for b in 0u64..8u64 {
+        at = twice(p, at)
+        let shift = (7u64 - b).to_u8()
+        let (one, two) = ((u[i] >> shift) & 1u8 == 1u8, (v[i] >> shift) & 1u8 == 1u8)
+        if one && two { at = sum(p, at, both) } else if one { at = sum(p, at, c.g) } else if two { at = sum(p, at, q) }
+    } }
+    if is_zero(at.z) { return false }
+    let i = p.inverse(at.z)
+    let found = p.leave(p.times(at.x, p.times(i, i)))
+    let found = if is_less(found, n.n) { found } else { minus(found, n.n) }
+    found == r
+}
+
+/// The signed block of an RSA signature, or nothing when that can't be.
+pub fn rsa_open(n: [u8], e: [u8], signature: [u8]) -> Vec<u8> {
+    let m = modulus(n) ?? return []
+    let s = number(signature, m.n.len())
+    if signature.len() > m.n.len() * 4u64 || e.len() == 0u64 || e.len() > 8u64 || !is_less(s, m.n) { return [] }
+    let from = 0u64
+    while from < n.len() && n[from] == 0u8 { from += 1u64 }
+    bytes_of(m.leave(m.power(m.enter(s), e)), n.len() - from)
+}

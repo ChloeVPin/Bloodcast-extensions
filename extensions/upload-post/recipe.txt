@@ -1,0 +1,360 @@
+# The API of Upload-Post.
+
+[part profiles]
+fetch https://api.upload-post.com/api/uploadposts/users
+  header Authorization: Apikey {secret:key}
+  failed 401 Upload-Post refused the key
+  failed * {refusal.message}
+  keep 1m
+  as u
+
+[create]
+use profiles
+nothing No profile yet, add one at app.upload-post.com
+section Post as
+each u.profiles
+  row {username}
+  beside {typed}
+  icon M2 8L14 2L9 14L7.5 9ZM7.5 9L14 2
+  do post {username}\t{typed}
+  label Write Post
+  question content Text
+    kind long
+    start {typed}
+  question type Post Type
+    kind choice
+    choice text Text
+    choice photo Photo
+    choice video Video
+  each pairs social_accounts
+    let on_ {is|json|replace:"=}
+    when on_
+      question p_{key} {key|map:x=X,linkedin=LinkedIn,facebook=Facebook,threads=Threads,bluesky=Bluesky,instagram=Instagram,tiktok=TikTok,youtube=YouTube,pinterest=Pinterest,mastodon=Mastodon,discord=Discord,telegram=Telegram,google_business=Google Business,slack=Slack,nostr=Nostr,lemmy=Lemmy,devto=DEV,hashnode=Hashnode,wordpress=WordPress,whop=Whop,listmonk=Listmonk|capital}
+        kind switch
+        start yes
+    end
+  end
+  question file Photo or Video
+    kind file
+  question url Or its Web Address
+  question description Description
+    about For photos and videos
+  question comment First Comment
+  question when Schedule
+    about Empty to publish now, or a time such as 18:30 or 2027-01-05 18:30
+  question queue Add to Queue
+    kind switch
+  open https://app.upload-post.com/manage-users
+  label Manage Connected Accounts
+end
+
+[do create post]
+let p_x {none}
+when answer.p_x = yes
+  set p_x x
+end
+let p_linkedin {none}
+when answer.p_linkedin = yes
+  set p_linkedin linkedin
+end
+let p_facebook {none}
+when answer.p_facebook = yes
+  set p_facebook facebook
+end
+let p_threads {none}
+when answer.p_threads = yes
+  set p_threads threads
+end
+let p_bluesky {none}
+when answer.p_bluesky = yes
+  set p_bluesky bluesky
+end
+let p_instagram {none}
+when answer.p_instagram = yes
+  set p_instagram instagram
+end
+let p_tiktok {none}
+when answer.p_tiktok = yes
+  set p_tiktok tiktok
+end
+let p_youtube {none}
+when answer.p_youtube = yes
+  set p_youtube youtube
+end
+let p_pinterest {none}
+when answer.p_pinterest = yes
+  set p_pinterest pinterest
+end
+let p_mastodon {none}
+when answer.p_mastodon = yes
+  set p_mastodon mastodon
+end
+let p_discord {none}
+when answer.p_discord = yes
+  set p_discord discord
+end
+let p_telegram {none}
+when answer.p_telegram = yes
+  set p_telegram telegram
+end
+let p_google_business {none}
+when answer.p_google_business = yes
+  set p_google_business google_business
+end
+let p_slack {none}
+when answer.p_slack = yes
+  set p_slack slack
+end
+let p_nostr {none}
+when answer.p_nostr = yes
+  set p_nostr nostr
+end
+let p_lemmy {none}
+when answer.p_lemmy = yes
+  set p_lemmy lemmy
+end
+let p_devto {none}
+when answer.p_devto = yes
+  set p_devto devto
+end
+let p_hashnode {none}
+when answer.p_hashnode = yes
+  set p_hashnode hashnode
+end
+let p_wordpress {none}
+when answer.p_wordpress = yes
+  set p_wordpress wordpress
+end
+let p_whop {none}
+when answer.p_whop = yes
+  set p_whop whop
+end
+let p_listmonk {none}
+when answer.p_listmonk = yes
+  set p_listmonk listmonk
+end
+let user_ {value.1}
+let title_ {answer.content|or:{value.2}}
+let type_ {answer.type|or:text}
+let path upload_text
+let video {none}
+let videourl {none}
+let photo {none}
+let photourl {none}
+let desc {none}
+let when_ {none}
+let queue {none}
+let async true
+when type_ = video
+  set path upload
+  set video {answer.file}
+  set videourl {answer.url}
+  set desc {answer.description}
+end
+when type_ = photo
+  set path upload_photos
+  set photo {answer.file}
+  set photourl {answer.url}
+  set desc {answer.description}
+end
+when answer.queue = yes
+  set queue true
+  set async {none}
+else
+  when answer.when
+    set when_ {answer.when|unix|iso}
+    set async {none}
+  end
+end
+fetch https://api.upload-post.com/api/{path}
+  method POST
+  header Authorization: Apikey {secret:key}
+  part user {user_}
+  part platform[] {p_x}
+  part platform[] {p_linkedin}
+  part platform[] {p_facebook}
+  part platform[] {p_threads}
+  part platform[] {p_bluesky}
+  part platform[] {p_instagram}
+  part platform[] {p_tiktok}
+  part platform[] {p_youtube}
+  part platform[] {p_pinterest}
+  part platform[] {p_mastodon}
+  part platform[] {p_discord}
+  part platform[] {p_telegram}
+  part platform[] {p_google_business}
+  part platform[] {p_slack}
+  part platform[] {p_nostr}
+  part platform[] {p_lemmy}
+  part platform[] {p_devto}
+  part platform[] {p_hashnode}
+  part platform[] {p_wordpress}
+  part platform[] {p_whop}
+  part platform[] {p_listmonk}
+  part title {title_}
+  part description {desc}
+  part first_comment {answer.comment}
+  part add_to_queue {queue}
+  part scheduled_date {when_}
+  part async_upload {async}
+  part video {videourl}
+  part photos[] {photourl}
+  attach video {video}
+  attach photos[] {photo}
+  failed 401 Upload-Post refused the key
+  failed * {refusal.message}
+  as made
+when made.success = false
+  say {made.message, made.error}
+else
+  when when_
+    say Scheduled
+  else
+    when queue
+      say Added to the queue
+    else
+      say Publishing, see Upload History
+    end
+  end
+end
+
+[scheduled]
+fetch https://api.upload-post.com/api/uploadposts/schedule?limit=100
+  header Authorization: Apikey {secret:key}
+  failed 401 Upload-Post refused the key
+  failed * {refusal.message}
+  as s
+nothing No scheduled posts
+section Scheduled
+each s.scheduled_posts
+  let text_ {title, caption, description, source_filename|or:Untitled}
+  let hay {text_} {profile_username}
+  when !typed || hay has {typed}
+    row {text_|line}
+    note {profile_username} · {post_type|capital} · {scheduled_date|date} {scheduled_date|clock}
+    icon calendar
+    open https://app.upload-post.com/scheduled-posts
+    label Open Scheduled Posts
+    ask cancel {job_id}
+    label Cancel Post
+    copy {text_}
+    label Copy Text
+    copy {job_id}
+    label Copy Job ID
+    open https://app.upload-post.com/calendar
+    label Open Calendar
+  end
+end
+
+[do scheduled cancel]
+fetch https://api.upload-post.com/api/uploadposts/schedule/{value}
+  method DELETE
+  header Authorization: Apikey {secret:key}
+  failed 401 Upload-Post refused the key
+  failed * {refusal.message}
+say Post cancelled
+then again
+
+[history]
+let status {none}
+when filter && filter != all
+  set status &status={filter}
+end
+let page_ {more|or:1}
+fetch https://api.upload-post.com/api/uploadposts/history?page={page_}&limit=50{status|raw|or:&}
+  header Authorization: Apikey {secret:key}
+  failed 401 Upload-Post refused the key
+  failed * {refusal.message}
+  as h
+nothing No uploads yet
+each h.in_progress
+  section In Progress
+  row {post_title, post_caption|or:Upload}
+  note {platform} · {profile_username}
+  icon clock
+  go status {request_id}
+  label Show Upload Status
+end
+section History
+each h.history
+  let text_ {post_title, post_caption|or:Untitled}
+  let hay {text_} {profile_username} {platform}
+  when !typed || hay has {typed}
+    row {text_|line}
+    let key {platform}
+    note {key|map:x=X,linkedin=LinkedIn,facebook=Facebook,threads=Threads,bluesky=Bluesky,instagram=Instagram,tiktok=TikTok,youtube=YouTube,pinterest=Pinterest,mastodon=Mastodon,discord=Discord,telegram=Telegram,google_business=Google Business,slack=Slack,nostr=Nostr,lemmy=Lemmy,devto=DEV,hashnode=Hashnode,wordpress=WordPress,whop=Whop,listmonk=Listmonk|capital} · {profile_username} · {upload_timestamp|ago}
+    icon check
+    when success = false
+      icon close
+      beside {error_message|line}
+    end
+    open {post_url}
+    label Open Post
+    copy {post_url}
+    label Copy Post Link
+    copy {text_}
+    label Copy Text
+    copy {error_message}
+    label Copy Error
+    copy {request_id}
+    label Copy Request ID
+    when request_id
+      go status {request_id}
+      label Show Upload Status
+    end
+    open https://app.upload-post.com/upload-history
+    label Open Upload History
+  end
+end
+when h.history.0.platform
+  more {=page_ + 1}
+end
+
+[history status]
+fetch https://api.upload-post.com/api/uploadposts/status?request_id={value}
+  header Authorization: Apikey {secret:key}
+  failed 401 Upload-Post refused the key
+  failed * {refusal.message}
+  as st
+section {st.status|capital} {st.completed|then:· {st.completed} of {st.total}}
+nothing {st.message|or:Nothing known about this upload}
+each st.results
+  row {platform|capital}
+  beside {error, message, status}
+  icon check
+  when success = false
+    icon close
+  end
+  open {post_url, url}
+  label Open Post
+  copy {post_url, url}
+  label Copy Post Link
+end
+
+[profiles]
+use profiles
+nothing No profile yet, add one at app.upload-post.com
+each u.profiles
+  section {username}
+  each pairs social_accounts
+    let on_ {is|json|replace:"=}
+    when on_
+      row {key|map:x=X,linkedin=LinkedIn,facebook=Facebook,threads=Threads,bluesky=Bluesky,instagram=Instagram,tiktok=TikTok,youtube=YouTube,pinterest=Pinterest,mastodon=Mastodon,discord=Discord,telegram=Telegram,google_business=Google Business,slack=Slack,nostr=Nostr,lemmy=Lemmy,devto=DEV,hashnode=Hashnode,wordpress=WordPress,whop=Whop,listmonk=Listmonk|capital}
+      beside {is.handle, is.display_name}
+      let need {none}
+      when is.reauth_required = true
+        set need Reconnect needed
+      end
+      note {need}
+      icon user
+      open https://app.upload-post.com/manage-users
+      label Manage Connected Accounts
+      copy {is.handle, is.display_name}
+      label Copy Name
+      copy {username}
+      label Copy Profile Username
+      copy {key}
+      label Copy Account ID
+    end
+  end
+end

@@ -1,0 +1,290 @@
+[dashboard]
+fetch {set.server|site}/api/auth
+method POST
+header Content-Type: application/json
+body {"password":"{secret:password}"}
+failed 401 The Pi-hole does not accept this password
+let sid {session.sid}
+when sid
+  fetch {set.server|site}/api/dns/blocking
+  header X-FTL-SID: {sid}
+  as block
+  fetch {set.server|site}/api/stats/summary
+  header X-FTL-SID: {sid}
+  as stats
+  section Blocking
+  row Blocking Is {block.blocking|map:enabled=On,disabled=Off,*=Unknown}
+  note {block.timer|then:for }{block.timer|decimal:0}{block.timer|then: more seconds}
+  icon {block.blocking|map:enabled=dot #30a46c,*=dot #e5484d}
+  when block.blocking = enabled
+    do block off 300
+    label Turn Off for 5 Minutes
+    do block off 3600
+    label Turn Off for an Hour
+    ask block off 0
+    label Turn Off
+  else
+    do block on 0
+    label Turn On
+  end
+  section Today
+  row Queries
+  note {stats.queries.total|thousands}
+  row Blocked
+  note {stats.queries.blocked|thousands} · {stats.queries.percent_blocked|decimal:1}%
+  row Domains on the Blocklists
+  note {stats.gravity.domains_being_blocked|thousands}
+  row Active Clients
+  note {stats.clients.active|thousands}
+  fetch {set.server|site}/api/stats/top_domains?blocked=true&count=5
+  header X-FTL-SID: {sid}
+  failed * go on
+  each domains
+    section Blocked the Most
+    row {domain}
+    note {count|thousands} times
+    icon dot #e5484d
+    do allow {domain}
+    label Allow
+    copy {domain}
+    label Copy Domain
+  end
+  fetch {set.server|site}/api/stats/top_clients?count=5
+  header X-FTL-SID: {sid}
+  failed * go on
+  each clients
+    section Busiest Clients
+    row {name, ip}
+    beside {ip}
+    note {count|thousands} queries
+    icon user
+    copy {ip}
+    label Copy Address
+  end
+  section Actions
+  row Update the Blocklists
+  icon refresh
+  do gravity
+  label Update
+  row Restart DNS
+  icon refresh
+  ask restart
+  label Restart
+  row Open the Web Page
+  icon globe
+  open {set.server|site}/admin
+  fetch {set.server|site}/api/auth
+  method DELETE
+  header X-FTL-SID: {sid}
+  failed * go on
+end
+
+[queries]
+fetch {set.server|site}/api/auth
+method POST
+header Content-Type: application/json
+body {"password":"{secret:password}"}
+failed 401 The Pi-hole does not accept this password
+let sid {session.sid}
+when sid
+  fetch {set.server|site}/api/queries?length=100
+  header X-FTL-SID: {sid}
+  each queries
+    row {domain}
+    beside {client.name, client.ip}
+    note {status|lower|replace:_= |capital} · {time|ago}
+    icon {status|map:FORWARDED=dot #30a46c,CACHE=dot #30a46c,GRAVITY=dot #e5484d,DENYLIST=dot #e5484d,REGEX=dot #e5484d,*=dot #8b8d98}
+    copy {domain}
+    label Copy Domain
+    do add allow {domain}
+    label Always Allow
+    do add deny {domain}
+    label Always Block
+  end
+  nothing No queries yet
+  fetch {set.server|site}/api/auth
+  method DELETE
+  header X-FTL-SID: {sid}
+  failed * go on
+end
+
+[domains]
+fetch {set.server|site}/api/auth
+method POST
+header Content-Type: application/json
+body {"password":"{secret:password}"}
+failed 401 The Pi-hole does not accept this password
+let sid {session.sid}
+when sid
+  when typed has .
+    row Block {typed|lower}
+    icon close #e5484d
+    do add deny {typed|lower}
+    label Block
+    row Allow {typed|lower}
+    icon check #30a46c
+    do add allow {typed|lower}
+    label Allow
+  end
+  fetch {set.server|site}/api/domains
+  header X-FTL-SID: {sid}
+  each domains
+    match {domain}
+    row {domain}
+    beside {comment}
+    note {type|map:allow=Allowed,*=Blocked}{kind|map:regex= pattern,*=}
+    icon {type|map:allow=dot #30a46c,*=dot #e5484d}
+    copy {domain}
+    label Copy Domain
+    ask remove {type}/{kind}/{domain}
+    label Remove from the List
+  end
+  nothing Type a domain to block or allow it
+  fetch {set.server|site}/api/auth
+  method DELETE
+  header X-FTL-SID: {sid}
+  failed * go on
+end
+
+[do queries add]
+fetch {set.server|site}/api/auth
+method POST
+header Content-Type: application/json
+body {"password":"{secret:password}"}
+failed 401 The Pi-hole does not accept this password
+let sid {session.sid}
+when sid
+  fetch {set.server|site}/api/domains/{value|word:1}/exact
+  method POST
+  header X-FTL-SID: {sid}
+  header Content-Type: application/json
+  body {"domain":"{value|after: }"}
+  say {value|word:1|map:allow=Allowed,*=Blocked}
+  fetch {set.server|site}/api/auth
+  method DELETE
+  header X-FTL-SID: {sid}
+  failed * go on
+end
+
+[do domains add]
+fetch {set.server|site}/api/auth
+method POST
+header Content-Type: application/json
+body {"password":"{secret:password}"}
+failed 401 The Pi-hole does not accept this password
+let sid {session.sid}
+when sid
+  fetch {set.server|site}/api/domains/{value|word:1}/exact
+  method POST
+  header X-FTL-SID: {sid}
+  header Content-Type: application/json
+  body {"domain":"{value|after: }"}
+  say {value|word:1|map:allow=Allowed,*=Blocked}
+  fetch {set.server|site}/api/auth
+  method DELETE
+  header X-FTL-SID: {sid}
+  failed * go on
+end
+
+[do domains remove]
+fetch {set.server|site}/api/auth
+method POST
+header Content-Type: application/json
+body {"password":"{secret:password}"}
+failed 401 The Pi-hole does not accept this password
+let sid {session.sid}
+when sid
+  fetch {set.server|site}/api/domains/{value|raw}
+  method DELETE
+  header X-FTL-SID: {sid}
+  say Removed
+  fetch {set.server|site}/api/auth
+  method DELETE
+  header X-FTL-SID: {sid}
+  failed * go on
+end
+
+[do dashboard block]
+fetch {set.server|site}/api/auth
+method POST
+header Content-Type: application/json
+body {"password":"{secret:password}"}
+failed 401 The Pi-hole does not accept this password
+let sid {session.sid}
+when sid
+  let time {value|word:2}
+  when time = 0
+    fetch {set.server|site}/api/dns/blocking
+    method POST
+    header X-FTL-SID: {sid}
+    header Content-Type: application/json
+    body {"blocking":{value|word:1|map:on=true,*=false},"timer":null}
+  else
+    fetch {set.server|site}/api/dns/blocking
+    method POST
+    header X-FTL-SID: {sid}
+    header Content-Type: application/json
+    body {"blocking":{value|word:1|map:on=true,*=false},"timer":{time}}
+  end
+  say Blocking is {value|word:1}
+  fetch {set.server|site}/api/auth
+  method DELETE
+  header X-FTL-SID: {sid}
+  failed * go on
+end
+
+[do dashboard gravity]
+fetch {set.server|site}/api/auth
+method POST
+header Content-Type: application/json
+body {"password":"{secret:password}"}
+failed 401 The Pi-hole does not accept this password
+let sid {session.sid}
+when sid
+  fetch {set.server|site}/api/action/gravity
+  method POST
+  header X-FTL-SID: {sid}
+  say Blocklists are updating
+  fetch {set.server|site}/api/auth
+  method DELETE
+  header X-FTL-SID: {sid}
+  failed * go on
+end
+
+[do dashboard restart]
+fetch {set.server|site}/api/auth
+method POST
+header Content-Type: application/json
+body {"password":"{secret:password}"}
+failed 401 The Pi-hole does not accept this password
+let sid {session.sid}
+when sid
+  fetch {set.server|site}/api/action/restartdns
+  method POST
+  header X-FTL-SID: {sid}
+  say DNS restarted
+  fetch {set.server|site}/api/auth
+  method DELETE
+  header X-FTL-SID: {sid}
+  failed * go on
+end
+
+[do dashboard allow]
+fetch {set.server|site}/api/auth
+method POST
+header Content-Type: application/json
+body {"password":"{secret:password}"}
+failed 401 The Pi-hole does not accept this password
+let sid {session.sid}
+when sid
+  fetch {set.server|site}/api/domains/allow/exact
+  method POST
+  header X-FTL-SID: {sid}
+  header Content-Type: application/json
+  body {"domain":"{value}"}
+  say Allowed {value}
+  fetch {set.server|site}/api/auth
+  method DELETE
+  header X-FTL-SID: {sid}
+  failed * go on
+end

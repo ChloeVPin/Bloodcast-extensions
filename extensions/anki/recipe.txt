@@ -1,0 +1,1277 @@
+# Written by dist/round/TOP/ankirecipe.py
+[study]
+use study
+
+[* study]
+use study
+
+[part away]
+row Open Anki
+beside It is closed, or lacks the add-on AnkiConnect
+icon warning-triangle #f5a524
+open /Applications/Anki.app
+row Get AnkiConnect
+beside In Anki under Tools, Add-ons, Get Add-ons
+note 2055492159
+icon download
+copy 2055492159
+label Copy Its Code
+open https://ankiweb.net/shared/info/2055492159
+label Open Its Page
+
+[search]
+fetch {set.server|or:http://localhost:8765|site}
+  method POST
+  header Content-Type: application/json
+  body {"action":"deckNamesAndIds","version":6}
+  as ids
+  failed * go on
+let up_ {ids.result|json|clip:2}
+when up_
+  let names_ {none}
+  let map_ {none}
+  each pairs ids.result
+    set names_ {names_}{names_|then:,}{key|json}
+    set map_ {map_}\n{is}\t{key}\n
+  end
+  fetch {set.server|or:http://localhost:8765|site}
+    method POST
+    header Content-Type: application/json
+    body {"action":"getDeckStats","version":6,"params":{"decks":[{names_|raw}]}}
+    as stats
+    failed * Open Anki first. It needs the add-on AnkiConnect, code 2055492159
+
+  let some_ {none}
+  let done_ {none}
+  let none_ {none}
+  each pairs stats.result
+    let id_ {is.deck_id}
+    let due_ {=is.learn_count + is.review_count}
+    let new_ {is.new_count}
+    let all_ {is.total_in_deck}
+    let name_ {map_|replace:\n{id_}\t=⟧|after:⟧|before:\n}
+    let one_ {"n":{name_|json},"d":"{due_}","w":"{new_}","a":"{all_}"}
+    when =due_ + new_ > 0
+      set some_ {some_}{some_|then:,}{one_}
+    else
+      when all_ > 0
+        set done_ {done_}{done_|then:,}{one_}
+      else
+        set none_ {none_}{none_|then:,}{one_}
+      end
+    end
+  end
+  read list_ [{some_}]
+  section To Study
+  each list_
+    use deck
+  end
+  read list_ [{done_}]
+  section Nothing Due
+  each list_
+    use deck
+  end
+  read list_ [{none_}]
+  section Without Cards of Their Own
+  each list_
+    use deck
+  end
+else
+  use away
+end
+
+[part deck]
+let n_ {n}
+row {n|last:::}
+when n has ::
+  beside {n|before:::}
+end
+icon check #8a8a8e
+when w > 0
+  icon M2.500 5h8v8.500h-8zM5 5V2.500h8.500V11H10.500 #3e8eff
+end
+when d > 0
+  icon M2.500 5h8v8.500h-8zM5 5V2.500h8.500V11H10.500 #30a46c
+end
+when =d + w > 0
+  let due_ {none}
+  let new_ {none}
+  when d > 0
+    set due_ {d|thousands} due
+  end
+  when w > 0
+    set new_ {w|thousands} new
+  end
+  note {due_} · {new_}
+  go study {n_}
+  label Study
+  go deck {n_}
+  label Show Cards
+else
+  when a > 0
+    note {a|plural:card/cards}
+  end
+  go deck {n_}
+  label Show Cards
+end
+do add {n_}
+label Add a Card
+use fields
+go type {n_}
+label Add Another Kind of Card
+do review {n_}
+label Study in Anki
+do create {n_}
+label New Deck
+question name Name
+about With :: between them, a deck lies in another one
+start {n_}::
+do sync
+label Sync with AnkiWeb
+copy {n_}
+label Copy Name
+ask drop {n_}
+label Delete the Deck and Its Cards
+
+[part fields]
+let names_ {none}
+kept last
+each lines
+  take 1
+  set names_ {3}
+end
+question f1 {names_|before:\\|or:Front}
+kind long
+question f2 {names_|after:\\|or:Back}
+kind long
+question tags Tags
+about With a space between them. May stay empty
+
+[part study]
+let deck_ {value}
+let in_ {none}
+when deck_
+  set in_ "deck:{deck_|replace:"=|replace:_=\\_|replace:*=\\*}" 
+end
+fetch {set.server|or:http://localhost:8765|site}
+  method POST
+  header Content-Type: application/json
+  body {"action":"multi","version":6,"params":{"actions":[{"action":"findCards","version":6,"params":{"query":"{in_}is:due is:learn -is:suspended"}},{"action":"findCards","version":6,"params":{"query":"{in_}is:due -is:learn -is:suspended"}},{"action":"findCards","version":6,"params":{"query":"{in_}is:new -is:suspended -is:buried"}},{"action":"getDeckStats","version":6,"params":{"decks":["{deck_|or:Default}"]}}]}}
+  as m
+  failed * go on
+let up_ {m.result|json|clip:2}
+when up_
+  let new_ 0
+  let left_ {none}
+  when deck_
+    each pairs m.result.3.result
+      set new_ {is.new_count|or:0}
+      set left_ {is.review_count}
+    end
+  end
+  let ids_ {none}
+  let other_ {none}
+  each m.result.0.result
+    take 12
+    set ids_ {ids_}{ids_|then:,}{.}
+  end
+  let due_ {m.result.1.result|count}
+  when left_
+    when =left_ < due_
+      set due_ {left_}
+    end
+  end
+  when due_ > 0
+    set other_ {m.result.1.result.0}
+  else
+    when new_ > 0
+      set other_ {m.result.2.result.0}
+    end
+  end
+  set ids_ {ids_}{ids_|then:{other_|then:,}}{other_}
+  let learn_ {m.result.0.result|count}
+  when ids_
+    let sum_ {none}
+    let sums_ {none}
+    when =learn_ + due_ > 0
+      set sum_ {=learn_ + due_} due
+    end
+    when new_ > 0
+      set sums_ {new_} new
+    end
+    fetch {set.server|or:http://localhost:8765|site}
+      method POST
+      header Content-Type: application/json
+      body {"action":"cardsInfo","version":6,"params":{"cards":[{ids_}]}}
+      as c
+      failed * Open Anki first. It needs the add-on AnkiConnect, code 2055492159
+
+    # What is being learned comes first when its time has come, then what is due or new, and last what would be a little early.
+    let pick_ {none}
+    each c.result
+      sort due
+      when .queue = 1 && !pick_
+        let dueat_ {.due}
+        when =dueat_ <= now
+          set pick_ {.cardId}
+        end
+      end
+    end
+    when !pick_
+      set pick_ {other_}
+    end
+    when !pick_
+      each c.result
+        sort due
+        take 1
+        set pick_ {.cardId}
+      end
+    end
+    let shown_ {none}
+    kept open
+    each lines
+      let at_ {2}
+      when 1 = {pick_}
+        when =now - at_ < 900
+          set shown_ yes
+        end
+      end
+    end
+    each c.result
+      when .cardId = {pick_}
+        use ask
+      end
+    end
+  else
+    when deck_
+      nothing {deck_|last:::} is done for now
+    else
+      nothing Nothing is due. New cards wait in their decks
+    end
+  end
+else
+  use away
+end
+
+[part ask]
+let front_ {question|without:<style…</style>|without:<script…</script>|without:[anki:…]|without:[sound:…]|without:[[type:…]]|markdown|replace:\n=\n\n|trim}
+let back_ {answer|without:<style…</style>|without:<script…</script>|without:[anki:…]|without:[sound:…]|without:[[type:…]]|replace:<hr=<p><hr|markdown|replace:\n=\n\n|trim}
+when answer has id=answer>
+  set back_ {answer|after:id=answer>|without:<style…</style>|without:<script…</script>|without:[anki:…]|without:[sound:…]|without:[[type:…]]|markdown|replace:\n=\n\n|trim}
+end
+when answer has id="answer">
+  set back_ {answer|after:id="answer">|without:<style…</style>|without:<script…</script>|without:[anki:…]|without:[sound:…]|without:[[type:…]]|markdown|replace:\n=\n\n|trim}
+end
+let hard_ {none}
+when question has [[type: || question has image-occlusion || question has id=typeans
+  set hard_ yes
+end
+when !front_
+  set front_ What is this?
+  when question has <img
+    set front_ What is in the picture?
+  end
+end
+when front_ has \n
+  page {front_}
+else
+  page # {front_}
+end
+when shown_
+  page
+  page {back_|or:The answer is a picture or a sound}
+end
+page
+page {deckName|replace:::= · } · {sum_}{sum_|then:{sums_|then:, }}{sums_}
+when hard_ && !shown_
+  do review {deckName}
+  label Study in Anki
+end
+when shown_
+  do rate {cardId} 3
+  label Good{nextReviews.2|then:, Again in }{nextReviews.2|replace:⁨=|replace:⁩=}
+  do rate {cardId} 1
+  label Again{nextReviews.0|then:, in }{nextReviews.0|replace:⁨=|replace:⁩=}
+  do rate {cardId} 2
+  label Hard{nextReviews.1|then:, Again in }{nextReviews.1|replace:⁨=|replace:⁩=}
+  do rate {cardId} 4
+  label Easy{nextReviews.3|then:, Again in }{nextReviews.3|replace:⁨=|replace:⁩=}
+else
+  do show {cardId}
+  label Show Answer
+end
+use files
+do undo
+label Undo the Last Answer
+use change
+
+[do * show]
+forget open
+keep open {value}\t{now}
+
+[do * rate]
+fetch {set.server|or:http://localhost:8765|site}
+  method POST
+  header Content-Type: application/json
+  body {"action":"answerCards","version":6,"params":{"answers":[{"cardId":{value|word:1},"ease":{value|word:2}}]}}
+  failed * Open Anki first. It needs the add-on AnkiConnect, code 2055492159
+forget open
+when error
+  say Anki says: {error}
+else
+  when result.0 != true
+    say Anki did not take this answer. Is the card open there?
+  end
+end
+
+[do * undo]
+fetch {set.server|or:http://localhost:8765|site}
+  method POST
+  header Content-Type: application/json
+  body {"action":"guiUndo","version":6}
+  failed * Open Anki first. It needs the add-on AnkiConnect, code 2055492159
+forget open
+when error
+  say Anki says: {error}
+else
+  say Undone
+end
+
+[do * review]
+fetch {set.server|or:http://localhost:8765|site}
+  method POST
+  header Content-Type: application/json
+  body {"action":"guiDeckReview","version":6,"params":{"name":"{value}"}}
+  failed * Open Anki first. It needs the add-on AnkiConnect, code 2055492159
+when result = true
+  open /Applications/Anki.app
+else
+  say Anki can't study {value|last:::} now
+end
+
+[part files]
+let img_ {none}
+each pairs fields
+  when is.value has <img
+    set img_ yes
+  end
+end
+when img_
+  go pictures {cardId}
+  label Show Its Pictures
+end
+each pairs fields
+  sort is.order
+  when is.value has [sound:
+    let file_ {is.value|after:[sound:|before:]}
+    when !file_ has /
+      do play {file_}
+      label Play the {key}
+    end
+  end
+end
+
+[do * play]
+fetch {set.server|or:http://localhost:8765|site}
+  method POST
+  header Content-Type: application/json
+  body {"action":"getMediaDirPath","version":6}
+  failed * Open Anki first. It needs the add-on AnkiConnect, code 2055492159
+when result
+  open {result}/{value}
+end
+
+[part change]
+do edit {note}
+label Edit the Note
+each pairs fields
+  sort is.order
+  take 9
+  question f{nr} {key}
+  kind long
+  start {is.value}
+end
+do tag {note}
+label Add Tags
+question tags Tags
+about With a space between them
+do browse {note}
+label Show in Anki
+go move {cardId}
+label Move to Another Deck
+do today {cardId}
+label Study It Today
+when .queue = -1
+  do wake {cardId}
+  label Take It Up Again
+else
+  do suspend {cardId}
+  label Suspend
+end
+ask forget {cardId}
+label Learn It From the Start
+ask delete {note}
+label Delete the Note and All Its Cards
+
+[do * edit]
+fetch {set.server|or:http://localhost:8765|site}
+  method POST
+  header Content-Type: application/json
+  body {"action":"notesInfo","version":6,"params":{"notes":[{value}]}}
+  as n
+  failed * Open Anki first. It needs the add-on AnkiConnect, code 2055492159
+let put_ {none}
+each pairs n.result.0.fields
+  sort is.order
+  take 9
+  let text_ {none}
+  when nr = 1
+    set text_ {answer.f1}
+  end
+  when nr = 2
+    set text_ {answer.f2}
+  end
+  when nr = 3
+    set text_ {answer.f3}
+  end
+  when nr = 4
+    set text_ {answer.f4}
+  end
+  when nr = 5
+    set text_ {answer.f5}
+  end
+  when nr = 6
+    set text_ {answer.f6}
+  end
+  when nr = 7
+    set text_ {answer.f7}
+  end
+  when nr = 8
+    set text_ {answer.f8}
+  end
+  when nr = 9
+    set text_ {answer.f9}
+  end
+  when text_ has <
+    set text_ {text_}
+  else
+    set text_ {text_|replace:\n=<br>}
+  end
+  set put_ {put_}{put_|then:,}{key|json}:{text_|json}
+end
+when put_
+  fetch {set.server|or:http://localhost:8765|site}
+    method POST
+    header Content-Type: application/json
+    body {"action":"updateNoteFields","version":6,"params":{"note":{"id":{value},"fields":{{put_|raw}}}}}
+    as u
+    failed * Open Anki first. It needs the add-on AnkiConnect, code 2055492159
+  when u.error
+    say Anki says: {u.error}
+  else
+    say Changed
+  end
+else
+  say This note is gone
+end
+
+[do * tag]
+when answer.tags
+  fetch {set.server|or:http://localhost:8765|site}
+    method POST
+    header Content-Type: application/json
+    body {"action":"addTags","version":6,"params":{"notes":[{value}],"tags":"{answer.tags|trim}"}}
+    failed * Open Anki first. It needs the add-on AnkiConnect, code 2055492159
+  when error
+    say Anki says: {error}
+  else
+    say Tagged
+  end
+end
+
+[do * browse]
+fetch {set.server|or:http://localhost:8765|site}
+  method POST
+  header Content-Type: application/json
+  body {"action":"guiBrowse","version":6,"params":{"query":"nid:{value}"}}
+  failed * Open Anki first. It needs the add-on AnkiConnect, code 2055492159
+when error
+  say Anki says: {error}
+else
+  open /Applications/Anki.app
+end
+
+[do * today]
+fetch {set.server|or:http://localhost:8765|site}
+  method POST
+  header Content-Type: application/json
+  body {"action":"setDueDate","version":6,"params":{"cards":[{value}],"days":"0"}}
+  failed * Open Anki first. It needs the add-on AnkiConnect, code 2055492159
+when error
+  say Anki says: {error}
+else
+  say It is due today
+end
+
+[do * suspend]
+fetch {set.server|or:http://localhost:8765|site}
+  method POST
+  header Content-Type: application/json
+  body {"action":"suspend","version":6,"params":{"cards":[{value}]}}
+  failed * Open Anki first. It needs the add-on AnkiConnect, code 2055492159
+when error
+  say Anki says: {error}
+else
+  say It rests until you take it up again
+end
+
+[do * wake]
+fetch {set.server|or:http://localhost:8765|site}
+  method POST
+  header Content-Type: application/json
+  body {"action":"unsuspend","version":6,"params":{"cards":[{value}]}}
+  failed * Open Anki first. It needs the add-on AnkiConnect, code 2055492159
+when error
+  say Anki says: {error}
+else
+  say It comes again
+end
+
+[do * forget]
+fetch {set.server|or:http://localhost:8765|site}
+  method POST
+  header Content-Type: application/json
+  body {"action":"forgetCards","version":6,"params":{"cards":[{value}]}}
+  failed * Open Anki first. It needs the add-on AnkiConnect, code 2055492159
+when error
+  say Anki says: {error}
+else
+  say It is new again
+end
+
+[do * delete]
+fetch {set.server|or:http://localhost:8765|site}
+  method POST
+  header Content-Type: application/json
+  body {"action":"deleteNotes","version":6,"params":{"notes":[{value}]}}
+  failed * Open Anki first. It needs the add-on AnkiConnect, code 2055492159
+when error
+  say Anki says: {error}
+else
+  say Deleted
+end
+
+[do * sync]
+fetch {set.server|or:http://localhost:8765|site}
+  method POST
+  header Content-Type: application/json
+  body {"action":"sync","version":6}
+  failed * Open Anki first. It needs the add-on AnkiConnect, code 2055492159
+when error
+  say Anki says: {error}
+else
+  say In step with AnkiWeb
+end
+
+[do sync]
+fetch {set.server|or:http://localhost:8765|site}
+  method POST
+  header Content-Type: application/json
+  body {"action":"sync","version":6}
+  failed * Open Anki first. It needs the add-on AnkiConnect, code 2055492159
+when error
+  say Anki says: {error}
+else
+  say In step with AnkiWeb
+end
+
+[do * create]
+when answer.name
+  fetch {set.server|or:http://localhost:8765|site}
+    method POST
+    header Content-Type: application/json
+    body {"action":"createDeck","version":6,"params":{"deck":"{answer.name|trim}"}}
+    failed * Open Anki first. It needs the add-on AnkiConnect, code 2055492159
+  when error
+    say Anki says: {error}
+  else
+    say There it is
+  end
+end
+
+[do * drop]
+fetch {set.server|or:http://localhost:8765|site}
+  method POST
+  header Content-Type: application/json
+  body {"action":"deleteDecks","version":6,"params":{"decks":["{value}"],"cardsToo":true}}
+  failed * Open Anki first. It needs the add-on AnkiConnect, code 2055492159
+when error
+  say Anki says: {error}
+else
+  say Deleted
+end
+
+[do * move]
+fetch {set.server|or:http://localhost:8765|site}
+  method POST
+  header Content-Type: application/json
+  body {"action":"changeDeck","version":6,"params":{"cards":[{value.1}],"deck":"{value.2}"}}
+  failed * Open Anki first. It needs the add-on AnkiConnect, code 2055492159
+when error
+  say Anki says: {error}
+else
+  say Now in {value.2|last:::}
+end
+
+[* move]
+fetch {set.server|or:http://localhost:8765|site}
+  method POST
+  header Content-Type: application/json
+  body {"action":"deckNames","version":6}
+  failed * Open Anki first. It needs the add-on AnkiConnect, code 2055492159
+let card_ {value}
+section Move It to
+each result
+  row {.|last:::}
+  when . has ::
+    beside {.|before:::}
+  end
+  icon folder
+  do move {card_}\t{.}
+  label Move
+end
+
+[* pictures]
+fetch {set.server|or:http://localhost:8765|site}
+  method POST
+  header Content-Type: application/json
+  body {"action":"multi","version":6,"params":{"actions":[{"action":"cardsInfo","version":6,"params":{"cards":[{value}]}},{"action":"getMediaDirPath","version":6}]}}
+  as m
+  failed * Open Anki first. It needs the add-on AnkiConnect, code 2055492159
+let dir_ {m.result.1.result}
+tiles
+each pairs m.result.0.result.0.fields
+  sort is.order
+  let field_ {key}
+  each part is.value
+  each tags img
+    take 5
+    let src_ {said|attribute:src|unescape}
+    when src_ has ://
+      row {src_|last:/}
+      beside {field_}
+      icon image
+      open {src_}
+    else
+      when src_ && !src_ has /
+        image {dir_}/{src_}
+          fit 900 900
+          save card-{nr}-{src_}
+          as p
+          failed * go on
+        row {src_}
+        beside {field_}
+        when p.file
+          picture card-{nr}-{src_}
+        else
+          icon image
+        end
+        open {dir_}/{src_}
+        show {dir_}/{src_}
+      end
+    end
+  end
+  end
+end
+nothing No pictures on this card
+
+[cards]
+let query_ {filter|or:all|map:all=,due=is:due ,new=is:new ,learn=is:learn ,hard=prop:lapses>3 ,marked=tag:marked ,flag=-flag:0 ,suspended=is:suspended }{typed|or:deck:*}
+fetch {set.server|or:http://localhost:8765|site}
+  method POST
+  header Content-Type: application/json
+  body {"action":"findCards","version":6,"params":{"query":"{query_}"}}
+  as f
+  failed * go on
+when f.error
+  nothing Anki says: {f.error|plain}
+else
+  let many_ {f.result|count}
+  let up_ {many_}
+  when !many_
+    set up_ {f.result|json|clip:2}
+  end
+  when up_
+    let ids_ {none}
+    each f.result
+      reverse
+      take 60
+      set ids_ {ids_}{ids_|then:,}{.}
+    end
+    when ids_
+      fetch {set.server|or:http://localhost:8765|site}
+        method POST
+        header Content-Type: application/json
+        body {"action":"cardsInfo","version":6,"params":{"cards":[{ids_}]}}
+        as c
+        failed * Open Anki first. It needs the add-on AnkiConnect, code 2055492159
+      section {many_|plural:card/cards}
+      each c.result
+        when .cardId
+          use card
+        end
+      end
+    else
+      nothing No card is like that
+    end
+  else
+    use away
+  end
+end
+
+[* deck]
+let in_ {value|replace:"=|replace:_=\\_|replace:*=\\*}
+let query_ "deck:{in_}"
+fetch {set.server|or:http://localhost:8765|site}
+  method POST
+  header Content-Type: application/json
+  body {"action":"findCards","version":6,"params":{"query":"{query_}"}}
+  as f
+  failed * go on
+when f.error
+  nothing Anki says: {f.error|plain}
+else
+  let many_ {f.result|count}
+  let up_ {many_}
+  when !many_
+    set up_ {f.result|json|clip:2}
+  end
+  when up_
+    let ids_ {none}
+    each f.result
+      reverse
+      take 60
+      set ids_ {ids_}{ids_|then:,}{.}
+    end
+    when ids_
+      fetch {set.server|or:http://localhost:8765|site}
+        method POST
+        header Content-Type: application/json
+        body {"action":"cardsInfo","version":6,"params":{"cards":[{ids_}]}}
+        as c
+        failed * Open Anki first. It needs the add-on AnkiConnect, code 2055492159
+      section {many_|plural:card/cards}
+      each c.result
+        when .cardId
+          use card
+        end
+      end
+    else
+      nothing This deck has no cards
+    end
+  else
+    use away
+  end
+end
+
+[part sides]
+let open_ {{
+let shut_ }}
+let front_ {none}
+let back_ {none}
+let rest_ {none}
+each pairs fields
+  sort is.order
+  when nr = 1
+    set front_ ⟧{is.value|replace:<br=, <br|replace:<div>=, <div>|without:[sound:…]|plain|unescape|replace: , =, |replace:{open_}=⟦|without:⟦…::|replace:{shut_}=|trim}
+    set front_ {front_|replace:⟧, =|replace:⟧=}
+  else
+    when !back_
+      set back_ ⟧{is.value|replace:<br=, <br|replace:<div>=, <div>|without:[sound:…]|plain|unescape|replace: , =, |replace:{open_}=⟦|without:⟦…::|replace:{shut_}=|trim}
+      set back_ {back_|replace:⟧, =|replace:⟧=}
+    end
+  end
+end
+
+[part card]
+use sides
+row {front_|line|or:A picture or a sound}
+beside {back_|line}
+note {deckName|last:::} · {.queue|map:0=new,1=learning,3=learning,4=preview,-1=suspended,-2=buried,-3=buried,*=}
+icon {.queue|map:0=M2.500 5h8v8.500h-8zM5 5V2.500h8.500V11H10.500 #3e8eff,1=M2.500 5h8v8.500h-8zM5 5V2.500h8.500V11H10.500 #f5a524,3=M2.500 5h8v8.500h-8zM5 5V2.500h8.500V11H10.500 #f5a524,-1=M2.500 5h8v8.500h-8zM5 5V2.500h8.500V11H10.500 #8a8a8e,-2=M2.500 5h8v8.500h-8zM5 5V2.500h8.500V11H10.500 #8a8a8e,-3=M2.500 5h8v8.500h-8zM5 5V2.500h8.500V11H10.500 #8a8a8e,*=M2.500 5h8v8.500h-8zM5 5V2.500h8.500V11H10.500 #30a46c}
+go card {cardId}
+label Show
+copy {back_}
+label Copy the Back
+copy {front_}
+label Copy the Front
+use files
+use change
+
+[* card]
+fetch {set.server|or:http://localhost:8765|site}
+  method POST
+  header Content-Type: application/json
+  body {"action":"cardsInfo","version":6,"params":{"cards":[{value}]}}
+  as c
+  failed * Open Anki first. It needs the add-on AnkiConnect, code 2055492159
+let id_ {c.result.0.note|or:0}
+fetch {set.server|or:http://localhost:8765|site}
+  method POST
+  header Content-Type: application/json
+  body {"action":"notesInfo","version":6,"params":{"notes":[{id_}]}}
+  as n
+  failed * Open Anki first. It needs the add-on AnkiConnect, code 2055492159
+let tags_ {n.result.0.tags|list}
+when !c.result.0.cardId
+  nothing This card is gone
+end
+each c.result
+  when .cardId
+    use sides
+    each pairs fields
+      sort is.order
+      let text_ {is.value|without:<style…</style>|without:<script…</script>|without:[anki:…]|without:[sound:…]|without:[[type:…]]|markdown|replace:\n=\n\n|trim}
+      when text_
+        page
+        page ## {key}
+        page {text_}
+      end
+    end
+    page
+    page ## About It
+    page - In {deckName|replace:::= · }
+    page - {modelName}
+    when .queue = 0
+      page - Not seen yet
+    else
+      page - Seen {reps|plural:time/times}, forgotten {lapses|plural:time/times}
+    end
+    when interval > 0
+      page - Comes back after {interval|plural:day/days}
+    end
+    when .queue = -1
+      page - Suspended
+    end
+    when tags_
+      page - Tagged {tags_}
+    end
+    copy {back_}
+    label Copy the Back
+    copy {front_}
+    label Copy the Front
+    use files
+    use change
+  end
+end
+
+[part kinds]
+fetch {set.server|or:http://localhost:8765|site}
+  method POST
+  header Content-Type: application/json
+  body {"action":"multi","version":6,"params":{"actions":[{"action":"deckNames","version":6},{"action":"modelNames","version":6}]}}
+  as m
+  failed * go on
+let up_ {m.result|json|clip:2}
+when up_
+  fetch {set.server|or:http://localhost:8765|site}
+    method POST
+    header Content-Type: application/json
+    body {"action":"findModelsByName","version":6,"params":{"modelNames":{m.result.1.result|json}}}
+    as k
+    failed * Open Anki first. It needs the add-on AnkiConnect, code 2055492159
+  when k.error
+    nothing Update the add-on AnkiConnect in Anki first
+  end
+end
+
+[part kind]
+let gap_ {none}
+when typed has {{c
+  set gap_ yes
+end
+let model_ {none}
+let deckwas_ {none}
+let was_ {none}
+kept last
+each lines
+  take 1
+  set deckwas_ {1}
+  set was_ {2}
+end
+let first_ {none}
+each k.result
+  when gap_
+    when .type = 1 && !model_
+      set model_ {.name}
+    end
+  else
+    when .type = 0 && flds.1.name
+      when !first_
+        set first_ {.name}
+      end
+      when .name = {was_}
+        set model_ {.name}
+      end
+    end
+  end
+end
+when !model_
+  set model_ {first_}
+end
+let names_ {none}
+each k.result
+  when .name = {model_}
+    set names_ {flds|json}
+  end
+end
+read flds_ {names_|or:[]}
+
+[add]
+let front_ {typed|before: = |trim}
+let back_ {none}
+when typed has  = 
+  set back_ {typed|after: = |trim}
+end
+use kinds
+when up_
+  use kind
+  let title_ {front_}{back_|then: = }{back_}
+  section {title_|clip:50|or:Add a Card}
+  let first_ yes
+  when deckwas_
+    each m.result.0.result
+      when . = {deckwas_}
+        use into
+      end
+    end
+  end
+  each m.result.0.result
+    when . != {deckwas_}
+      use into
+    end
+  end
+else
+  use away
+end
+
+[part into]
+row {.|last:::}
+when . has ::
+  beside {.|before:::}
+end
+when first_
+  note {model_}
+  set first_ {none}
+end
+icon folder
+let here_ {.}
+do new {here_}\t{model_}\t{front_}\t{back_}
+when front_ && back_
+  label Add It Here
+else
+  when front_ && gap_
+    label Add It Here
+  else
+    label {front_|then:Add the Other Side|or:Add a Card}
+    each flds_
+      sort ord
+      take 9
+      when nr = 1
+        when !front_
+          question f1 {.name}
+          kind long
+        end
+      else
+        question f{nr} {.name}
+        kind long
+      end
+    end
+    question tags Tags
+    about With a space between them. May stay empty
+  end
+end
+go type {here_}
+label Use Another Kind of Card
+do create {here_}
+label New Deck
+question name Name
+about With :: between them, a deck lies in another one
+start {here_}::
+
+[* type]
+use kinds
+let here_ {value}
+section Into {here_|last:::}
+each k.result
+  sort name
+  let model_ {.name}
+  row {.name}
+  let parts_ {none}
+  each flds
+    sort ord
+    set parts_ {parts_}{parts_|then:, }{.name}
+  end
+  beside {parts_}
+  icon M2.500 5h8v8.500h-8zM5 5V2.500h8.500V11H10.500
+  do new {here_}\t{model_}
+  label Add a Card
+  each flds
+    sort ord
+    take 9
+    question f{nr} {.name}
+    kind long
+  end
+  question tags Tags
+  about With a space between them. May stay empty
+end
+
+[do * new]
+let deck_ {value.1}
+let model_ {value.2}
+fetch {set.server|or:http://localhost:8765|site}
+  method POST
+  header Content-Type: application/json
+  body {"action":"modelFieldNames","version":6,"params":{"modelName":"{model_}"}}
+  as n
+  failed * Open Anki first. It needs the add-on AnkiConnect, code 2055492159
+let put_ {none}
+each n.result
+  take 9
+  let text_ {none}
+  when nr = 1
+    set text_ {answer.f1}
+  end
+  when nr = 2
+    set text_ {answer.f2}
+  end
+  when nr = 3
+    set text_ {answer.f3}
+  end
+  when nr = 4
+    set text_ {answer.f4}
+  end
+  when nr = 5
+    set text_ {answer.f5}
+  end
+  when nr = 6
+    set text_ {answer.f6}
+  end
+  when nr = 7
+    set text_ {answer.f7}
+  end
+  when nr = 8
+    set text_ {answer.f8}
+  end
+  when nr = 9
+    set text_ {answer.f9}
+  end
+  when nr = 1 && !text_
+    set text_ {value.3}
+  end
+  when nr = 2 && !text_
+    set text_ {value.4}
+  end
+  when text_ has <
+    set text_ {text_}
+  else
+    set text_ {text_|replace:\n=<br>}
+  end
+  set put_ {put_}{put_|then:,}{.|json}:{text_|json}
+end
+let tags_ {none}
+each words {answer.tags}
+  set tags_ {tags_}{tags_|then:,}{.|json}
+end
+fetch {set.server|or:http://localhost:8765|site}
+  method POST
+  header Content-Type: application/json
+  body {"action":"addNote","version":6,"params":{"note":{"deckName":"{deck_}","modelName":"{model_}","fields":{{put_|raw}},"tags":[{tags_|raw}],"options":{"allowDuplicate":{set.twice|or:no|map:yes=true,*=false},"duplicateScope":"{set.scope|or:deck}"}}}}
+  as a
+  failed * Open Anki first. It needs the add-on AnkiConnect, code 2055492159
+when a.error
+  when a.error has duplicate
+    say This card is there already
+  else
+    when a.error has empty
+      say The first side is empty
+    else
+      say Anki says: {a.error}
+    end
+  end
+else
+  forget last
+  keep last {deck_}\t{model_}\t{n.result.0}\\{n.result.1}
+  say Added to {deck_|last:::}
+end
+
+[do * add]
+let deckis_ {value}
+use kinds
+use kind
+let deck_ {deckis_}
+fetch {set.server|or:http://localhost:8765|site}
+  method POST
+  header Content-Type: application/json
+  body {"action":"modelFieldNames","version":6,"params":{"modelName":"{model_}"}}
+  as n
+  failed * Open Anki first. It needs the add-on AnkiConnect, code 2055492159
+let put_ {none}
+each n.result
+  take 9
+  let text_ {none}
+  when nr = 1
+    set text_ {answer.f1}
+  end
+  when nr = 2
+    set text_ {answer.f2}
+  end
+  when nr = 3
+    set text_ {answer.f3}
+  end
+  when nr = 4
+    set text_ {answer.f4}
+  end
+  when nr = 5
+    set text_ {answer.f5}
+  end
+  when nr = 6
+    set text_ {answer.f6}
+  end
+  when nr = 7
+    set text_ {answer.f7}
+  end
+  when nr = 8
+    set text_ {answer.f8}
+  end
+  when nr = 9
+    set text_ {answer.f9}
+  end
+  when nr = 1 && !text_
+    set text_ {value.3}
+  end
+  when nr = 2 && !text_
+    set text_ {value.4}
+  end
+  when text_ has <
+    set text_ {text_}
+  else
+    set text_ {text_|replace:\n=<br>}
+  end
+  set put_ {put_}{put_|then:,}{.|json}:{text_|json}
+end
+let tags_ {none}
+each words {answer.tags}
+  set tags_ {tags_}{tags_|then:,}{.|json}
+end
+fetch {set.server|or:http://localhost:8765|site}
+  method POST
+  header Content-Type: application/json
+  body {"action":"addNote","version":6,"params":{"note":{"deckName":"{deck_}","modelName":"{model_}","fields":{{put_|raw}},"tags":[{tags_|raw}],"options":{"allowDuplicate":{set.twice|or:no|map:yes=true,*=false},"duplicateScope":"{set.scope|or:deck}"}}}}
+  as a
+  failed * Open Anki first. It needs the add-on AnkiConnect, code 2055492159
+when a.error
+  when a.error has duplicate
+    say This card is there already
+  else
+    when a.error has empty
+      say The first side is empty
+    else
+      say Anki says: {a.error}
+    end
+  end
+else
+  forget last
+  keep last {deck_}\t{model_}\t{n.result.0}\\{n.result.1}
+  say Added to {deck_|last:::}
+end
+
+[stats]
+fetch {set.server|or:http://localhost:8765|site}
+  method POST
+  header Content-Type: application/json
+  body {"action":"getNumCardsReviewedByDay","version":6}
+  as d
+  failed * go on
+let up_ {d.result|json|clip:2}
+when up_
+  let today_ {now|iso|before:T}
+  let zero_ {today_|unix}
+  let count_ 0
+  let row_ 0
+  let gone_ {none}
+  let week_ 0
+  let month_ 0
+  let year_ 0
+  let days_ 0
+  let top_ 0
+  let from_ 1
+  each d.result
+    let on_ {.0|unix}
+    let ago_ {=round((zero_ - on_) / 86400)}
+    let many_ {.1}
+    when ago_ = 0
+      set count_ {many_}
+      set from_ 0
+    end
+    # In a row until yesterday counts too: today is not over.
+    when !gone_
+      when =ago_ == row_ + from_
+        set row_ {=row_ + 1}
+      else
+        set gone_ yes
+      end
+    end
+    when ago_ < 7
+      set week_ {=week_ + many_}
+    end
+    when ago_ < 30
+      set month_ {=month_ + many_}
+      set days_ {=days_ + 1}
+      when =many_ > top_
+        set top_ {many_}
+      end
+    end
+    when ago_ < 365
+      set year_ {=year_ + many_}
+    end
+  end
+  when d.result.0.0
+    section Reviewed
+    row Today
+    note {count_|plural:card/cards}
+    icon calendar
+    copy {count_}
+    row In a Row
+    note {row_|plural:day/days}
+    icon star #f5a524
+    copy {row_}
+    row Seven Days
+    note {week_|thousands} · {=round(week_ / 7)} a day
+    icon bar-chart
+    copy {week_}
+    row Thirty Days
+    note {month_|thousands} · on {days_|plural:day/days}
+    icon bar-chart
+    copy {month_}
+    row A Year
+    note {year_|thousands}
+    icon bar-chart
+    copy {year_}
+    section Day by Day
+    each d.result
+      take 30
+      let many_ {.1}
+      let long_ {=ceil(many_ / top_ * 12)}
+      row {.0|date}
+      beside {long_|map:0=,1=━,2=━━,3=━━━,4=━━━━,5=━━━━━,6=━━━━━━,7=━━━━━━━,8=━━━━━━━━,9=━━━━━━━━━,10=━━━━━━━━━━,11=━━━━━━━━━━━,*=━━━━━━━━━━━━}
+      note {many_|plural:card/cards}
+      icon calendar
+      copy {many_}
+    end
+  else
+    nothing Nothing was reviewed yet
+  end
+else
+  use away
+end

@@ -1,0 +1,162 @@
+[search]
+let pick {filter|or:default}
+when !typed
+  when set.auto = yes
+    when selection
+      row Ask About the Selected Text
+      beside {selection|line}
+      go about {pick} What is this?
+      label Ask
+    end
+  end
+  data prompts
+  each lines
+    section Prompts
+    row {1}
+    beside on the selected text
+    icon sparkles
+    go about {pick} {2}
+    label Ask
+  end
+else
+  row {typed}
+  beside ask Claude
+  go ask {pick} {typed}
+  label Ask
+  when selection
+    row {typed}
+    beside about the selected text
+    go about {pick} {typed}
+    label Ask
+  end
+end
+
+[search ask]
+kept model
+let chosen
+each lines
+  take 1
+  set chosen {.}
+end
+let model {set.model|or:{chosen}|or:claude-sonnet-5-6}
+let q {value|after: }
+let pick {value|word:1}
+when pick != default
+  let model {pick}
+end
+fetch https://api.anthropic.com/v1/messages
+method POST
+header x-api-key: {secret:key}
+header anthropic-version: 2023-06-01
+header Content-Type: application/json
+body {"model":"{model}","max_tokens":2048,"messages":[{"role":"user","content":"{q}"}]}
+each content
+  row {text|line}
+  copy {text}
+  label Copy Answer
+  paste {text}
+  label Paste Answer
+  page {text}
+  label Read All
+  do save {q} ¤ {text}
+  label Save Answer
+end
+
+[search about]
+kept model
+let chosen
+each lines
+  take 1
+  set chosen {.}
+end
+let model {set.model|or:{chosen}|or:claude-sonnet-5-6}
+let q {value|after: }
+let pick {value|word:1}
+when pick != default
+  let model {pick}
+end
+fetch https://api.anthropic.com/v1/messages
+method POST
+header x-api-key: {secret:key}
+header anthropic-version: 2023-06-01
+header Content-Type: application/json
+body {"model":"{model}","max_tokens":2048,"messages":[{"role":"user","content":"{q}\n\n{selection}"}]}
+each content
+  row {text|line}
+  copy {text}
+  label Copy Answer
+  paste {text}
+  label Paste Answer
+  page {text}
+  label Read All
+  do save {q} ¤ {text}
+  label Save Answer
+end
+
+[do search save]
+keep saved {value|before: ¤ }\t{value|after: ¤ |replace:\n=⏎}
+say Saved
+
+[saved]
+kept saved
+each lines
+  match {1} {2}
+  let full {2|replace:⏎=\n}
+  row {1}
+  beside {full|line}
+  icon file-text
+  page {full}
+  label Read
+  copy {full}
+  label Copy Answer
+  paste {full}
+  label Paste Answer
+  copy {1}
+  label Copy Question
+  do drop {1}
+  label Delete
+  do clear all
+  label Delete All
+end
+nothing Nothing is saved yet. Save an answer after asking
+
+[do saved drop]
+forget saved {value}
+say Deleted
+
+[do saved clear]
+forget saved
+say All deleted
+
+[models]
+kept model
+let chosen
+each lines
+  take 1
+  set chosen {.}
+end
+fetch https://api.anthropic.com/v1/models?limit=50
+header x-api-key: {secret:key}
+header anthropic-version: 2023-06-01
+each data
+  match {display_name} {id}
+  row {display_name}
+  beside {id}
+  icon {id|map:{chosen}=check,*=sparkles}
+  do use {id}
+  label Use This Model
+  copy {id}
+  label Copy Model ID
+end
+
+[do models use]
+keep model {value}
+say Claude will answer with {value}
+
+[data prompts]
+Explain	Explain this simply
+Summarize	Summarize this in a few short points
+Fix Writing	Correct spelling and grammar, answer with the text only
+Translate to English	Translate this to English, answer with the translation only
+Review Code	Review this code and name real problems only
+Write Tests	Write tests for this code

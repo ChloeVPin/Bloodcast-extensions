@@ -1,0 +1,358 @@
+[combined]
+fetch https://ws.audioscrobbler.com/2.0/?method=user.gettoptracks&user={set.username}&api_key={set.apikey}&format=json&limit=6&period={set.period|or:7day}
+failed * Last.fm did not answer: check the username and the API key
+as top
+fetch https://ws.audioscrobbler.com/2.0/?method=user.getrecenttracks&user={set.username}&api_key={set.apikey}&format=json&limit=10&period={set.period|or:7day}
+failed * Last.fm did not answer: check the username and the API key
+as recent
+each top.toptracks.track
+section Top Songs
+row {name}
+beside {artist.name|then:by }{artist.name}
+picture {image.2.#text}
+when @attr.nowplaying
+note Now Playing
+end
+when playcount
+note {playcount} plays
+end
+open {url|raw}
+label Open on Last.fm
+copy {url|raw}
+label Copy URL to Clipboard
+copy {name} - {artist.name}
+label Copy Name and Artist
+end
+each recent.recenttracks.track
+section Recent Songs
+row {name}
+beside {artist.#text|then:by }{artist.#text}
+picture {image.2.#text}
+when @attr.nowplaying
+note Now Playing
+end
+when playcount
+note {playcount} plays
+end
+open {url|raw}
+label Open on Last.fm
+copy {url|raw}
+label Copy URL to Clipboard
+copy {name} - {artist.#text}
+label Copy Name and Artist
+end
+nothing No songs found
+
+[songs]
+fetch https://ws.audioscrobbler.com/2.0/?method=user.gettoptracks&user={set.username}&api_key={set.apikey}&format=json&limit={set.limit|or:24}&period={set.period|or:7day}
+failed * Last.fm did not answer: check the username and the API key
+each toptracks.track
+section Results
+row {name}
+beside {artist.name|then:by }{artist.name}
+picture {image.2.#text}
+when @attr.nowplaying
+note Now Playing
+end
+when playcount
+note {playcount} plays
+end
+open {url|raw}
+label Open on Last.fm
+copy {url|raw}
+label Copy URL to Clipboard
+copy {name} - {artist.name}
+label Copy Name and Artist
+end
+nothing No songs found
+
+[recent]
+fetch https://ws.audioscrobbler.com/2.0/?method=user.getrecenttracks&user={set.username}&api_key={set.apikey}&format=json&limit={set.limit|or:24}&period={set.period|or:7day}
+failed * Last.fm did not answer: check the username and the API key
+each recenttracks.track
+section Results
+row {name}
+beside {artist.#text|then:by }{artist.#text}
+picture {image.2.#text}
+when @attr.nowplaying
+note Now Playing
+end
+when playcount
+note {playcount} plays
+end
+open {url|raw}
+label Open on Last.fm
+copy {url|raw}
+label Copy URL to Clipboard
+copy {name} - {artist.#text}
+label Copy Name and Artist
+end
+nothing No songs found
+
+[artists]
+fetch https://ws.audioscrobbler.com/2.0/?method=user.gettopartists&user={set.username}&api_key={set.apikey}&format=json&limit={set.limit|or:24}&period={set.period|or:7day}
+failed * Last.fm did not answer: check the username and the API key
+each topartists.artist
+row {name}
+picture {image.2.#text}
+beside {playcount} plays
+open {url|raw}
+label Open on Last.fm
+copy {url|raw}
+label Copy URL to Clipboard
+copy {name}
+label Copy Name to Clipboard
+end
+nothing No artists found
+
+[albums]
+fetch https://ws.audioscrobbler.com/2.0/?method=user.gettopalbums&user={set.username}&api_key={set.apikey}&format=json&limit={set.limit|or:24}&period={set.period|or:7day}
+failed * Last.fm did not answer: check the username and the API key
+each topalbums.album
+row {name}
+picture {image.2.#text}
+beside {artist.name|then:by }{artist.name}
+note {playcount} plays
+open {url|raw}
+label Open on Last.fm
+open {artist.url|raw}
+label Open Artist Page on Last.fm
+copy {url|raw}
+label Copy URL to Clipboard
+copy {name}
+label Copy Album Name to Clipboard
+copy {artist.name}
+label Copy Artist Name to Clipboard
+end
+nothing No albums found
+
+[now]
+again 30
+kept session
+let session -
+each lines
+take 1
+set session {1}
+end
+kept pending
+let pending -
+each lines
+take 1
+set pending {1}
+end
+fetch https://ws.audioscrobbler.com/2.0/?method=user.getrecenttracks&user={set.username}&api_key={set.apikey}&format=json&limit=1
+failed * Last.fm did not answer: check the username and the API key
+let playing -
+when recenttracks.track.0.@attr.nowplaying
+set playing yes
+end
+when playing = yes
+let title {recenttracks.track.0.name}
+let artist {recenttracks.track.0.artist.#text}
+let album {recenttracks.track.0.album.#text}
+let url {recenttracks.track.0.url}
+let art {recenttracks.track.0.image.3.#text, recenttracks.track.0.image.2.#text}
+let shown {title}
+when set.clean = yes
+when shown has (feat
+set shown {shown|before: (feat}
+end
+when shown has [feat
+set shown {shown|before: [feat}
+end
+when shown has (Remaster
+set shown {shown|before: (Remaster}
+end
+when shown has - Remaster
+set shown {shown|before: - Remaster}
+end
+when shown has (Radio Edit
+set shown {shown|before: (Radio Edit}
+end
+when shown has - Radio Edit
+set shown {shown|before: - Radio Edit}
+end
+end
+let artisturl -
+when url has /_/
+set artisturl {url|before:/_/}
+end
+let albumurl -
+when artisturl != -
+when album
+set albumurl {artisturl}/{album|replace: =+}
+end
+end
+let loved -
+when session != -
+fetch https://ws.audioscrobbler.com/2.0/?method=track.getInfo&artist={artist}&track={title}&username={set.username}&api_key={set.apikey}&format=json
+failed * go on
+as info
+set loved {info.track.userloved|map:1=yes,*=no}
+end
+section Now Playing
+row {shown}
+beside {artist|then:by }{artist}
+note {album}
+picture {art}
+page # {shown}
+page by **{artist}**
+page - Track: [{title}]({url|raw})
+when artisturl != -
+page - Artist: [{artist}]({artisturl|raw})
+end
+when albumurl != -
+page - Album: [{album}]({albumurl|raw})
+end
+when !set.apisecret
+page - Love / Unlove: add the API Secret in the settings to enable
+else
+when session != -
+page - Last.fm Account: Connected ✓
+else
+when pending != -
+page - Last.fm Account: Waiting for authorization…
+else
+page - Last.fm Account: Not connected
+end
+end
+end
+when set.apisecret
+when loved = no
+do love {artist}\t{title}
+label Love Track
+end
+when loved = yes
+do unlove {artist}\t{title}
+label Unlove Track
+end
+end
+open {url|raw}
+label Song on Last.fm
+when artisturl != -
+open {artisturl|raw}
+label Artist on Last.fm
+end
+when albumurl != -
+open {albumurl|raw}
+label Album on Last.fm
+end
+copy {title} - {artist}
+label Song & Artist
+copy {url|raw}
+label Song URL
+when artisturl != -
+copy {artisturl|raw}
+label Artist URL
+end
+when albumurl != -
+copy {albumurl|raw}
+label Album URL
+end
+when !set.apisecret
+settings apisecret
+label Enable Love / Unlove
+else
+when session != -
+ask disconnect all
+label Disconnect
+else
+do connect all
+label Connect Last.fm Account
+when pending != -
+do complete all
+label Complete Connection
+end
+end
+end
+else
+row Nothing is playing right now
+note Start scrobbling on Last.fm to see your now playing track here
+open https://www.last.fm
+label Open Last.fm
+end
+
+[do now connect]
+fetch https://ws.audioscrobbler.com/2.0/?method=auth.getToken&api_key={set.apikey}&api_sig={md5:api_key{set.apikey}methodauth.getToken{secret:apisecret}}&format=json
+failed * Last.fm refused: check the key and the secret
+when token
+forget pending
+keep pending {token}
+open https://www.last.fm/api/auth/?api_key={set.apikey}&token={token}
+say Allow access in the browser, then choose Complete Connection
+else
+say {message|or:Last.fm did not send an authorization token}
+end
+
+[do now complete]
+kept pending
+let token -
+each lines
+take 1
+set token {1}
+end
+when token = -
+say Choose Connect Last.fm Account first
+else
+fetch https://ws.audioscrobbler.com/2.0/?method=auth.getSession&api_key={set.apikey}&token={token}&api_sig={md5:api_key{set.apikey}methodauth.getSessiontoken{token}{secret:apisecret}}&format=json
+failed * Not authorized yet: allow access on Last.fm first, then try again
+when session.key
+forget session
+forget pending
+keep session {session.key}
+say Connected to Last.fm
+else
+say {message|or:Allow access on Last.fm and try again}
+end
+end
+
+[do now disconnect]
+forget session
+forget pending
+say Disconnected from Last.fm
+
+[do now love]
+kept session
+let session -
+each lines
+take 1
+set session {1}
+end
+fetch https://ws.audioscrobbler.com/2.0/
+method POST
+header Content-Type: application/x-www-form-urlencoded
+body method=track.love&artist={value.1|encode}&track={value.2|encode}&api_key={set.apikey}&sk={session}&api_sig={md5:api_key{set.apikey}artist{value.1}methodtrack.lovesk{session}track{value.2}{secret:apisecret}}&format=json
+failed * Last.fm did not take it: connect the account again
+when error
+when error = 9
+forget session
+say Connect your Last.fm account again
+else
+say {message|or:Last.fm refused the change}
+end
+else
+say Loved
+end
+
+[do now unlove]
+kept session
+let session -
+each lines
+take 1
+set session {1}
+end
+fetch https://ws.audioscrobbler.com/2.0/
+method POST
+header Content-Type: application/x-www-form-urlencoded
+body method=track.unlove&artist={value.1|encode}&track={value.2|encode}&api_key={set.apikey}&sk={session}&api_sig={md5:api_key{set.apikey}artist{value.1}methodtrack.unlovesk{session}track{value.2}{secret:apisecret}}&format=json
+failed * Last.fm did not take it: connect the account again
+when error
+when error = 9
+forget session
+say Connect your Last.fm account again
+else
+say {message|or:Last.fm refused the change}
+end
+else
+say Unloved
+end

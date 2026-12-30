@@ -1,0 +1,598 @@
+[part who]
+let two_ {none}
+when set.server2
+  kept server
+  each lines
+    take 1
+    set two_ yes
+  end
+end
+let base_ {set.server|site}
+let who_ {set.name|or:Radarr}
+let other_ {none}
+when set.server2
+  set other_ Switch to {set.name2|or:the Second Server}
+end
+when two_
+  set base_ {set.server2|site}
+  set who_ {set.name2|or:Second Server}
+  set other_ Switch to {set.name|or:Radarr}
+end
+
+[part switch]
+when other_
+  when two_
+    do first
+  else
+    do second
+  end
+  label {other_}
+end
+
+[do * second]
+keep server second
+say Using {set.name2|or:the second server} now
+
+[do * first]
+forget server
+say Using {set.name|or:Radarr} now
+
+[part poster]
+let pic_ {none}
+each images
+  when coverType = poster
+    set pic_ {remoteUrl}
+  end
+end
+
+[part links]
+when imdbId
+  open https://www.imdb.com/title/{imdbId}
+  label Open in IMDb
+end
+when tmdbId
+  open https://www.themoviedb.org/movie/{tmdbId}
+  label Open in TMDB
+end
+
+[part about]
+page # {title} ({year})
+page
+page {overview|or:No overview available}
+page
+page - Runtime: {runtime|or:unknown}{runtime|then: minutes}
+page - Status: {status|map:tba=To be announced,announced=Announced,inCinemas=In cinemas,released=Released,deleted=Deleted,*=*}
+page - Genres: {genres|list|or:not specified}
+page - Studio: {studio|or:not specified}
+let rate_
+when ratings.imdb.value
+  set rate_ IMDb {ratings.imdb.value|decimal:1}
+end
+when ratings.tmdb.value
+  set rate_ {rate_}{rate_|then: · }TMDB {ratings.tmdb.value|decimal:1}
+end
+when ratings.rottenTomatoes.value
+  set rate_ {rate_}{rate_|then: · }Rotten Tomatoes {ratings.rottenTomatoes.value}%
+end
+page - Ratings: {rate_|or:none yet}
+page - In cinemas: {inCinemas|date|or:no date}
+page - Certification: {certification|or:none}
+label Read About It
+
+[part movie]
+use poster
+row {title}
+when pic_
+  picture {pic_}
+end
+icon film
+open {base_}/movie/{tmdbId}
+label Open in Radarr
+when movieFile.path
+  copy {movieFile.path}
+  label Copy File Path
+end
+use links
+use about
+use switch
+
+[search]
+use who
+when typed
+  when two_
+    fetch {base_}/api/v3/movie/lookup?term={typed}
+      header X-Api-Key: {secret:key2}
+      as found
+      failed 401 Radarr refused the API key. Put a new one in the settings
+      failed 404 Radarr does not know this. Check the address, and its URL base
+      failed 400 Radarr says: {refusal.0.errorMessage, refusal.message, refusal}
+      failed 409 Radarr says: {refusal.message, refusal}
+      failed 500 Radarr says: {refusal.message, refusal}
+      failed * Could not reach {who_} at {base_}. {refusal}
+    also {base_}/api/v3/rootfolder
+      header X-Api-Key: {secret:key2}
+      as folders
+      failed * go on
+    also {base_}/api/v3/qualityprofile
+      header X-Api-Key: {secret:key2}
+      as sorts
+      failed * go on
+    also {base_}/api/v3/movie
+      header X-Api-Key: {secret:key2}
+      as have
+      failed * go on
+  else
+    fetch {base_}/api/v3/movie/lookup?term={typed}
+      header X-Api-Key: {secret:key}
+      as found
+      failed 401 Radarr refused the API key. Put a new one in the settings
+      failed 404 Radarr does not know this. Check the address, and its URL base
+      failed 400 Radarr says: {refusal.0.errorMessage, refusal.message, refusal}
+      failed 409 Radarr says: {refusal.message, refusal}
+      failed 500 Radarr says: {refusal.message, refusal}
+      failed * Could not reach {who_} at {base_}. {refusal}
+    also {base_}/api/v3/rootfolder
+      header X-Api-Key: {secret:key}
+      as folders
+      failed * go on
+    also {base_}/api/v3/qualityprofile
+      header X-Api-Key: {secret:key}
+      as sorts
+      failed * go on
+    also {base_}/api/v3/movie
+      header X-Api-Key: {secret:key}
+      as have
+      failed * go on
+  end
+  let folder_ {none}
+  let sort_ {none}
+  let mon_ yes
+  let look_ yes
+  kept usual
+  each lines
+    take 1
+    set folder_ {2}
+    set sort_ {3}
+    set mon_ {4}
+    set look_ {5}
+  end
+  let owned ,
+  each have
+    set owned {owned}{tmdbId},
+  end
+  each found
+    use poster
+    row {title} ({year})
+    beside {overview|line}
+    when pic_
+      picture {pic_}
+    end
+    icon film
+    let in_ {none}
+    when owned has ,{tmdbId},
+      set in_ yes
+    end
+    when in_
+      note In your library · {runtime|then:}{genres|list}
+      open {base_}/movie/{tmdbId}
+      label Open in Radarr
+    else
+      note {genres|list}
+      do add {tmdbId}\t{title}\t{year}\t{titleSlug}
+      label Configure and Add
+      question sort Quality Profile
+      kind choice
+      when sort_
+        start {sort_}
+      end
+      each sorts
+        choice {.id} {name}
+      end
+      question folder Root Folder
+      kind choice
+      when folder_
+        start {folder_}
+      end
+      each folders
+        choice {.path} {.path}{freeSpace|then: (}{freeSpace|size}{freeSpace|then: free)}
+      end
+      question monitor Monitor This Movie
+      kind choice
+      start {mon_}
+      choice yes Yes
+      choice no No
+      question look Search Immediately
+      kind choice
+      start {look_}
+      choice yes Yes
+      choice no No
+    end
+    use links
+    open https://www.thetvdb.com/search?query={title}
+    label Search in TheTVDB
+    use about
+    use switch
+  end
+end
+nothing {typed|then:No movie is called that|or:Type a movie title to search {who_}}
+
+[do * add]
+use who
+let mon_ {answer.monitor|map:no=false,*=true}
+let look_ {answer.look|map:no=false,*=true}
+when !answer.sort || !answer.folder
+  say Set up a quality profile and a root folder in Radarr first
+else
+  when two_
+    fetch {base_}/api/v3/movie
+      method POST
+      header Content-Type: application/json
+      body {"title":"{value.2}","tmdbId":{value.1},"year":{value.3},"titleSlug":"{value.4}","qualityProfileId":{answer.sort},"rootFolderPath":"{answer.folder}","monitored":{mon_},"addOptions":{"searchForMovie":{look_}}}
+      header X-Api-Key: {secret:key2}
+      failed 401 Radarr refused the API key. Put a new one in the settings
+      failed 404 Radarr does not know this. Check the address, and its URL base
+      failed 400 Radarr says: {refusal.0.errorMessage, refusal.message, refusal}
+      failed 409 Radarr says: {refusal.message, refusal}
+      failed 500 Radarr says: {refusal.message, refusal}
+      failed * Could not reach {who_} at {base_}. {refusal}
+  else
+    fetch {base_}/api/v3/movie
+      method POST
+      header Content-Type: application/json
+      body {"title":"{value.2}","tmdbId":{value.1},"year":{value.3},"titleSlug":"{value.4}","qualityProfileId":{answer.sort},"rootFolderPath":"{answer.folder}","monitored":{mon_},"addOptions":{"searchForMovie":{look_}}}
+      header X-Api-Key: {secret:key}
+      failed 401 Radarr refused the API key. Put a new one in the settings
+      failed 404 Radarr does not know this. Check the address, and its URL base
+      failed 400 Radarr says: {refusal.0.errorMessage, refusal.message, refusal}
+      failed 409 Radarr says: {refusal.message, refusal}
+      failed 500 Radarr says: {refusal.message, refusal}
+      failed * Could not reach {who_} at {base_}. {refusal}
+  end
+  keep usual u\t{answer.folder}\t{answer.sort}\t{answer.monitor}\t{answer.look}
+  say {value.2} ({value.3}) added to {who_}
+end
+
+[upcoming]
+use who
+let now_ {now}
+let to_ {=now + 5184000}
+when two_
+  fetch {base_}/api/v3/calendar?start={now_|iso}&end={to_|iso}&unmonitored=true
+    header X-Api-Key: {secret:key2}
+    failed 401 Radarr refused the API key. Put a new one in the settings
+    failed 404 Radarr does not know this. Check the address, and its URL base
+    failed 400 Radarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 409 Radarr says: {refusal.message, refusal}
+    failed 500 Radarr says: {refusal.message, refusal}
+    failed * Could not reach {who_} at {base_}. {refusal}
+else
+  fetch {base_}/api/v3/calendar?start={now_|iso}&end={to_|iso}&unmonitored=true
+    header X-Api-Key: {secret:key}
+    failed 401 Radarr refused the API key. Put a new one in the settings
+    failed 404 Radarr does not know this. Check the address, and its URL base
+    failed 400 Radarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 409 Radarr says: {refusal.message, refusal}
+    failed 500 Radarr says: {refusal.message, refusal}
+    failed * Could not reach {who_} at {base_}. {refusal}
+end
+each .
+  sort digitalRelease
+  when !hasFile = true
+    when filter != monitored && filter != unmonitored || filter = monitored && monitored = true || filter = unmonitored && monitored = false
+      let d {digitalRelease|unix}
+      let c {inCinemas|unix}
+      let p {physicalRelease|unix}
+      let next
+      when d && =d > now
+        set next {d}
+      end
+      when !next && c && =c > now
+        set next {c}
+      end
+      when !next && p && =p > now
+        set next {p}
+      end
+      when !next
+        set next {d|or:{c}}
+      end
+      note {next|date|or:TBA} · {monitored|map:true=Monitored,*=Unmonitored}
+      beside {year}
+      use movie
+    end
+  end
+end
+nothing {filter|or:all|map:monitored=No monitored releases,unmonitored=No unmonitored releases,*=No movies in the next two months}
+
+[library]
+use who
+when two_
+  fetch {base_}/api/v3/movie
+    header X-Api-Key: {secret:key2}
+    failed 401 Radarr refused the API key. Put a new one in the settings
+    failed 404 Radarr does not know this. Check the address, and its URL base
+    failed 400 Radarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 409 Radarr says: {refusal.message, refusal}
+    failed 500 Radarr says: {refusal.message, refusal}
+    failed * Could not reach {who_} at {base_}. {refusal}
+else
+  fetch {base_}/api/v3/movie
+    header X-Api-Key: {secret:key}
+    failed 401 Radarr refused the API key. Put a new one in the settings
+    failed 404 Radarr does not know this. Check the address, and its URL base
+    failed 400 Radarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 409 Radarr says: {refusal.message, refusal}
+    failed 500 Radarr says: {refusal.message, refusal}
+    failed * Could not reach {who_} at {base_}. {refusal}
+end
+each .
+  sort sortTitle
+  when filter != available && filter != missing || filter = available && hasFile = true || filter = missing && hasFile = false
+    beside {year}
+    note {hasFile|map:true=Available,*=Missing}{monitored|map:false= · Unmonitored,*=}
+    use movie
+  end
+end
+nothing {filter|or:all|map:available=No available movies,missing=No missing movies,*=Your movie library is empty}
+
+[missing]
+use who
+when two_
+  fetch {base_}/api/v3/wanted/missing?page=1&pageSize=500&includeMovie=true
+    header X-Api-Key: {secret:key2}
+    failed 401 Radarr refused the API key. Put a new one in the settings
+    failed 404 Radarr does not know this. Check the address, and its URL base
+    failed 400 Radarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 409 Radarr says: {refusal.message, refusal}
+    failed 500 Radarr says: {refusal.message, refusal}
+    failed * Could not reach {who_} at {base_}. {refusal}
+else
+  fetch {base_}/api/v3/wanted/missing?page=1&pageSize=500&includeMovie=true
+    header X-Api-Key: {secret:key}
+    failed 401 Radarr refused the API key. Put a new one in the settings
+    failed 404 Radarr does not know this. Check the address, and its URL base
+    failed 400 Radarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 409 Radarr says: {refusal.message, refusal}
+    failed 500 Radarr says: {refusal.message, refusal}
+    failed * Could not reach {who_} at {base_}. {refusal}
+end
+each records
+  sort inCinemas down
+  let rel {inCinemas, digitalRelease, physicalRelease|unix}
+  let kind_ notreleased
+  when rel && =rel > now
+    set kind_ upcoming
+  end
+  when rel && =rel <= now
+    set kind_ missing
+  end
+  when !filter || filter = all || kind_ = {filter}
+    beside {year}
+    note {kind_|map:missing=Missing,upcoming=Upcoming,*=Not Released}{inCinemas|date|then: · }{inCinemas|date}
+    icon dot {kind_|map:missing=#e5484d,upcoming=#f5a524,*=#8e8e93}
+    use movie
+    open {base_}/movie/{tmdbId}#search
+    label Search for Movie
+  end
+end
+nothing {filter|or:all|map:missing=Nothing is missing,upcoming=Nothing is upcoming,notreleased=Nothing is without a date,*=All monitored movies have been downloaded}
+
+[unmonitored]
+use who
+when two_
+  fetch {base_}/api/v3/movie
+    header X-Api-Key: {secret:key2}
+    failed 401 Radarr refused the API key. Put a new one in the settings
+    failed 404 Radarr does not know this. Check the address, and its URL base
+    failed 400 Radarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 409 Radarr says: {refusal.message, refusal}
+    failed 500 Radarr says: {refusal.message, refusal}
+    failed * Could not reach {who_} at {base_}. {refusal}
+else
+  fetch {base_}/api/v3/movie
+    header X-Api-Key: {secret:key}
+    failed 401 Radarr refused the API key. Put a new one in the settings
+    failed 404 Radarr does not know this. Check the address, and its URL base
+    failed 400 Radarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 409 Radarr says: {refusal.message, refusal}
+    failed 500 Radarr says: {refusal.message, refusal}
+    failed * Could not reach {who_} at {base_}. {refusal}
+end
+each .
+  sort sortTitle
+  when monitored = false
+    when filter != available && filter != missing || filter = available && hasFile = true || filter = missing && hasFile = false
+      beside {year}
+      note {hasFile|map:true=Available,*=Missing}
+      use movie
+    end
+  end
+end
+nothing {filter|or:all|map:available=No unmonitored movie is available,missing=No unmonitored movie is missing,*=Every movie is monitored}
+
+[queue]
+use who
+when two_
+  fetch {base_}/api/v3/queue?page=1&pageSize=200&includeMovie=true
+    header X-Api-Key: {secret:key2}
+    failed 401 Radarr refused the API key. Put a new one in the settings
+    failed 404 Radarr does not know this. Check the address, and its URL base
+    failed 400 Radarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 409 Radarr says: {refusal.message, refusal}
+    failed 500 Radarr says: {refusal.message, refusal}
+    failed * Could not reach {who_} at {base_}. {refusal}
+else
+  fetch {base_}/api/v3/queue?page=1&pageSize=200&includeMovie=true
+    header X-Api-Key: {secret:key}
+    failed 401 Radarr refused the API key. Put a new one in the settings
+    failed 404 Radarr does not know this. Check the address, and its URL base
+    failed 400 Radarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 409 Radarr says: {refusal.message, refusal}
+    failed 500 Radarr says: {refusal.message, refusal}
+    failed * Could not reach {who_} at {base_}. {refusal}
+end
+each records
+  let done {=size - sizeleft}
+  let pct
+  when =size > 0
+    set pct {=round(done / size * 100)}
+  end
+  let why
+  each statusMessages
+    set why {why}{why|then:, }{messages|list}
+  end
+  let left {timeleft}
+  when left = 00:00:00
+    set left
+  end
+  row {movie.title|or:title}
+  beside {pct|then:}{pct}{pct|then:%}
+  note {status}{left|then: · }{left} · {done|size} / {size|size} · {title}
+  icon download
+  when trackedDownloadStatus = error
+    icon dot #e5484d
+  end
+  when trackedDownloadStatus = warning
+    icon dot #f5a524
+  end
+  when status = completed
+    icon check
+  end
+  when movie.tmdbId
+    open {base_}/movie/{movie.tmdbId}
+    label Open Movie in Radarr
+  end
+  when movie.imdbId
+    open https://www.imdb.com/title/{movie.imdbId}
+    label Open in IMDb
+  end
+  ask remove {id}
+  label Remove from Queue
+  page # {title}
+  page
+  page **{movie.title|or:Movie information not available}** {movie.year|then:(}{movie.year}{movie.year|then:)}
+  page
+  page - Status: {status}
+  page - Tracked Status: {trackedDownloadStatus}
+  page - Protocol: {protocol}
+  page - Download Client: {downloadClient}
+  page - Indexer: {indexer}
+  page - Progress: {done|size} / {size|size}{pct|then: (}{pct}{pct|then:%)}
+  page - Time Left: {left|or:unknown}
+  page - Output Path: {outputPath}
+  page
+  page {why|then:## Status Messages}
+  page
+  page {why}
+  page
+  page ## Movie Overview
+  page {movie.overview|or:No overview available}
+  label Read About It
+  use switch
+end
+nothing No downloads in progress
+
+[do * remove]
+use who
+when two_
+  fetch {base_}/api/v3/queue/{value}?removeFromClient=true
+    method DELETE
+    header X-Api-Key: {secret:key2}
+    failed 401 Radarr refused the API key. Put a new one in the settings
+    failed 404 Radarr does not know this. Check the address, and its URL base
+    failed 400 Radarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 409 Radarr says: {refusal.message, refusal}
+    failed 500 Radarr says: {refusal.message, refusal}
+    failed * Could not reach {who_} at {base_}. {refusal}
+else
+  fetch {base_}/api/v3/queue/{value}?removeFromClient=true
+    method DELETE
+    header X-Api-Key: {secret:key}
+    failed 401 Radarr refused the API key. Put a new one in the settings
+    failed 404 Radarr does not know this. Check the address, and its URL base
+    failed 400 Radarr says: {refusal.0.errorMessage, refusal.message, refusal}
+    failed 409 Radarr says: {refusal.message, refusal}
+    failed 500 Radarr says: {refusal.message, refusal}
+    failed * Could not reach {who_} at {base_}. {refusal}
+end
+say Removed from the download queue
+
+[status]
+use who
+let n_ {set.name|or:Radarr}
+section {who_}
+when two_
+  fetch {base_}/api/v3/system/status
+    header X-Api-Key: {secret:key2}
+    as sys
+    failed * go on
+  also {base_}/api/v3/health
+    header X-Api-Key: {secret:key2}
+    as health
+    failed * go on
+else
+  fetch {base_}/api/v3/system/status
+    header X-Api-Key: {secret:key}
+    as sys
+    failed * go on
+  also {base_}/api/v3/health
+    header X-Api-Key: {secret:key}
+    as health
+    failed * go on
+end
+row {who_}
+beside {sys.version|then:Connected|or:Failed}
+note {base_}{sys.version|then: · version }{sys.version}
+when sys.version
+  icon dot #30a46c
+else
+  icon dot #e5484d
+end
+open {base_}
+label Open in Browser
+open {base_}/movie
+label View Movie Library
+open {base_}/activity/queue
+label View Queue
+open {base_}/calendar
+label View Calendar
+open {base_}/system/status
+label Open System Status
+use switch
+when sys.version
+  let bad 0
+  let warn 0
+  each health
+    when type = error
+      set bad {=bad + 1}
+    end
+    when type = warning
+      set warn {=warn + 1}
+    end
+  end
+  row Health Status
+  when =bad + warn > 0
+    beside Issues Found
+    note {bad|plural:error/errors}, {warn|plural:warning/warnings}
+    icon dot #f5a524
+  else
+    beside Healthy
+    note All systems operational
+    icon check
+  end
+  open {base_}/system/status
+  label Open System Status
+  each health
+    row {message}
+    beside {type|capital}
+    note {source}
+    when type = error
+      icon dot #e5484d
+    else
+      icon dot #f5a524
+    end
+    open {base_}/system/status
+    label Open System Status
+    open {wikiUrl}
+    label Open Help
+  end
+end

@@ -1,0 +1,91 @@
+[search]
+let host {set.site|site}
+let what {filter|or:files}
+when what = activity
+  fetch {host}/ocs/v2.php/apps/activity/api/v2/activity?format=json&limit=50
+  header Authorization: Basic {base64:{set.user}:{secret:password}}
+  header OCS-APIRequest: true
+  failed 404 This server keeps no activity
+  each ocs.data
+    match {subject}
+    row {subject}
+    note {datetime|ago}
+    open {link|raw}
+    copy {link|raw}
+    label Copy Link
+  end
+  nothing Nothing happened lately
+else
+  when what = notes
+    fetch {host}/index.php/apps/notes/api/v1/notes
+    header Authorization: Basic {base64:{set.user}:{secret:password}}
+    header OCS-APIRequest: true
+    failed 404 This server has no Notes app
+    each .
+      match {title} {content}
+      sort modified down
+      row {title}
+      beside {category}
+      note {modified|ago}
+      page {content}
+      open {host}/apps/notes/note/{id}
+      copy {content}
+      label Copy Note
+    end
+    nothing No notes
+  else
+    when typed
+      fetch {host}/ocs/v2.php/search/providers/{what|map:deck=search-deck-card-board}/search?format=json&limit=30&term={typed}
+      header Authorization: Basic {base64:{set.user}:{secret:password}}
+      header OCS-APIRequest: true
+      failed 404 This server has no search for that
+      each ocs.data.entries
+        row {title}
+        beside {subline}
+        when resourceUrl has ://
+          open {resourceUrl}
+          copy {resourceUrl}
+          label Copy Link
+        else
+          open {host}{resourceUrl|raw}
+          copy {host}{resourceUrl|raw}
+          label Copy Link
+        end
+      end
+      nothing Nothing is called that
+    else
+      row Open Nextcloud
+      icon external-link
+      open {host}/apps/{what|map:files=files,deck=deck,contacts=contacts,calendar=calendar}
+      when what = deck
+        fetch {host}/index.php/apps/deck/api/v1.0/boards
+        header Authorization: Basic {base64:{set.user}:{secret:password}}
+        header OCS-APIRequest: true
+        failed * go on
+        each .
+          section Boards
+          row {title}
+          open {host}/apps/deck/board/{id}
+        end
+      end
+      when what = files
+        fetch {host}/remote.php/dav/files/{set.user}/
+        method REPORT
+        header Authorization: Basic {base64:{set.user}:{secret:password}}
+        header Content-Type: application/xml
+        body <?xml version="1.0"?><oc:filter-files xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:prop><d:displayname/><oc:fileid/></d:prop><oc:filter-rules><oc:favorite>1</oc:favorite></oc:filter-rules></oc:filter-files>
+        failed * go on
+        each tags d:response
+          section Favorites
+          let way {in|inside:d:href|after:/files/|after:/|replace:%20= }
+          row {in|inside:d:displayname|unescape}
+          beside {way}
+          icon star
+          open {host}/f/{in|inside:oc:fileid}
+          copy {host}/f/{in|inside:oc:fileid}
+          label Copy Link
+        end
+      end
+    end
+  end
+end

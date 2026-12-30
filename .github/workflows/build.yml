@@ -1,0 +1,63 @@
+name: Build
+
+# Makes the marketplace of what is on main, all but the signature: only the Mac with the key has that. See docs/publishing.md.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build
+  cancel-in-progress: true
+
+jobs:
+  programs:
+    strategy:
+      matrix:
+        include:
+          - { os: macos-15, systems: macos-arm64 macos-x64 }
+          - { os: ubuntu-24.04, systems: linux-x64 }
+          - { os: ubuntu-24.04-arm, systems: linux-arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/get-blood.sh "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+      - run: for system in ${{ matrix.systems }}; do tools/build.sh "$system"; done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: programs-${{ matrix.os }}
+          path: out
+          if-no-files-found: error
+          retention-days: 7
+
+  market:
+    needs: programs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: programs-*
+          path: out
+          merge-multiple: true
+      - run: tools/market.py make market --before https://chloevpin.github.io/Bloodcast-extensions
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: market
+          path: market
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: list
+          path: market/list.txt
+          if-no-files-found: error

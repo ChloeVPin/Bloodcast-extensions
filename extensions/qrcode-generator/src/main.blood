@@ -1,0 +1,641 @@
+/// QR codes worked out on this Mac: byte mode, versions 1 to 10, error correction M, drawn as a PNG in `kept/`.
+/// The encoding follows ISO/IEC 18004, with the block tables of that standard.
+namespace qrcodegenerator
+
+// --- Tables for versions 1 to 10, level M
+
+/// Total codewords per version.
+priv const TOTAL: [u64; 10] = [26, 44, 70, 100, 134, 172, 196, 242, 292, 346]
+/// Data codewords per version.
+priv const DATA: [u64; 10] = [16, 28, 44, 64, 86, 108, 124, 154, 182, 216]
+/// Error correction codewords of each block.
+priv const ECC: [u64; 10] = [10, 16, 26, 18, 24, 16, 18, 22, 22, 26]
+/// Blocks: first group count and data size, second group count and data size.
+priv const BLOCKS: [(u64, u64, u64, u64); 10] = [(1, 16, 0, 0), (1, 28, 0, 0), (1, 44, 0, 0), (2, 32, 0, 0), (2, 43, 0, 0), (4, 27, 0, 0), (4, 31, 0, 0), (2, 38, 2, 39), (3, 36, 2, 37), (4, 43, 1, 44)]
+/// Where the alignment patterns stand.
+priv const ALIGN: [str; 10] = ["", "6,18", "6,22", "6,26", "6,30", "6,34", "6,22,38", "6,24,42", "6,26,46", "6,28,50"]
+
+pub struct Qr {
+    pub version: u64 = 0
+    pub size: u64 = 0
+    pub cells: Vec<u8> = []
+    pub mask: u64 = 0
+}
+
+pub fn dark_at(q: Qr, x: u64, y: u64) -> bool { if x < q.size && y < q.size { q.cells[y * q.size + x] != 0u8 } else { false } }
+
+// --- Bits and bytes
+
+pub struct Bits {
+    pub bytes: Vec<u8> = []
+    pub cur: u8 = 0
+    pub filled: u64 = 0
+}
+
+pub fn Bits.push(mut b: Bits, value: u32, n: u64) {
+    for i in 0u64..n {
+        let bit = ((value >> (n - 1u64 - i).to_u32()) & 1u32).to_u8()
+        b.cur = (b.cur << 1u8) | bit
+        b.filled += 1u64
+        if b.filled == 8u64 {
+            b.bytes.push(b.cur)
+            b.cur = 0u8
+            b.filled = 0u64
+        }
+    }
+}
+
+pub fn Bits.total(b: Bits) -> u64 { b.bytes.len() * 8u64 + b.filled }
+
+/// The most bytes that fit a version at level M in byte mode.
+pub fn capacity(version: u64) -> u64 {
+    if version < 1u64 || version > 10u64 { return 0u64 }
+    let count_bits = if version <= 9u64 { 8u64 } else { 16u64 }
+    (DATA[version - 1u64] * 8u64 - 4u64 - count_bits) / 8u64
+}
+
+// --- Reed-Solomon over GF(256), 0x11D
+
+priv fn gf_mul(a: u8, b: u8) -> u8 {
+    let x = a.to_u32()
+    let y = b.to_u32()
+    let r: u32 = 0u32
+    for _ in 0u64..8u64 {
+        if (y & 1u32) != 0u32 { r = r ^ x }
+        x = x << 1u32
+        if (x & 256u32) != 0u32 { x = x ^ 285u32 }
+        y = y >> 1u32
+    }
+    r.to_u8()
+}
+
+priv fn gf_pow(base: u8, power: u64) -> u8 {
+    let r: u8 = 1u8
+    for _ in 0u64..power { r = gf_mul(r, base) }
+    r
+}
+
+/// The generator polynomial of `count` error correction codewords, highest power first, the leading 1 first.
+pub fn generator(count: u64) -> Vec<u8> {
+    let poly: Vec<u8> = [1u8]
+    for i in 0u64..count {
+        let factor = gf_pow(2u8, i)
+        let next: Vec<u8> = []
+        next.push(poly[0u64])
+        for j in 1u64..poly.len() {
+            next.push(poly[j] ^ gf_mul(poly[j - 1u64], factor))
+        }
+        next.push(gf_mul(poly[poly.len() - 1u64], factor))
+        poly = next
+    }
+    poly
+}
+
+pub fn ecc_for(data: Vec<u8>, count: u64) -> Vec<u8> {
+    let gen = generator(count)
+    let rem: Vec<u8> = Vec.filled(count, 0u8)
+    for b in data {
+        let factor = b ^ rem[0u64]
+        let next: Vec<u8> = []
+        for j in 1u64..count { next.push(rem[j]) }
+        next.push(0u8)
+        rem = next
+        for j in 0u64..count {
+            let _ = std.Vec.replace(mut rem, j, rem[j] ^ gf_mul(factor, gen[j + 1u64])) ?? 0u8
+        }
+    }
+    rem
+}
+
+// --- Data codewords and blocks
+
+/// The data codewords for `bytes` in `version`: byte mode, count, bytes, terminator, padding.
+pub fn data_codewords(bytes: Vec<u8>, version: u64) -> Vec<u8> {
+    let cap = DATA[version - 1u64]
+    let bits = Bits {}
+    bits.push(4u32, 4u64)
+    if version <= 9u64 { bits.push(bytes.len().to_u32(), 8u64) } else { bits.push(bytes.len().to_u32(), 16u64) }
+    for b in bytes { bits.push(b.to_u32(), 8u64) }
+    let left = cap * 8u64 - bits.total()
+    let term = if left < 4u64 { left } else { 4u64 }
+    bits.push(0u32, term)
+    while bits.filled != 0u64 { bits.push(0u32, 1u64) }
+    let out = bits.bytes
+    let pad: [u8; 2] = [236u8, 17u8]
+    let k: u64 = 0
+    while out.len() < cap {
+        out.push(pad[k % 2u64])
+        k += 1u64
+    }
+    out
+}
+
+/// Data and error correction codewords, split into blocks and interleaved, as the standard asks.
+pub fn final_codewords(bytes: Vec<u8>, version: u64) -> Vec<u8> {
+    let data = data_codewords(bytes, version)
+    let (g1c, g1d, g2c, g2d) = BLOCKS[version - 1u64]
+    let ecc_len = ECC[version - 1u64]
+    let blocks: Vec<Vec<u8>> = []
+    let eccs: Vec<Vec<u8>> = []
+    let at: u64 = 0
+    for _ in 0u64..g1c {
+        let block = data.slice(at, at + g1d)
+        at += g1d
+        eccs.push(ecc_for(block.clone(), ecc_len))
+        blocks.push(block)
+    }
+    for _ in 0u64..g2c {
+        let block = data.slice(at, at + g2d)
+        at += g2d
+        eccs.push(ecc_for(block.clone(), ecc_len))
+        blocks.push(block)
+    }
+    let out: Vec<u8> = []
+    let widest = std.num.max(g1d, g2d)
+    for i in 0u64..widest {
+        for b in blocks { if i < b.len() { out.push(b[i]) } }
+    }
+    for i in 0u64..ecc_len {
+        for e in eccs { out.push(e[i]) }
+    }
+    out
+}
+
+// --- The matrix
+
+priv fn put(mut v: Vec<u8>, i: u64, value: u8) {
+    let _ = std.Vec.replace(mut v, i, value) ?? 0u8
+}
+
+priv fn is_finder_corner(x: u64, y: u64, size: u64) -> bool {
+    (x < 8u64 && y < 8u64) || (x >= size - 8u64 && y < 8u64) || (x < 8u64 && y >= size - 8u64)
+}
+
+/// Whether (x, y) is a module that carries a function pattern, not data.
+pub fn is_fixed(version: u64, x: u64, y: u64) -> bool {
+    let size = 17u64 + 4u64 * version
+    // Finders and their separators: the three corners, not the fourth.
+    if (x < 8u64 && y < 8u64) || (x >= size - 8u64 && y < 8u64) || (x < 8u64 && y >= size - 8u64) { return true }
+    // Timing.
+    if x == 6u64 || y == 6u64 { return true }
+    // Alignment patterns.
+    for s in ALIGN[version - 1u64].split(",") {
+        if s.len() == 0u64 { continue }
+        let cx = std.num.parse_u64(s.clone()) ?? 0u64
+        for t in ALIGN[version - 1u64].split(",") {
+            if t.len() == 0u64 { continue }
+            let cy = std.num.parse_u64(t.clone()) ?? 0u64
+            let near_x = x >= cx - 2u64 && x <= cx + 2u64
+            let near_y = y >= cy - 2u64 && y <= cy + 2u64
+            if near_x && near_y && !is_finder_corner(cx, cy, size) { return true }
+        }
+    }
+    // Format information and the dark module.
+    if (x == 8u64 && (y < 9u64 || y >= size - 8u64)) || (y == 8u64 && (x < 9u64 || x >= size - 8u64)) { return true }
+    if x == 8u64 && y == size - 8u64 { return true }
+    // Version information.
+    if version >= 7u64 {
+        if (x >= size - 11u64 && x <= size - 9u64 && y < 6u64) || (y >= size - 11u64 && y <= size - 9u64 && x < 6u64) { return true }
+    }
+    false
+}
+
+/// The module (x, y) of a function pattern: 1 dark, 0 light.
+pub fn fixed_value(version: u64, x: u64, y: u64) -> u8 {
+    let size = 17u64 + 4u64 * version
+    // Finder patterns, 7 by 7 at three corners.
+    for corner in [(0u64, 0u64), (size - 7u64, 0u64), (0u64, size - 7u64)] {
+        let (ox, oy) = corner
+        if x >= ox && x < ox + 7u64 && y >= oy && y < oy + 7u64 {
+            let dx = x - ox
+            let dy = y - oy
+            let edge = dx == 0u64 || dx == 6u64 || dy == 0u64 || dy == 6u64
+            let core = dx >= 2u64 && dx <= 4u64 && dy >= 2u64 && dy <= 4u64
+            return if edge || core { 1u8 } else { 0u8 }
+        }
+    }
+    // Timing patterns.
+    if y == 6u64 { return if x % 2u64 == 0u64 { 1u8 } else { 0u8 } }
+    if x == 6u64 { return if y % 2u64 == 0u64 { 1u8 } else { 0u8 } }
+    // Alignment patterns.
+    for s in ALIGN[version - 1u64].split(",") {
+        if s.len() == 0u64 { continue }
+        let cx = std.num.parse_u64(s.clone()) ?? 0u64
+        for t in ALIGN[version - 1u64].split(",") {
+            if t.len() == 0u64 { continue }
+            let cy = std.num.parse_u64(t.clone()) ?? 0u64
+            if is_finder_corner(cx, cy, size) { continue }
+            let dx = if x > cx { x - cx } else { cx - x }
+            let dy = if y > cy { y - cy } else { cy - y }
+            if dx <= 2u64 && dy <= 2u64 {
+                let far = std.num.max(dx, dy)
+                return if far == 1u64 { 0u8 } else { 1u8 }
+            }
+        }
+    }
+    // The dark module.
+    if x == 8u64 && y == size - 8u64 { return 1u8 }
+    0u8
+}
+
+/// The 15 bits of the format information for level M and `mask`: 5 data bits, 10 check bits, XOR 0x5412.
+pub fn format_bits(mask: u64) -> u32 {
+    let data = mask & 7u64
+    let rem = data
+    for _ in 0u64..10u64 {
+        rem = (rem << 1u64) ^ (if (rem >> 9u64) & 1u64 != 0u64 { 0x537u64 } else { 0u64 })
+    }
+    ((data << 10u64) | (rem & 1023u64)).to_u32() ^ 0x5412u32
+}
+
+/// The 18 bits of the version information for version 7 and up.
+pub fn version_bits(version: u64) -> u32 {
+    let rem = version
+    for _ in 0u64..12u64 {
+        rem = (rem << 1u64) ^ (if (rem >> 11u64) & 1u64 != 0u64 { 0x1F25u64 } else { 0u64 })
+    }
+    ((version << 12u64) | (rem & 4095u64)).to_u32()
+}
+
+priv fn bit_of(bits: u32, i: u64) -> u8 { ((bits >> i.to_u32()) & 1u32).to_u8() }
+
+/// Whether the mask `mask` flips the data module at (x, y).
+pub fn masked(mask: u64, x: u64, y: u64) -> bool {
+    match mask {
+        0u64 => (x + y) % 2u64 == 0u64
+        1u64 => y % 2u64 == 0u64
+        2u64 => x % 3u64 == 0u64
+        3u64 => (x + y) % 3u64 == 0u64
+        4u64 => (y / 2u64 + x / 3u64) % 2u64 == 0u64
+        5u64 => (x * y) % 2u64 + (x * y) % 3u64 == 0u64
+        6u64 => ((x * y) % 2u64 + (x * y) % 3u64) % 2u64 == 0u64
+        _ => ((x + y) % 2u64 + (x * y) % 3u64) % 2u64 == 0u64
+    }
+}
+
+/// A matrix with function patterns and data placed, not masked yet.
+pub fn base_matrix(version: u64, codewords: Vec<u8>) -> Qr {
+    let size = 17u64 + 4u64 * version
+    let cells: Vec<u8> = Vec.filled(size * size, 0u8)
+    for y in 0u64..size {
+        for x in 0u64..size {
+            if is_fixed(version, x, y) { put(mut cells, y * size + x, fixed_value(version, x, y)) }
+        }
+    }
+    // Data goes in two columns at a time, up and down, from the bottom right, skipping the timing column.
+    let total_bits = codewords.len() * 8u64
+    let k: u64 = 0
+    let col = size
+    let up = true
+    while col > 1u64 {
+        if col == 7u64 { col -= 1u64 }
+        let x1 = col - 1u64
+        let x2 = col - 2u64
+        for step in 0u64..size {
+            let y = if up { size - 1u64 - step } else { step }
+            for x in [x1, x2] {
+                if is_fixed(version, x, y) { continue }
+                let bit = if k < total_bits { (codewords[k / 8u64] >> (7u64 - k % 8u64).to_u8()) & 1u8 } else { 0u8 }
+                put(mut cells, y * size + x, bit)
+                k += 1u64
+            }
+        }
+        col -= 2u64
+        up = !up
+    }
+    Qr { version: version, size: size, cells: cells, mask: 0u64 }
+}
+
+priv fn set_cell(mut cells: Vec<u8>, size: u64, x: u64, y: u64, bit: u8) { put(mut cells, y * size + x, bit) }
+
+/// The matrix with `mask` applied and its format and version information written.
+pub fn drawn(q: Qr, mask: u64) -> Qr {
+    let size = q.size
+    let cells = q.cells.clone()
+    for y in 0u64..size {
+        for x in 0u64..size {
+            if !is_fixed(q.version, x, y) && masked(mask, x, y) {
+                put(mut cells, y * size + x, if cells[y * size + x] != 0u8 { 0u8 } else { 1u8 })
+            }
+        }
+    }
+    let f = format_bits(mask)
+    for i in 0u64..6u64 { set_cell(mut cells, size, 8u64, i, bit_of(f, i)) }
+    set_cell(mut cells, size, 8u64, 7u64, bit_of(f, 6u64))
+    set_cell(mut cells, size, 8u64, 8u64, bit_of(f, 7u64))
+    set_cell(mut cells, size, 7u64, 8u64, bit_of(f, 8u64))
+    for i in 9u64..15u64 { set_cell(mut cells, size, 14u64 - i, 8u64, bit_of(f, i)) }
+    for i in 0u64..8u64 { set_cell(mut cells, size, size - 1u64 - i, 8u64, bit_of(f, i)) }
+    for i in 8u64..15u64 { set_cell(mut cells, size, 8u64, size - 15u64 + i, bit_of(f, i)) }
+    set_cell(mut cells, size, 8u64, size - 8u64, 1u8)
+    if q.version >= 7u64 {
+        let v = version_bits(q.version)
+        for i in 0u64..18u64 {
+            let bit = bit_of(v, i)
+            let a = size - 11u64 + i % 3u64
+            let b = i / 3u64
+            set_cell(mut cells, size, a, b, bit)
+            set_cell(mut cells, size, b, a, bit)
+        }
+    }
+    Qr { version: q.version, size: size, cells: cells, mask: mask }
+}
+
+/// How bad a drawn matrix looks to a scanner: runs, blocks, finder-like patterns and the share of dark.
+pub fn penalty(q: Qr) -> u64 {
+    let n = q.size
+    let score: u64 = 0
+    // Runs of five and more in rows and columns.
+    for y in 0u64..n {
+        let run: u64 = 1u64
+        for x in 1u64..n {
+            if dark_at(q, x, y) == dark_at(q, x - 1u64, y) { run += 1u64 } else { if run >= 5u64 { score += run - 2u64 }; run = 1u64 }
+        }
+        if run >= 5u64 { score += run - 2u64 }
+    }
+    for x in 0u64..n {
+        let run: u64 = 1u64
+        for y in 1u64..n {
+            if dark_at(q, x, y) == dark_at(q, x, y - 1u64) { run += 1u64 } else { if run >= 5u64 { score += run - 2u64 }; run = 1u64 }
+        }
+        if run >= 5u64 { score += run - 2u64 }
+    }
+    // Blocks of two by two.
+    for y in 0u64..n - 1u64 {
+        for x in 0u64..n - 1u64 {
+            let c = dark_at(q, x, y)
+            if dark_at(q, x + 1u64, y) == c && dark_at(q, x, y + 1u64) == c && dark_at(q, x + 1u64, y + 1u64) == c { score += 3u64 }
+        }
+    }
+    // Patterns like a finder with four light modules beside it.
+    let pattern: [u8; 7] = [1u8, 0u8, 1u8, 1u8, 1u8, 0u8, 1u8]
+    for y in 0u64..n {
+        for x in 0u64..n {
+            if x + 11u64 <= n {
+                let a = matches(q, x, y, true, pattern, 0u64)
+                let b = matches(q, x, y, true, pattern, 4u64)
+                if a { score += 40u64 }
+                if b { score += 40u64 }
+            }
+            if y + 11u64 <= n {
+                let a = matches(q, x, y, false, pattern, 0u64)
+                let b = matches(q, x, y, false, pattern, 4u64)
+                if a { score += 40u64 }
+                if b { score += 40u64 }
+            }
+        }
+    }
+    // The share of dark modules.
+    let dark: u64 = 0
+    for c in q.cells { if c != 0u8 { dark += 1u64 } }
+    let total = n * n
+    let k = (diff(dark * 20u64, total * 10u64) + total - 1u64) / total - 1u64
+    score + k * 10u64
+}
+
+priv fn diff(a: u64, b: u64) -> u64 { if a > b { a - b } else { b - a } }
+
+/// Whether the finder-like `pattern` stands at (x, y) along a row (`across`) or a column, with four light modules at `light`.
+priv fn matches(q: Qr, x: u64, y: u64, across: bool, pattern: [u8; 7], light: u64) -> bool {
+    for i in 0u64..11u64 {
+        let cx = if across { x + i } else { x }
+        let cy = if across { y } else { y + i }
+        let want: u8 = if i < 7u64 {
+            if i >= light && i < light + 7u64 { pattern[i - light] } else { 0u8 }
+        } else { 0u8 }
+        if (if dark_at(q, cx, cy) { 1u8 } else { 0u8 }) != want { return false }
+    }
+    true
+}
+
+/// The finished QR code for `text`, or `None` when it is too long.
+pub fn qr_of(text: str) -> Option<Qr> {
+    let bytes = std.bytes.of_str(text.clone())
+    if bytes.len() == 0u64 { return .None }
+    let version = pick_version(bytes.len())
+    if version == 0u64 { return .None }
+    let base = base_matrix(version, final_codewords(bytes, version))
+    let best = drawn(base.clone(), 0u64)
+    let best_score = penalty(best.clone())
+    for m in 1u64..8u64 {
+        let try_one = drawn(base.clone(), m)
+        let s = penalty(try_one.clone())
+        if s < best_score { best = try_one; best_score = s }
+    }
+    .Some(best)
+}
+
+priv fn pick_version(length: u64) -> u64 {
+    for v in 1u64..=10u64 { if capacity(v) >= length { return v } }
+    0u64
+}
+
+// --- PNG
+
+priv fn u32_be(v: u32) -> [u8; 4] { [(v >> 24u32).to_u8(), (v >> 16u32).to_u8(), (v >> 8u32).to_u8(), v.to_u8()] }
+
+pub fn crc32(data: [u8]) -> u32 {
+    let crc: u32 = 4294967295u32
+    for b in data {
+        crc = crc ^ b.to_u32()
+        for _ in 0u64..8u64 {
+            if (crc & 1u32) != 0u32 { crc = (crc >> 1u32) ^ 3988292384u32 } else { crc = crc >> 1u32 }
+        }
+    }
+    crc ^ 4294967295u32
+}
+
+pub fn adler32(data: [u8]) -> u32 {
+    let a: u32 = 1u32
+    let b: u32 = 0u32
+    for x in data {
+        a = (a + x.to_u32()) % 65521u32
+        b = (b + a) % 65521u32
+    }
+    (b << 16u32) | a
+}
+
+/// A zlib stream with stored (uncompressed) deflate blocks.
+pub fn zlib_stored(raw: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = [120u8, 1u8]
+    let at: u64 = 0
+    while at < raw.len() {
+        let len = std.num.min(65535u64, raw.len() - at)
+        let last = at + len >= raw.len()
+        out.push(if last { 1u8 } else { 0u8 })
+        out.push((len & 255u64).to_u8())
+        out.push((len >> 8u64).to_u8())
+        let nlen = 65535u64 - len
+        out.push((nlen & 255u64).to_u8())
+        out.push((nlen >> 8u64).to_u8())
+        out.push_bytes(raw[at..at + len])
+        at += len
+    }
+    let sum = adler32(raw)
+    for b in u32_be(sum) { out.push(b) }
+    out
+}
+
+priv fn chunk(mut out: Vec<u8>, kind: str, data: Vec<u8>) {
+    for b in u32_be(data.len().to_u32()) { out.push(b) }
+    let start = out.len()
+    out.push_bytes(std.bytes.of_str(kind))
+    out.push_bytes(data)
+    let crc = crc32(out.view_of()[start..out.len()])
+    for b in u32_be(crc) { out.push(b) }
+}
+
+/// The QR code as a PNG of `pixels` per module, one bit a pixel with a two-color palette and a quiet zone of four.
+pub fn png_of(q: Qr, dark: u32, light: u32, pixels: u64, clear: bool) -> Vec<u8> {
+    let width = (q.size + 8u64) * pixels
+    let row_bytes = (width + 7u64) / 8u64
+    let raw: Vec<u8> = []
+    for py in 0u64..width {
+        raw.push(0u8)
+        let my = py / pixels
+        for bx in 0u64..row_bytes {
+            let byte: u8 = 0u8
+            for bit in 0u64..8u64 {
+                let px = bx * 8u64 + bit
+                let mx = px / pixels
+                let on = px < width && mx >= 4u64 && my >= 4u64 && mx < q.size + 4u64 && my < q.size + 4u64 && dark_at(q, mx - 4u64, my - 4u64)
+                if on { byte = byte | (128u32 >> bit.to_u32()).to_u8() }
+            }
+            raw.push(byte)
+        }
+    }
+    let out: Vec<u8> = [137u8, 80u8, 78u8, 71u8, 13u8, 10u8, 26u8, 10u8]
+    let ihdr: Vec<u8> = []
+    for b in u32_be(width.to_u32()) { ihdr.push(b) }
+    for b in u32_be(width.to_u32()) { ihdr.push(b) }
+    for b in [1u8, 3u8, 0u8, 0u8, 0u8] { ihdr.push(b) }
+    chunk(mut out, "IHDR", ihdr)
+    let palette: Vec<u8> = [(light >> 16u32).to_u8(), (light >> 8u32).to_u8(), light.to_u8(), (dark >> 16u32).to_u8(), (dark >> 8u32).to_u8(), dark.to_u8()]
+    chunk(mut out, "PLTE", palette)
+    // The first color of the palette is the background: see through it.
+    if clear { chunk(mut out, "tRNS", [0u8]) }
+    chunk(mut out, "IDAT", zlib_stored(raw))
+    chunk(mut out, "IEND", [])
+    out
+}
+
+// --- SVG
+
+/// `color` as the web writes it.
+pub fn hex_of(color: u32) -> str {
+    let digits = std.bytes.of_str("0123456789abcdef")
+    let out: Vec<u8> = [35u8]
+    for i in 0u64..6u64 { out.push(digits[((color >> (20u64 - i * 4u64).to_u32()) & 15u32).to_u64()]) }
+    std.text.from_utf8(out) ?? "#000000".clone()
+}
+
+/// `#1d4ed8` or `1d4ed8` as a number.
+pub fn color_of(text: str) -> Option<u32> {
+    let bytes = std.bytes.of_str(text.trim().clone())
+    let from: u64 = if bytes.len() == 7u64 && bytes[0u64] == 35u8 { 1u64 } else { 0u64 }
+    if bytes.len() != from + 6u64 { return .None }
+    let out: u32 = 0u32
+    for i in from..bytes.len() {
+        let c = bytes[i]
+        let d: u8 = if c >= 48u8 && c <= 57u8 { c - 48u8 } else { if c >= 97u8 && c <= 102u8 { c - 87u8 } else { if c >= 65u8 && c <= 70u8 { c - 55u8 } else { return .None } } }
+        out = (out << 4u32) | d.to_u32()
+    }
+    .Some(out)
+}
+
+/// The QR code as an SVG with a quiet zone of four.
+pub fn svg_of(q: Qr, dark: u32, light: u32) -> str {
+    let side = q.size + 8u64
+    let path = "".clone()
+    for y in 0u64..q.size {
+        for x in 0u64..q.size {
+            if dark_at(q, x, y) { path = "${path}M${x + 4u64} ${y + 4u64}h1v1h-1z" }
+        }
+    }
+    "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 $side $side\" width=\"${side * 8u64}\" height=\"${side * 8u64}\" shape-rendering=\"crispEdges\"><rect width=\"$side\" height=\"$side\" fill=\"${hex_of(light)}\"/><path fill=\"${hex_of(dark)}\" d=\"$path\"/></svg>\n"
+}
+
+// --- Rows
+
+pub struct Swatch {
+    pub name: str = ""
+    pub dark: u32 = 0
+    pub light: u32 = 0
+}
+
+pub fn swatches(own: str) -> Vec<Swatch> {
+    let all: Vec<Swatch> = [
+        Swatch { name: "Black on White".clone(), dark: 0x000000u32, light: 0xffffffffu32 },
+        Swatch { name: "Blue on White".clone(), dark: 0x1d4ed8u32, light: 0xffffffffu32 },
+        Swatch { name: "Green on White".clone(), dark: 0x166534u32, light: 0xffffffffu32 },
+        Swatch { name: "White on Black".clone(), dark: 0xffffffffu32, light: 0x000000u32 }
+    ]
+    if color_of(own) is .Some(c) {
+        if c != 0x000000u32 {
+            let first: Vec<Swatch> = [Swatch { name: "Your Color".clone(), dark: c, light: 0xffffffffu32 }]
+            for s in all { first.push(s.clone()) }
+            return first
+        }
+    }
+    all
+}
+
+pub fn file_name(i: u64, kind: str) -> str { "qr-${i}.${kind}" }
+
+/// One of the things to do with a tile: `copy`, `show` or `open`.
+priv fn tile_action(mut r: kit.Rows, what: str, text: str, file: str) {
+    if what == "copy" { kit.copy(mut r, text.clone(), "Copy Text") }
+    if what == "show" { kit.show(mut r, file.clone(), "Show Picture in Finder") }
+    if what == "open" { kit.open(mut r, file.clone(), "Open Picture") }
+}
+
+pub fn rows_for(a: kit.Ask, text: str, names: Vec<Swatch>, files: Vec<str>, problem: str) -> kit.Rows {
+    let r = kit.Rows {}
+    if problem.len() > 0u64 {
+        kit.nothing(mut r, problem)
+        return r
+    }
+    if text.len() == 0u64 {
+        kit.nothing(mut r, "Type a link or a text, or copy one first")
+        return r
+    }
+    kit.tiles(mut r)
+    let first = kit.setting(a, "first")
+    for i in 0u64..files.len() {
+        kit.row(mut r, names[i].name.clone())
+        kit.picture(mut r, files[i].clone())
+        // What return does comes first, the two others follow.
+        let order: Vec<str> = []
+        if first == "show" || first == "open" { order.push(first.clone()) }
+        for what in ["copy", "show", "open"] { if what != first || first == "copy" { order.push(what.clone()) } }
+        for what in order { tile_action(mut r, what, text, files[i]) }
+    }
+    r
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } {
+    let a = kit.asked()
+    let typed = a.typed.trim()
+    let selected = kit.fact(a, "selection").trim().clone()
+    let text = if typed.len() > 0u64 { typed.clone() } else { if selected.len() > 0u64 { selected } else { kit.fact(a, "clipboard").trim().clone() } }
+    let names = swatches(kit.setting(a, "color"))
+    if text.len() == 0u64 {
+        kit.answer(rows_for(a, text, names, [], ""))
+        return 0u8
+    }
+    let .Some(q) = qr_of(text.clone()) else {
+        kit.answer(rows_for(a, text, names, [], "That text is too long for a QR code"))
+        return 0u8
+    }
+    let chosen = kit.fact(a, "filter")
+    let format = if chosen.len() > 0u64 && chosen != "usual" { chosen } else { kit.setting(a, "format") }
+    let kind = if format == "svg" { "svg" } else { "png" }
+    let files: Vec<str> = []
+    for i in 0u64..names.len() {
+        let name = file_name(i, kind)
+        let bytes = if format == "svg" { std.bytes.of_str(svg_of(q.clone(), names[i].dark, names[i].light)) } else { png_of(q.clone(), names[i].dark, names[i].light, 8u64, format == "clear") }
+        let _ = try std.sys.Fs.write(name.clone(), bytes)
+        files.push(name)
+    }
+    kit.answer(rows_for(a, text, names, files, ""))
+}

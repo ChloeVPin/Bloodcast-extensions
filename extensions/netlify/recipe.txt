@@ -1,0 +1,392 @@
+[sites]
+fetch https://api.netlify.com/api/v1/sites?per_page=100
+header Authorization: Bearer {secret:token}
+each .
+  row {name}
+  beside {custom_domain}
+  note {published_deploy.published_at|ago}
+  words {custom_domain}
+  go deploys {id}
+  label Show Deploys
+  open {ssl_url, url}
+  label Open the Site
+  open {admin_url}
+  label Open in Netlify
+  ask build {id}
+  label Build and Deploy
+  go env {account_slug} {id}
+  label Show Environment Variables
+  go branches {id}
+  label Show Deployed Branches
+  go hooks {id}
+  label Show Build Hooks
+  ask rollback {id}
+  label Roll Back to the Previous Deploy
+  copy {id}
+  label Copy Site ID
+end
+nothing There is no site yet
+
+[sites deploys]
+fetch https://api.netlify.com/api/v1/sites/{value}/deploys?per_page=50
+header Authorization: Bearer {secret:token}
+each .
+  let show 1
+  when filter != all
+    when filter
+      when context != {filter}
+        let show 0
+      end
+    end
+  end
+  when show = 1
+    row {title, commit_ref, id}
+    beside {branch} · {context}
+    note {created_at|ago} · {state}
+    icon dot {state|map:ready=#30a46c,error=#e5484d,building=#f5a524,enqueued=#f5a524,*=#8b8d98}
+    open {deploy_ssl_url, ssl_url}
+    label Open the Deploy
+    open {admin_url}/deploys/{id}
+    label Open the Log
+    copy {deploy_ssl_url}
+    label Copy Deploy Address
+    copy {error_message}
+    label Copy Error
+    ask restore {site_id} {id}
+    label Publish This Deploy
+    when state = building
+      ask cancel {id}
+      label Cancel
+    end
+    when locked
+      ask unlock {id}
+      label Unlock Publishing
+    else
+      ask lock {id}
+      label Lock Publishing
+    end
+  end
+end
+nothing No deploy yet
+
+[sites env]
+fetch https://api.netlify.com/api/v1/accounts/{value|word:1}/env?site_id={value|word:2}
+header Authorization: Bearer {secret:token}
+each .
+  row {key}
+  beside {scopes|list}
+  copy {key}
+  label Copy Name
+  copy {values.0.value}
+  label Copy the Value
+end
+nothing No variable is set for this site
+
+[sites branches]
+fetch https://api.netlify.com/api/v1/sites/{value}/deployed-branches
+header Authorization: Bearer {secret:token}
+each .
+  row {name}
+  beside {slug}
+  open {ssl_url, url}
+  label Open
+  copy {ssl_url, url}
+  label Copy Address
+end
+nothing No branch is deployed
+
+[sites hooks]
+fetch https://api.netlify.com/api/v1/sites/{value}/build_hooks
+header Authorization: Bearer {secret:token}
+each .
+  row {title}
+  beside {branch}
+  copy {url}
+  label Copy Hook Address
+  ask hook {id}
+  label Trigger
+  ask unhook {site_id} {id}
+  label Delete Hook
+end
+nothing No build hook
+
+[do sites build]
+fetch https://api.netlify.com/api/v1/sites/{value}/builds
+method POST
+header Authorization: Bearer {secret:token}
+say Build started
+
+[do sites rollback]
+fetch https://api.netlify.com/api/v1/sites/{value}/rollback
+method PUT
+header Authorization: Bearer {secret:token}
+say Rolled back
+
+[do sites restore]
+fetch https://api.netlify.com/api/v1/sites/{value|word:1}/deploys/{value|word:2}/restore
+method POST
+header Authorization: Bearer {secret:token}
+say Published
+
+[do sites cancel]
+fetch https://api.netlify.com/api/v1/deploys/{value}/cancel
+method POST
+header Authorization: Bearer {secret:token}
+say Cancelled
+
+[do sites lock]
+fetch https://api.netlify.com/api/v1/deploys/{value}/lock
+method POST
+header Authorization: Bearer {secret:token}
+say Locked
+
+[do sites unlock]
+fetch https://api.netlify.com/api/v1/deploys/{value}/unlock
+method POST
+header Authorization: Bearer {secret:token}
+say Unlocked
+
+[do sites hook]
+fetch https://api.netlify.com/build_hooks/{value}
+method POST
+say Build started
+
+[do sites unhook]
+fetch https://api.netlify.com/api/v1/sites/{value|word:1}/build_hooks/{value|word:2}
+method DELETE
+header Authorization: Bearer {secret:token}
+say Deleted
+
+[status]
+fetch https://api.netlify.com/api/v1/accounts
+header Authorization: Bearer {secret:token}
+each .
+  let team {name}
+  fetch https://api.netlify.com/api/v1/{slug}/builds/status
+  header Authorization: Bearer {secret:token}
+  as use
+  row {use.active|or:0} running, {use.enqueued|or:0} queued
+  beside {team}
+  note {use.minutes.current|or:0} minutes used · period ends {use.minutes.period_end_date|date}
+end
+fetch https://api.netlify.com/api/v1/sites?per_page=100&sort_by=published_at
+header Authorization: Bearer {secret:token}
+each .
+  row {name}
+  beside {published_deploy.title, published_deploy.commit_ref}
+  note {published_deploy.state|capital} · {published_deploy.published_at|ago}
+  icon dot {published_deploy.state|map:ready=#30a46c,error=#e5484d,building=#f5a524,*=#8b8d98}
+  open {admin_url}/deploys
+  label Open Deploys
+end
+nothing There is no site yet
+
+[agents]
+fetch https://api.netlify.com/api/v1/sites?per_page=100
+header Authorization: Bearer {secret:token}
+each .
+  row {name}
+  beside {custom_domain}
+  go runs {id}
+  label Show Agent Runs
+end
+nothing There is no site yet
+
+[agents runs]
+fetch https://api.netlify.com/api/v1/agent_runners?site_id={value}&per_page=50
+header Authorization: Bearer {secret:token}
+each .
+  row {title, id}
+  beside {branch}
+  note {state} · {created_at|ago}
+  words {result_branch}
+  open {pr_url}
+  label Open Pull Request
+  open {latest_session_deploy_url}
+  label Open Preview
+  copy {result_branch}
+  label Copy Result Branch
+  when state = running
+    ask stop {id}
+    label Stop
+  end
+end
+nothing No agent run for this site
+
+[do agents stop]
+fetch https://api.netlify.com/api/v1/agent_runners/{value}/stop
+method POST
+header Authorization: Bearer {secret:token}
+say Stopped
+
+[domains]
+fetch https://api.netlify.com/api/v1/dns_zones
+header Authorization: Bearer {secret:token}
+each .
+  row {name}
+  beside {account_name}
+  note {domain.expires_at|date}
+  go records {id}
+  label Manage DNS Records
+  copy {name}
+  label Copy Domain
+  open https://app.netlify.com/teams/{account_slug}/dns/{name}
+  label Open in Netlify
+end
+nothing No domain yet
+
+[domains records]
+let zone {value|word:1}
+when typed
+  let type {typed|word:1|upper}
+  let host {typed|word:2}
+  let to {typed|word:3}
+  when to
+    row Create {type} Record
+    beside {host} to {to}
+    ask create {zone} {type} {host} {to}
+    label Create Record
+  end
+end
+fetch https://api.netlify.com/api/v1/dns_zones/{zone}/dns_records
+header Authorization: Bearer {secret:token}
+each .
+  match {hostname} {type}
+  let show 1
+  when filter != all
+    when filter
+      when type != {filter}
+        let show 0
+      end
+    end
+  end
+  let points 
+  each pairs .
+    when key = value
+      set points {is}
+    end
+  end
+  when show = 1
+    row {hostname}
+    beside {points}
+    note {type} · TTL {ttl} · {priority|then:priority }{priority}
+    copy {points}
+    label Copy Value
+    copy {hostname}
+    label Copy Name
+    ask remove {zone} {id}
+    label Delete Record
+  end
+end
+nothing No DNS record. Type a type, a name and a value to make one
+
+[do domains create]
+fetch https://api.netlify.com/api/v1/dns_zones/{value|word:1}/dns_records
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"type":"{value|word:2}","hostname":"{value|word:3}","value":"{value|word:4}"}
+say Created
+
+[do domains remove]
+fetch https://api.netlify.com/api/v1/dns_zones/{value|word:1}/dns_records/{value|word:2}
+method DELETE
+header Authorization: Bearer {secret:token}
+say Deleted
+
+[team]
+fetch https://api.netlify.com/api/v1/accounts
+header Authorization: Bearer {secret:token}
+each .
+  let team {slug}
+  let teamname {name}
+  also https://api.netlify.com/api/v1/{team}/members
+  header Authorization: Bearer {secret:token}
+  each .
+    match {full_name} {email}
+    let show 1
+    when filter != all
+      when filter
+        when role != {filter}
+          let show 0
+        end
+      end
+    end
+    when show = 1
+      row {full_name, email}
+      beside {email}
+      note {role|map:Controller=Billing Admin} · {teamname}
+      copy {email}
+      label Copy Email
+      open https://app.netlify.com/teams/{team}/members
+      label Open Team in Netlify
+    end
+  end
+end
+nothing Nobody matches
+
+[invite]
+when typed has @
+  fetch https://api.netlify.com/api/v1/accounts
+  header Authorization: Bearer {secret:token}
+  each .
+    when filter
+      row Invite {typed} to {name}
+      beside As {filter|map:Controller=Billing Admin}
+      ask send {slug} {filter} {typed}
+      label Invite
+    else
+      row Invite {typed} to {name}
+      beside As Developer
+      ask send {slug} Developer {typed}
+      label Invite
+    end
+  end
+else
+  nothing Type the email address to invite
+end
+
+[do invite send]
+fetch https://api.netlify.com/api/v1/{value|word:1}/members
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"role":"{value|word:2}","email":"{value|word:3}"}
+say Invited
+
+[audit]
+fetch https://api.netlify.com/api/v1/accounts
+header Authorization: Bearer {secret:token}
+each .
+  let teamname {name}
+  fetch https://api.netlify.com/api/v1/accounts/{slug}/audit?page=1&per_page=50
+  header Authorization: Bearer {secret:token}
+  each .
+    match {payload.action} {payload.actor_name}
+    row {payload.action}
+    beside {payload.actor_name}
+    note {payload.timestamp|ago} · {teamname}
+    copy {payload.action}
+    label Copy Action
+  end
+end
+nothing No entry
+
+[docs]
+fetch https://docs.netlify.com/llms.txt
+each lines
+  match {.}
+  take 80
+  let line {.}
+  when line has ](
+    let title {line|after:[|before:]}
+    let url {line|after:](|before:)}
+    row {title}
+    beside {line|after:): }
+    open {url|replace:.md=/}
+    label Open
+    copy {url|replace:.md=/}
+    label Copy Address
+  end
+end
+nothing No page is called that

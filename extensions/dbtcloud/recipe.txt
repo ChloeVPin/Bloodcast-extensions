@@ -1,0 +1,1119 @@
+[search]
+let acc {set.account|trim}
+let base {set.url|site}
+let host {set.url|after://|before:/|or:{set.url|before:/}}
+let meta -
+when host = cloud.getdbt.com || host = emea.dbt.com || host = au.dbt.com
+  set meta https://metadata.{host}/graphql
+end
+when set.discovery
+  set meta {set.discovery|site}
+end
+when !set.url || !set.account || !set.token
+  row Add Your dbt Account
+  beside Its address, account ID and an API token
+  icon key
+  settings {set.account|then:token|or:account}
+  label Fill In
+else
+let env -
+let proj -
+let envname -
+kept env
+each lines
+take 1
+  set env {1}
+  set proj {2}
+  set envname {3}
+end
+when meta = -
+  row Fill in the Discovery API URL
+  beside Such as https://{host|before:.}.metadata.{host|after:.}/graphql
+  icon warning-triangle
+  settings discovery
+  label Fill In
+else
+when env = -
+fetch {base}/api/v2/accounts/{acc}/environments/?limit=100
+  header Authorization: Bearer {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not read that. {refusal.status.user_message}
+  failed 404 Nothing of that account or number is there. {refusal.status.user_message}
+  as envs
+  section Choose the Environment to Read
+  each envs.data
+  match {name}
+    when type = deployment
+      row {name}
+      beside Project {project_id}
+      note {deployment_type}
+      icon server
+      do env {id} {project_id} {name}
+      label Read This Environment
+    end
+  end
+  nothing No deployment environment in this account
+else
+fetch {meta|raw}
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"query":"query GetModels($environmentId: BigInt!) { environment(id: $environmentId) { applied { models(first: 500) { edges { node { uniqueId name description database schema alias materializedType tags } } } sources(first: 500) { edges { node { uniqueId name sourceName description database schema identifier } } } } } }","variables":{"environmentId":{env|raw}}}
+  failed 401 The API token was refused.
+  failed 403 This token may not read the catalog. It needs the Metadata permission.
+  as got
+when !filter || filter = all || filter = models
+  section Models
+  each got.data.environment.applied.models.edges
+  match {node.name} {node.description} {node.schema} {node.tags|list}
+  take 100
+    row {node.name}
+    beside {node.schema}
+    note {node.materializedType}
+    icon box
+    go model {env} {proj} {node.uniqueId}
+    label Show Model and Lineage
+    copy {{ ref('{node.name}') }}
+    label Copy Ref
+    open {base}/explore/{acc}/projects/{proj}/environments/production/details/{node.uniqueId}
+    label Open Docs in dbt Cloud
+    copy {node.database}.{node.schema}.{node.alias, node.name}
+    label Copy Full Path
+    copy {node.uniqueId}
+    label Copy Unique ID
+  end
+end
+when !filter || filter = all || filter = sources
+  section Sources
+  each got.data.environment.applied.sources.edges
+  match {node.sourceName} {node.name} {node.description} {node.schema}
+  take 100
+    row {node.sourceName}.{node.name}
+    beside {node.schema}
+    note source
+    icon server
+    copy {{ source('{node.sourceName}', '{node.name}') }}
+    label Copy Source Ref
+    open {base}/explore/{acc}/projects/{proj}/environments/production/details/{node.uniqueId}
+    label Open Docs in dbt Cloud
+    open {base}/explore/{acc}/projects/{proj}/environments/production/lineage/?uniqueId={node.uniqueId}&select=source:{node.sourceName}.{node.name}%2B
+    label Open Lineage in dbt Cloud
+    copy {node.database}.{node.schema}.{node.identifier, node.name}
+    label Copy Full Path
+  end
+end
+row Change the Environment
+beside {envname}
+icon refresh
+do env - - -
+label Choose Another
+end
+end
+end
+
+[do search env]
+when value|word:1 = -
+  forget env
+else
+  forget env
+  keep env {value|word:1}\t{value|word:2}\t{value|after: |after: }
+end
+
+[search model]
+let acc {set.account|trim}
+let base {set.url|site}
+let host {set.url|after://|before:/|or:{set.url|before:/}}
+let meta -
+when host = cloud.getdbt.com || host = emea.dbt.com || host = au.dbt.com
+  set meta https://metadata.{host}/graphql
+end
+when set.discovery
+  set meta {set.discovery|site}
+end
+let env {value|word:1}
+let proj {value|word:2}
+let id {value|word:3}
+fetch {meta|raw}
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"query":"query GetModel($environmentId: BigInt!, $uniqueId: String!) { environment(id: $environmentId) { applied { models(first: 1, filter: { uniqueIds: [$uniqueId] }) { edges { node { uniqueId name description database schema alias materializedType compiledCode rawCode catalog { columns { name type description } } tests { name columnName } ancestors(types: [Model, Source, Seed, Snapshot]) { uniqueId name resourceType } children { uniqueId name resourceType } } } } } } }","variables":{"environmentId":{env|raw},"uniqueId":"{id}"}}
+  failed 401 The API token was refused.
+  failed 403 This token may not read the catalog. It needs the Metadata permission.
+  as got
+each got.data.environment.applied.models.edges
+  row {node.name}
+  beside {node.description|line}
+  note {node.materializedType}
+  icon box
+  copy {{ ref('{node.name}') }}
+  label Copy Ref
+  copy {node.compiledCode|or:{node.rawCode}}
+  label Copy Compiled SQL
+  copy {node.database}.{node.schema}.{node.alias, node.name}
+  label Copy Full Path
+  open {base}/explore/{acc}/projects/{proj}/environments/production/details/{node.uniqueId}
+  label Open Docs in dbt Cloud
+  open {base}/explore/{acc}/projects/{proj}/environments/production/lineage/?uniqueId={node.uniqueId}&select=%2B{node.name}%2B
+  label Open Lineage in dbt Cloud
+  open https://console.cloud.google.com/bigquery?project={node.database}&ws=!1m0
+  label Open BigQuery Console
+  section Upstream
+  each node.ancestors
+    row {name}
+    beside {resourceType|lower}
+    icon upload
+    when resourceType|lower = model
+      go model {env} {proj} {uniqueId}
+      label Explore Upstream
+    end
+    copy {uniqueId}
+    label Copy Unique ID
+  end
+  section Downstream
+  each node.children
+    row {name}
+    beside {resourceType|lower}
+    icon download
+    when resourceType|lower = model
+      go model {env} {proj} {uniqueId}
+      label Explore Downstream
+    end
+    copy {uniqueId}
+    label Copy Unique ID
+  end
+  section Columns
+  each node.catalog.columns
+    row {name}
+    beside {description|line}
+    note {type}
+    copy {name}
+  end
+  section Tests
+  each node.tests
+    row {name}
+    beside {columnName}
+    icon check
+    copy {name}
+  end
+end
+nothing That model is not in this environment
+
+[sources]
+let acc {set.account|trim}
+let base {set.url|site}
+let host {set.url|after://|before:/|or:{set.url|before:/}}
+let meta -
+when host = cloud.getdbt.com || host = emea.dbt.com || host = au.dbt.com
+  set meta https://metadata.{host}/graphql
+end
+when set.discovery
+  set meta {set.discovery|site}
+end
+when !set.url || !set.account || !set.token
+  row Add Your dbt Account
+  beside Its address, account ID and an API token
+  icon key
+  settings {set.account|then:token|or:account}
+  label Fill In
+else
+let env -
+let proj -
+let envname -
+kept env
+each lines
+take 1
+  set env {1}
+  set proj {2}
+  set envname {3}
+end
+when meta = -
+  row Fill in the Discovery API URL
+  beside Such as https://{host|before:.}.metadata.{host|after:.}/graphql
+  icon warning-triangle
+  settings discovery
+  label Fill In
+else
+when env = -
+fetch {base}/api/v2/accounts/{acc}/environments/?limit=100
+  header Authorization: Bearer {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not read that. {refusal.status.user_message}
+  failed 404 Nothing of that account or number is there. {refusal.status.user_message}
+  as envs
+  section Choose the Environment to Read
+  each envs.data
+  match {name}
+    when type = deployment
+      row {name}
+      beside Project {project_id}
+      note {deployment_type}
+      icon server
+      do env {id} {project_id} {name}
+      label Read This Environment
+    end
+  end
+  nothing No deployment environment in this account
+else
+fetch {meta|raw}
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"query":"query GetSources($environmentId: BigInt!) { environment(id: $environmentId) { applied { sources(first: 500) { edges { node { uniqueId name sourceName description database schema identifier loader freshness { freshnessStatus maxLoadedAt snapshottedAt } } } } } } }","variables":{"environmentId":{env|raw}}}
+  failed 401 The API token was refused.
+  failed 403 This token may not read the catalog. It needs the Metadata permission.
+  as got
+let fresh none
+each got.data.environment.applied.sources.edges
+match {node.sourceName} {node.name} {node.description} {node.schema}
+sort node.sourceName
+  set fresh {node.freshness.freshnessStatus|lower|or:none}
+  when !filter || filter = all || filter = {fresh}
+    row {node.sourceName}.{node.name}
+    beside {fresh|map:pass=Fresh,warn=Warning,error=Stale,none=No freshness}
+    note {node.freshness.maxLoadedAt|ago}
+    when fresh = pass
+      icon check
+    else
+      when fresh = none
+        icon dot
+      else
+        icon warning-triangle
+      end
+    end
+    copy {{ source('{node.sourceName}', '{node.name}') }}
+    label Copy Source Ref
+    open {base}/explore/{acc}/projects/{proj}/environments/production/details/{node.uniqueId}
+    label Open Docs in dbt Cloud
+    open {base}/explore/{acc}/projects/{proj}/environments/production/lineage/?uniqueId={node.uniqueId}&select=source:{node.sourceName}.{node.name}%2B
+    label Open Lineage in dbt Cloud
+    copy {node.database}.{node.schema}.{node.identifier, node.name}
+    label Copy Full Path
+    copy {node.uniqueId}
+    label Copy Unique ID
+  end
+end
+row Change the Environment
+beside {envname}
+icon refresh
+do env - - -
+label Choose Another
+end
+end
+end
+
+[do sources env]
+when value|word:1 = -
+  forget env
+else
+  forget env
+  keep env {value|word:1}\t{value|word:2}\t{value|after: |after: }
+end
+
+[jobs]
+let acc {set.account|trim}
+let base {set.url|site}
+let kind -
+let sign -
+let show -
+when !set.url || !set.account || !set.token
+  row Add Your dbt Account
+  beside Its address, account ID and an API token
+  icon key
+  settings {set.account|then:token|or:account}
+  label Fill In
+else
+fetch {base}/api/v2/accounts/{acc}/jobs/?limit=100&order_by=-updated_at
+  header Authorization: Bearer {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not read that. {refusal.status.user_message}
+  failed 404 Nothing of that account or number is there. {refusal.status.user_message}
+  as jobs
+each jobs.data
+match {name} {id}
+  set kind Manual
+  set sign code
+  when triggers.github_webhook || triggers.git_provider_webhook
+    set kind Webhook
+    set sign refresh
+  end
+  when triggers.schedule
+    set kind Scheduled
+    set sign clock
+  end
+  when deactivated
+    set kind Paused
+    set sign lock
+  end
+  set show -
+  when !filter || filter = all || filter = active && !deactivated || filter = inactive && deactivated || filter = scheduled && triggers.schedule || filter = webhook && kind = Webhook
+    set show yes
+  end
+  when show = yes
+    row {name}
+    beside {kind}
+    note {next_run_humanized|then:next in {next_run_humanized}}
+    icon {sign}
+    open {base}/deploy/{acc}/projects/{project_id}/jobs/{id}
+    label Open Job in dbt Cloud
+    do run {id} {project_id}
+    label Trigger Run
+    question sure Trigger this job now?
+    kind choice
+    choice yes Yes, run it
+    choice no No
+    go job {id}
+    label Show Runs
+    open {base}/deploy/{acc}/projects/{project_id}/jobs/{id}/settings
+    label Open Job Settings
+    copy {id}
+    label Copy Job ID
+    copy {name}
+    label Copy Job Name
+    copy {execute_steps|list}
+    label Copy Execute Steps
+  end
+end
+nothing No job like that
+end
+
+[jobs job]
+let acc {set.account|trim}
+let base {set.url|site}
+let state -
+let sign -
+let url -
+fetch {base}/api/v2/accounts/{acc}/runs/?include_related=["job"]&limit=50&order_by=-finished_at&job_definition_id={value}
+  header Authorization: Bearer {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not read that. {refusal.status.user_message}
+  failed 404 Nothing of that account or number is there. {refusal.status.user_message}
+  as runs
+each runs.data
+  set state {status|map:1=Queued,2=Starting,3=Running,10=Success,20=Error,30=Cancelled}
+  set sign clock
+  when status = 10
+    set sign check
+  end
+  when status = 20
+    set sign close
+  end
+  when status = 3
+    set sign play
+  end
+  when status = 30
+    set sign dot
+  end
+  set url {base}/deploy/{acc}/projects/{project_id}/runs/{id}
+    row {job.name|or:Run #{id}}
+    beside {state} · {created_at|ago}
+    note {run_duration_humanized}
+    icon {sign}
+    open {url}
+    label Open Run in dbt Cloud
+    go run {id}
+    label Show Details
+    open {base}/deploy/{acc}/projects/{project_id}/jobs/{job_definition_id}
+    label Open Job in dbt Cloud
+    copy {id}
+    label Copy Run ID
+    copy {url}
+    label Copy Run URL
+    copy {git_sha}
+    label Copy Git SHA
+    when status = 3 || status = 1 || status = 2
+      do cancel {id}
+      label Cancel Run
+      question sure Cancel this run?
+      kind choice
+      choice yes Yes, cancel it
+      choice no No
+    end
+end
+nothing This job has not run yet
+
+[do jobs cancel]
+let acc {set.account|trim}
+let base {set.url|site}
+when answer.sure = yes
+  fetch {base}/api/v2/accounts/{acc}/runs/{value}/cancel/
+    method POST
+    header Authorization: Bearer {secret:token}
+    failed * {refusal.status.user_message|or:The run could not be cancelled}
+  say Run {value} is being cancelled
+else
+  say Not cancelled
+end
+
+[do jobs run]
+let acc {set.account|trim}
+let base {set.url|site}
+when answer.sure = yes
+  fetch {base}/api/v2/accounts/{acc}/jobs/{value|word:1}/run/
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Content-Type: application/json
+    body {"cause":"Triggered from Bloodcast"}
+    failed * {refusal.status.user_message|or:The job could not be started}
+    as made
+  copy {base}/deploy/{acc}/projects/{value|word:2}/runs/{made.data.id}
+  say Run {made.data.id} started, and its address is copied
+else
+  say Not started
+end
+
+[trigger]
+let acc {set.account|trim}
+let base {set.url|site}
+let kind -
+let sign -
+let show -
+when !set.url || !set.account || !set.token
+  row Add Your dbt Account
+  beside Its address, account ID and an API token
+  icon key
+  settings {set.account|then:token|or:account}
+  label Fill In
+else
+fetch {base}/api/v2/accounts/{acc}/jobs/?limit=100&order_by=-updated_at
+  header Authorization: Bearer {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not read that. {refusal.status.user_message}
+  failed 404 Nothing of that account or number is there. {refusal.status.user_message}
+  as jobs
+each jobs.data
+match {name} {id}
+  set kind Manual
+  set sign code
+  when triggers.github_webhook || triggers.git_provider_webhook
+    set kind Webhook
+    set sign refresh
+  end
+  when triggers.schedule
+    set kind Scheduled
+    set sign clock
+  end
+  when deactivated
+    set kind Paused
+    set sign lock
+  end
+  set show -
+  when !filter || filter = all || filter = active && !deactivated || filter = inactive && deactivated || filter = scheduled && triggers.schedule || filter = webhook && kind = Webhook
+    set show yes
+  end
+  when show = yes
+    row {name}
+    beside {kind}
+    note {next_run_humanized|then:next in {next_run_humanized}}
+    icon {sign}
+    do run {id} {project_id}
+    label Trigger Run
+    question sure Trigger this job now?
+    kind choice
+    choice yes Yes, run it
+    choice no No
+    open {base}/deploy/{acc}/projects/{project_id}/jobs/{id}
+    label Open Job in dbt Cloud
+    copy {id}
+    label Copy Job ID
+  end
+end
+nothing No job like that
+end
+
+[do trigger run]
+let acc {set.account|trim}
+let base {set.url|site}
+when answer.sure = yes
+  fetch {base}/api/v2/accounts/{acc}/jobs/{value|word:1}/run/
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Content-Type: application/json
+    body {"cause":"Triggered from Bloodcast"}
+    failed * {refusal.status.user_message|or:The job could not be started}
+    as made
+  copy {base}/deploy/{acc}/projects/{value|word:2}/runs/{made.data.id}
+  say Run {made.data.id} started, and its address is copied
+else
+  say Not started
+end
+
+[runs]
+let acc {set.account|trim}
+let base {set.url|site}
+let state -
+let sign -
+let url -
+when !set.url || !set.account || !set.token
+  row Add Your dbt Account
+  beside Its address, account ID and an API token
+  icon key
+  settings {set.account|then:token|or:account}
+  label Fill In
+else
+fetch {base}/api/v2/accounts/{acc}/runs/?include_related=["job"]&limit=100&order_by=-finished_at
+  header Authorization: Bearer {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not read that. {refusal.status.user_message}
+  failed 404 Nothing of that account or number is there. {refusal.status.user_message}
+  as runs
+each runs.data
+match {job.name} {id} {git_branch}
+  set state {status|map:1=Queued,2=Starting,3=Running,10=Success,20=Error,30=Cancelled}
+  set sign clock
+  when status = 10
+    set sign check
+  end
+  when status = 20
+    set sign close
+  end
+  when status = 3
+    set sign play
+  end
+  when status = 30
+    set sign dot
+  end
+  set url {base}/deploy/{acc}/projects/{project_id}/runs/{id}
+  when !filter || filter = all || filter = {state|lower}
+    row {job.name|or:Run #{id}}
+    beside {state} · {created_at|ago}
+    note {run_duration_humanized}
+    icon {sign}
+    open {url}
+    label Open Run in dbt Cloud
+    go run {id}
+    label Show Details
+    open {base}/deploy/{acc}/projects/{project_id}/jobs/{job_definition_id}
+    label Open Job in dbt Cloud
+    copy {id}
+    label Copy Run ID
+    copy {url}
+    label Copy Run URL
+    copy {git_sha}
+    label Copy Git SHA
+    when status = 3 || status = 1 || status = 2
+      do cancel {id}
+      label Cancel Run
+      question sure Cancel this run?
+      kind choice
+      choice yes Yes, cancel it
+      choice no No
+    end
+  end
+end
+nothing No run like that
+end
+
+[do runs cancel]
+let acc {set.account|trim}
+let base {set.url|site}
+when answer.sure = yes
+  fetch {base}/api/v2/accounts/{acc}/runs/{value}/cancel/
+    method POST
+    header Authorization: Bearer {secret:token}
+    failed * {refusal.status.user_message|or:The run could not be cancelled}
+  say Run {value} is being cancelled
+else
+  say Not cancelled
+end
+
+[* run]
+let acc {set.account|trim}
+let base {set.url|site}
+let state -
+let sign -
+let url -
+fetch {base}/api/v2/accounts/{acc}/runs/{value}/?include_related=["job","trigger","environment"]
+  header Authorization: Bearer {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not read that. {refusal.status.user_message}
+  failed 404 Nothing of that account or number is there. {refusal.status.user_message}
+  as one
+when one.data.id
+  set state {one.data.status|map:1=Queued,2=Starting,3=Running,10=Success,20=Error,30=Cancelled}
+  set sign clock
+  when status = 10
+    set sign check
+  end
+  when status = 20
+    set sign close
+  end
+  when status = 3
+    set sign play
+  end
+  when status = 30
+    set sign dot
+  end
+  set url {base}/deploy/{acc}/projects/{one.data.project_id}/runs/{one.data.id}
+  page # {one.data.job.name|or:Run #{one.data.id}}
+  page
+  page - Status: {state}
+  page - Cause: {one.data.trigger.cause}
+  page - Environment: {one.data.environment.name}
+  page - Queued for: {one.data.queued_duration_humanized}
+  page - Ran for: {one.data.run_duration_humanized}
+  page - Started: {one.data.started_at|date}
+  page - Finished: {one.data.finished_at|date}
+  page - Git branch: {one.data.git_branch|or:default}
+  page - Git commit: {one.data.git_sha|cut:0,7}
+  page - dbt version: {one.data.dbt_version}
+  page - Run ID: {one.data.id}
+  page
+  page {one.data.status_message}
+  open {url}
+  label Open Run in dbt Cloud
+  copy {url}
+  label Copy Run URL
+  copy {one.data.status_message}
+  label Copy Last Error
+end
+
+[projects]
+let acc {set.account|trim}
+let base {set.url|site}
+when !set.url || !set.account || !set.token
+  row Add Your dbt Account
+  beside Its address, account ID and an API token
+  icon key
+  settings {set.account|then:token|or:account}
+  label Fill In
+else
+fetch {base}/api/v2/accounts/{acc}/projects/?limit=100
+  header Authorization: Bearer {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not read that. {refusal.status.user_message}
+  failed 404 Nothing of that account or number is there. {refusal.status.user_message}
+  as projects
+each projects.data
+match {name} {repository.full_name}
+sort name
+  row {name}
+  beside {repository.full_name}
+  note {connection.type}
+  icon folder
+  open {base}/dashboard/{acc}/projects/{id}
+  label Open Project
+  go project {id}
+  label Show Jobs and Environments
+  open {base}/deploy/{acc}/projects/{id}/jobs
+  label Open Jobs in dbt Cloud
+  open {base}/deploy/{acc}/projects/{id}/environments
+  label Open Environments in dbt Cloud
+  open {base}/explore/{acc}/projects/{id}/environments/production
+  label Open in dbt Explorer
+  open {base}/settings/accounts/{acc}/pages/projects/{id}
+  label Open Project Settings
+  copy {id}
+  label Copy Project ID
+  copy {repository.remote_url}
+  label Copy Repository URL
+end
+nothing No project like that
+end
+
+[projects project]
+let acc {set.account|trim}
+let base {set.url|site}
+fetch {base}/api/v2/accounts/{acc}/jobs/?limit=100&project_id={value}
+  header Authorization: Bearer {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not read that. {refusal.status.user_message}
+  failed 404 Nothing of that account or number is there. {refusal.status.user_message}
+  as jobs
+also {base}/api/v2/accounts/{acc}/environments/?limit=100&project_id={value}
+  header Authorization: Bearer {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not read that. {refusal.status.user_message}
+  failed 404 Nothing of that account or number is there. {refusal.status.user_message}
+  as envs
+section Jobs
+each jobs.data
+match {name}
+  row {name}
+  beside {next_run_humanized|then:next in {next_run_humanized}}
+  icon code
+  open {base}/deploy/{acc}/projects/{project_id}/jobs/{id}
+  label Open Job in dbt Cloud
+  copy {id}
+  label Copy Job ID
+end
+section Environments
+each envs.data
+match {name}
+  row {name}
+  beside {type}
+  note {dbt_version}
+  icon server
+  open {base}/deploy/{acc}/projects/{project_id}/environments/{id}
+  label Open Environment in dbt Cloud
+  copy {id}
+  label Copy Environment ID
+end
+nothing Nothing is in this project
+
+[environments]
+let acc {set.account|trim}
+let base {set.url|site}
+when !set.url || !set.account || !set.token
+  row Add Your dbt Account
+  beside Its address, account ID and an API token
+  icon key
+  settings {set.account|then:token|or:account}
+  label Fill In
+else
+fetch {base}/api/v2/accounts/{acc}/environments/?limit=100
+  header Authorization: Bearer {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not read that. {refusal.status.user_message}
+  failed 404 Nothing of that account or number is there. {refusal.status.user_message}
+  as envs
+each envs.data
+match {name} {credentials.schema}
+sort project_id
+  when !filter || filter = all || filter = {type}
+    row {name}
+    beside {type|capital} · project {project_id}
+    note dbt {dbt_version}
+    when type = development
+      icon code
+    else
+      icon server
+    end
+    open {base}/deploy/{acc}/projects/{project_id}/environments/{id}
+    label Open Environment in dbt Cloud
+    open {base}/explore/{acc}/projects/{project_id}/environments/production
+    label Open in dbt Explorer
+    open {base}/dashboard/{acc}/projects/{project_id}
+    label Open Project
+    open {base}/deploy/{acc}/projects/{project_id}/jobs
+    label Open Jobs in dbt Cloud
+    copy {id}
+    label Copy Environment ID
+    copy {name}
+    label Copy Environment Name
+    copy {credentials.schema}
+    label Copy Schema
+  end
+end
+nothing No environment like that
+end
+
+[jobperf]
+let acc {set.account|trim}
+let base {set.url|site}
+let kind -
+let sign -
+let show -
+when !set.url || !set.account || !set.token
+  row Add Your dbt Account
+  beside Its address, account ID and an API token
+  icon key
+  settings {set.account|then:token|or:account}
+  label Fill In
+else
+fetch {base}/api/v2/accounts/{acc}/jobs/?limit=100&order_by=-updated_at
+  header Authorization: Bearer {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not read that. {refusal.status.user_message}
+  failed 404 Nothing of that account or number is there. {refusal.status.user_message}
+  as jobs
+each jobs.data
+match {name} {id}
+  set kind Manual
+  set sign code
+  when triggers.github_webhook || triggers.git_provider_webhook
+    set kind Webhook
+    set sign refresh
+  end
+  when triggers.schedule
+    set kind Scheduled
+    set sign clock
+  end
+  when deactivated
+    set kind Paused
+    set sign lock
+  end
+  set show -
+  when !filter || filter = all || filter = active && !deactivated || filter = inactive && deactivated || filter = scheduled && triggers.schedule || filter = webhook && kind = Webhook
+    set show yes
+  end
+  when show = yes
+    row {name}
+    beside {kind}
+    note {next_run_humanized|then:next in {next_run_humanized}}
+    icon {sign}
+    go job {id}
+    label View Performance
+    open {base}/deploy/{acc}/projects/{project_id}/jobs/{id}
+    label Open Job in dbt Cloud
+    copy {id}
+    label Copy Job ID
+  end
+end
+nothing No job like that
+end
+
+[jobperf job]
+let acc {set.account|trim}
+let base {set.url|site}
+let days {filter|or:7}
+let since {=now - days * 86400}
+let all 0
+let ok 0
+let bad 0
+let stopped 0
+let timed 0
+let sum 0
+let longest 0
+let secs 0
+let lasterr -
+let lastid -
+let proj -
+let created 0
+fetch {base}/api/v2/accounts/{acc}/runs/?include_related=["job"]&limit=100&order_by=-created_at&job_definition_id={value}
+  header Authorization: Bearer {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not read that. {refusal.status.user_message}
+  failed 404 Nothing of that account or number is there. {refusal.status.user_message}
+  as runs
+each runs.data
+  set proj {project_id}
+  set created {created_at|unix}
+  when created >= {since}
+    set all {=all + 1}
+    when status = 10
+      set ok {=ok + 1}
+    end
+    when status = 20
+      set bad {=bad + 1}
+      when lasterr = -
+        set lasterr {status_message|line|or:No message}
+        set lastid {id}
+      end
+    end
+    when status = 30
+      set stopped {=stopped + 1}
+    end
+    when status = 10 && run_duration
+      set secs {run_duration|replace::= }
+      set secs {=3600 * {secs|word:1} + 60 * {secs|word:2} + {secs|word:3}}
+      set sum {=sum + secs}
+      set timed {=timed + 1}
+      when secs > {longest}
+        set longest {secs}
+      end
+    end
+  end
+end
+when all = 0
+  nothing No runs in the last {days} days
+else
+  let rate {=ok * 100 / all}
+  row {rate|decimal:1}% succeeded
+  beside {ok} of {all} runs in {days} days
+  icon bar-chart
+  copy {rate|decimal:1}%
+  label Copy Success Rate
+  open {base}/deploy/{acc}/projects/{proj}/jobs/{value}
+  label Open Job in dbt Cloud
+  when timed > 0
+    let mean {=round(sum / timed)}
+    row {mean} s on average
+    beside longest {longest} s
+    icon clock
+    copy {mean}
+    label Copy Average Execution
+  end
+  row {bad} failed, {stopped} cancelled
+  icon close
+  when lasterr != -
+    row {lasterr}
+    beside Latest error
+    icon warning-triangle
+    open {base}/deploy/{acc}/projects/{proj}/runs/{lastid}
+    label Open Run in dbt Cloud
+    copy {lasterr}
+    label Copy Last Error
+  end
+  section Runs
+  each runs.data
+  take 30
+    row {status|map:10=Success,20=Error,30=Cancelled,3=Running,1=Queued,2=Starting}
+    beside {created_at|ago}
+    note {run_duration_humanized}
+    open {base}/deploy/{acc}/projects/{project_id}/runs/{id}
+    label Open Run in dbt Cloud
+    copy {id}
+    label Copy Run ID
+  end
+end
+
+[modelperf]
+let acc {set.account|trim}
+let base {set.url|site}
+let host {set.url|after://|before:/|or:{set.url|before:/}}
+let meta -
+when host = cloud.getdbt.com || host = emea.dbt.com || host = au.dbt.com
+  set meta https://metadata.{host}/graphql
+end
+when set.discovery
+  set meta {set.discovery|site}
+end
+when !set.url || !set.account || !set.token
+  row Add Your dbt Account
+  beside Its address, account ID and an API token
+  icon key
+  settings {set.account|then:token|or:account}
+  label Fill In
+else
+let env -
+let proj -
+let envname -
+kept env
+each lines
+take 1
+  set env {1}
+  set proj {2}
+  set envname {3}
+end
+when meta = -
+  row Fill in the Discovery API URL
+  beside Such as https://{host|before:.}.metadata.{host|after:.}/graphql
+  icon warning-triangle
+  settings discovery
+  label Fill In
+else
+when env = -
+fetch {base}/api/v2/accounts/{acc}/environments/?limit=100
+  header Authorization: Bearer {secret:token}
+  header Accept: application/json
+  failed 401 The API token was refused.
+  failed 403 This token may not read that. {refusal.status.user_message}
+  failed 404 Nothing of that account or number is there. {refusal.status.user_message}
+  as envs
+  section Choose the Environment to Read
+  each envs.data
+  match {name}
+    when type = deployment
+      row {name}
+      beside Project {project_id}
+      note {deployment_type}
+      icon server
+      do env {id} {project_id} {name}
+      label Read This Environment
+    end
+  end
+  nothing No deployment environment in this account
+else
+fetch {meta|raw}
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"query":"query GetModelPerformance($environmentId: BigInt!) { environment(id: $environmentId) { applied { models(first: 500) { edges { node { uniqueId name materializedType executionInfo { executionTime lastRunStatus lastRunGeneratedAt lastRunId lastRunError } } } } } } }","variables":{"environmentId":{env|raw}}}
+  failed 401 The API token was refused.
+  failed 403 This token may not read the catalog. It needs the Metadata permission.
+  as got
+each got.data.environment.applied.models.edges
+match {node.name}
+sort node.executionInfo.executionTime down
+take 100
+  row {node.name}
+  beside {node.executionInfo.executionTime|decimal:1|then:{node.executionInfo.executionTime|decimal:1} s|or:never run}
+  note {node.executionInfo.lastRunStatus} · {node.executionInfo.lastRunGeneratedAt|ago}
+  icon bar-chart
+  go model {env} {proj} {node.uniqueId}
+  label View Performance
+  open {base}/deploy/{acc}/projects/{proj}/runs/{node.executionInfo.lastRunId}
+  label Open Latest Run in dbt Cloud
+  open {base}/explore/{acc}/projects/{proj}/environments/production/details/{node.uniqueId}
+  label Open in dbt Explorer
+  copy {node.executionInfo.executionTime}
+  label Copy Average Execution
+  copy {node.executionInfo.lastRunError}
+  label Copy Last Error
+end
+row Change the Environment
+beside {envname}
+icon refresh
+do env - - -
+label Choose Another
+end
+end
+end
+
+[do modelperf env]
+when value|word:1 = -
+  forget env
+else
+  forget env
+  keep env {value|word:1}\t{value|word:2}\t{value|after: |after: }
+end
+
+[modelperf model]
+let acc {set.account|trim}
+let base {set.url|site}
+let host {set.url|after://|before:/|or:{set.url|before:/}}
+let meta -
+when host = cloud.getdbt.com || host = emea.dbt.com || host = au.dbt.com
+  set meta https://metadata.{host}/graphql
+end
+when set.discovery
+  set meta {set.discovery|site}
+end
+let env {value|word:1}
+let proj {value|word:2}
+let id {value|word:3}
+let sum 0
+let n 0
+let ok 0
+fetch {meta|raw}
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"query":"query GetModelRuns($environmentId: BigInt!, $uniqueId: String!) { environment(id: $environmentId) { applied { modelHistoricalRuns(uniqueId: $uniqueId, lastRunCount: 30) { runId status error executionTime runGeneratedAt } } } }","variables":{"environmentId":{env|raw},"uniqueId":"{id}"}}
+  failed 401 The API token was refused.
+  failed 403 This token may not read the catalog. It needs the Metadata permission.
+  as got
+each got.data.environment.applied.modelHistoricalRuns
+  set n {=n + 1}
+  set sum {=sum + executionTime}
+  when status = success
+    set ok {=ok + 1}
+  end
+end
+when n > 0
+  let mean {=sum / n}
+  row {mean|decimal:1} s on average
+  beside {ok} of {n} runs succeeded
+  icon bar-chart
+  copy {mean|decimal:1}
+  label Copy Average Execution
+  open {base}/explore/{acc}/projects/{proj}/environments/production/details/{id}
+  label Open in dbt Explorer
+  open {base}/explore/{acc}/projects/{proj}/environments/production/lineage/?uniqueId={id}
+  label Open Lineage in dbt Cloud
+end
+section Latest Runs
+each got.data.environment.applied.modelHistoricalRuns
+  row {executionTime|decimal:1} s
+  beside {status} · {runGeneratedAt|ago}
+  note {error|line}
+  open {base}/deploy/{acc}/projects/{proj}/runs/{runId}
+  label Open Run in dbt Cloud
+  copy {error}
+  label Copy Last Error
+end
+nothing This model has no runs yet

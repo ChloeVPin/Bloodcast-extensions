@@ -1,0 +1,104 @@
+[search]
+let kind
+when filter != all
+  when filter
+    set kind &type={filter}
+  end
+end
+when !typed
+  kept recent
+  each lines
+    section Recent
+    row {2}
+    icon history
+    go room {1}
+    label Read Messages
+  end
+end
+fetch https://webexapis.com/v1/rooms?sortBy=lastactivity&max=100{kind|or:|raw}
+header Authorization: Bearer {secret:token}
+as rooms
+each rooms.items
+  section Spaces
+  row {title}
+  beside {type|map:direct=Person,group=Space}
+  note {lastActivity|ago}
+  go room {id}
+  label Read Messages
+  do send {id}
+  label Send a Message
+  question text Message
+  open webexteams://im?space={id}
+  label Open in Webex
+end
+nothing No spaces
+
+[search room]
+fetch https://webexapis.com/v1/messages?max=40&roomId={value}
+header Authorization: Bearer {secret:token}
+when typed
+  row Send: {typed}
+  icon next
+  do say {value} {typed}
+  label Send
+end
+each items
+  row {text|line|or:A file}
+  beside {personEmail}
+  note {created|ago}
+  copy {text}
+  label Copy
+  page {text}
+end
+
+[do search send]
+fetch https://webexapis.com/v1/messages
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"roomId":"{value}","text":"{answer.text}"}
+fetch https://webexapis.com/v1/rooms/{value}
+header Authorization: Bearer {secret:token}
+keep recent {value}\t{title}
+say Sent
+
+[do search say]
+fetch https://webexapis.com/v1/messages
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"roomId":"{value|word:1}","text":"{value|after: }"}
+say Sent
+
+[people]
+when typed
+  let by displayName
+  when typed has @
+    set by email
+  end
+  fetch https://webexapis.com/v1/people?{by|raw}={typed}
+  header Authorization: Bearer {secret:token}
+  each items
+    row {displayName}
+    beside {emails.0}
+    note {status|map:active=Active,inactive=Away,call=In a Call,meeting=In a Meeting,presenting=Presenting,DoNotDisturb=Do Not Disturb,OutOfOffice=Out of Office,pending=Invited,unknown=}
+    do message {emails.0}
+    question text Message
+    label Send a Message
+    open webexteams://im?email={emails.0}
+    label Open in Webex
+    copy {emails.0}
+    label Copy Address
+  end
+  nothing Nobody is called that
+else
+  nothing Type a name or an email address
+end
+
+[do people message]
+fetch https://webexapis.com/v1/messages
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"toPersonEmail":"{value}","text":"{answer.text}"}
+say Sent

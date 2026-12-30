@@ -1,0 +1,2524 @@
+# the chosen language and version are kept; the names of books and versions are below
+[part prefs]
+let lang eng
+let chosen
+kept prefs
+each lines
+  let k {1}
+  when k = language
+    set lang {2}
+  end
+  when k = version
+    set chosen {2}
+  end
+end
+let fallback
+let langname
+data languages
+each lines
+  let l {1}
+  when l = {lang}
+    set langname {2}
+    set fallback {3}
+  end
+end
+let version
+let abbr
+data versions
+each lines
+  let l {1}
+  let i {2}
+  when l = {lang}
+    when i = {chosen}
+      set version {i}
+      set abbr {3}
+    end
+  end
+end
+when !version
+  set version {fallback}
+  each lines
+    let l {1}
+    let i {2}
+    when l = {lang}
+      when i = {version}
+        set abbr {3}
+      end
+    end
+  end
+end
+
+[lookup]
+use prefs
+let book
+let nums
+each words {typed|lower|replace::= |replace:.= |replace:-= }
+  let w {.}
+  let letters {w|replace:0=|replace:1=|replace:2=|replace:3=|replace:4=|replace:5=|replace:6=|replace:7=|replace:8=|replace:9=}
+  when !letters && book
+    set nums {nums} {w}
+  else
+    set book {book}{w}
+  end
+end
+when book
+  let spec {nums|trim}
+  let chapter {spec|word:1|or:1}
+  let from {spec|word:2}
+  let to {spec|word:3}
+  data books
+  each lines
+    let l {1}
+    when l = {lang}
+      let code {2}
+      let name {3}
+      let t ^{name|lower|replace: =}
+      let c ^{code|lower}
+      let q ^{book}
+      when t has {q} || c has {q}
+        let ref {name} {chapter}
+        let usfm {code}.{chapter}
+        when from
+          set ref {ref}:{from}
+          set usfm {usfm}.{from}
+          when to
+            set ref {ref}-{to}
+            set usfm {usfm}-{to}
+          end
+        end
+        let url https://www.bible.com/bible/{version}/{usfm}.{abbr}
+        row {ref} ({abbr})
+        note {langname}
+        icon book
+        open {url|raw}
+        label View on YouVersion
+        do copy {version} {code}.{chapter} {from|or:0} {to|or:0} {abbr} {ref}
+        label Copy Content to Clipboard
+        copy {url}
+        label Copy Link
+      end
+    end
+  end
+  nothing No book of that name
+else
+  nothing Type a book, chapter and verse
+end
+
+[do * copy]
+let version {value|word:1}
+let place {value|word:2}
+let from {value|word:3}
+let to {value|word:4}
+let abbr {value|word:5}
+let name {value|after: |after: |after: |after: |after: }
+when from > 0
+  when to = 0
+    set to {from}
+  end
+end
+fetch https://www.bible.com/bible/{version}/{place}.{abbr}
+failed 404 YouVersion has no such passage
+let body
+let last
+each tags span
+  let a {said}
+  when a has data-usfm="
+    let usfm {a|after:data-usfm="|before:"}
+    let n {usfm|before:+|last:.}
+    let in-range yes
+    when from > 0
+      when n < {from}
+        set in-range
+      end
+      when n > {to}
+        set in-range
+      end
+    end
+    when in-range
+      let inner {in}
+      let marked {inner|replace: =ˍ|replace:_content">=_content">\n¤}
+      let text
+      each lines marked
+        let piece {.}
+        when piece has ¤
+          set text {text}{piece|after:¤|before:</span>|before:<}
+        end
+      end
+      let words {text|replace:ˍ= |unescape|trim}
+      when words
+        when set.numbers != no
+          when n != {last}
+            set words {n} {words}
+          end
+        end
+        set last {n}
+        when body
+          when set.breaks != no
+            set body {body}¶{words}
+          else
+            set body {body} {words}
+          end
+        else
+          set body {words}
+        end
+      end
+    end
+  end
+end
+when body
+  let format {set.format|or:NAME (VERSION)¶CONTENT}
+  let out {format|replace:NAME={name}|replace:VERSION={abbr}|replace:CONTENT={body}|replace:¶=\n}
+  copy {out}
+  say Copied {name} ({abbr}) to clipboard
+else
+  say The passage could not be read
+end
+
+[search]
+use prefs
+let phrase {typed|trim}
+when phrase
+  fetch https://www.bible.com/search/bible?query={phrase}&version_id={version}
+  each tags li
+    let inner {in}
+    when inner has href="/bible/
+      let href {inner|after:href="|before:"}
+      let name {inner|after:href="|after:">|before:</a>|unescape}
+      let content {inner|after:</h2>|before:</p>|plain}
+      row {name} ({abbr})
+      note {content}
+      icon book
+      open https://www.bible.com{href|raw}
+      label View on YouVersion
+      let place {href|last:/|before:.}
+      let usfm {href|last:/}
+      let code {usfm|before:.}
+      let chapter {usfm|after:.|before:.}
+      let verse {usfm|after:.|after:.|before:.}
+      do copy {version} {code}.{chapter} {verse|or:0} {verse|or:0} {abbr} {name}
+      label Copy Content to Clipboard
+      copy {content}
+      label Copy Verse
+    end
+  end
+  nothing No verses found
+else
+  nothing Type a word or phrase to search the Bible for
+end
+
+[preferences]
+use prefs
+section Now
+row {langname} · {abbr}
+note Language and version
+icon check
+settings
+label Numbers, Line Breaks and Format
+section Version
+data versions
+each lines
+  match {3} {4}
+  let l {1}
+  when l = {lang}
+    let i {2}
+    row {3}
+    note {4}
+    when i = {version}
+      icon check
+    else
+      icon book
+    end
+    do version {2}
+    label Use This Version
+  end
+end
+section Language
+data languages
+each lines
+  match {2} {1}
+  let l {1}
+  row {2}
+  when l = {lang}
+    icon check
+  else
+    icon globe
+  end
+  do language {1}
+  label Use This Language
+end
+
+[do * version]
+keep prefs version\t{value}
+say Version set
+
+[do * language]
+forget prefs version
+keep prefs language\t{value}
+say Language set
+
+[data languages]
+arb	العربية	13
+bul	български	22
+deu	Deutsch	51
+eng	English	111
+fin	Suomi	330
+fra	Français	21
+hin	हिन्दी	819
+ind	Bahasa Indonesia	306
+ita	Italiano	122
+jpn	日本語	81
+khm	ភាសាខ្មែរ	315
+kor	한국어	86
+nld	Nederlands	75
+pes	فارسی	118
+pol	Polski	132
+por	Português (Brasil)	129
+por_pt	Português (Portugal)	215
+ron	Română	191
+rus	Русский	45
+spa	Español (América Latina)	128
+spa_es	Español (España)	53
+swe	Svenska	154
+swh	Kiswahili	74
+tgl	Filipino	144
+tur	Türkçe	170
+ukr	Українська	3786
+vie	tiếng Việt	151
+zho	简体中文	47
+zho_tw	繁體中文	46
+
+[data books]
+arb	GEN	اَلتَّكْوِينُ
+arb	EXO	اَلْخُرُوجُ
+arb	LEV	اَللَّاوِيِّينَ
+arb	NUM	اَلْعَدَد
+arb	DEU	اَلتَّثْنِيَة
+arb	JOS	يَشُوع
+arb	JDG	اَلْقُضَاة
+arb	RUT	رَاعُوث
+arb	1SA	صَمُوئِيلَ ٱلْأَوَّلُ
+arb	2SA	صَمُوئِيلَ ٱلثَّانِي
+arb	1KI	اَلْمُلُوكِ ٱلْأَوَّلُ
+arb	2KI	اَلْمُلُوكِ ٱلثَّانِي
+arb	1CH	أَخْبَارِ ٱلْأَوَّلُ
+arb	2CH	أَخْبَارِ ٱلثَّانِي
+arb	EZR	عَزْرَا
+arb	NEH	نَحَمْيَا
+arb	EST	أَسْتِير
+arb	JOB	أَيُّوبَ
+arb	PSA	اَلْمَزَامِيرُ
+arb	PRO	أَمْثَالٌ
+arb	ECC	اَلْجَامِعَةِ
+arb	SNG	نَشِيدُ ٱلْأَنْشَادِ
+arb	ISA	إِشَعْيَاءَ
+arb	JER	إِرْمِيَا
+arb	LAM	مَرَاثِي إِرْمِيَا
+arb	EZK	حِزْقِيَال
+arb	DAN	دَانِيآل
+arb	HOS	هُوشَع
+arb	JOL	يُوئِيل
+arb	AMO	عَامُوس
+arb	OBA	عُوبَدْيَا
+arb	JON	يُونَان
+arb	MIC	مِيخَا
+arb	NAM	نَاحُوم
+arb	HAB	حَبَقُّوق
+arb	ZEP	صَفَنْيَا
+arb	HAG	حَجَّي
+arb	ZEC	زَكَريَّا
+arb	MAL	مَلَاخِي
+arb	MAT	مَتَّى
+arb	MRK	مَرْقُسَ
+arb	LUK	لُوقَا
+arb	JHN	يُوحَنَّا
+arb	ACT	أَعْمَالُ ٱلرُّسُلِ
+arb	ROM	رُومِيَةَ
+arb	1CO	كُورِنْثُوسَ  ٱلأُولَى
+arb	2CO	كُورِنْثُوسَ  ٱلثَّانِيةُ
+arb	GAL	غَلَاطِيَّةَ
+arb	EPH	أَفَسُسَ
+arb	PHP	فِيلِبِّي
+arb	COL	كُولُوسِّي
+arb	1TH	تَسَالُونِيكِي ٱلأُولَى
+arb	2TH	تَسَالُونِيكِي ٱلثَّانِيةُ
+arb	1TI	تِيمُوثَاوُسَ ٱلْأُولَى
+arb	2TI	تِيمُوثَاوُسَ ٱلثَّانِيةُ
+arb	TIT	تِيطُسَ
+arb	PHM	فِلِيمُونَ
+arb	HEB	ٱلْعِبْرَانِيِّينَ
+arb	JAS	يَعْقُوبَ
+arb	1PE	بُطْرُسَ ٱلْأُولَى
+arb	2PE	بُطْرُسَ ٱلثَّانِيَةُ
+arb	1JN	يُوحَنَّا ٱلْأُولَى
+arb	2JN	يُوحَنَّا ٱلثَّانِيَةُ
+arb	3JN	يُوحَنَّا ٱلثَّالِثَةُ
+arb	JUD	يَهُوذَا
+arb	REV	رُؤْيَا يُوحَنَّا
+arb	ARB	العربية
+bul	GEN	Битие
+bul	EXO	Изход
+bul	LEV	Левит
+bul	NUM	Числа
+bul	DEU	Второзаконие
+bul	JOS	Исус Навиев
+bul	JDG	Съдии
+bul	RUT	Рут
+bul	1SA	1 Царе
+bul	2SA	2 Царе
+bul	1KI	3 Царе
+bul	2KI	4 Царе
+bul	1CH	1 Летописи
+bul	2CH	2 Летописи
+bul	EZR	Ездра
+bul	NEH	Неемия
+bul	EST	Естир
+bul	JOB	Йов
+bul	PSA	Псалми
+bul	PRO	Притчи
+bul	ECC	Еклесиаст
+bul	SNG	Песен на песните
+bul	ISA	Исая
+bul	JER	Еремия
+bul	LAM	Плач Еремиев
+bul	EZK	Езекил
+bul	DAN	Данаил
+bul	HOS	Осия
+bul	JOL	Иоил
+bul	AMO	Амос
+bul	OBA	Авдий
+bul	JON	Йон
+bul	MIC	Михей
+bul	NAM	Наум
+bul	HAB	Авакум
+bul	ZEP	Софоний
+bul	HAG	Агей
+bul	ZEC	Захария
+bul	MAL	Малахия
+bul	MAT	Матей
+bul	MRK	Марко
+bul	LUK	Лука
+bul	JHN	Йоан
+bul	ACT	Деяния
+bul	JAS	Яков
+bul	1PE	1 Петрово
+bul	2PE	2 Петрово
+bul	1JN	1 Йоаново
+bul	2JN	2 Йоаново
+bul	3JN	3 Йоаново
+bul	JUD	Юда
+bul	ROM	Римляни
+bul	1CO	1 Коринтяни
+bul	2CO	2 Коринтяни
+bul	GAL	Галатяни
+bul	EPH	Ефесяни
+bul	PHP	Филипяни
+bul	COL	Колосяни
+bul	1TH	1 Солунци
+bul	2TH	2 Солунци
+bul	1TI	1 Тимотей
+bul	2TI	2 Тимотей
+bul	TIT	Тит
+bul	PHM	Филимон
+bul	HEB	Евреи
+bul	REV	Откровение
+bul	BUL	български
+deu	GEN	1. Mose
+deu	EXO	2. Mose
+deu	LEV	3. Mose
+deu	NUM	4. Mose
+deu	DEU	5. Mose
+deu	JOS	Josua
+deu	JDG	Richter
+deu	RUT	Rut
+deu	1SA	1. Samuel
+deu	2SA	2. Samuel
+deu	1KI	1. Könige
+deu	2KI	2. Könige
+deu	1CH	1. Chronik
+deu	2CH	2. Chronik
+deu	EZR	Esra
+deu	NEH	Nehemia
+deu	EST	Ester
+deu	JOB	Hiob
+deu	PSA	Psalm
+deu	PRO	Sprüche
+deu	ECC	Prediger
+deu	SNG	Hohelied
+deu	ISA	Jesaja
+deu	JER	Jeremia
+deu	LAM	Klagelieder
+deu	EZK	Hesekiel
+deu	DAN	Daniel
+deu	HOS	Hosea
+deu	JOL	Joel
+deu	AMO	Amos
+deu	OBA	Obadja
+deu	JON	Jona
+deu	MIC	Micha
+deu	NAM	Nahum
+deu	HAB	Habakuk
+deu	ZEP	Zephanja
+deu	HAG	Haggai
+deu	ZEC	Sacharja
+deu	MAL	Maleachi
+deu	MAT	Matthäus
+deu	MRK	Markus
+deu	LUK	Lukas
+deu	JHN	Johannes
+deu	ACT	Apostelgeschichte
+deu	ROM	Römer
+deu	1CO	1. Korinther
+deu	2CO	2. Korinther
+deu	GAL	Galater
+deu	EPH	Epheser
+deu	PHP	Philipper
+deu	COL	Kolosser
+deu	1TH	1. Thessalonicher
+deu	2TH	2. Thessalonicher
+deu	1TI	1. Timotheus
+deu	2TI	2. Timotheus
+deu	TIT	Titus
+deu	PHM	Philemon
+deu	HEB	Hebräer
+deu	JAS	Jakobus
+deu	1PE	1. Petrus
+deu	2PE	2. Petrus
+deu	1JN	1. Johannes
+deu	2JN	2. Johannes
+deu	3JN	3. Johannes
+deu	JUD	Judas
+deu	REV	Offenbarung
+deu	DEU	Deutsch
+eng	GEN	Genesis
+eng	EXO	Exodus
+eng	LEV	Leviticus
+eng	NUM	Numbers
+eng	DEU	Deuteronomy
+eng	JOS	Joshua
+eng	JDG	Judges
+eng	RUT	Ruth
+eng	1SA	1 Samuel
+eng	2SA	2 Samuel
+eng	1KI	1 Kings
+eng	2KI	2 Kings
+eng	1CH	1 Chronicles
+eng	2CH	2 Chronicles
+eng	EZR	Ezra
+eng	NEH	Nehemiah
+eng	EST	Esther
+eng	JOB	Job
+eng	PSA	Psalms
+eng	PRO	Proverbs
+eng	ECC	Ecclesiastes
+eng	SNG	Song of Songs
+eng	ISA	Isaiah
+eng	JER	Jeremiah
+eng	LAM	Lamentations
+eng	EZK	Ezekiel
+eng	DAN	Daniel
+eng	HOS	Hosea
+eng	JOL	Joel
+eng	AMO	Amos
+eng	OBA	Obadiah
+eng	JON	Jonah
+eng	MIC	Micah
+eng	NAM	Nahum
+eng	HAB	Habakkuk
+eng	ZEP	Zephaniah
+eng	HAG	Haggai
+eng	ZEC	Zechariah
+eng	MAL	Malachi
+eng	MAT	Matthew
+eng	MRK	Mark
+eng	LUK	Luke
+eng	JHN	John
+eng	ACT	Acts
+eng	ROM	Romans
+eng	1CO	1 Corinthians
+eng	2CO	2 Corinthians
+eng	GAL	Galatians
+eng	EPH	Ephesians
+eng	PHP	Philippians
+eng	COL	Colossians
+eng	1TH	1 Thessalonians
+eng	2TH	2 Thessalonians
+eng	1TI	1 Timothy
+eng	2TI	2 Timothy
+eng	TIT	Titus
+eng	PHM	Philemon
+eng	HEB	Hebrews
+eng	JAS	James
+eng	1PE	1 Peter
+eng	2PE	2 Peter
+eng	1JN	1 John
+eng	2JN	2 John
+eng	3JN	3 John
+eng	JUD	Jude
+eng	REV	Revelation
+eng	ENG	English
+fin	GEN	Ensimmäinen Mooseksen kirja
+fin	EXO	Toinen Mooseksen kirja
+fin	LEV	Kolmas Mooseksen kirja
+fin	NUM	Neljäs Mooseksen kirja
+fin	DEU	Viides Mooseksen kirja
+fin	JOS	Joosuan kirja
+fin	JDG	Tuomarien kirja
+fin	RUT	Ruutin kirja
+fin	1SA	Ensimmäinen Samuelin kirja
+fin	2SA	Toinen Samuelin kirja
+fin	1KI	Ensimmäinen kuninkaiden kirja
+fin	2KI	Toinen kuninkaiden kirja
+fin	1CH	Ensimmäinen aikakirja
+fin	2CH	Toinen aikakirja
+fin	EZR	Esran kirja
+fin	NEH	Nehemian kirja
+fin	EST	Esterin kirja
+fin	JOB	Jobin kirja
+fin	PSA	Psalmit
+fin	PRO	Sananlaskujen kirja
+fin	ECC	Saarnaajan kirja
+fin	SNG	Laulujen laulu
+fin	ISA	Jesajan kirja
+fin	JER	Jeremian kirja
+fin	LAM	Valitusvirret
+fin	EZK	Hesekielin kirja
+fin	DAN	Danielin kirja
+fin	HOS	Hoosean kirja
+fin	JOL	Joelin kirja
+fin	AMO	Aamoksen kirja
+fin	OBA	Obadjan kirja
+fin	JON	Joonan kirja
+fin	MIC	Miikan kirja
+fin	NAM	Nahumin kirja
+fin	HAB	Habakukin kirja
+fin	ZEP	Sefanjan kirja
+fin	HAG	Haggain kirja
+fin	ZEC	Sakarjan kirja
+fin	MAL	Malakian kirja
+fin	MAT	Evankeliumi Matteuksen mukaan
+fin	MRK	Evankeliumi Markuksen mukaan
+fin	LUK	Evankeliumi Luukkaan mukaan
+fin	JHN	Evankeliumi Johanneksen mukaan
+fin	ACT	Apostolien teot
+fin	ROM	Kirje roomalaisille
+fin	1CO	Ensimmäinen kirje korinttilaisille
+fin	2CO	Toinen kirje korinttilaisille
+fin	GAL	Kirje galatalaisille
+fin	EPH	Kirje efesolaisille
+fin	PHP	Kirje filippiläisille
+fin	COL	Kirje kolossalaisille
+fin	1TH	Ensimmäinen kirje tessalonikalaisille
+fin	2TH	Toinen kirje tessalonikalaisille
+fin	1TI	Ensimmäinen kirje Timoteukselle
+fin	2TI	Toinen kirje Timoteukselle
+fin	TIT	Kirje Titukselle
+fin	PHM	Kirje Filemonille
+fin	HEB	Kirje heprealaisille
+fin	JAS	Jaakobin kirje
+fin	1PE	Ensimmäinen Pietarin kirje
+fin	2PE	Toinen Pietarin kirje
+fin	1JN	Ensimmäinen Johanneksen kirje
+fin	2JN	Toinen Johanneksen kirje
+fin	3JN	Kolmas Johanneksen kirje
+fin	JUD	Juudaksen kirje
+fin	REV	Johanneksen ilmestys
+fin	FIN	Suomi
+fra	GEN	Genèse
+fra	EXO	Exode
+fra	LEV	Lévitique
+fra	NUM	Nombres
+fra	DEU	Deutéronome
+fra	JOS	Josué
+fra	JDG	Juges
+fra	RUT	Ruth
+fra	1SA	1 Samuel
+fra	2SA	2 Samuel
+fra	1KI	1 Rois
+fra	2KI	2 Rois
+fra	1CH	1 Chroniques
+fra	2CH	2 Chroniques
+fra	EZR	Esdras
+fra	NEH	Néhémie
+fra	EST	Esther
+fra	JOB	Job
+fra	PSA	Psaumes
+fra	PRO	Proverbes
+fra	ECC	Ecclésiaste
+fra	SNG	Cantiques
+fra	ISA	Esaïe
+fra	JER	Jérémie
+fra	LAM	Lamentations
+fra	EZK	Ezéchiel
+fra	DAN	Daniel
+fra	HOS	Osée
+fra	JOL	Joël
+fra	AMO	Amos
+fra	OBA	Abdias
+fra	JON	Jonas
+fra	MIC	Michée
+fra	NAM	Nahoum
+fra	HAB	Habaquq
+fra	ZEP	Sophonie
+fra	HAG	Aggée
+fra	ZEC	Zacharie
+fra	MAL	Malachie
+fra	MAT	Matthieu
+fra	MRK	Marc
+fra	LUK	Luc
+fra	JHN	Jean
+fra	ACT	Actes
+fra	ROM	Romains
+fra	1CO	1 Corinthiens
+fra	2CO	2 Corinthiens
+fra	GAL	Galates
+fra	EPH	Ephésiens
+fra	PHP	Philippiens
+fra	COL	Colossiens
+fra	1TH	1 Thessaloniciens
+fra	2TH	2 Thessaloniciens
+fra	1TI	1 Timothée
+fra	2TI	2 Timothée
+fra	TIT	Tite
+fra	PHM	Philémon
+fra	HEB	Hébreux
+fra	JAS	Jacques
+fra	1PE	1 Pierre
+fra	2PE	2 Pierre
+fra	1JN	1 Jean
+fra	2JN	2 Jean
+fra	3JN	3 Jean
+fra	JUD	Jude
+fra	REV	Apocalypse
+fra	FRA	Français
+hin	GEN	उत्पत्ति
+hin	EXO	निर्गमन
+hin	LEV	लैव्यवस्था
+hin	NUM	गिनती
+hin	DEU	व्यवस्थाविवरण
+hin	JOS	यहोशू
+hin	JDG	न्यायियों
+hin	RUT	रूत
+hin	1SA	1 शमूएल
+hin	2SA	2 शमूएल
+hin	1KI	1 राजा
+hin	2KI	2 राजा
+hin	1CH	1 इतिहास
+hin	2CH	2 इतिहास
+hin	EZR	एज्रा
+hin	NEH	नहेमायाह
+hin	EST	एस्तेर
+hin	JOB	अय्यूब
+hin	PSA	भजन संहिता
+hin	PRO	नीतिवचन
+hin	ECC	सभोपदेशक
+hin	SNG	श्रेष्ठगीत
+hin	ISA	यशायाह
+hin	JER	यिर्मयाह
+hin	LAM	विलापगीत
+hin	EZK	यहेजकेल
+hin	DAN	दानिय्येल
+hin	HOS	होशे
+hin	JOL	योएल
+hin	AMO	आमोस
+hin	OBA	ओबद्दाह
+hin	JON	योना
+hin	MIC	मीका
+hin	NAM	नहूम
+hin	HAB	हबक्कूक
+hin	ZEP	सपन्याह
+hin	HAG	हाग्गै
+hin	ZEC	जकर्याह
+hin	MAL	मलाकी
+hin	MAT	मत्ती
+hin	MRK	मरकुस
+hin	LUK	लूका
+hin	JHN	यूहन्ना
+hin	ACT	प्रेरितों के काम
+hin	ROM	रोमियो
+hin	1CO	1 कुरिन्थियों
+hin	2CO	2 कुरिन्थियों
+hin	GAL	गलातियों
+hin	EPH	इफिसियों
+hin	PHP	फिलिप्पियों
+hin	COL	कुलुस्सियों
+hin	1TH	1 थिस्सलुनीकियों
+hin	2TH	2 थिस्सलुनीकियों
+hin	1TI	1 तीमुथियुस
+hin	2TI	2 तीमुथियुस
+hin	TIT	तीतुस
+hin	PHM	फिलेमोन
+hin	HEB	इब्रानियों
+hin	JAS	याकूब
+hin	1PE	1 पतरस
+hin	2PE	2 पतरस
+hin	1JN	1 यूहन्ना
+hin	2JN	2 यूहन्ना
+hin	3JN	3 यूहन्ना
+hin	JUD	यहूदा
+hin	REV	प्रकाशित वाक्य
+hin	HIN	हिन्दी
+ind	GEN	Kejadian
+ind	EXO	Keluaran
+ind	LEV	Imamat
+ind	NUM	Bilangan
+ind	DEU	Ulangan
+ind	JOS	Yosua
+ind	JDG	Hakim-hakim
+ind	RUT	Rut
+ind	1SA	1 Samuel
+ind	2SA	2 Samuel
+ind	1KI	1 Raja-raja
+ind	2KI	2 Raja-raja
+ind	1CH	1 Tawarikh
+ind	2CH	2 Tawarikh
+ind	EZR	Ezra
+ind	NEH	Nehemia
+ind	EST	Ester
+ind	JOB	Ayub
+ind	PSA	Mazmur
+ind	PRO	Amsal
+ind	ECC	Pengkhotbah
+ind	SNG	Kidung Agung
+ind	ISA	Yesaya
+ind	JER	Yeremia
+ind	LAM	Ratapan
+ind	EZK	Yehezkiel
+ind	DAN	Daniel
+ind	HOS	Hosea
+ind	AMO	Amos
+ind	OBA	Obaja
+ind	JON	Yunus
+ind	MIC	Mikha
+ind	NAM	Nahum
+ind	HAB	Habakuk
+ind	ZEP	Zefanya
+ind	HAG	Hagai
+ind	ZEC	Zakharia
+ind	MAL	Maleakhi
+ind	MAT	Matius
+ind	MRK	Markus
+ind	LUK	Lukas
+ind	JHN	Yohanes
+ind	ACT	Kisah Para Rasul
+ind	ROM	Roma
+ind	1CO	1 Korintus
+ind	2CO	2 Korintus
+ind	GAL	Galatia
+ind	EPH	Efesus
+ind	PHP	Filipi
+ind	COL	Kolose
+ind	1TH	1 Tesalonika
+ind	2TH	2 Tesalonika
+ind	1TI	1 Timotius
+ind	2TI	2 Timotius
+ind	TIT	Titus
+ind	PHM	Filemon
+ind	HEB	Ibrani
+ind	JAS	Yakobus
+ind	1PE	1 Petrus
+ind	2PE	2 Petrus
+ind	1JN	1 Yohanes
+ind	2JN	2 Yohanes
+ind	3JN	3 Yohanes
+ind	JUD	Yudas
+ind	REV	Wahyu
+ind	IND	Bahasa Indonesia
+ita	GEN	Genesi
+ita	EXO	Esodo
+ita	LEV	Levitico
+ita	NUM	Numeri
+ita	DEU	Deuteronomio
+ita	JOS	Giosuè
+ita	JDG	Giudici
+ita	RUT	Rut
+ita	1SA	Primo libro di Samuele
+ita	2SA	Secondo libro di Samuele
+ita	1KI	Primo libro dei Re
+ita	2KI	Secondo libro dei Re
+ita	1CH	Primo libro delle Cronache
+ita	2CH	Secondo libro delle Cronache
+ita	EZR	Esdra
+ita	NEH	Neemia
+ita	EST	Ester
+ita	JOB	Giobbe
+ita	PSA	Salmi
+ita	PRO	Proverbi
+ita	ECC	Ecclesiaste
+ita	SNG	Cantico dei Cantici
+ita	ISA	Isaia
+ita	JER	Geremia
+ita	LAM	Lamentazioni
+ita	EZK	Ezechiele
+ita	DAN	Daniele
+ita	HOS	Osea
+ita	JOL	Gioele
+ita	AMO	Amos
+ita	OBA	Abdia
+ita	JON	Giona
+ita	MIC	Michea
+ita	NAM	Naum
+ita	HAB	Abacuc
+ita	ZEP	Sofonia
+ita	HAG	Aggeo
+ita	ZEC	Zaccaria
+ita	MAL	Malachia
+ita	MAT	Vangelo secondo Matteo
+ita	MRK	Vangelo secondo Marco
+ita	LUK	Vangelo secondo Luca
+ita	JHN	Vangelo secondo Giovanni
+ita	ACT	Atti degli Apostoli
+ita	ROM	Lettera ai Romani
+ita	1CO	Prima lettera ai Corinzi
+ita	2CO	Seconda lettera ai Corinzi
+ita	GAL	Lettera ai Galati
+ita	EPH	Lettera agli Efesini
+ita	PHP	Lettera ai Filippesi
+ita	COL	Lettera ai Colossesi
+ita	1TH	Prima lettera ai Tessalonicesi
+ita	2TH	Seconda lettera ai Tessalonicesi
+ita	1TI	Prima lettera a Timoteo
+ita	2TI	Seconda lettera a Timoteo
+ita	TIT	Lettera a Tito
+ita	PHM	Lettera a Filemone
+ita	HEB	Lettera agli Ebrei
+ita	JAS	Lettera di Giacomo
+ita	1PE	Prima lettera di Pietro
+ita	2PE	Seconda lettera di Pietro
+ita	1JN	Prima lettera di Giovanni
+ita	2JN	Seconda lettera di Giovanni
+ita	3JN	Terza lettera di Giovanni
+ita	JUD	Lettera di Giuda
+ita	REV	Apocalisse di Giovanni
+ita	ITA	Italiano
+jpn	GEN	創世記
+jpn	EXO	出エジプト記
+jpn	LEV	レビ記
+jpn	NUM	民数記
+jpn	DEU	申命記
+jpn	JOS	ヨシュア記
+jpn	JDG	士師記
+jpn	RUT	ルツ記
+jpn	1SA	サムエル記上
+jpn	2SA	サムエル記下
+jpn	1KI	列王紀上
+jpn	2KI	列王紀下
+jpn	1CH	歴代志上
+jpn	2CH	歴代志下
+jpn	EZR	エズラ記
+jpn	NEH	ネヘミヤ記
+jpn	EST	エステル記
+jpn	JOB	ヨブ記
+jpn	PSA	詩篇
+jpn	PRO	箴言
+jpn	ECC	伝道の書
+jpn	SNG	雅歌
+jpn	ISA	イザヤ書
+jpn	JER	エレミヤ書
+jpn	LAM	哀歌
+jpn	EZK	エゼキエル書
+jpn	DAN	ダニエル書
+jpn	HOS	ホセア書
+jpn	JOL	ヨエル書
+jpn	AMO	アモス書
+jpn	OBA	オバデヤ書
+jpn	JON	ヨナ書
+jpn	MIC	ミカ書
+jpn	NAM	ナホム書
+jpn	HAB	ハバクク書
+jpn	ZEP	ゼパニヤ書
+jpn	HAG	ハガイ書
+jpn	ZEC	ゼカリヤ書
+jpn	MAL	マラキ書
+jpn	MAT	マタイによる福音書
+jpn	MRK	マルコによる福音書
+jpn	LUK	ルカによる福音書
+jpn	JHN	ヨハネによる福音書
+jpn	ACT	使徒行伝
+jpn	ROM	ローマ人への手紙
+jpn	1CO	コリント人への第一の手紙
+jpn	2CO	コリント人への第二の手紙
+jpn	GAL	ガラテヤ人への手紙
+jpn	EPH	エペソ人への手紙
+jpn	PHP	ピリピ人への手紙
+jpn	COL	コロサイ人への手紙
+jpn	1TH	テサロニケ人への第一の手紙
+jpn	2TH	テサロニケ人への第二の手紙
+jpn	1TI	テモテヘの第一の手紙
+jpn	2TI	テモテヘの第二の手紙
+jpn	TIT	テトスヘの手紙
+jpn	PHM	ピレモンヘの手紙
+jpn	HEB	ヘブル人への手紙
+jpn	JAS	ヤコブの手紙
+jpn	1PE	ペテロの第一の手紙
+jpn	2PE	ペテロの第二の手紙
+jpn	1JN	ヨハネの第一の手紙
+jpn	2JN	ヨハネの第二の手紙
+jpn	3JN	ヨハネの第三の手紙
+jpn	JUD	ユダの手紙
+jpn	REV	ヨハネの黙示録
+jpn	JPN	日本語
+khm	MAT	Matthew
+khm	MRK	Mark
+khm	LUK	Luke
+khm	JHN	John
+khm	ACT	Acts of the Apostles
+khm	ROM	Romans
+khm	1CO	1 Corinthians
+khm	2CO	2 Corinthians
+khm	GAL	Galatians
+khm	EPH	Ephesians
+khm	PHP	Philippians
+khm	COL	Colossians
+khm	1TH	1 Thessalonians
+khm	2TH	2 Thessalonians
+khm	1TI	1 Timothy
+khm	2TI	2 Timothy
+khm	TIT	Titus
+khm	PHM	Philemon
+khm	HEB	Hebrews
+khm	JAS	James
+khm	1PE	1 Peter
+khm	2PE	2 Peter
+khm	1JN	1 John
+khm	2JN	2 John
+khm	3JN	3 John
+khm	JUD	Jude
+khm	REV	Revelation
+khm	KHM	ភាសាខ្មែរ
+kor	GEN	창세기
+kor	EXO	출애굽기
+kor	LEV	레위기
+kor	NUM	민수기
+kor	DEU	신명기
+kor	JOS	여호수아
+kor	JDG	사사기
+kor	RUT	룻기
+kor	1SA	사무엘상
+kor	2SA	사무엘하
+kor	1KI	열왕기상
+kor	2KI	열왕기하
+kor	1CH	역대상
+kor	2CH	역대하
+kor	EZR	에스라
+kor	NEH	느헤미야
+kor	EST	에스더
+kor	JOB	욥기
+kor	PSA	시편
+kor	PRO	잠언
+kor	ECC	전도서
+kor	SNG	아가
+kor	ISA	이사야
+kor	JER	예레미야
+kor	LAM	예레미야애가
+kor	EZK	에스겔
+kor	DAN	다니엘
+kor	HOS	호세아
+kor	JOL	요엘
+kor	AMO	아모스
+kor	OBA	오바댜
+kor	JON	요나
+kor	MIC	미가
+kor	NAM	나훔
+kor	HAB	하박국
+kor	ZEP	스바냐
+kor	HAG	학개
+kor	ZEC	스가랴
+kor	MAL	말라기
+kor	MAT	마태복음
+kor	MRK	마가복음
+kor	LUK	누가복음
+kor	JHN	요한복음
+kor	ACT	사도행전
+kor	ROM	로마서
+kor	1CO	고린도전서
+kor	2CO	고린도후서
+kor	GAL	갈라디아서
+kor	EPH	에베소서
+kor	PHP	빌립보서
+kor	COL	골로새서
+kor	1TH	데살로니가전서
+kor	2TH	데살로니가후서
+kor	1TI	디모데전서
+kor	2TI	디모데후서
+kor	TIT	디도서
+kor	PHM	빌레몬서
+kor	HEB	히브리서
+kor	JAS	야고보서
+kor	1PE	베드로전서
+kor	2PE	베드로후서
+kor	1JN	요한일서
+kor	2JN	요한이서
+kor	3JN	요한삼서
+kor	JUD	유다서
+kor	REV	요한계시록
+kor	KOR	한국어
+nld	GEN	Genesis
+nld	EXO	Exodus
+nld	LEV	Leviticus
+nld	NUM	Numeri
+nld	DEU	Deuteronomium
+nld	JOS	Jozua
+nld	JDG	Richteren
+nld	RUT	Ruth
+nld	1SA	1 Samuël
+nld	2SA	2 Samuël
+nld	1KI	1 Koningen
+nld	2KI	2 Koningen
+nld	1CH	1 Kronieken
+nld	2CH	2 Kronieken
+nld	EZR	Ezra
+nld	NEH	Nehemia
+nld	EST	Esther
+nld	JOB	Job
+nld	PSA	Psalmen
+nld	PRO	Spreuken
+nld	ECC	Prediker
+nld	SNG	Hooglied
+nld	ISA	Jesaja
+nld	JER	Jeremia
+nld	LAM	Klaagliederen
+nld	EZK	Ezechiël
+nld	DAN	Daniël
+nld	HOS	Hosea
+nld	JOL	Joël
+nld	AMO	Amos
+nld	OBA	Obadja
+nld	JON	Jona
+nld	MIC	Micha
+nld	NAM	Nahum
+nld	HAB	Habakuk
+nld	ZEP	Zefanja
+nld	HAG	Haggai
+nld	ZEC	Zacharia
+nld	MAL	Maleachi
+nld	MAT	Mattheüs
+nld	MRK	Marcus
+nld	LUK	Lucas
+nld	JHN	Johannes
+nld	ACT	Handelingen
+nld	ROM	Romeinen
+nld	1CO	1 Korinthiërs
+nld	2CO	2 Korinthiërs
+nld	GAL	Galaten
+nld	EPH	Efeziërs
+nld	PHP	Filippenzen
+nld	COL	Colossenzen
+nld	1TH	1 Thessalonicenzen
+nld	2TH	2 Thessalonicenzen
+nld	1TI	1 Timotheüs
+nld	2TI	2 Timotheüs
+nld	TIT	Titus
+nld	PHM	Filemon
+nld	HEB	Hebreeën
+nld	JAS	Jakobus
+nld	1PE	1 Petrus
+nld	2PE	2 Petrus
+nld	1JN	1 Johannes
+nld	2JN	2 Johannes
+nld	3JN	3 Johannes
+nld	JUD	Judas
+nld	REV	Openbaring
+nld	NLD	Nederlands
+pes	GEN	پیدایش
+pes	EXO	خروج
+pes	LEV	لاویان
+pes	NUM	اعداد
+pes	DEU	تثنیه
+pes	JOS	یوشع
+pes	JDG	داوران
+pes	RUT	روت
+pes	1SA	۱سموئیل
+pes	2SA	۲سموئیل
+pes	1KI	۱پادشاهان
+pes	2KI	۲پادشاهان
+pes	1CH	۱تواریخ
+pes	2CH	۲تواریخ
+pes	EZR	عِزرا
+pes	NEH	نِحِمیا
+pes	EST	اِستر
+pes	JOB	ایوب
+pes	PSA	مزمور
+pes	PRO	امثال
+pes	ECC	جامعه
+pes	SNG	غزل غزل‌ها
+pes	ISA	اِشعیا
+pes	JER	اِرمیا
+pes	LAM	مراثی اِرمیا
+pes	EZK	حِزقیال
+pes	DAN	دانیال
+pes	HOS	هوشع
+pes	JOL	یوئیل
+pes	AMO	عاموس
+pes	OBA	عوبَدیا
+pes	JON	یونس
+pes	MIC	میکاه
+pes	NAM	ناحوم
+pes	HAB	حَبَقوق
+pes	ZEP	صَفَنیا
+pes	HAG	حَجَّی
+pes	ZEC	زکریا
+pes	MAL	مَلاکی
+pes	MAT	مَتّی
+pes	MRK	مَرقُس
+pes	LUK	لوقا
+pes	JHN	یوحنا
+pes	ACT	اعمال
+pes	ROM	رومیان
+pes	1CO	۱قرنتیان
+pes	2CO	۲قرنتیان
+pes	GAL	غلاطیان
+pes	EPH	اَفِسسیان
+pes	PHP	فیلیپیان
+pes	COL	کولُسیان
+pes	1TH	۱تسالونیکیان
+pes	2TH	۲تسالونیکیان
+pes	1TI	۱تیموتائوس
+pes	2TI	۲تیموتائوس
+pes	TIT	تیتوس
+pes	PHM	فیلیمون
+pes	HEB	عبرانیان
+pes	JAS	یعقوب
+pes	1PE	۱پطرس
+pes	2PE	۲پطرس
+pes	1JN	۱یوحنا
+pes	2JN	۲یوحنا
+pes	3JN	۳یوحنا
+pes	JUD	یهودا
+pes	REV	مکاشفه
+pes	PES	فارسی
+pol	GEN	I Mojżeszowa
+pol	EXO	II Mojżeszowa
+pol	LEV	III Mojżeszowa
+pol	NUM	IV Mojżeszowa
+pol	DEU	V Mojżeszowa
+pol	JOS	Jozuego
+pol	JDG	Sędziów
+pol	RUT	Rut
+pol	1SA	1 Samuelowa
+pol	2SA	2 Samuelowa
+pol	1KI	1 Królewska
+pol	2KI	2 Królewska
+pol	1CH	1 Kronik
+pol	2CH	2 Kronik
+pol	EZR	Ezdrasza
+pol	NEH	Nehemiasza
+pol	EST	Estery
+pol	JOB	Joba
+pol	PSA	Psalmy
+pol	PRO	Przypowieści Salomonowych
+pol	ECC	Kaznodziei Salomonowego
+pol	SNG	Pieśń nad Pieśniami
+pol	ISA	Izajasza
+pol	JER	Jeremiasza
+pol	LAM	Treny
+pol	EZK	Ezechiela
+pol	DAN	Daniela
+pol	HOS	Ozeasza
+pol	JOL	Joela
+pol	AMO	Amosa
+pol	OBA	Abdiasza
+pol	JON	Jonasza
+pol	MIC	Micheasza
+pol	NAM	Nahuma
+pol	HAB	Abakuka
+pol	ZEP	Sofoniasza
+pol	HAG	Aggeusza
+pol	ZEC	Zachariasza
+pol	MAL	Malachiasza
+pol	MAT	Ewangelia Mateusza
+pol	MRK	Ewangelia Marka
+pol	LUK	Ewangelia Łukasza
+pol	JHN	Ewangelia Jana
+pol	ACT	Dzieje Apostolskie
+pol	ROM	Rzymian
+pol	1CO	1 Koryntów
+pol	2CO	2 Koryntów
+pol	GAL	Galatów
+pol	EPH	Efezów
+pol	PHP	Filipensów
+pol	COL	Kolosensów
+pol	1TH	1 Tesalonicensów
+pol	2TH	2 Tesalonicensów
+pol	1TI	1 Tymoteusza
+pol	2TI	2 Tymoteusza
+pol	TIT	Tytusa
+pol	PHM	Filemona
+pol	HEB	Żydów
+pol	JAS	Jakuba
+pol	1PE	1 Piotra
+pol	2PE	2 Piotra
+pol	1JN	1 Jana
+pol	2JN	2 Jana
+pol	3JN	3 Jana
+pol	JUD	Judy
+pol	REV	Objawienie św. Jana
+pol	POL	Polski
+por	GEN	Gênesis
+por	EXO	Êxodo
+por	LEV	Levítico
+por	NUM	Números
+por	DEU	Deuteronômio
+por	JOS	Josué
+por	JDG	Juízes
+por	RUT	Rute
+por	1SA	1Samuel
+por	2SA	2Samuel
+por	1KI	1Reis
+por	2KI	2Reis
+por	1CH	1Crônicas
+por	2CH	2Crônicas
+por	EZR	Esdras
+por	NEH	Neemias
+por	EST	Ester
+por	JOB	Jó
+por	PSA	Salmos
+por	PRO	Provérbios
+por	ECC	Eclesiastes
+por	SNG	Cântico dos Cânticos
+por	ISA	Isaías
+por	JER	Jeremias
+por	LAM	Lamentações
+por	EZK	Ezequiel
+por	DAN	Daniel
+por	HOS	Oseias
+por	JOL	Joel
+por	AMO	Amós
+por	OBA	Obadias
+por	JON	Jonas
+por	MIC	Miqueias
+por	NAM	Naum
+por	HAB	Habacuque
+por	ZEP	Sofonias
+por	HAG	Ageu
+por	ZEC	Zacarias
+por	MAL	Malaquias
+por	MAT	Mateus
+por	MRK	Marcos
+por	LUK	Lucas
+por	JHN	João
+por	ACT	Atos
+por	ROM	Romanos
+por	1CO	1Coríntios
+por	2CO	2Coríntios
+por	GAL	Gálatas
+por	EPH	Efésios
+por	PHP	Filipenses
+por	COL	Colossenses
+por	1TH	1Tessalonicenses
+por	2TH	2Tessalonicenses
+por	1TI	1Timóteo
+por	2TI	2Timóteo
+por	TIT	Tito
+por	PHM	Filemom
+por	HEB	Hebreus
+por	JAS	Tiago
+por	1PE	1Pedro
+por	2PE	2Pedro
+por	1JN	1João
+por	2JN	2João
+por	3JN	3João
+por	JUD	Judas
+por	REV	Apocalipse
+por	POR	Português (Brasil)
+por_pt	GEN	Génesis
+por_pt	EXO	Êxodo
+por_pt	LEV	Levítico
+por_pt	NUM	Números
+por_pt	DEU	Deuteronómio
+por_pt	JOS	Josué
+por_pt	JDG	Juízes
+por_pt	RUT	Ruth
+por_pt	1SA	1 Samuel
+por_pt	2SA	2 Samuel
+por_pt	1KI	1 Reis
+por_pt	2KI	2 Reis
+por_pt	1CH	1 Crónicas
+por_pt	2CH	2 Crónicas
+por_pt	EZR	Esdras
+por_pt	NEH	Neemias
+por_pt	EST	Ester
+por_pt	JOB	Job
+por_pt	PSA	Salmos
+por_pt	PRO	Provérbios
+por_pt	ECC	Eclesiastes
+por_pt	SNG	Cantares
+por_pt	ISA	Isaías
+por_pt	JER	Jeremias
+por_pt	LAM	Lamentações
+por_pt	EZK	Ezequiel
+por_pt	DAN	Daniel
+por_pt	HOS	Oséas
+por_pt	JOL	Joel
+por_pt	AMO	Amós
+por_pt	OBA	Obadias
+por_pt	JON	Jonas
+por_pt	MIC	Miquéas
+por_pt	NAM	Naúm
+por_pt	HAB	Habacuc
+por_pt	ZEP	Sofonias
+por_pt	HAG	Ageu
+por_pt	ZEC	Zacarias
+por_pt	MAL	Malaquias
+por_pt	MAT	Mateus
+por_pt	MRK	Marcos
+por_pt	LUK	Lucas
+por_pt	JHN	João
+por_pt	ACT	Atos
+por_pt	ROM	Romanos
+por_pt	1CO	1 Coríntios
+por_pt	2CO	2 Coríntios
+por_pt	GAL	Gálatas
+por_pt	EPH	Efésios
+por_pt	PHP	Filipenses
+por_pt	COL	Colossenses
+por_pt	1TH	1 Tessalonicenses
+por_pt	2TH	2 Tessalonicenses
+por_pt	1TI	1 Timóteo
+por_pt	2TI	2 Timóteo
+por_pt	TIT	Tito
+por_pt	PHM	Filémon
+por_pt	HEB	Hebreus
+por_pt	JAS	Tiago
+por_pt	1PE	1 Pedro
+por_pt	2PE	2 Pedro
+por_pt	1JN	1 João
+por_pt	2JN	2 João
+por_pt	3JN	3 João
+por_pt	JUD	Judas
+por_pt	REV	Apocalipse
+ron	GEN	Geneza
+ron	EXO	Exodul
+ron	LEV	Leviticul
+ron	NUM	Numeri
+ron	DEU	Deuteronomul
+ron	JOS	Iosua
+ron	JDG	Judecătorii
+ron	RUT	Rut
+ron	1SA	1 Samuel
+ron	2SA	2 Samuel
+ron	1KI	1 Împăraţilor
+ron	2KI	2 Împăraţilor
+ron	1CH	1 Cronici
+ron	2CH	2 Cronici
+ron	EZR	Ezra
+ron	NEH	Neemia
+ron	EST	Estera
+ron	JOB	Iov
+ron	PSA	Psalmul
+ron	PRO	Proverbele
+ron	ECC	Eclesiastul
+ron	SNG	Cântarea Cântărilor
+ron	ISA	Isaia
+ron	JER	Ieremia
+ron	LAM	Plângerile
+ron	EZK	Ezechiel
+ron	DAN	Daniel
+ron	HOS	Osea
+ron	JOL	Ioel
+ron	AMO	Amos
+ron	OBA	Obadia
+ron	JON	Iona
+ron	MIC	Mica
+ron	NAM	Naum
+ron	HAB	Habacuc
+ron	ZEP	Ţefania
+ron	HAG	Hagai
+ron	ZEC	Zaharia
+ron	MAL	Maleahi
+ron	MAT	Matei
+ron	MRK	Marcu
+ron	LUK	Luca
+ron	JHN	Ioan
+ron	ACT	Faptele Apostolilor
+ron	ROM	Romani
+ron	1CO	1 Corinteni
+ron	2CO	2 Corinteni
+ron	GAL	Galateni
+ron	EPH	Efeseni
+ron	PHP	Filipeni
+ron	COL	Coloseni
+ron	1TH	1 Tesaloniceni
+ron	2TH	2 Tesaloniceni
+ron	1TI	1 Timotei
+ron	2TI	2 Timotei
+ron	TIT	Tit
+ron	PHM	Filimon
+ron	HEB	Evrei
+ron	JAS	Iacov
+ron	1PE	1 Petru
+ron	2PE	2 Petru
+ron	1JN	1 Ioan
+ron	2JN	2 Ioan
+ron	3JN	3 Ioan
+ron	JUD	Iuda
+ron	REV	Apocalipsa
+ron	RON	Română
+rus	MAT	Евангелие от Матфея
+rus	MRK	Евангелие от Марка
+rus	LUK	Евангелие от Луки
+rus	JHN	Евангелие от Иоанна
+rus	ACT	Деяния Апостолов
+rus	ROM	Послание к Римлянам
+rus	1CO	Первое послание к Коринфянам
+rus	2CO	Второе послание к Коринфянам
+rus	GAL	Послание к Галатам
+rus	EPH	Послание к Ефесянам
+rus	PHP	Послание к Филиппийцам
+rus	COL	Послание к Колоссянам
+rus	1TH	Первое послание Солунянам
+rus	2TH	Второе послание Солунянам
+rus	1TI	Первое послание к Тимофею
+rus	2TI	Второе послание к Тимофею
+rus	TIT	Послание к Титу
+rus	PHM	Послание к Филимону
+rus	HEB	Послание к Евреям
+rus	JAS	Послание апостола Иакова
+rus	1PE	Первое послание апостола Петра
+rus	2PE	Второе послание апостола Петра
+rus	1JN	Первое послание апостола Иоанна
+rus	2JN	Второе послание апостола Иоанна
+rus	3JN	Третье послание апостола Иоанна
+rus	JUD	Послание апостола Иуды
+rus	REV	Апокалипсис
+rus	RUS	Русский
+spa	GEN	Génesis
+spa	EXO	Éxodo
+spa	LEV	Levítico
+spa	NUM	Números
+spa	DEU	Deuteronomio
+spa	JOS	Josué
+spa	JDG	Jueces
+spa	RUT	Rut
+spa	1SA	1 Samuel
+spa	2SA	2 Samuel
+spa	1KI	1 Reyes
+spa	2KI	2 Reyes
+spa	1CH	1 Crónicas
+spa	2CH	2 Crónicas
+spa	EZR	Esdras
+spa	NEH	Nehemías
+spa	EST	Ester
+spa	JOB	Job
+spa	PSA	Salmo
+spa	PRO	Proverbios
+spa	ECC	Eclesiastés
+spa	SNG	Cantares
+spa	ISA	Isaías
+spa	JER	Jeremías
+spa	LAM	Lamentaciones
+spa	EZK	Ezequiel
+spa	DAN	Daniel
+spa	HOS	Oseas
+spa	JOL	Joel
+spa	AMO	Amós
+spa	OBA	Abdías
+spa	JON	Jonás
+spa	MIC	Miqueas
+spa	NAM	Nahúm
+spa	HAB	Habacuc
+spa	ZEP	Sofonías
+spa	HAG	Hageo
+spa	ZEC	Zacarías
+spa	MAL	Malaquías
+spa	MAT	Mateo
+spa	MRK	Marcos
+spa	LUK	Lucas
+spa	JHN	Juan
+spa	ACT	Hechos
+spa	ROM	Romanos
+spa	1CO	1 Corintios
+spa	2CO	2 Corintios
+spa	GAL	Gálatas
+spa	EPH	Efesios
+spa	PHP	Filipenses
+spa	COL	Colosenses
+spa	1TH	1 Tesalonicenses
+spa	2TH	2 Tesalonicenses
+spa	1TI	1 Timoteo
+spa	2TI	2 Timoteo
+spa	TIT	Tito
+spa	PHM	Filemón
+spa	HEB	Hebreos
+spa	JAS	Santiago
+spa	1PE	1 Pedro
+spa	2PE	2 Pedro
+spa	1JN	1 Juan
+spa	2JN	2 Juan
+spa	3JN	3 Juan
+spa	JUD	Judas
+spa	REV	Apocalipsis
+spa	SPA	Español (América Latina)
+spa_es	GEN	GÉNESIS
+spa_es	EXO	ÉXODO
+spa_es	LEV	LEVÍTICO
+spa_es	NUM	NÚMEROS
+spa_es	DEU	DEUTERONOMIO
+spa_es	JOS	JOSUÉ
+spa_es	JDG	JUECES
+spa_es	RUT	RUT
+spa_es	1SA	1 SAMUEL
+spa_es	2SA	2 SAMUEL
+spa_es	1KI	1 REYES
+spa_es	2KI	2 REYES
+spa_es	1CH	1 CRÓNICAS
+spa_es	2CH	2 CRÓNICAS
+spa_es	EZR	ESDRAS
+spa_es	NEH	NEHEMÍAS
+spa_es	EST	ESTER
+spa_es	JOB	JOB
+spa_es	PSA	SALMOS
+spa_es	PRO	PROVERBIOS
+spa_es	ECC	ECLESIASTÉS
+spa_es	SNG	CANTARES
+spa_es	ISA	ISAÍAS
+spa_es	JER	JEREMÍAS
+spa_es	LAM	LAMENTACIONES
+spa_es	EZK	EZEQUIEL
+spa_es	DAN	DANIEL
+spa_es	HOS	OSEAS
+spa_es	JOL	JOEL
+spa_es	AMO	AMÓS
+spa_es	OBA	ABDÍAS
+spa_es	JON	JONÁS
+spa_es	MIC	MIQUEAS
+spa_es	NAM	NAHÚM
+spa_es	HAB	HABACUC
+spa_es	ZEP	SOFONÍAS
+spa_es	HAG	HAGEO
+spa_es	ZEC	ZACARÍAS
+spa_es	MAL	MALAQUÍAS
+spa_es	MAT	MATEO
+spa_es	MRK	MARCOS
+spa_es	LUK	LUCAS
+spa_es	JHN	JUAN
+spa_es	ACT	HECHOS
+spa_es	ROM	ROMANOS
+spa_es	1CO	1 CORINTIOS
+spa_es	2CO	2 CORINTIOS
+spa_es	GAL	GÁLATAS
+spa_es	EPH	EFESIOS
+spa_es	PHP	FILIPENSES
+spa_es	COL	COLOSENSES
+spa_es	1TH	1 TESALONICENSES
+spa_es	2TH	2 TESALONICENSES
+spa_es	1TI	1 TIMOTEO
+spa_es	2TI	2 TIMOTEO
+spa_es	TIT	TITO
+spa_es	PHM	FILEMÓN
+spa_es	HEB	HEBREOS
+spa_es	JAS	SANTIAGO
+spa_es	1PE	1 PEDRO
+spa_es	2PE	2 SAN PEDRO
+spa_es	1JN	1 JUAN
+spa_es	2JN	2 JUAN
+spa_es	3JN	3 JUAN
+spa_es	JUD	JUDAS
+spa_es	REV	APOCALIPSIS
+swe	GEN	Första Moseboken
+swe	EXO	Andra Moseboken
+swe	LEV	Tredje Moseboken
+swe	NUM	Fjärde Moseboken
+swe	DEU	Femte Moseboken
+swe	JOS	Josua
+swe	JDG	Domarboken
+swe	RUT	Rut
+swe	1SA	Första Samuelsboken
+swe	2SA	Andra Samuelsboken
+swe	1KI	Första Kungaboken
+swe	2KI	Andra Kungaboken
+swe	1CH	Första Krönikeboken
+swe	2CH	Andra Krönikeboken
+swe	EZR	Esra
+swe	NEH	Nehemja
+swe	EST	Ester
+swe	JOB	Job
+swe	PSA	Psaltaren
+swe	PRO	Ordspråksboken
+swe	ECC	Predikaren
+swe	SNG	Höga visan
+swe	ISA	Jesaja
+swe	JER	Jeremia
+swe	LAM	Klagovisorna
+swe	EZK	Hesekiel
+swe	DAN	Daniel
+swe	HOS	Hosea
+swe	JOL	Joel
+swe	AMO	Amos
+swe	OBA	Obadja
+swe	JON	Jona
+swe	MIC	Mika
+swe	NAM	Nahum
+swe	HAB	Habackuk
+swe	ZEP	Sefanja
+swe	HAG	Haggaj
+swe	ZEC	Sakarja
+swe	MAL	Malaki
+swe	MAT	Matteusevangeliet
+swe	MRK	Markusevangeliet
+swe	LUK	Lukasevangeliet
+swe	JHN	Johannesevangeliet
+swe	ACT	Apostlagärningarna
+swe	ROM	Romarbrevet
+swe	1CO	Första Korinthierbrevet
+swe	2CO	Andra Korinthierbrevet
+swe	GAL	Galaterbrevet
+swe	EPH	Efesierbrevet
+swe	PHP	Filipperbrevet
+swe	COL	Kolosserbrevet
+swe	1TH	Första Thessalonikerbrevet
+swe	2TH	Andra Thessalonikerbrevet
+swe	1TI	Första Timotheosbrevet
+swe	2TI	Andra Timotheosbrevet
+swe	TIT	Titusbrevet
+swe	PHM	Filemonbrevet
+swe	HEB	Hebreerbrevet
+swe	JAS	Jakobsbrevet
+swe	1PE	Första Petrusbrevet
+swe	2PE	Andra Petrusbrevet
+swe	1JN	Första Johannesbrevet
+swe	2JN	Andra Johannesbrevet
+swe	3JN	Tredje Johannesbrevet
+swe	JUD	Judasbrevet
+swe	REV	Uppenbarelseboken
+swe	SWE	Svenska
+swh	GEN	Mwanzo
+swh	EXO	Kutoka
+swh	LEV	Walawi
+swh	NUM	Hesabu
+swh	DEU	Kumbukumbu la Sheria
+swh	JOS	Yoshua
+swh	JDG	Waamuzi
+swh	RUT	Ruthu
+swh	1SA	1 Samueli
+swh	2SA	2 Samueli
+swh	1KI	1 Wafalme
+swh	2KI	2 Wafalme
+swh	1CH	1 Mambo ya Nyakati
+swh	2CH	2 Mambo ya Nyakati
+swh	EZR	Ezra
+swh	NEH	Nehemia
+swh	EST	Esta
+swh	JOB	Yobu
+swh	PSA	Zaburi
+swh	PRO	Methali
+swh	ECC	Mhubiri
+swh	SNG	Wimbo Ulio Bora
+swh	ISA	Isaya
+swh	JER	Yeremia
+swh	LAM	Maombolezo
+swh	EZK	Ezekieli
+swh	DAN	Danieli
+swh	HOS	Hosea
+swh	JOL	Yoeli
+swh	AMO	Amosi
+swh	OBA	Obadia
+swh	JON	Yona
+swh	MIC	Mika
+swh	NAM	Nahumu
+swh	HAB	Habakuki
+swh	ZEP	Sefania
+swh	HAG	Hagai
+swh	ZEC	Zekaria
+swh	MAL	Malaki
+swh	MAT	Mathayo
+swh	MRK	Marko
+swh	LUK	Luka
+swh	JHN	Yohane
+swh	ACT	Matendo
+swh	ROM	Waroma
+swh	1CO	1 Wakorintho
+swh	2CO	2 Wakorintho
+swh	GAL	Wagalatia
+swh	EPH	Waefeso
+swh	PHP	Wafilipi
+swh	COL	Wakolosai
+swh	1TH	1 Wathesalonike
+swh	2TH	2 Wathesalonike
+swh	1TI	1 Timotheo
+swh	2TI	2 Timotheo
+swh	TIT	Tito
+swh	PHM	Filemoni
+swh	HEB	Waebrania
+swh	JAS	Yakobo
+swh	1PE	1 Petro
+swh	2PE	2 Petro
+swh	1JN	1 Yohane
+swh	2JN	2 Yohane
+swh	3JN	3 Yohane
+swh	JUD	Yuda
+swh	REV	Ufunuo
+swh	SWH	Kiswahili
+tgl	GEN	Genesis
+tgl	EXO	Exodo
+tgl	LEV	Levitico
+tgl	NUM	Mga Bilang
+tgl	DEU	Deuteronomio
+tgl	JOS	Josue
+tgl	JDG	Mga Hukom
+tgl	RUT	Ruth
+tgl	1SA	1 Samuel
+tgl	2SA	2 Samuel
+tgl	1KI	1 Mga Hari
+tgl	2KI	2 Mga Hari
+tgl	1CH	1 Mga Cronica
+tgl	2CH	2 Mga Cronica
+tgl	EZR	Ezra
+tgl	NEH	Nehemias
+tgl	EST	Ester
+tgl	JOB	Job
+tgl	PSA	Mga Awit
+tgl	PRO	Mga Kawikaan
+tgl	ECC	Ang Mangangaral
+tgl	SNG	Ang Awit ni Solomon
+tgl	ISA	Isaias
+tgl	JER	Jeremias
+tgl	LAM	Mga Panaghoy
+tgl	EZK	Ezekiel
+tgl	DAN	Daniel
+tgl	HOS	Hosea
+tgl	JOL	Joel
+tgl	AMO	Amos
+tgl	OBA	Obadias
+tgl	JON	Jonas
+tgl	MIC	Mikas
+tgl	NAM	Nahum
+tgl	HAB	Habakuk
+tgl	ZEP	Zefanias
+tgl	HAG	Hagai
+tgl	ZEC	Zacarias
+tgl	MAL	Malakias
+tgl	MAT	Mateo
+tgl	MRK	Marcos
+tgl	LUK	Lucas
+tgl	JHN	Juan
+tgl	ACT	Mga Gawa
+tgl	ROM	Mga Taga-Roma
+tgl	1CO	1 Mga Taga-Corinto
+tgl	2CO	2 Mga Taga-Corinto
+tgl	GAL	Mga Taga-Galacia
+tgl	EPH	Mga Taga-Efeso
+tgl	PHP	Mga Taga-Filipos
+tgl	COL	Mga Taga-Colosas
+tgl	1TH	1 Mga Taga-Tesalonica
+tgl	2TH	2 Mga Taga-Tesalonica
+tgl	1TI	1 Timoteo
+tgl	2TI	2 Timoteo
+tgl	TIT	Tito
+tgl	PHM	Filemon
+tgl	HEB	Mga Hebreo
+tgl	JAS	Santiago
+tgl	1PE	1 Pedro
+tgl	2PE	2 Pedro
+tgl	1JN	1 Juan
+tgl	2JN	2 Juan
+tgl	3JN	3 Juan
+tgl	JUD	Judas
+tgl	REV	Pahayag
+tgl	TGL	Filipino
+tur	GEN	YARATILIŞ
+tur	EXO	MISIR'DAN ÇIKIŞ
+tur	LEV	LEVİLİLER
+tur	NUM	ÇÖLDE SAYIM
+tur	DEU	YASA'NIN TEKRARI
+tur	JOS	YEŞU
+tur	JDG	HÂKİMLER
+tur	RUT	RUT
+tur	1SA	1.SAMUEL
+tur	2SA	2.SAMUEL
+tur	1KI	1.KRALLAR
+tur	2KI	2.KRALLAR
+tur	1CH	1.TARİHLER
+tur	2CH	2.TARİHLER
+tur	EZR	EZRA
+tur	NEH	NEHEMYA
+tur	EST	ESTER
+tur	JOB	EYÜP
+tur	PSA	MEZMURLAR
+tur	PRO	SÜLEYMAN'IN ÖZDEYİŞLERİ
+tur	ECC	VAİZ
+tur	SNG	EZGİLER EZGİSİ
+tur	ISA	YEŞAYA
+tur	JER	YEREMYA
+tur	LAM	AĞITLAR
+tur	EZK	HEZEKİEL
+tur	DAN	DANİEL
+tur	HOS	HOŞEA
+tur	JOL	YOEL
+tur	AMO	AMOS
+tur	OBA	OVADYA
+tur	JON	YUNUS
+tur	MIC	MİKA
+tur	NAM	NAHUM
+tur	HAB	HABAKKUK
+tur	ZEP	SEFANYA
+tur	HAG	HAGAY
+tur	ZEC	ZEKERİYA
+tur	MAL	MALAKİ
+tur	MAT	MATTA
+tur	MRK	MARKOS
+tur	LUK	LUKA
+tur	JHN	YUHANNA
+tur	ACT	ELÇİLERİN İŞLERİ
+tur	ROM	ROMALILAR
+tur	1CO	1.KORİNTLİLER
+tur	2CO	2.KORİNTLİLER
+tur	GAL	GALATYALILAR
+tur	EPH	EFESLİLER
+tur	PHP	FİLİPİLİLER
+tur	COL	KOLOSELİLER
+tur	1TH	1. SELANİKLİLER
+tur	2TH	2.SELANİKLİLER
+tur	1TI	1.TİMOTEOS
+tur	2TI	2.TİMOTEOS
+tur	TIT	TİTUS
+tur	PHM	FİLİMON
+tur	HEB	İBRANİLER
+tur	JAS	YAKUP
+tur	1PE	1.PETRUS
+tur	2PE	2.PETRUS
+tur	1JN	1.YUHANNA
+tur	2JN	2.YUHANNA
+tur	3JN	3.YUHANNA
+tur	JUD	YAHUDA
+tur	REV	VAHİY
+tur	TUR	Türkçe
+ukr	GEN	БУТТЯ
+ukr	EXO	ВИХІД
+ukr	LEV	ЛЕВІТИ
+ukr	NUM	ЧИСЛА
+ukr	DEU	ВТОРОЗАКОННЯ
+ukr	JOS	КНИГА ІСУСА НАВИНА
+ukr	JDG	КНИГА СУДДІВ
+ukr	RUT	РУТ
+ukr	1SA	1 САМУЇЛА
+ukr	2SA	2 САМУЇЛА
+ukr	1KI	1 ЦАРІВ
+ukr	2KI	2 ЦАРІВ
+ukr	1CH	1 ХРОНІК
+ukr	2CH	2 ХРОНІК
+ukr	EZR	ЕЗДРИ
+ukr	NEH	НЕЄМІЇ
+ukr	EST	ЕСТЕР
+ukr	JOB	ЙОВА
+ukr	PSA	ПСАЛМИ
+ukr	PRO	ПРИТЧІ
+ukr	ECC	ЕКЛЕЗІАСТА
+ukr	SNG	ПІСНЯ ПІСЕНЬ
+ukr	ISA	ІСАЇ
+ukr	JER	ЄРЕМІЇ
+ukr	LAM	ПЛАЧ ЄРЕМІЇ
+ukr	EZK	ЄЗЕКІЇЛЯ
+ukr	DAN	ДАНИЇЛА
+ukr	HOS	ОСІЇ
+ukr	JOL	ЙОІЛА
+ukr	AMO	АМОСА
+ukr	OBA	АВДІЯ
+ukr	JON	ЙОНИ
+ukr	MIC	МІХЕЯ
+ukr	NAM	НАУМА
+ukr	HAB	АВВАКУМА
+ukr	ZEP	СОФОНІЇ
+ukr	HAG	АГГЕЯ
+ukr	ZEC	ЗАХАРІЇ
+ukr	MAL	МАЛАХІЇ
+ukr	MAT	МАТВІЯ
+ukr	MRK	МАРКА
+ukr	LUK	ЛУКИ
+ukr	JHN	ІВАНА
+ukr	ACT	ДІЇ
+ukr	ROM	РИМЛЯН
+ukr	1CO	1 КОРИНТЯН
+ukr	2CO	2 КОРИНТЯН
+ukr	GAL	ГАЛАТІВ
+ukr	EPH	ЕФЕСЯН
+ukr	PHP	ФИЛИП’ЯН
+ukr	COL	КОЛОСЯН
+ukr	1TH	1 СОЛУНЯН
+ukr	2TH	2 СОЛУНЯН
+ukr	1TI	1 ТИМОФІЯ
+ukr	2TI	2 ТИМОФІЯ
+ukr	TIT	ТИТА
+ukr	PHM	ФИЛИМОНА
+ukr	HEB	ЄВРЕЇВ
+ukr	JAS	ЯКОВА
+ukr	1PE	1 ПЕТРА
+ukr	2PE	2 ПЕТРА
+ukr	1JN	1 ІВАНА
+ukr	2JN	2 ІВАНА
+ukr	3JN	3 ІВАНА
+ukr	JUD	ЮДИ
+ukr	REV	ОБ’ЯВЛЕННЯ
+ukr	UKR	Українська
+vie	GEN	Sáng Thế
+vie	EXO	Xuất Ai Cập
+vie	LEV	Lê-vi
+vie	NUM	Dân Số
+vie	DEU	Phục Truyền
+vie	JOS	Giô-suê
+vie	JDG	Các Quan Xét
+vie	RUT	Ru-tơ
+vie	1SA	I Sa-mu-ên
+vie	2SA	II Sa-mu-ên
+vie	1KI	I Các Vua
+vie	2KI	II Các Vua
+vie	1CH	I Sử Ký
+vie	2CH	II Sử Ký
+vie	EZR	E-xơ-ra
+vie	NEH	Nê-hê-mi
+vie	EST	Ê-xơ-tê
+vie	JOB	Gióp
+vie	PSA	Thi Thiên
+vie	PRO	Châm Ngôn
+vie	ECC	Truyền Đạo
+vie	SNG	Nhã Ca
+vie	ISA	Ê-sai
+vie	JER	Giê-rê-mi
+vie	LAM	Ca Thương
+vie	EZK	Ê-xê-chi-ên
+vie	DAN	Đa-ni-ên
+vie	HOS	Ô-sê
+vie	JOL	Giô-ên
+vie	AMO	A-mốt
+vie	OBA	Áp-đia
+vie	JON	Giô-na
+vie	MIC	Mi-chê
+vie	NAM	Na-hum
+vie	HAB	Ha-ba-cúc
+vie	ZEP	Sô-phô-ni
+vie	HAG	A-ghê
+vie	ZEC	Xa-cha-ri
+vie	MAL	Ma-la-chi
+vie	MAT	Ma-thi-ơ
+vie	MRK	Mác
+vie	LUK	Lu-ca
+vie	JHN	Giăng
+vie	ACT	Công vụ
+vie	ROM	Rô-ma
+vie	1CO	I Cô-rinh-tô
+vie	2CO	II Cô-rinh-tô
+vie	GAL	Ga-la-ti
+vie	EPH	Ê-phê-sô
+vie	PHP	Phi-líp
+vie	COL	Cô-lô-se
+vie	1TH	I Tê-sa-lô-ni-ca
+vie	2TH	II Tê-sa-lô-ni-ca
+vie	1TI	I Ti-mô-thê
+vie	2TI	II Ti-mô-thê
+vie	TIT	Tít
+vie	PHM	Phi-lê-môn
+vie	HEB	Hê-bơ-rơ
+vie	JAS	Gia-cơ
+vie	1PE	I Phi-e-rơ
+vie	2PE	II Phi-e-rơ
+vie	1JN	I Giăng
+vie	2JN	II Giăng
+vie	3JN	III Giăng
+vie	JUD	Giu-đe
+vie	REV	Khải Huyền
+vie	VIE	tiếng Việt
+zho	GEN	创世记
+zho	EXO	出埃及记
+zho	LEV	利未记
+zho	NUM	民数记
+zho	DEU	申命记
+zho	JOS	约书亚记
+zho	JDG	士师记
+zho	RUT	路得记
+zho	1SA	撒母耳记上
+zho	2SA	撒母耳记下
+zho	1KI	列王纪上
+zho	2KI	列王纪下
+zho	1CH	历代志上
+zho	2CH	历代志下
+zho	EZR	以斯拉记
+zho	NEH	尼希米记
+zho	EST	以斯帖记
+zho	JOB	约伯记
+zho	PSA	诗篇
+zho	PRO	箴言
+zho	ECC	传道书
+zho	SNG	雅歌
+zho	ISA	以赛亚书
+zho	JER	耶利米书
+zho	LAM	耶利米哀歌
+zho	EZK	以西结书
+zho	DAN	但以理书
+zho	HOS	何西阿书
+zho	JOL	约珥书
+zho	AMO	阿摩司书
+zho	OBA	俄巴底亚书
+zho	JON	约拿书
+zho	MIC	弥迦书
+zho	NAM	那鸿书
+zho	HAB	哈巴谷书
+zho	ZEP	西番雅书
+zho	HAG	哈该书
+zho	ZEC	撒迦利亚书
+zho	MAL	玛拉基书
+zho	MAT	马太福音
+zho	MRK	马可福音
+zho	LUK	路加福音
+zho	JHN	约翰福音
+zho	ACT	使徒行传
+zho	ROM	罗马书
+zho	1CO	哥林多前书
+zho	2CO	哥林多后书
+zho	GAL	加拉太书
+zho	EPH	以弗所书
+zho	PHP	腓立比书
+zho	COL	歌罗西书
+zho	1TH	帖撒罗尼迦前书
+zho	2TH	帖撒罗尼迦后书
+zho	1TI	提摩太前书
+zho	2TI	提摩太后书
+zho	TIT	提多书
+zho	PHM	腓利门书
+zho	HEB	希伯来书
+zho	JAS	雅各书
+zho	1PE	彼得前书
+zho	2PE	彼得后书
+zho	1JN	约翰一书
+zho	2JN	约翰二书
+zho	3JN	约翰三书
+zho	JUD	犹大书
+zho	REV	启示录
+zho	ZHO	简体中文
+zho_tw	GEN	創世記
+zho_tw	EXO	出埃及記
+zho_tw	LEV	利未記
+zho_tw	NUM	民數記
+zho_tw	DEU	申命記
+zho_tw	JOS	約書亞記
+zho_tw	JDG	士師記
+zho_tw	RUT	路得記
+zho_tw	1SA	撒母耳記上
+zho_tw	2SA	撒母耳記下
+zho_tw	1KI	列王紀上
+zho_tw	2KI	列王紀下
+zho_tw	1CH	歷代志上
+zho_tw	2CH	歷代志下
+zho_tw	EZR	以斯拉記
+zho_tw	NEH	尼希米記
+zho_tw	EST	以斯帖記
+zho_tw	JOB	約伯記
+zho_tw	PSA	詩篇
+zho_tw	PRO	箴言
+zho_tw	ECC	傳道書
+zho_tw	SNG	雅歌
+zho_tw	ISA	以賽亞書
+zho_tw	JER	耶利米書
+zho_tw	LAM	耶利米哀歌
+zho_tw	EZK	以西結書
+zho_tw	DAN	但以理書
+zho_tw	HOS	何西阿書
+zho_tw	JOL	約珥書
+zho_tw	AMO	阿摩司書
+zho_tw	OBA	俄巴底亞書
+zho_tw	JON	約拿書
+zho_tw	MIC	彌迦書
+zho_tw	NAM	那鴻書
+zho_tw	HAB	哈巴谷書
+zho_tw	ZEP	西番雅書
+zho_tw	HAG	哈該書
+zho_tw	ZEC	撒迦利亞書
+zho_tw	MAL	瑪拉基書
+zho_tw	MAT	馬太福音
+zho_tw	MRK	馬可福音
+zho_tw	LUK	路加福音
+zho_tw	JHN	約翰福音
+zho_tw	ACT	使徒行傳
+zho_tw	ROM	羅馬書
+zho_tw	1CO	哥林多前書
+zho_tw	2CO	哥林多後書
+zho_tw	GAL	加拉太書
+zho_tw	EPH	以弗所書
+zho_tw	PHP	腓立比書
+zho_tw	COL	歌羅西書
+zho_tw	1TH	帖撒羅尼迦前書
+zho_tw	2TH	帖撒羅尼迦後書
+zho_tw	1TI	提摩太前書
+zho_tw	2TI	提摩太後書
+zho_tw	TIT	提多書
+zho_tw	PHM	腓利門書
+zho_tw	HEB	希伯來書
+zho_tw	JAS	雅各書
+zho_tw	1PE	彼得前書
+zho_tw	2PE	彼得後書
+zho_tw	1JN	約翰一書
+zho_tw	2JN	約翰二書
+zho_tw	3JN	約翰三書
+zho_tw	JUD	猶大書
+zho_tw	REV	啟示錄
+
+[data versions]
+arb	13	AVD	الكتاب المقدس
+arb	14	AVDDV	الكتاب المقدس  (تخفيف تشكيل)
+arb	67	المشتركة	الترجمة العربية المشتركة
+arb	101	KEH	كتاب الحياة
+arb	153	SAB	الكتاب الشريف
+arb	195	ت ع م	الكِتاب المُقَدَّس: التَّرْجَمَةُ العَرَبِيَّةُ المُبَسَّطَةُ
+arb	1714	TMA	المعنى الصحيح لإنجيل المسيح
+arb	1981	ت.ك.ع	الترجمة الكاثوليكيّة (اليسوعيّة)
+arb	2301	FAOV	مزامير داود النبيّ - ترجمة الأب عفيف عسيران
+arb	3275	TMA-C	المعنى الصحيح لإنجيل المسيح - ترتيل
+arb	3513	GOV	الكتاب المقدس العهد الجديد، النسخة الارثوذكسية/ القدس
+arb	3901	QNAV	الترجمة العربية القطيفية الجديدة
+bul	22	BG1871	Цариградски
+bul	23	BG1940	Ревизиран
+bul	190	VBG	Верен
+bul	196	SPB	Новият завет: съвременен превод
+bul	901	НП	Библия, нов превод от оригиналните езици
+bul	1443	РИ ББД	Библия, ревизирано издание
+bul	1558	СИ	Библия, синодално издание (1982 г.)
+bul	1724	БЛБ	Библейска лига - ревизия 2001
+bul	3779	СПБ	Новият завет: съвременен превод
+deu	51	DELUT	Lutherbibel 1912
+deu	57	ELB	Darby Unrevidierte Elberfelder
+deu	58	ELB71	Elberfelder 1871
+deu	65	GANTP	Albrecht NT und Psalmen
+deu	73	Hfa	Hoffnung für alle
+deu	108	NGU2011	Neue Genfer Übersetzung
+deu	157	SCH2000	Die Bibel (Schlachter 2000)
+deu	158	SCH1951	Die Heilige Schrift (Schlachter 1951)
+deu	877	bibel.heute	bibel heute
+deu	2200	TKW	Textbibel von Kautzsch und Weizsäcker
+deu	2351	ELBBK	Elberfelder Übersetzung (Version von bibelkommentare.de)
+deu	3100	LUTheute	luther.heute
+eng	1	KJV	King James Version
+eng	8	AMPC	Amplified Bible, Classic Edition
+eng	12	ASV	American Standard Version
+eng	31	BOOKS	The Books of the Bible NT
+eng	37	CEB	Common English Bible
+eng	42	CPDV	Catholic Public Domain Version
+eng	55	DRC1752	Douay-Rheims Challoner Revision 1752 ✠
+eng	59	ESV	English Standard Version Revision 2016
+eng	68	GNT	Good News Translation
+eng	69	GNTD	Good News Translation (US Version)
+eng	70	GW	GOD'S WORD
+eng	72	HCSB	Holman Christian Standard Bible
+eng	90	LEB	Lexham English Bible
+eng	97	MSG	The Message
+eng	100	NASB1995	New American Standard Bible - NASB 1995
+eng	105	NCV	New Century Version
+eng	107	NET	New English Translation
+eng	110	NIrV	New International Reader’s Version
+eng	111	NIV	New International Version
+eng	113	NIVUK	New International Version (Anglicised)
+eng	114	NKJV	New King James Version
+eng	116	NLT	New Living Translation
+eng	130	TOJB2011	The Orthodox Jewish Bible
+eng	206	WEBUS	World English Bible, American English Edition, without Strong's Numbers
+eng	294	CEVUK	Contemporary English Version (Anglicised) 2012
+eng	296	GNBUK	Good News Bible (British Version) 2017
+eng	303	CEVDCI	Contemporary English Version Interconfessional Edition
+eng	314	TLV	Tree of Life Version
+eng	316	TS2009	The Scriptures 2009
+eng	392	CEV	Contemporary English Version
+eng	406	ERV	Holy Bible: Easy-to-Read Version
+eng	416	GNBDC	Good News Bible (British) with DC section 2017
+eng	431	GNBDK	Good News Bible (British) Catholic Edition 2017
+eng	463	NABRE	New American Bible, revised edition
+eng	477	RV1885	Revised Version 1885
+eng	478	DARBY	Darby's Translation 1890
+eng	546	KJVAAE	King James Version with Apocrypha, American Edition
+eng	547	KJVAE	King James Version, American Edition
+eng	821	YLT98	Young's Literal Translation 1898
+eng	1047	GWC	St Paul from the Trenches 1916
+eng	1077	JUB	Jubilee Bible
+eng	1171	MEV	Modern English Version
+eng	1204	WEBBE	World English Bible British Edition
+eng	1207	WMBBE	World Messianic Bible British Edition
+eng	1209	WMB	World Messianic Bible
+eng	1275	CJB	Complete Jewish Bible
+eng	1359	ICB	International Children’s Bible
+eng	1365	MP1650	Psalms of David in Metre 1650 (Scottish Psalter)
+eng	1588	AMP	Amplified Bible
+eng	1713	CSB	Christian Standard Bible
+eng	1849	TPT	The Passion Translation
+eng	1922	RV1895	Revised Version with Apocrypha 1885, 1895
+eng	1932	FBV	Free Bible Version
+eng	2015	NRSV-CI	New Revised Standard Version Catholic Interconfessional
+eng	2017	RSV-C	Revised Standard Version Old Tradition 1952
+eng	2020	RSV	Revised Standard Version
+eng	2079	EASY	EasyEnglish Bible 2024
+eng	2135	NMV	New Messianic Version Bible
+eng	2163	GNV	Geneva Bible
+eng	2407	WBMS	Wycliffe's Bible with Modern Spelling
+eng	2530	PEV	Plain English Version
+eng	2593	MP1696	Metrical Psalms and Scripture Selections 1696 (Brady & Tate)
+eng	2660	LSV	Literal Standard Version
+eng	2692	NASB2020	New American Standard Bible - NASB
+eng	2753	RAD	Radiate New Testament
+eng	3010	TEG	Isaiah 1830, 1842 (John Jones alias Ioan Tegid)
+eng	3034	BSB	English: Berean Standard Bible
+eng	3051	MP1781	Scottish Metrical Paraphrases 1781
+eng	3345	LSB	Legacy Standard Bible
+eng	3427	TCENT	The Text-Critical English New Testament
+eng	3523	NRSVUE	New Revised Standard Version Updated Edition 2021
+eng	3548	RSVCI	Revised Standard Version
+eng	3633	FNVNT	First Nations Version
+eng	3915	OYBCENGL	The third line (in English) translating the meaning of each word in the Orthodox Yiddish Brit Chadashah (New Testament)
+eng	4070	OYTORHEG	Translation into English of Orthodox Yiddish Torah (OYTORAH)
+eng	4108	YALL	Y'all Version Bible
+eng	4124	CSBA	Christian Standard Bible Anglicised
+eng	4224	EHV	Evangelical Heritage Version - 2021
+eng	4249	NLTCE	New Living Translation Catholic Edition
+eng	4253	AFV	A Faithful Version
+eng	4455	NTBnBL2025	Benamanga
+eng	4533	WBTP	Afā Wanyɛnyɛ wu Nugé Wàpyóò
+eng	4540	MP1562	Metrical Psalms and Scripture Selections 1562 (Sternhold and Hopkins)
+eng	4557	OYTNKHEG	English word for word translation of Orthodox Yiddish Tanakh (OYTANAKH)
+fin	60	FI1776	Finnish 1776
+fin	330	FB92	Kirkkoraamattu 1992
+fin	365	FB38	Kirkkoraamattu 1933/38
+fin	1745	FinRK	Raamattu Kansalle
+fra	21	BDS	La Bible du Semeur 2015
+fra	62	FMAR	Martin 1744
+fra	63	BFC	Bible en français courant
+fra	64	JND	Bible J.N. Darby
+fra	93	LSG	La Sainte Bible par Louis Segond 1910
+fra	104	NBS	Nouvelle Bible Segond
+fra	106	NEG79	Nouvelle Edition de Genève 1979
+fra	131	OST	Ostervald
+fra	133	PDV2017	Parole de Vie 2017
+fra	152	S21	La Bible Segond 21
+fra	504	BCC1923	Bible catholique Crampon 1923
+fra	2053	NVS78P	Nouvelle Segond révisée
+fra	2367	NFC	Nouvelle Français courant
+fra	2599	Sacy	Évangile de Saint Matthieu 1855 (de Sacy)
+fra	3286	BEX2004	La Bible expliquée
+fra	3447	TFM	Traduction Française de Modèle
+fra	3547	THU	Saint Maitthieu 1864 (Frainc-Comtou - Thuriet)
+fra	3877	NEG 1979	Version Segond Nouvelle Edition de Genève 1979
+fra	4410	BenFS	Bible en FrançaisSimple 2023
+hin	819	HHBD	Hindi Holy Bible
+hin	1628	HSS	सरल हिन्दी बाइबल
+hin	1682	HINCLBSI	पवित्र बाइबिल CL Bible (BSI)
+hin	1683	HINOVBSI	पवित्र बाइबिल OV (Re-edited) Bible (BSI)
+hin	1980	IRVHin	इंडियन रिवाइज्ड वर्जन (IRV) हिंदी - 2019
+hin	2562	HERV	पवित्र बाइबल
+hin	3540	HSB	नवीन हिंदी बाइबल
+hin	4459	HLT	हिंदी लिटरल टेक्स्ट
+ind	27	BIMK	Alkitab dalam Bahasa Indonesia Masa Kini
+ind	199	AMD	Perjanjian Baru: Alkitab Mudah Dibaca
+ind	306	TB	Alkitab Terjemahan Baru
+ind	320	TSI	Terjemahan Sederhana Indonesia
+ind	2727	FAYH	Firman Allah Yang Hidup
+ind	2861	LAI-TL	Alkitab Terjemahan Lama
+ind	2862	inotazi	Indonesian Tazi NT
+ind	2863	PBTB2	Perjanjian Baru Terjemahan Baru Edisi 2
+ind	3384	AGS	Alkitab Gratis untuk Semua
+ind	4522	OKKH	Biblica® Open Kitab Kehidupan
+ind	4548	KKH	Kitab Kehidupan
+ita	54	DB1885	Diodati Bibbia 1885
+ita	122	NR06	Nuova Riveduta 2006
+ita	123	NR94	Nuova Riveduta 1994
+ita	141	RDV24	Versione Diodati Riveduta
+ita	1196	ICL00D	Traduzione Interconfessionale in Lingua Corrente
+ita	1197	ICL00P	Parola del Signore - la Bibbia in lingua corrente
+ita	3368	IRB20	La Sacra Bibbia Versione Riveduta 2020 (R2)
+jpn	81	JA1955	Colloquial Japanese (1955)
+jpn	83	JCB	リビングバイブル
+jpn	1819	新共同訳	Seisho Shinkyoudoyaku 聖書 新共同訳
+jpn	1820	口語訳	Japanese: 聖書　口語訳
+jpn	3802	ERV訳	ERV 訳 ー 読みやすい聖書 ー
+khm	85	គខប	ព្រះគម្ពីរភាសាខ្មែរបច្ចុប្បន្ន ២០០៥
+khm	315	KCB	Khmer Christian Bible
+khm	1270	ពគប	ព្រះគម្ពីរបរិសុទ្ធ ១៩៥៤
+khm	2224	អគត	អាល់គីតាប
+khm	2227	គកស១៦	ព្រះគម្ពីរបរិសុទ្ធកែសម្រួល ២០១៦
+khm	2287	GKHB	ព្រះគម្ពីរខ្មែរសាកល
+kor	86	KLB	현대인의 성경
+kor	88	KRV	개역한글
+kor	142	RNKSV	새번역
+kor	3502	NLTNK	하나님의 약속: 평양말 New Living Translation
+kor	3803	KOERV	읽기 쉬운 성경
+nld	75	HTB	Het Boek
+nld	165	STV	Statenvertaling (Importantia edition)
+nld	328	NBG51	NBG-vertaling 1951
+nld	1276	BB	BasisBijbel, de bijbel in makkelijk Nederlands
+nld	1990	HSV	Herziene Statenvertaling
+nld	2307	NLD1939	De Heilige Schrift, Petrus Canisiusvertaling, 1939
+nld	3699	EBV24	EBV24 een eigentijdse Bijbelvertaling
+nld	3743	VB	De VensterBijbel
+nld	3799	SVV	Statenvertaling Jongbloed-editie
+nld	3932	HW	Het Woord
+nld	4209	gbvnt	Gods Boek - het Nieuwe Testament
+pes	118	nmv	هزارۀ نو
+pes	136	POV-FAS	Persian Old Version
+pes	181	TPV	مژده برای عصر جدید
+pes	1619	PCB	کتاب مقدس، ترجمۀ معاصر
+pes	3737	مژده	مژده برای عصر جدید - ویرایش ۲۰۲۳
+pes	3950	PES	Bandari Bible - Korpu
+pes	4204	BBK	کتاب مقدس به زبان بندری
+pes	4205	RCPV	کتاب مقدس - ترجمه کلاسیک بازنگری شده
+pol	132	PBG	Biblia Gdańska
+pol	137	PLNT	Słowo Życia
+pol	138	UBG	UWSPÓŁCZEŚNIONA BIBLIA GDAŃSKA
+pol	319	NBG	Nowa Biblia Gdańska
+pol	2095	SNP	Biblia, to jest Pismo Święte Starego i Nowego Przymierza Wydanie pierwsze 2018
+pol	3490	BW1975	Biblia Warszawska 1975
+pol	3551	NT NPD	Dobra Wiadomość o ratunku w Chrystusie. Nowy Przekład Dynamiczny Nowego Testamentu
+pol	3881	SNPD4	Biblia, to jest Pismo Święte Starego i Nowego Przymierza
+por	129	NVI	Nova Versão Internacional - Português
+por	200	VFL	Bíblia Sagrada: Versão Fácil de Ler
+por	211	NTLH	Nova Tradução na Linguagem de Hoje
+por	212	ARC	Almeida Revista e Corrigida
+por	277	TB	Tradução Brasileira
+por	1608	ARA	Almeida Revista e Atualizada
+por	1840	NAA	Nova Almeida Atualizada
+por	1930	NVT	Bíblia Sagrada, Nova Versão Transformadora
+por	1966	NBV-P	Nova Bíblia Viva Português
+por	2645	A21	Biblia Almeida Século 21
+por	3254	BLT	Biblia Livre Para Todos
+por	4094	mzNVI	Nova Versão Internacional, Português de Moçambique
+por	4272	ONBV	Biblica® Open Nova Bíblia Viva
+por	4539	NTLH CE	New Translation on Today’s Language Catholic Edition
+por	4542	AVM	Bíblia Sagrada Ave-Maria
+por_pt	215	ARC	Almeida Revista e Corrigida (Portugal)
+por_pt	228	BPT09DC	a BÍBLIA para todos Edição Católica
+por_pt	432	BPT09	a BÍBLIA para todos Edição Comum
+por_pt	1967	OL	O Livro
+ron	126	NTR	Noua Traducere Românească
+ron	191	VDC	Biblia sau Sfânta Scriptură cu Trimiteri 1924, Dumitru Cornilescu
+ron	903	BTF2015	Biblia Traducerea Fidela 2015
+ron	1454	BVA	Biblia în Versiune Actualizată 2018
+ron	1466	BIV2014	Biblia în versuri 2014
+ron	1467	VBRC2020	Versiunea Biblia Romano-Catolică 2020
+ron	1506	BINT09	Română Noul Testament Interconfesional 2009
+ron	1996	VDCL	Traducere Literală Cornilescu 1931
+ron	2072	БДК	Библия Думитру Корнилеску 1924
+ron	2311	EDCR	Ediția Dumitru Cornilescu revizuită 2024
+ron	3616	NTSBR	Noul Testament SBR 2023
+ron	3914	EDC100	Biblia Dumitru Cornilescu 2024
+rus	45	CSLAV	Библия на церковнославянском языке
+rus	143	НРП	Новый русский перевод
+rus	167	Синод	Синодальный перевод
+rus	201	RSP	Святая Библия: Современный перевод
+rus	313	BTI	Библия под ред. М.П. Кулакова и М.М. Кулакова
+rus	385	CARS	Восточный перевод
+rus	400	SYNO	Синодальный перевод
+rus	480	CASS70	перевод Еп. Кассиана
+rus	840	CARSA	Восточный перевод
+rus	853	CARST	Восточный перевод, версия для Таджикистана
+rus	1999	СРП-2	Современный русский перевод (2-е изд.)
+rus	3764	ROT	Устный перевод на русский язык
+rus	3830	CAROS	Священное Писание, Устный Восточный перевода
+rus	3873	DROT	Dramatized Russian Oral Translation
+spa	28	BLPH	La Palabra (versión hispanoamericana)
+spa	52	DHH94I	Biblia Dios Habla Hoy
+spa	89	LBLA	La Biblia de las Américas
+spa	103	NBLA	Nueva Biblia de las Américas
+spa	127	NTV	Nueva Traducción Viviente
+spa	128	NVI	Nueva Versión Internacional - Español
+spa	146	RVC	Reina Valera Contemporánea
+spa	147	RVES	Reina-Valera Antigua
+spa	149	RVR1960	Biblia Reina Valera 1960
+spa	150	RVR95	Biblia Reina Valera 1995
+spa	176	TLA	Traducción en Lenguaje Actual
+spa	178	TLAI	Traducción en Lenguaje Actual Interconfesional
+spa	197	PDT	La Biblia: La Palabra de Dios para todos
+spa	222	BHTI	La Biblia Hispanoamericana (Traducción Interconfesional, versión hispanoamericana)
+spa	411	DHH94PC	Biblia Dios Habla Hoy
+spa	753	NBV	Biblica® Open Nueva Biblia Viva 2008
+spa	1076	JBS	Biblia del Jubileo
+spa	1715	BDO1573	Biblia del Oso 1573
+spa	1718	RVR09	Biblia Reina Valera 1909
+spa	1782	RVA2015	Reina Valera Actualizada
+spa	1845	DHHDK	Dios Habla Hoy DK
+spa	1846	DHHS94	Dios habla Hoy Estándar
+spa	2664	NVIs	La Santa Biblia, Nueva Versión Internacional Simplificada
+spa	3291	VBL	Versión Biblia Libre
+spa	3365	PdDpt	Palabla de Dios para ti
+spa	3539	NTBIZ	Nuevo Testamento: Segun el texto bizantino
+spa	4013	TCB	Traducción Contemporánea de la Biblia - NT +
+spa	4212	GlossSP	Gloss Spanish
+spa	4278	DHH23ST	Dios habla hoy 4ta. edición. Estándar.
+spa_es	53	DHHE	Dios Habla Hoy Versión Española
+spa_es	150	RVR95	Biblia Reina Valera 1995
+spa_es	210	BLP	La Palabra (versión española)
+spa_es	214	BTI	La Biblia, Traducción Interconfesional (versión española)
+spa_es	442	DHHED	Dios Habla Hoy Con Deuterocanónicos Versión Española
+spa_es	1637	NVI	Nueva Versión Internacional - Castellano
+spa_es	3425	RV2020	Reina Valera 2020
+spa_es	4069	BLB	Biblia Lenguaje Básico
+swe	33	BSV	Nya Levande Bibeln
+swe	154	B2000	Bibel 2000
+swe	160	SFB98	Svenska Folkbibeln
+swe	161	SK73	Karl XII 1873
+swe	166	SVEN	Svenska 1917
+swe	417	B2000D	Bibel 2000
+swe	542	SB	Svenskbibel
+swe	916	NUB	nuBibeln
+swe	1111	SKB	Svenska Kärnbibeln
+swe	1223	SFB15	Svenska Folkbibeln 2015
+swe	3413	SRB16	Svenska Reformationsbibeln
+swh	74	BHN	Biblia Habari Njema
+swh	164	SUV	Maandiko Matakatifu ya Mungu Yaitwayo Biblia
+swh	393	BHND	Biblia Habari Njema
+swh	1627	NENO	Neno: Bibilia Takatifu 2025
+swh	1817	SRUVDC	Swahili Revised Union Version
+swh	1818	SRUV	Swahili Revised Union Version
+swh	2144	BHNTLK	Biblia Habari Njema: Toleo la Kujifunza
+swh	2484	TKU	Agano Jipya: Tafsiri ya Kusoma-Kwa-Urahisi
+swh	2936	SCLDC10	BIBLIA Yenye Vitabu vya Deuterokanoni HABARI NJEMA
+swh	2937	RSUVDC	BIBLIA KISWAHILI
+swh	3048	SWZZB1921	New Testament in Swahili (Zanzibar) Revised Edition 1921
+swh	3049	SRB37	Swahili Roehl Bible 1937
+tgl	144	MBB05	Magandang Balita Biblia (2005)
+tgl	177	TLAB	Ang Biblia
+tgl	399	RTPV05	Magandang Balita Bible (Revised)
+tgl	1264	ASD	Ang Salita ng Diyos
+tgl	2195	ABTAG01	Ang Biblia, 2001
+tgl	2196	ABTAG	Ang Biblia (1905/1982)
+tgl	2197	MBBTAG12	Magandang Balita Biblia
+tur	170	TCL02	Kutsal Kitap Yeni Çeviri 2001, 2008
+tur	2028	KMEYA	Turkish Bible Old Translation 1941
+tur	2091	ТКК	Кирил харфлерийле Тюркче Кутсал Китап
+tur	2308	KKDEU	Kutsal Kitap ve Deuterokanonik Kitaplar
+tur	3076	APO12	Deuterokanonik Kitaplar (Apokrifler)
+tur	3516	TURMAT	Inğil Mettanyn tahriri üzre 1883
+tur	3763	TTT	Temel Türkçe Tercüme
+tur	3844	YTC	Yorumsuz Türkçe Çeviri (YTC)
+ukr	186	UBIO	Біблія в пер. Івана Огієнка 1962
+ukr	188	UKRK	Біблія в пер. П.Куліша та І.Пулюя, 1905
+ukr	204	UMT	Свята Біблія: Сучасною мовою
+ukr	1755	УТТ	Переклад Р. Турконяка
+ukr	3149	НУП	Переклад. Ю. Попченка.
+ukr	3269	НПУ	Новий Переклад Українською
+ukr	3786	CUV	БІБЛІЯ Сучасний переклад
+vie	19	BD2011	Kinh Thánh Tiếng Việt, Bản Dịch 2011
+vie	151	VIE2010	Kinh Thánh Tiếng Việt Bản Hiệu Đính 2010
+vie	193	VIE1925	Kinh Thánh Tiếng Việt 1925
+vie	205	BPT	Thánh Kinh: Bản Phổ thông
+vie	449	NVB	Kinh Thánh Bản Dịch Mới
+vie	1638	KTHD	Kinh Thánh Hiện Đại
+zho	36	CCB	当代译本
+zho	41	CNVS	新译本
+zho	43	CSBS	中文标准译本
+zho	47	CUNPSS-上帝	新标点和合本, 上帝版
+zho	48	CUNPSS-神	新标点和合本, 神版
+zho	140	RCUVSS	和合本修订版
+zho	3354	FEB	免费的易读圣经 Simplified Chinese
+zho	3780	普通话	圣经–普通话本
+zho_tw	40	CNV	新譯本
+zho_tw	46	CUNP-神	新標點和合本, 神版
+zho_tw	139	RCUV	和合本修訂版
+zho_tw	312	CSBT	中文標準譯本
+zho_tw	414	CUNP-上帝	新標點和合本, 上帝版
+zho_tw	1392	CCB	當代譯本
+zho_tw	1579	官話和合譯本	《官話和合譯本》
+zho_tw	1581	北京官話譯本	北京官話譯本
+zho_tw	1889	次經	次經全書 ( 繁體 )
+zho_tw	2030	陸亨理－鄭壽麟注釋本	陸亨理－鄭壽麟《國語新舊庫譯本－新約全書》
+zho_tw	2032	蕭鐵笛譯本	蕭鐵笛《新譯新約全書》
+zho_tw	2034	南京官話新約	南京官話《新約全書》
+zho_tw	2036	蕭靜山注釋本	蕭靜山《新經全集》附注釋
+zho_tw	2087	李山甫等注釋本	李山甫等《新經全書》附注釋
+zho_tw	2217	楊格非官話新約	楊格非官話《新約全書》
+zho_tw	2293	王元德譯本	王元德《新式標點新約全書》
+zho_tw	2297	朱寶惠注釋本	朱寶惠《重譯新約全書》附注釋
+zho_tw	2361	CCCbst	四福音書 – 共同譯本
+zho_tw	2625	和合本2010 - 神版	和合本2010 （和合本修訂版） （繁體字） 神版
+zho_tw	3283	TCV2019T	《現代中文譯本2019－－繁體版》
+zho_tw	4230	恢復本	恢復本 繁體中文

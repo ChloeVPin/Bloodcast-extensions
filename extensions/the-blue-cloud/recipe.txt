@@ -1,0 +1,89 @@
+# One file or folder; a folder has no time of its own
+[part item]
+let web {path_display|replace:%=%25|replace: =%20|replace:#=%23|replace:?=%3F}
+when server_modified
+  row {name}
+  beside {path_display}
+  note {server_modified|ago} · {size|size}
+  icon note
+  open https://www.dropbox.com/preview{web|raw}
+  label Open in Browser
+  do download {path_lower}
+  label Download
+  copy {path_display}
+  label Copy Path
+else
+  row {name}
+  beside {path_display}
+  icon folder #0061fe
+  go {id}
+  label Open Directory
+  open https://www.dropbox.com/home{web|raw}
+  label Open in Browser
+  copy {path_display}
+  label Copy Path
+end
+
+[search]
+when typed
+  when more
+    fetch https://api.dropboxapi.com/2/files/search/continue_v2
+      method POST
+      header Authorization: Bearer {secret:account}
+      header Content-Type: application/json
+      body {"cursor": "{more}"}
+      failed 400 {refusal.error_summary}
+  else
+    fetch https://api.dropboxapi.com/2/files/search_v2
+      method POST
+      header Authorization: Bearer {secret:account}
+      header Content-Type: application/json
+      body {"query": "{typed}"}
+      failed 400 {refusal.error_summary}
+  end
+  each matches
+    let path_display {metadata.metadata.path_display}
+    let path_lower {metadata.metadata.path_lower}
+    let server_modified {metadata.metadata.server_modified}
+    let size {metadata.metadata.size}
+    let name {metadata.metadata.name}
+    let id {metadata.metadata.id}
+    use item
+  end
+else
+  when more
+    fetch https://api.dropboxapi.com/2/files/list_folder/continue
+      method POST
+      header Authorization: Bearer {secret:account}
+      header Content-Type: application/json
+      body {"cursor": "{more}"}
+  else
+    fetch https://api.dropboxapi.com/2/files/list_folder
+      method POST
+      header Authorization: Bearer {secret:account}
+      header Content-Type: application/json
+      body {"path": "{value}", "include_deleted": false}
+      failed 409 This folder is gone
+  end
+  each entries
+    use item
+  end
+end
+when has_more = true
+  more {cursor}
+end
+when typed
+  nothing Nothing found
+else
+  nothing This folder is empty
+end
+
+[do search download]
+fetch https://api.dropboxapi.com/2/files/get_temporary_link
+  method POST
+  header Authorization: Bearer {secret:account}
+  header Content-Type: application/json
+  body {"path": "{value}"}
+  failed 409 {refusal.error_summary}
+open {link|raw}
+say The browser downloads it

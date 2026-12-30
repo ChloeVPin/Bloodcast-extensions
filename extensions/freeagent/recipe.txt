@@ -1,0 +1,448 @@
+[invoices]
+let kind {value|word:1}
+when kind = contact
+  fetch {value|after: |raw}
+  header Authorization: Bearer {secret:account}
+  header Accept: application/json
+  section {contact.organisation_name|or:{contact.first_name} {contact.last_name}}
+  row {contact.organisation_name|or:{contact.first_name} {contact.last_name}}
+  beside {contact.email}
+  icon user
+  copy {contact.email}
+  label Copy Email
+  copy {contact.phone_number}
+  label Copy Phone Number
+else
+  let sub -
+  fetch https://api.freeagent.com/v2/company
+  header Authorization: Bearer {secret:account}
+  header Accept: application/json
+  as firm
+  set sub {firm.company.subdomain}
+  fetch https://api.freeagent.com/v2/invoices?sort=-created_at&per_page=50&nested_invoice_items=false
+  header Authorization: Bearer {secret:account}
+  header Accept: application/json
+  section Invoices
+  each invoices
+    row {reference|or:Invoice}
+    beside {contact_name}
+    note {status} · {total_value|fixed:2} {currency} · due {due_on|date}
+    icon {status|map:Paid=check,Overdue=warning-triangle,*=clock}
+    open https://{sub}.freeagent.com/invoices/{url|last:/}
+    label View in FreeAgent
+    go contact {contact}
+    label View Contact
+    copy {reference}
+    label Copy Invoice Reference
+    copy {total_value}
+    label Copy Amount
+  end
+  section FreeAgent
+  row Create New Invoice
+  icon plus
+  open https://{sub}.freeagent.com/invoices/new
+  label Create Invoice
+  nothing No invoice
+end
+
+[newinvoice]
+fetch https://api.freeagent.com/v2/contacts?view=active&per_page=100&sort=name
+header Authorization: Bearer {secret:account}
+header Accept: application/json
+let today {now|iso|cut:0,10}
+section New Invoice For
+each contacts
+  row {organisation_name|or:{first_name} {last_name}}
+  beside {email}
+  icon plus
+  do create {url}
+  label Create Invoice
+  question date Invoice Date
+  start {today}
+  question terms Payment Terms in Days
+  start {set.terms|or:30}
+  question reference Reference
+  about - for the next in sequence
+  start -
+  question emails Send New Invoice Emails
+  kind choice
+  choice false No
+  choice true Yes
+end
+nothing No active contact. Add one in FreeAgent first
+
+[do newinvoice create]
+let ref "comments":""
+when answer.reference != -
+  set ref "reference":"{answer.reference}"
+end
+fetch https://api.freeagent.com/v2/invoices
+method POST
+header Authorization: Bearer {secret:account}
+header Accept: application/json
+header Content-Type: application/json
+body {"invoice":{"contact":"{value}","dated_on":"{answer.date}","payment_terms_in_days":{answer.terms|raw},"send_new_invoice_emails":{answer.emails|raw},{ref|raw}}}
+when invoice.url
+  say Invoice {invoice.reference} created
+else
+  say FreeAgent did not take it: {errors.0.message|or:{errors.error.message}}
+end
+
+[timeline]
+let sub -
+fetch https://api.freeagent.com/v2/company
+header Authorization: Bearer {secret:account}
+header Accept: application/json
+as firm
+set sub {firm.company.subdomain}
+fetch https://api.freeagent.com/v2/company/tax_timeline
+header Authorization: Bearer {secret:account}
+header Accept: application/json
+section Tax Timeline
+each timeline_items
+  row {description}
+  beside {nature}
+  note {dated_on|date}{amount_due|then: · {amount_due}}
+  icon clock
+  open https://{sub}.freeagent.com/company/tax_timeline
+  label Open Tax Timeline
+  copy {description}
+  label Copy Description
+  copy {amount_due}
+  label Copy Amount
+end
+nothing Nothing coming up
+
+[timeslips]
+fetch https://api.freeagent.com/v2/timeslips?sort=-dated_on&nested=true&per_page=50
+header Authorization: Bearer {secret:account}
+header Accept: application/json
+section Timeslips
+each timeslips
+  row {task.name|or:Timeslip}
+  beside {project.name}
+  note {hours} h · {dated_on|date}
+  icon clock
+  copy {hours}
+  label Copy Hours
+  copy {comment}
+  label Copy Comment
+  copy {project.url|or:{project}}
+  label Copy Project Uri
+  copy {task.url|or:{task}}
+  label Copy Task Uri
+  copy {user.url|or:{user}}
+  label Copy User Uri
+end
+nothing No timeslip
+
+[newtimeslip]
+let kind {value|word:1}
+when kind = tasks
+  let project {value|after: }
+  fetch https://api.freeagent.com/v2/tasks?view=active&project={project|raw}&per_page=100
+  header Authorization: Bearer {secret:account}
+  header Accept: application/json
+  fetch https://api.freeagent.com/v2/users/me
+  header Authorization: Bearer {secret:account}
+  header Accept: application/json
+  as me
+  let today {now|iso|cut:0,10}
+  section Task
+  each tasks
+    row {name}
+    icon plus
+    do create {url} {project} {me.user.url}
+    label Create Timeslip
+    question hours Hours
+    start 1
+    question date Date
+    start {today}
+    question comment Comment
+    about - for none
+    start -
+  end
+  nothing No active task in this project
+else
+  fetch https://api.freeagent.com/v2/projects?view=active&per_page=100
+  header Authorization: Bearer {secret:account}
+  header Accept: application/json
+  section Project
+  each projects
+    row {name}
+    beside {contact_name}
+    icon folder
+    go tasks {url}
+    label Choose Task
+    copy {url}
+    label Copy Project Uri
+  end
+  nothing No active project
+end
+
+[do newtimeslip create]
+let task {value|word:1}
+let project {value|word:2}
+let user {value|word:3}
+let note "comment":""
+when answer.comment != -
+  set note "comment":"{answer.comment}"
+end
+fetch https://api.freeagent.com/v2/timeslips
+method POST
+header Authorization: Bearer {secret:account}
+header Accept: application/json
+header Content-Type: application/json
+body {"timeslip":{"task":"{task}","project":"{project}","user":"{user}","hours":"{answer.hours}","dated_on":"{answer.date}",{note|raw}}}
+when timeslip.url
+  say {answer.hours} h logged
+else
+  say FreeAgent did not take it: {errors.0.message|or:{errors.error.message}}
+end
+
+[newtask]
+fetch https://api.freeagent.com/v2/projects?view=active&per_page=100
+header Authorization: Bearer {secret:account}
+header Accept: application/json
+section New Task In
+each projects
+  row {name}
+  beside {contact_name}
+  icon plus
+  do create {url}
+  label Create Task
+  question name Task Name
+  question billable Is Billable
+  kind choice
+  choice true Yes
+  choice false No
+  question rate Billing Rate
+  about - for none
+  start -
+  question period Billing Period
+  kind choice
+  choice hour Hour
+  choice day Day
+  question status Status
+  kind choice
+  choice Active Active
+  choice Completed Completed
+  choice Hidden Hidden
+end
+nothing No active project
+
+[do newtask create]
+let rate "billing_period":"{answer.period}"
+when answer.rate != -
+  set rate "billing_rate":"{answer.rate}","billing_period":"{answer.period}"
+end
+fetch https://api.freeagent.com/v2/tasks?project={value|encode}
+method POST
+header Authorization: Bearer {secret:account}
+header Accept: application/json
+header Content-Type: application/json
+body {"task":{"name":"{answer.name}","is_billable":{answer.billable|raw},"status":"{answer.status}",{rate|raw}}}
+when task.url
+  say Task {answer.name} created
+else
+  say FreeAgent did not take it: {errors.0.message|or:{errors.error.message}}
+end
+
+[newexpense]
+fetch https://api.freeagent.com/v2/categories
+header Authorization: Bearer {secret:account}
+header Accept: application/json
+fetch https://api.freeagent.com/v2/users/me
+header Authorization: Bearer {secret:account}
+header Accept: application/json
+as me
+let today {now|iso|cut:0,10}
+section Admin Expenses
+each admin_expenses_categories
+  row {description}
+  beside {group_description}
+  icon plus
+  do create {url} {me.user.url}
+  label Create Expense
+  question value Amount Paid
+  question date Date
+  start {today}
+  question description Description
+  about - for none
+  start -
+  question tax VAT Rate in Percent
+  about - for none
+  start -
+end
+section Cost of Sales
+each cost_of_sales_categories
+  row {description}
+  beside {group_description}
+  icon plus
+  do create {url} {me.user.url}
+  label Create Expense
+  question value Amount Paid
+  question date Date
+  start {today}
+  question description Description
+  about - for none
+  start -
+  question tax VAT Rate in Percent
+  about - for none
+  start -
+end
+section General
+each general_categories
+  row {description}
+  beside {group_description}
+  icon plus
+  do create {url} {me.user.url}
+  label Create Expense
+  question value Amount Paid
+  question date Date
+  start {today}
+  question description Description
+  about - for none
+  start -
+  question tax VAT Rate in Percent
+  about - for none
+  start -
+end
+section Income
+each income_categories
+  row {description}
+  beside {group_description}
+  icon plus
+  do create {url} {me.user.url}
+  label Create Expense
+  question value Amount Paid
+  question date Date
+  start {today}
+  question description Description
+  about - for none
+  start -
+  question tax VAT Rate in Percent
+  about - for none
+  start -
+end
+nothing No category
+
+[do newexpense create]
+let category {value|word:1}
+let user {value|word:2}
+let text "description":""
+when answer.description != -
+  set text "description":"{answer.description}"
+end
+let tax "ec_status":"UK/Non-EC"
+when answer.tax != -
+  set tax "sales_tax_rate":"{answer.tax}"
+end
+fetch https://api.freeagent.com/v2/expenses
+method POST
+header Authorization: Bearer {secret:account}
+header Accept: application/json
+header Content-Type: application/json
+body {"expense":{"user":"{user}","category":"{category}","gross_value":"-{answer.value}","dated_on":"{answer.date}",{text|raw},{tax|raw}}}
+when expense.url
+  say Expense of {answer.value} created
+else
+  say FreeAgent did not take it: {errors.0.message|or:{errors.error.message}}
+end
+
+[bank]
+let kind {value|word:1}
+when kind = account
+  let account {value|after: }
+  let sub -
+  fetch https://api.freeagent.com/v2/company
+  header Authorization: Bearer {secret:account}
+  header Accept: application/json
+  as firm
+  set sub {firm.company.subdomain}
+  fetch https://api.freeagent.com/v2/bank_transactions?bank_account={account|raw}&per_page=100
+  header Authorization: Bearer {secret:account}
+  header Accept: application/json
+  section Transactions
+  each bank_transactions
+    row {description|line}
+    beside {amount}
+    note {dated_on|date}{unexplained_amount|then: · {unexplained_amount} unexplained}
+    icon dot
+    open https://{sub}.freeagent.com/bank_accounts/{account|last:/}/bank_transactions
+    label View in FreeAgent
+    copy {url|last:/}
+    label Copy Transaction ID
+    copy {description}
+    label Copy Description
+    copy {amount}
+    label Copy Amount
+    copy {unexplained_amount}
+    label Copy Unexplained Amount
+  end
+  nothing No transaction
+else
+  fetch https://api.freeagent.com/v2/bank_accounts
+  header Authorization: Bearer {secret:account}
+  header Accept: application/json
+  section Bank Account
+  each bank_accounts
+    row {name}
+    beside {current_balance|fixed:2} {currency}
+    icon folder
+    go account {url}
+    label Show Transactions
+  end
+  nothing No bank account
+end
+
+[unexplained]
+let kind {value|word:1}
+when kind = account
+  let account {value|after: }
+  let sub -
+  fetch https://api.freeagent.com/v2/company
+  header Authorization: Bearer {secret:account}
+  header Accept: application/json
+  as firm
+  set sub {firm.company.subdomain}
+  fetch https://api.freeagent.com/v2/bank_transactions?bank_account={account|raw}&view=unexplained&per_page=100
+  header Authorization: Bearer {secret:account}
+  header Accept: application/json
+  section Transactions
+  each bank_transactions
+    row {description|line}
+    beside {amount}
+    note {dated_on|date}{unexplained_amount|then: · {unexplained_amount} unexplained}
+    icon dot
+    open https://{sub}.freeagent.com/bank_accounts/{account|last:/}/bank_transactions
+    label View in FreeAgent
+    copy {url|last:/}
+    label Copy Transaction ID
+    copy {description}
+    label Copy Description
+    copy {amount}
+    label Copy Amount
+    copy {unexplained_amount}
+    label Copy Unexplained Amount
+  end
+  section FreeAgent
+  row Explain Transactions
+  icon globe
+  open https://{sub}.freeagent.com/bank_accounts/{account|last:/}/bank_transactions?view=unexplained
+  label Explain Transactions
+  nothing No transaction
+else
+  fetch https://api.freeagent.com/v2/bank_accounts
+  header Authorization: Bearer {secret:account}
+  header Accept: application/json
+  section Bank Account
+  each bank_accounts
+    row {name}
+    beside {current_balance|fixed:2} {currency}
+    icon folder
+    go account {url}
+    label Show Transactions
+  end
+  nothing No bank account
+end

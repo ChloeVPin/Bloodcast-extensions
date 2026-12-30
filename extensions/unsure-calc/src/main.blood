@@ -1,0 +1,76 @@
+/// Calculates with numbers that nobody knows exactly: 7 ~ 10 is anything from 7 to 10.
+namespace unsure_calc
+
+priv const EXAMPLES: [(str, str); 6] = [("7 ~ 10 * 17 ~ 23", "Hours a week times a price"), ("(100 ~ 130) / (2 ~ 4)", "A cost shared by a few"), ("1200 ± 10% * 3", "A tenth more or less"), ("20k ~ 40k * 1% ~ 3% * 50", "Visitors, how many buy, and for how much"), ("max(2 ~ 6; 3 ~ 4) + 1", "Whatever takes longer"), ("-2^2", "Numbers that are known")]
+
+priv fn number(a: kit.Ask, id: str, usual: u64, most: u64) -> u64 {
+    let n = std.num.parse_u64(kit.setting(a, id).trim()) ?? usual
+    if n == 0u64 { usual } else { std.num.min(n, most) }
+}
+
+/// The histogram as lines of text.
+pub fn drawn(bars: Vec<(Span, u64)>, wide: u64, sign: str) -> Vec<(str, str)> {
+    let most = 1u64
+    for b in bars { most = std.num.max(most, b.1) }
+    [(sign.repeat(if b.1 == 0u64 { 0u64 } else { std.num.max(1u64, (b.1 * wide + most / 2u64) / most) }), "${short(b.0.from)} – ${short(b.0.to)}") for b in bars]
+}
+
+priv fn answer(mut r: kit.Rows, a: kit.Ask, asked: str, as_page: bool) {
+    let steps = match try read(asked) { .Ok(s) => s, .Err(e) => { trouble(mut r, asked, e.why); return } }
+    let (ends, ranges) = match try bounds(steps) { .Ok(b) => b, .Err(e) => { trouble(mut r, asked, e.why); return } }
+    let said = asked.trim()
+    if ranges.len() == 0u64 {
+        let x = exact(ends.from)
+        kit.section(mut r, "Result")
+        kit.row(mut r, x); kit.icon(mut r, "check"); kit.beside(mut r, "There is no range in it")
+        kit.copy(mut r, x.replace(",", ""), "Copy Result"); kit.paste(mut r, x.replace(",", ""), "Paste Result"); kit.copy(mut r, "$said = $x", "Copy with the Calculation")
+        return
+    }
+    let all = tried(steps, number(a, "samples", 10000, 100000), kit.setting(a, "spread") == "bell")
+    let sum: f64 = 0.0
+    for x in all { sum += x }
+    let mean = if all.len() > 0u64 { sum / all.len().to_f64() } else { 0.0 }
+    let likely = "${short(at_part(all, 0.05))} ~ ${short(at_part(all, 0.95))}"
+    let whole = "${short(ends.from)} ~ ${short(ends.to)}"
+    let bars = drawn(counted(all, number(a, "bins", 12, 60)), number(a, "width", 30, 100), first_sign(kit.setting(a, "bar")))
+    let table: Vec<(str, str)> = [(likely.clone(), "Nine times out of ten"), (short(mean), "On average"), (short(at_part(all, 0.5)), "Half are below it"), (whole, if kit.setting(a, "spread") == "bell" { "All ranges at their ends" } else { "The least and the most" })]
+    let summary = "$said\n${std.text.join(["${t.1}: ${t.0}" for t in table], "\n")}"
+    let wide = 0u64
+    for b in bars { wide = std.num.max(wide, std.text.char_count(b.1)) }
+    let picture = std.text.join(["${b.1}${" ".repeat(wide - std.text.char_count(b.1))}  ${b.0}" for b in bars], "\n")
+    if as_page {
+        kit.page(mut r, "# $likely\n$said\n${std.text.join(["- **${t.0}** ${t.1}" for t in table], "\n")}\n## How They Spread\n```\n$picture\n```")
+        kit.copy(mut r, summary, "Copy Summary"); kit.copy(mut r, "$summary\n\n$picture", "Copy Summary and Histogram")
+        return
+    }
+    kit.section(mut r, "Result")
+    for i in 0u64..table.len() {
+        let (text, name) = (table[i].0.clone(), table[i].1.clone())
+        kit.row(mut r, text); kit.beside(mut r, name); kit.icon(mut r, if i == 0u64 { "check" } else { "dot" })
+        kit.copy(mut r, text, "Copy Result"); kit.paste(mut r, text, "Paste Result")
+        kit.copy(mut r, summary, "Copy Summary"); kit.copy(mut r, "$summary\n\n$picture", "Copy Summary and Histogram")
+        kit.go(mut r, "=$said", "Read as a Page")
+    }
+    kit.section(mut r, "How They Spread")
+    for b in bars { kit.row(mut r, if b.0.len() > 0u64 { b.0.clone() } else { "▏" }); kit.note(mut r, b.1); kit.icon(mut r, "bar-chart"); kit.copy(mut r, picture, "Copy Histogram"); kit.go(mut r, "=$said", "Read as a Page") }
+}
+
+priv fn first_sign(said: str) -> str { if said.trim().len() == 0u64 { "█" } else { said.trim()[0u64..std.text.next_grapheme(said.trim(), 0u64)].clone() } }
+
+priv fn trouble(mut r: kit.Rows, asked: str, why: str) {
+    kit.section(mut r, "No Result")
+    kit.row(mut r, why); kit.icon(mut r, "info"); kit.copy(mut r, asked, "Copy Calculation")
+}
+
+pub fn rows_for(a: kit.Ask) -> kit.Rows {
+    let r = kit.Rows {}
+    let page = a.value.starts_with("=")
+    let given = if page { a.value[1u64..].clone() } else { a.value.clone() }
+    if a.typed.trim().len() > 0u64 { answer(mut r, a, a.typed, false); return r }
+    if given.len() > 0u64 { answer(mut r, a, given, page); return r }
+    kit.section(mut r, "Examples")
+    for (text, about) in EXAMPLES { kit.row(mut r, text); kit.beside(mut r, about); kit.icon(mut r, "dot"); kit.go(mut r, text, "Try This"); kit.copy(mut r, text, "Copy Example") }
+    r
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } { kit.answer(rows_for(kit.asked())) }

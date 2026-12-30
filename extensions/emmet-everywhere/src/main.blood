@@ -1,0 +1,36 @@
+/// Turns abbreviations of Emmet into HTML while they are typed, for any app.
+namespace emmet_everywhere
+
+priv const EXAMPLES: [(str, str); 9] = [("ul>li.item$$*3", "A list with three items, and numbers"), ("!", "A whole page"), ("nav>ul>li*3>a{Page $$}", "One inside of another"), ("header+main+footer", "One after another"), ("(div>h2+p)*2", "Groups, twice"), ("a:mail", "A link that writes an email"), ("form:post>label+input:email+btn:s{Send}", "Short names for what is long"), ("p*2>lorem12", "Filler text of twelve words"), ("ol>li*", "One for each line that is selected in the app")]
+
+priv fn unit_of(a: kit.Ask) -> str { let n = std.num.parse_u64(kit.setting(a, "indent")) ?? 0u64; if n > 0u64 { " ".repeat(std.num.min(n, 8u64)) } else { "\t" } }
+
+pub fn rows_for(a: kit.Ask) -> kit.Rows {
+    let r = kit.Rows {}
+    let text = if a.typed.trim().len() > 0u64 { a.typed.trim().clone() } else { a.value.clone() }
+    let lines = [l.trim().clone() for l in kit.lines_of(kit.fact(a, "selection")) if l.trim().len() > 0u64]
+    let most = std.num.parse_u64(kit.setting(a, "most").replace(",", "").trim()) ?? 1000u64
+    let after = kit.setting(a, "after")
+    if text.len() == 0u64 {
+        kit.section(mut r, "Examples")
+        for (short, about) in EXAMPLES {
+            kit.row(mut r, short); kit.beside(mut r, about); kit.icon(mut r, "code")
+            kit.go(mut r, short, "Expand")
+            if (try html(short, unit_of(a), most, lines)) is .Ok(out) { kit.copy(mut r, out, "Copy HTML") }
+        }
+        return r
+    }
+    match try html(text, unit_of(a), most, lines) {
+        .Err(e) => kit.nothing(mut r, e.why)
+        .Ok(out) => {
+            kit.page(mut r, "```html\n${out.replace("```", "'''")}\n```")
+            if after == "both" { kit.copy(mut r, out, "Paste and Copy HTML"); kit.then(mut r, "paste", out) }
+            if after != "copy" { kit.paste(mut r, out, "Paste HTML"); kit.copy(mut r, out, "Copy HTML") } else { kit.copy(mut r, out, "Copy HTML"); kit.paste(mut r, out, "Paste HTML") }
+            if out.contains("\n") { kit.copy(mut r, std.text.join([l.trim().clone() for l in out.lines()], ""), "Copy on One Line") }
+            kit.copy(mut r, text, "Copy Abbreviation")
+        }
+    }
+    r
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } { kit.answer(rows_for(kit.asked())) }

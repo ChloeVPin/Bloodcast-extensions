@@ -1,0 +1,188 @@
+[search]
+when set.email
+  when set.password
+    fetch https://literal.club/graphql/
+      method POST
+      header Content-Type: application/json
+      body {"query":"mutation login($email: String!, $password: String!) { login(email: $email, password: $password) { token } }","variables":{"email":"{set.email}","password":"{secret:password}"}}
+      as login
+      failed * go on
+  end
+end
+when login.data.login.token
+  when typed
+    fetch https://literal.club/graphql/
+      method POST
+      header Content-Type: application/json
+      body {"query":"query s($query: String!) { books: searchBook(query: $query) { id slug title subtitle description pageCount publishedDate publisher cover isbn13 authors { name } } }","variables":{"query":"{typed}"}}
+    each data.books
+      section Search
+      row {title}
+      beside {authors.0.name}
+      note {pageCount|then:{pageCount} pages} · {publishedDate|cut:0,4}
+      icon book
+      picture {cover}
+      open https://literal.club/book/{slug}
+      label Open Literal
+      page # {title}\n\n{authors.0.name}\n\n{description|or:}
+      do status FINISHED~{id}
+      label Finished
+      do status IS_READING~{id}
+      label Reading
+      do status WANTS_TO_READ~{id}
+      label Want to Read
+      do status DROPPED~{id}
+      label Stopped Reading
+      do review {id}
+      label Create Review
+      question rating Rating
+      kind choice
+      start 3
+      choice 1 1
+      choice 2 2
+      choice 3 3
+      choice 4 4
+      choice 5 5
+      question text Review
+      start
+      question spoiler It Contains a Spoiler
+      kind choice
+      start false
+      choice false No
+      choice true Yes
+    end
+  end
+  fetch https://literal.club/graphql/
+    method POST
+    header Content-Type: application/json
+    header Authorization: Bearer {login.data.login.token}
+    body {"query":"query myReadingStates { myReadingStates { status book { id slug title subtitle description pageCount publishedDate publisher cover isbn13 authors { name } } } }"}
+    as mine
+  let want {filter|map:all=}
+  each mine.data.myReadingStates
+    let show
+    when !want
+      set show 1
+    end
+    when status = {want}
+      set show 1
+    end
+    when typed
+      let show
+      when book.title has {typed}
+        set show 1
+      end
+    end
+    when show
+      section {status|map:FINISHED=Finished,IS_READING=Reading,WANTS_TO_READ=Want to Read,DROPPED=Stopped Reading,*=Other}
+      row {book.title}
+      beside {book.authors.0.name}
+      note {book.pageCount|then:{book.pageCount} pages} · {book.publishedDate|cut:0,4}
+      icon book
+      picture {book.cover}
+      open https://literal.club/book/{book.slug}
+      label Open Literal
+      page # {book.title}\n\n{book.authors.0.name}\n\n{book.description|or:}
+      do status FINISHED~{book.id}
+      label Finished
+      do status IS_READING~{book.id}
+      label Reading
+      do status WANTS_TO_READ~{book.id}
+      label Want to Read
+      do status DROPPED~{book.id}
+      label Stopped Reading
+      do review {book.id}
+      label Create Review
+      question rating Rating
+      kind choice
+      start 3
+      choice 1 1
+      choice 2 2
+      choice 3 3
+      choice 4 4
+      choice 5 5
+      question text Review
+      start
+      question spoiler It Contains a Spoiler
+      kind choice
+      start false
+      choice false No
+      choice true Yes
+    end
+  end
+  row Log Out
+  beside Clear the password in the settings
+  icon log-out
+  settings password
+  label Logout
+  nothing No book here
+else
+  when typed
+    fetch https://literal.club/graphql/
+      method POST
+      header Content-Type: application/json
+      body {"query":"query s($query: String!) { books: searchBook(query: $query) { id slug title subtitle description pageCount publishedDate publisher cover isbn13 authors { name } } }","variables":{"query":"{typed}"}}
+    each data.books
+      row {title}
+      beside {authors.0.name}
+      note {pageCount|then:{pageCount} pages} · {publishedDate|cut:0,4}
+      icon book
+      picture {cover}
+      open https://literal.club/book/{slug}
+      label Open Literal
+      page # {title}\n\n{authors.0.name}\n\n{description|or:}
+    end
+    nothing No book found
+  else
+    row Sign In to See Your Books
+    beside With your Literal email and password
+    icon key
+    settings email
+  end
+end
+
+[do search status]
+let st {value|before:~}
+let id {value|after:~}
+when set.email
+  when set.password
+    fetch https://literal.club/graphql/
+      method POST
+      header Content-Type: application/json
+      body {"query":"mutation login($email: String!, $password: String!) { login(email: $email, password: $password) { token } }","variables":{"email":"{set.email}","password":"{secret:password}"}}
+      as login
+      failed * go on
+  end
+end
+fetch https://literal.club/graphql/
+  method POST
+  header Content-Type: application/json
+  header Authorization: Bearer {login.data.login.token}
+  body {"query":"mutation u($bookId: String!, $readingStatus: ReadingStatus!) { updateReadingState(bookId: $bookId, readingStatus: $readingStatus) { status } }","variables":{"bookId":"{id}","readingStatus":"{st}"}}
+when errors.0.message
+  say Literal: {errors.0.message}
+else
+  say Status updated
+end
+
+[do search review]
+when set.email
+  when set.password
+    fetch https://literal.club/graphql/
+      method POST
+      header Content-Type: application/json
+      body {"query":"mutation login($email: String!, $password: String!) { login(email: $email, password: $password) { token } }","variables":{"email":"{set.email}","password":"{secret:password}"}}
+      as login
+      failed * go on
+  end
+end
+fetch https://literal.club/graphql/
+  method POST
+  header Content-Type: application/json
+  header Authorization: Bearer {login.data.login.token}
+  body {"query":"mutation r($bookId: String!, $text: String, $spoiler: Boolean!, $rating: Float!) { createReview(bookId: $bookId, text: $text, spoiler: $spoiler, rating: $rating) { id } }","variables":{"bookId":"{value}","text":"{answer.text|or:}","spoiler":{answer.spoiler|or:false},"rating":{answer.rating|or:3}}}
+when errors.0.message
+  say Literal: {errors.0.message}
+else
+  say Review saved
+end

@@ -1,0 +1,186 @@
+[search]
+fetch https://api.mailersend.com/v1/domains?limit=50
+  header Authorization: Bearer {secret:token}
+each data
+  match {name}
+  row {name}
+  beside {is_verified|map:true=Verified,*=Not verified}
+  note {domain_stats.sent} sent, {domain_stats.delivered} delivered, {domain_stats.rejected} rejected
+  icon globe
+  go activity {id}
+  label Activities
+  go webhooks {id}
+  label Webhooks
+  go dns {id}
+  label DNS Records
+  open https://app.mailersend.com/domains/{id}
+  label Open in MailerSend
+  copy {name}
+  label Copy
+end
+nothing No domain
+
+[search activity]
+let day {=now - 86400}
+fetch https://api.mailersend.com/v1/activity/{value}?date_from={day}&date_to={now}&event={filter|or:}&limit=100
+  header Authorization: Bearer {secret:token}
+each data
+  row {email.subject, type}
+  beside {email.recipient.email}
+  note {type} · {created_at|ago}
+  icon mail
+  copy {email.recipient.email}
+  label Copy Address
+end
+nothing Nothing happened in the last day
+
+[search webhooks]
+fetch https://api.mailersend.com/v1/webhooks?domain_id={value}
+  header Authorization: Bearer {secret:token}
+each data
+  row {name}
+  beside {enabled|map:true=on,*=off}
+  note {url} · {events|list}
+  icon link
+  copy {url}
+  label Copy
+end
+nothing No webhook
+
+[search dns]
+fetch https://api.mailersend.com/v1/domains/{value}/dns-records
+  header Authorization: Bearer {secret:token}
+row SPF
+beside {data.spf.type}
+note {data.spf.hostname}
+icon server
+copy {data.spf.value}
+label Copy Value
+copy {data.spf.hostname}
+label Copy Host Name
+row DKIM
+beside {data.dkim.type}
+note {data.dkim.hostname}
+icon server
+copy {data.dkim.value}
+label Copy Value
+copy {data.dkim.hostname}
+label Copy Host Name
+row Return Path
+beside {data.return_path.type}
+note {data.return_path.hostname}
+icon server
+copy {data.return_path.value}
+label Copy Value
+copy {data.return_path.hostname}
+label Copy Host Name
+row Custom Tracking
+beside {data.custom_tracking.type}
+note {data.custom_tracking.hostname}
+icon server
+copy {data.custom_tracking.value}
+label Copy Value
+copy {data.custom_tracking.hostname}
+label Copy Host Name
+row Inbound Routing
+beside {data.inbound_routing.type}
+note {data.inbound_routing.hostname}
+icon server
+copy {data.inbound_routing.value}
+label Copy Value
+copy {data.inbound_routing.hostname}
+label Copy Host Name
+
+[quota]
+fetch https://api.mailersend.com/v1/api-quota
+  header Authorization: Bearer {secret:token}
+row {remaining|thousands} requests left
+beside Of {quota|thousands}
+note Resets {reset|date}
+icon dollar
+copy Quota: {quota} | Remaining: {remaining}
+label Copy
+open https://app.mailersend.com/api-tokens
+label Open in MailerSend
+
+[templates]
+fetch https://api.mailersend.com/v1/templates?limit=100
+  header Authorization: Bearer {secret:token}
+each data
+  match {name}
+  row {name}
+  beside {id}
+  icon file-text
+  open https://app.mailersend.com/templates/{id}
+  label Open in MailerSend
+  copy {id}
+  label Copy ID
+end
+nothing No template
+
+[tokens]
+fetch https://api.mailersend.com/v1/token?limit=100
+  header Authorization: Bearer {secret:token}
+each data
+  match {name}
+  row {name}
+  beside {domain.name|or:All domains}
+  note {status|map:pause=paused,unpause=active} · {created_at|date}
+  icon key
+  when status = pause
+    do unpause {id}
+    label Unpause Token
+  else
+    do pause {id}
+    label Pause Token
+  end
+  do rename {id}
+  label Rename Token
+  question name Name
+  start {name}
+  open https://app.mailersend.com/api-tokens
+  label Open in MailerSend
+  copy {id}
+  label Copy ID
+end
+nothing No token
+
+[users]
+fetch https://api.mailersend.com/v1/users?limit=100
+  header Authorization: Bearer {secret:token}
+each data
+  match {name} {email}
+  row {name} {last_name}
+  beside {email}
+  note {role} · {2fa|map:true=Two-factor on,*=Two-factor off}
+  icon user
+  copy {email}
+  label Copy Address
+  open https://app.mailersend.com/users
+  label Open in MailerSend
+end
+nothing No user
+
+[do tokens pause]
+fetch https://api.mailersend.com/v1/token/{value}/settings
+  method PUT
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"status":"pause"}
+say Paused
+
+[do tokens unpause]
+fetch https://api.mailersend.com/v1/token/{value}/settings
+  method PUT
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"status":"unpause"}
+say Unpaused
+
+[do tokens rename]
+fetch https://api.mailersend.com/v1/token/{value}
+  method PUT
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"name":"{answer.name}"}
+say Renamed

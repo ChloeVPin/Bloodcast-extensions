@@ -1,0 +1,437 @@
+[part dash]
+let dash https://dashboard.mux.com/organizations/{set.org}/environments/{set.env}/video
+
+[part public]
+let pid -
+set pid
+each playback_ids
+  when policy = public
+    when !pid
+      set pid {id}
+    end
+  end
+end
+
+[part asset-actions]
+let aid {id}
+use public
+use dash
+open {dash}/assets/{aid}/monitor
+label Open in Browser
+copy {aid}
+label Copy Asset ID to Clipboard
+when pid
+  copy {pid}
+  label Copy Playback ID to Clipboard
+  let file -
+  set file
+  each static_renditions.files
+    sort width down
+    take 1
+    set file {name}
+  end
+  when file
+    open https://stream.mux.com/{pid}/{file}
+    label Open MP4 in Browser
+    copy https://stream.mux.com/{pid}/{file}
+    label Copy MP4 URL to Clipboard
+  else
+    do mp4 {aid}
+    label Enable Static Rendition
+  end
+  open https://image.mux.com/{pid}/thumbnail.png
+  label Open Thumbnail in Browser
+  copy https://image.mux.com/{pid}/thumbnail.png
+  label Copy Thumbnail URL to Clipboard
+end
+ask delete {aid}
+label Delete Asset
+
+[playback]
+let asked {typed|trim}
+when asked
+  row Copy the Playback ID of {asked}
+  icon play
+  do playback {asked}
+  label Copy Playback ID
+else
+  nothing Type an asset ID
+end
+
+[do playback playback]
+fetch https://api.mux.com/video/v1/assets/{value}
+header Authorization: Basic {base64:{set.id}:{secret:key}}
+failed 401 Mux refused the token: check ID and secret in the settings
+failed * {refusal.error.messages.0|or:An unknown error occurred}
+each part data
+  use public
+  when pid
+    copy {pid}
+    say Copied Playback ID to clipboard
+  else
+    say No public Playback IDs exist!
+  end
+end
+
+[asset]
+let asked {typed|trim}
+when asked
+  row Copy the Asset ID of {asked}
+  icon play
+  do asset {asked}
+  label Copy Asset ID
+else
+  nothing Type a playback ID
+end
+
+[do asset asset]
+fetch https://api.mux.com/video/v1/playback-ids/{value}
+header Authorization: Basic {base64:{set.id}:{secret:key}}
+failed 401 Mux refused the token: check ID and secret in the settings
+failed * {refusal.error.messages.0|or:An unknown error occurred}
+copy {data.object.id}
+say Copied Asset ID to clipboard
+
+[recent]
+let page {more|or:1}
+fetch https://api.mux.com/video/v1/assets?limit=25&page={page}
+header Authorization: Basic {base64:{set.id}:{secret:key}}
+failed 401 Mux refused the token: check ID and secret in the settings
+failed * {refusal.error.messages.0|or:An unknown error occurred}
+let found 0
+each data
+  match {passthrough} {id}
+  set found {=found + 1}
+  let secs {duration}
+  let long {=round(secs, 0)} seconds
+  when secs >= 90
+    let long {=round(secs / 60, 0)} minutes
+  end
+  when secs >= 5400
+    let long {=round(secs / 3600, 0)} hours
+  end
+  row {passthrough|or:{id}}
+  beside {status|capital}
+  note {id} · {long} · {test|map:true=Test asset,*=}
+  icon film
+  go view {id}
+  label Inspect Asset
+  use asset-actions
+end
+when found = 25
+  more {=page + 1}
+end
+nothing No assets yet
+
+[part view]
+fetch https://api.mux.com/video/v1/assets/{value}
+header Authorization: Basic {base64:{set.id}:{secret:key}}
+failed 401 Mux refused the token: check ID and secret in the settings
+failed * {refusal.error.messages.0|or:An unknown error occurred}
+each part data
+  use public
+  when pid
+    page [See the Preview](https://image.mux.com/{pid}/animated.gif)
+    page
+  end
+  page **Asset ID:** {id}
+  page
+  page **Created:** {created_at|date}
+  page
+  page **Status:** {status|capital}
+  page
+  page **Duration:** {duration|fixed:0} seconds
+  page
+  page **Video Quality:** {video_quality} · **Resolution Tier:** {max_resolution_tier}
+  page
+  page **Max Frame Rate:** {max_stored_frame_rate} · **Aspect Ratio:** {aspect_ratio}
+  page
+  page **MP4 Support:** {mp4_support}
+  each playback_ids
+    page
+    page **Playback ID ({policy}):** {id}
+  end
+  each tracks
+    page
+    page **Track:** {type} {max_channel_layout} {max_height} {name}
+  end
+  page
+  page **Passthru Data:** {passthrough}
+  use asset-actions
+end
+
+[recent view]
+use view
+
+[inspect]
+let asked {typed|trim}
+when asked
+  row Inspect {asked}
+  icon film
+  go view {asked}
+  label Inspect Asset
+else
+  nothing Type an asset ID
+end
+
+[inspect view]
+use view
+
+[upload]
+row Upload a Video
+beside Choose the file
+icon upload
+do send
+label Upload
+question file Upload Video
+kind file
+question pass Passthru
+about Optional
+question policy Playback Policy
+kind choice
+choice public Public
+choice signed Signed
+choice both Public and Signed
+choice drm DRM
+question quality Video Quality
+kind choice
+choice basic Basic
+choice plus Plus
+choice premium Premium
+start plus
+question resolution Max Resolution
+kind choice
+choice 1080p 1080p
+choice 1440p 1440p
+choice 2160p 4k
+start 2160p
+question captions Generate Captions
+kind choice
+choice - None
+choice en English
+choice es Spanish
+choice it Italian
+choice pt Portuguese
+choice de German
+choice fr French
+start -
+open https://www.mux.com/docs/api-reference#video/operation/create-asset
+label Open Documentation
+
+[do upload send]
+when answer.policy = public
+  when answer.captions = -
+    fetch https://api.mux.com/video/v1/uploads
+    method POST
+    header Content-Type: application/json
+    header Authorization: Basic {base64:{set.id}:{secret:key}}
+    body {"cors_origin":"*","new_asset_settings":{"playback_policy":["public"],"video_quality":"{answer.quality}","max_resolution_tier":"{answer.resolution}","passthrough":"{answer.pass}"}}
+    failed * {refusal.error.messages.0|or:Mux did not prepare the upload}
+    as made
+  else
+    fetch https://api.mux.com/video/v1/uploads
+    method POST
+    header Content-Type: application/json
+    header Authorization: Basic {base64:{set.id}:{secret:key}}
+    body {"cors_origin":"*","new_asset_settings":{"playback_policy":["public"],"video_quality":"{answer.quality}","max_resolution_tier":"{answer.resolution}","passthrough":"{answer.pass}","input":[{"generated_subtitles":[{"language_code":"{answer.captions}","name":"{answer.captions} CC"}]}]}}
+    failed * {refusal.error.messages.0|or:Mux did not prepare the upload}
+    as made
+  end
+end
+when answer.policy = signed
+  when answer.captions = -
+    fetch https://api.mux.com/video/v1/uploads
+    method POST
+    header Content-Type: application/json
+    header Authorization: Basic {base64:{set.id}:{secret:key}}
+    body {"cors_origin":"*","new_asset_settings":{"playback_policy":["signed"],"video_quality":"{answer.quality}","max_resolution_tier":"{answer.resolution}","passthrough":"{answer.pass}"}}
+    failed * {refusal.error.messages.0|or:Mux did not prepare the upload}
+    as made
+  else
+    fetch https://api.mux.com/video/v1/uploads
+    method POST
+    header Content-Type: application/json
+    header Authorization: Basic {base64:{set.id}:{secret:key}}
+    body {"cors_origin":"*","new_asset_settings":{"playback_policy":["signed"],"video_quality":"{answer.quality}","max_resolution_tier":"{answer.resolution}","passthrough":"{answer.pass}","input":[{"generated_subtitles":[{"language_code":"{answer.captions}","name":"{answer.captions} CC"}]}]}}
+    failed * {refusal.error.messages.0|or:Mux did not prepare the upload}
+    as made
+  end
+end
+when answer.policy = both
+  when answer.captions = -
+    fetch https://api.mux.com/video/v1/uploads
+    method POST
+    header Content-Type: application/json
+    header Authorization: Basic {base64:{set.id}:{secret:key}}
+    body {"cors_origin":"*","new_asset_settings":{"playback_policy":["public","signed"],"video_quality":"{answer.quality}","max_resolution_tier":"{answer.resolution}","passthrough":"{answer.pass}"}}
+    failed * {refusal.error.messages.0|or:Mux did not prepare the upload}
+    as made
+  else
+    fetch https://api.mux.com/video/v1/uploads
+    method POST
+    header Content-Type: application/json
+    header Authorization: Basic {base64:{set.id}:{secret:key}}
+    body {"cors_origin":"*","new_asset_settings":{"playback_policy":["public","signed"],"video_quality":"{answer.quality}","max_resolution_tier":"{answer.resolution}","passthrough":"{answer.pass}","input":[{"generated_subtitles":[{"language_code":"{answer.captions}","name":"{answer.captions} CC"}]}]}}
+    failed * {refusal.error.messages.0|or:Mux did not prepare the upload}
+    as made
+  end
+end
+when answer.policy = drm
+  when answer.captions = -
+    fetch https://api.mux.com/video/v1/uploads
+    method POST
+    header Content-Type: application/json
+    header Authorization: Basic {base64:{set.id}:{secret:key}}
+    body {"cors_origin":"*","new_asset_settings":{"playback_policy":["drm"],"video_quality":"{answer.quality}","max_resolution_tier":"{answer.resolution}","passthrough":"{answer.pass}"}}
+    failed * {refusal.error.messages.0|or:Mux did not prepare the upload}
+    as made
+  else
+    fetch https://api.mux.com/video/v1/uploads
+    method POST
+    header Content-Type: application/json
+    header Authorization: Basic {base64:{set.id}:{secret:key}}
+    body {"cors_origin":"*","new_asset_settings":{"playback_policy":["drm"],"video_quality":"{answer.quality}","max_resolution_tier":"{answer.resolution}","passthrough":"{answer.pass}","input":[{"generated_subtitles":[{"language_code":"{answer.captions}","name":"{answer.captions} CC"}]}]}}
+    failed * {refusal.error.messages.0|or:Mux did not prepare the upload}
+    as made
+  end
+end
+when made.data.url
+  fetch {made.data.url|raw}
+  method PUT
+  send {answer.file}
+  failed * The upload did not finish
+  say Upload Successful
+end
+
+[live]
+let page {more|or:1}
+fetch https://api.mux.com/video/v1/live-streams?limit=25&page={page}
+header Authorization: Basic {base64:{set.id}:{secret:key}}
+failed 401 Mux refused the token: check ID and secret in the settings
+failed * {refusal.error.messages.0|or:An unknown error occurred}
+let found 0
+use dash
+each data
+  match {passthrough} {id}
+  set found {=found + 1}
+  row {passthrough|or:{id}}
+  beside {status|capital}
+  note {id}
+  when status = active
+    icon play #30a46c
+  else
+    when status = disabled
+      icon play #e5484d
+    else
+      icon play
+    end
+  end
+  go stream {id}
+  label Show Details
+  open {dash}/live-streams/{id}/monitor
+  label Open in Browser
+  copy {id}
+  label Copy Live Stream ID
+  copy-secret {stream_key}
+  label Copy Stream Key
+  copy-secret {srt_passphrase}
+  label Copy SRT Passphrase
+  when status != disabled
+    ask disable {id}
+    label Disable Live Stream
+  else
+    do enable {id}
+    label Enable Live Stream
+  end
+  ask reset {id}
+  label Reset Stream Key
+end
+when found = 25
+  more {=page + 1}
+end
+nothing No live streams
+
+[live stream]
+fetch https://api.mux.com/video/v1/live-streams/{value}
+header Authorization: Basic {base64:{set.id}:{secret:key}}
+failed 401 Mux refused the token: check ID and secret in the settings
+failed * {refusal.error.messages.0|or:An unknown error occurred}
+use dash
+each part data
+  page **Live Stream ID:** {id}
+  page
+  page **Stream Key:** {stream_key}
+  page
+  page **RTMPS URL:** rtmps://global-live.mux.com:443/app
+  page
+  page **SRT URL:** srt://global-live.mux.com:6001
+  page
+  page **SRT Stream ID:** {stream_key}
+  page
+  page **SRT Passphrase:** {srt_passphrase}
+  page
+  page **Audio Only:** {audio_only|map:true=True,*=False}
+  page
+  page **Created:** {created_at|date}
+  page
+  page **Status:** {status|capital}
+  page
+  page **Active Asset ID:** {active_asset_id}
+  each recent_asset_ids
+    page
+    page **Recent Asset:** {.}
+  end
+  each simulcast_targets
+    page
+    page **Simulcast:** {passthrough} ({status})
+  end
+  each recent_asset_ids
+    go view {.}
+    label Inspect Asset {.}
+  end
+  copy-secret {stream_key}
+  label Copy Stream Key
+  open {dash}/live-streams/{id}/monitor
+  label Open in Browser
+end
+
+[live view]
+use view
+
+[do * mp4]
+fetch https://api.mux.com/video/v1/assets/{value}/mp4-support
+method PUT
+header Content-Type: application/json
+body {"mp4_support":"capped-1080p"}
+header Authorization: Basic {base64:{set.id}:{secret:key}}
+failed * {refusal.error.messages.0|or:Mux did not do it}
+say Static Rendition Requested
+
+[do * delete]
+fetch https://api.mux.com/video/v1/assets/{value}
+method DELETE
+header Authorization: Basic {base64:{set.id}:{secret:key}}
+failed * {refusal.error.messages.0|or:Mux did not do it}
+say Asset Deleted
+
+[do * disable]
+fetch https://api.mux.com/video/v1/live-streams/{value}/disable
+method PUT
+header Authorization: Basic {base64:{set.id}:{secret:key}}
+failed * {refusal.error.messages.0|or:Mux did not do it}
+say Live Stream Disabled
+
+[do * enable]
+fetch https://api.mux.com/video/v1/live-streams/{value}/enable
+method PUT
+header Authorization: Basic {base64:{set.id}:{secret:key}}
+failed * {refusal.error.messages.0|or:Mux did not do it}
+say Live Stream Enabled
+
+[do * reset]
+fetch https://api.mux.com/video/v1/live-streams/{value}/reset-stream-key
+method POST
+header Authorization: Basic {base64:{set.id}:{secret:key}}
+failed * {refusal.error.messages.0|or:Mux did not do it}
+say Stream Key Reset
+

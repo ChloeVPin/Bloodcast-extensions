@@ -1,0 +1,538 @@
+# With every key: the weather now, five days in steps of three hours, and the air. With One Call: eight days, 48 hours, warnings.
+# Times are those of the place: `off` is its distance from UTC in seconds. Wind comes in metres per second, or in miles per hour.
+[part ask]
+let speed {set.units|or:metric|map:imperial=mph,*=km/h}
+let much {set.units|or:metric|map:imperial=1,*=3.6}
+let plan {set.plan|or:free}
+when plan = onecall
+  fetch https://api.openweathermap.org/data/3.0/onecall?lat={lat}&lon={lon}&appid={secret:apikey}&units={set.units|or:metric}
+    as one
+    failed 401 This key has no One Call. Choose the free plan in the settings, or subscribe on the site
+    failed * The weather is not reachable. Try again in a moment
+  let off {one.timezone_offset}
+  let at {one.current.dt}
+else
+  fetch https://api.openweathermap.org/data/2.5/forecast?lat={lat}&lon={lon}&appid={secret:apikey}&units={set.units|or:metric}
+    as steps
+    failed * The weather is not reachable. Try again in a moment
+end
+
+[part sky]
+icon {weather.0.icon|map:01d=sun #f5a524,01n=moon,09d=cloud-rain #3b82f6,09n=cloud-rain #3b82f6,10d=cloud-rain #3b82f6,10n=cloud-rain #3b82f6,11d=cloud-lightning #f5a524,11n=cloud-lightning #f5a524,13d=cloud-snow,13n=cloud-snow,50d=cloud-fog,50n=cloud-fog,*=cloud}
+
+[part weekday]
+let name {=(day + 4) % 7|map:0=Sunday,1=Monday,2=Tuesday,3=Wednesday,4=Thursday,5=Friday,6=Saturday}
+let called {=day - today|map:0=Today,1=Tomorrow,*=|or:{name}}
+
+[part keeping]
+when place in places
+  do keep {spot}
+  label Put on Top of Your Places
+  do drop {place}
+  label Remove from Your Places
+else
+  do keep {spot}
+  label Keep This Place
+end
+
+[part now]
+# In a list with the numbers of now: main.temp with a free key, temp with One Call.
+section {place}
+row {main.temp, temp|decimal:0}° {weather.0.description|capital}
+beside Feels like {main.feels_like, feels_like|decimal:0}° · wind {=wind * much|decimal:0} {speed} {=round(from / 45) % 8|map:0=N,1=NE,2=E,3=SE,4=S,5=SW,6=W,7=NW} · humidity {main.humidity, humidity} %
+use sky
+go now {spot}
+label Show Details
+go hours {spot}
+label Show Hour by Hour
+use keeping
+copy {place}: {main.temp, temp|decimal:0}°, {weather.0.description}
+label Copy the Weather
+open https://openweathermap.org/weathermap?basemap=map&cities=true&layer=precipitation&lat={lat}&lon={lon}&zoom=9
+label Show the Rain on a Map
+
+[part step]
+# A step of the forecast: three hours with a free key, one with One Call.
+let t {=dt + off}
+let day {=floor(t / 86400)}
+let clock {=floor(t % 86400 / 3600)|pad:2}:{=floor(t % 3600 / 60)|pad:2}
+let fall {rain.3h, snow.3h, rain.1h, snow.1h}
+let chance {=round(pop * 100)}
+let rush {wind.speed, wind_speed}
+let from {wind.deg, wind_deg}
+row {clock}
+beside {weather.0.description|capital} · wind {=rush * much|decimal:0} {speed} {=round(from / 45) % 8|map:0=N,1=NE,2=E,3=SE,4=S,5=SW,6=W,7=NW}
+note {chance|map:0=|then:{chance} %} · {fall|then:{fall|decimal:1} mm} · {main.temp, temp|decimal:0}°
+use sky
+go step {dt}\t{spot}
+label Show Details
+
+[part air]
+let quality {air.list.0.main.aqi|decimal:0|map:1=Good,2=Fair,3=Moderate,4=Poor,5=Very Poor}
+when quality
+  row {quality} Air
+  beside PM2.5 {air.list.0.components.pm2_5|decimal:0} · PM10 {air.list.0.components.pm10|decimal:0} · ozone {air.list.0.components.o3|decimal:0} µg/m³
+  icon {air.list.0.main.aqi|decimal:0|map:1=dot #30a46c,2=dot #b5b942,3=dot #f5a524,4=dot #e5484d,*=dot #8e4ec6}
+end
+
+[part sun]
+let up {=rise + off}
+let down {=set_ + off}
+row Sunrise {=floor(up % 86400 / 3600)|pad:2}:{=floor(up % 3600 / 60)|pad:2}
+beside Sunset {=floor(down % 86400 / 3600)|pad:2}:{=floor(down % 3600 / 60)|pad:2}
+note {uv|then:UV index }{uv|decimal:0}
+icon sun
+
+[part wet]
+# One Call says for each of the next sixty minutes how much will fall.
+let first {one.minutely.0.precipitation}
+let turn 0
+each one.minutely
+  when turn = 0
+    when first > 0
+      when precipitation = 0
+        set turn {=nr - 1}
+      end
+    else
+      when precipitation > 0
+        set turn {=nr - 1}
+      end
+    end
+  end
+end
+when first > 0
+  when turn > 0
+    row Dry in {turn|plural:Minute/Minutes}
+  else
+    row Wet for the Next Hour
+  end
+  icon cloud-rain #3b82f6
+else
+  when turn > 0
+    row Wet in {turn|plural:Minute/Minutes}
+    icon cloud-rain #3b82f6
+  end
+end
+
+[part whole]
+use ask
+fetch https://api.openweathermap.org/data/2.5/air_pollution?lat={lat}&lon={lon}&appid={secret:apikey}
+  as air
+  failed * go on
+when plan = onecall
+  let today {=floor((at + off) / 86400)}
+  each part one.current
+    let wind {wind_speed}
+    let from {wind_deg}
+    use now
+  end
+  use wet
+  each one.alerts
+    row {event}
+    beside {sender_name}
+    note until {end|date}
+    icon warning-triangle #f5a524
+    go warning {nr}\t{spot}
+    label Read the Warning
+  end
+  each one.hourly
+    take 6
+    when nr > 1
+      section Next Hours
+      use step
+      go hours {spot}
+      label Show More Hours
+    end
+  end
+  each one.daily
+    let day {=floor((dt + off) / 86400)}
+    use weekday
+    let chance {=round(pop * 100)}
+    let fall {=rain + 0, snow}
+    section Next Days
+    row {called}
+    words {name}
+    beside {weather.0.description|capital} · wind {=wind_speed * much|decimal:0} {speed}
+    note {chance|map:0=|then:{chance} %} · {rain, snow|then:{rain, snow|decimal:1} mm} · {temp.min|decimal:0}° to {temp.max|decimal:0}°
+    use sky
+    go day {day}\t{spot}
+    label Show the Day
+    copy {place}, {called}: {weather.0.description}, {temp.min|decimal:0}° to {temp.max|decimal:0}°
+    label Copy the Forecast
+  end
+  let rise {one.current.sunrise}
+  let set_ {one.current.sunset}
+  let uv {one.current.uvi}
+else
+  fetch https://api.openweathermap.org/data/2.5/weather?lat={lat}&lon={lon}&appid={secret:apikey}&units={set.units|or:metric}
+    as here
+    failed * The weather is not reachable. Try again in a moment
+  let off {here.timezone}
+  let at {here.dt}
+  let today {=floor((at + off) / 86400)}
+  each part here
+    let from {wind.deg}
+    let wind {wind.speed}
+    use now
+  end
+  each steps.list
+    take 5
+    section Next Hours
+    use step
+    go hours {spot}
+    label Show More Hours
+  end
+  each numbers 0 to 5
+    let day {=today + {.}}
+    use weekday
+    use sums
+    when high > -999
+      section Next Days
+      row {called}
+      words {name}
+      beside {said|capital} · wind up to {=gust * much|decimal:0} {speed}
+      note {best|map:0=|then:{best} %} · {wet|map:0=|then:{wet|decimal:1} mm} · {low|decimal:0}° to {high|decimal:0}°
+      icon {face|map:01d=sun #f5a524,01n=moon,09d=cloud-rain #3b82f6,09n=cloud-rain #3b82f6,10d=cloud-rain #3b82f6,10n=cloud-rain #3b82f6,11d=cloud-lightning #f5a524,11n=cloud-lightning #f5a524,13d=cloud-snow,13n=cloud-snow,50d=cloud-fog,50n=cloud-fog,*=cloud}
+      go day {day}\t{spot}
+      label Show the Day
+      copy {place}, {called}: {said}, {low|decimal:0}° to {high|decimal:0}°
+      label Copy the Forecast
+    end
+  end
+  let rise {here.sys.sunrise}
+  let set_ {here.sys.sunset}
+  let uv {none}
+end
+section Today
+use air
+use sun
+
+[part sums]
+# A day out of its steps: the coldest, the warmest, all that falls, and the sky around noon, or the wettest one when it rains or snows.
+let low 999
+let high -999
+let wet 0
+let best 0
+let gust 0
+let most 0.9
+let said {none}
+let face {none}
+each steps.list
+  when =floor((dt + off) / 86400) == day
+    let fall {rain.3h, snow.3h|or:0}
+    set low {=min(low, {main.temp})}
+    set high {=max(high, {main.temp})}
+    set wet {=wet + fall}
+    set best {=max(best, round(pop * 100))}
+    set gust {=max(gust, {wind.speed})}
+    when !said
+      set said {weather.0.description}
+      set face {weather.0.icon}
+    end
+    when =most < 1 && abs((dt + off) % 86400 - 46800) <= 5400
+      set said {weather.0.description}
+      set face {weather.0.icon}
+    end
+    when =fall > most
+      set most {=fall + 0.1}
+      set said {weather.0.description}
+      set face {weather.0.icon}
+    end
+  end
+end
+
+[part spot]
+let lat {spot|word:1}
+let lon {spot|word:2}
+let place {spot|after: |after: }
+
+[search]
+when typed
+  let north {={typed|before:,} + 0}
+  let east {={typed|after:,} + 0}
+  when typed has ,
+    when north
+      when east
+        set north {=north|fixed:4}
+        set east {=east|fixed:4}
+      end
+    end
+  else
+    set east {none}
+  end
+  when east
+    fetch https://api.openweathermap.org/geo/1.0/reverse?lat={north}&lon={east}&limit=1&appid={secret:apikey}
+      as found
+      failed * go on
+    let lat {north}
+    let lon {east}
+    let place {found.0.name|or:{lat}, {lon}}{found.0.country|then:, }{found.0.country}
+    let spot {lat} {lon} {place}
+    use whole
+  else
+    fetch https://api.openweathermap.org/geo/1.0/direct?q={typed}&limit=5&appid={secret:apikey}
+      as found
+    when !found.0.name
+      nothing No place is called that. A country helps, such as Paris, US
+    else
+      let lat {found.0.lat|fixed:4}
+      let lon {found.0.lon|fixed:4}
+      let place {found.0.name}, {found.0.country}
+      let spot {lat} {lon} {place}
+      use whole
+      each found
+        when nr > 1
+          section Others with That Name
+          row {name}
+          beside {state|then:{state} · }{country}
+          icon globe
+          go place {lat|fixed:4} {lon|fixed:4} {name}, {country}
+          label Show the Weather
+        end
+      end
+    end
+  end
+else
+  use mine
+  when !spot
+    nothing Type a city, then choose Keep This Place in its menu. From then on it stands here
+  else
+    use spot
+    use whole
+    kept places
+    each lines
+      when nr > 1
+        section Your Places
+        row {1}
+        icon star
+        go place {2} {3} {1}
+        label Show the Weather
+        do keep {2} {3} {1}
+        label Put on Top of Your Places
+        do drop {1}
+        label Remove from Your Places
+      end
+    end
+  end
+end
+
+[part mine]
+# The place on top of those that are kept, or the one from the settings.
+let spot {none}
+kept places
+each lines
+  take 1
+  set spot {2} {3} {1}
+end
+when !spot
+  when set.place
+    fetch https://api.openweathermap.org/geo/1.0/direct?q={set.place}&limit=1&appid={secret:apikey}
+      as home_
+    when home_.0.name
+      set spot {home_.0.lat|fixed:4} {home_.0.lon|fixed:4} {home_.0.name}, {home_.0.country}
+    end
+  end
+end
+
+[* place]
+let spot {value}
+use spot
+use whole
+
+[part steps]
+# All steps, or those of the day `only`.
+when plan = onecall
+  let today {=floor((at + off) / 86400)}
+  each one.hourly
+    use one
+  end
+else
+  let off {steps.city.timezone}
+  let today {=floor((now + off) / 86400)}
+  each steps.list
+    use one
+  end
+end
+
+[part one]
+let day {=floor((dt + off) / 86400)}
+when =only == 0 || only == day
+  use weekday
+  section {place}, {called}
+  use step
+  words {name} {called}
+end
+
+[* hours]
+let spot {value}
+use spot
+use ask
+let only 0
+use steps
+
+[hours]
+use mine
+when !spot
+  nothing Keep a place in OpenWeatherMap first, or write yours into the settings
+else
+  use spot
+  use ask
+  let only 0
+  use steps
+end
+
+[* day]
+let only {value|before:\t}
+let spot {value|after:\t}
+use spot
+use ask
+when plan = onecall
+  each one.daily
+    when =floor((dt + off) / 86400) == only
+      let day {only}
+      let today {=floor((at + off) / 86400)}
+      use weekday
+      section {place}, {called}
+      row {summary, weather.0.description|capital}
+      use sky
+      row {temp.min|decimal:0}° to {temp.max|decimal:0}°
+      beside Morning {temp.morn|decimal:0}° · day {temp.day|decimal:0}° · evening {temp.eve|decimal:0}° · night {temp.night|decimal:0}°
+      icon thermometer
+      let rush {wind_speed}
+      let gust {wind_gust}
+      let from {wind_deg}
+      use measures
+      let rise {sunrise}
+      let set_ {sunset}
+      let uv {uvi}
+      use sun
+      row {=round(moon_phase * 8) % 8|map:0=New,1=Waxing Crescent,2=First Quarter,3=Waxing Gibbous,4=Full,5=Waning Gibbous,6=Last Quarter,7=Waning Crescent} Moon
+      icon moon
+    end
+  end
+end
+use steps
+
+[part measures]
+# What is measured, out of a day, an hour or now.
+row Wind {=rush * much|decimal:0} {speed} from the {=round(from / 45) % 8|map:0=North,1=Northeast,2=East,3=Southeast,4=South,5=Southwest,6=West,7=Northwest}
+beside {gust|then:Gusts up to }{=gust * much|decimal:0}{gust|then: {speed}}
+icon wind
+row Humidity {main.humidity, humidity} %
+beside {dew_point|then:Dew point }{dew_point|decimal:0}{dew_point|then:°}
+icon droplet
+row Pressure {main.pressure, pressure} hPa
+beside Clouds {clouds.all, clouds} %
+icon activity
+when visibility
+  row Visibility {=visibility / 1000|decimal:1} km
+  icon eye
+end
+
+[* now]
+let spot {value}
+use spot
+use ask
+fetch https://api.openweathermap.org/data/2.5/air_pollution?lat={lat}&lon={lon}&appid={secret:apikey}
+  as air
+  failed * go on
+when plan = onecall
+  each part one.current
+    let rush {wind_speed}
+    let gust {wind_gust}
+    let from {wind_deg}
+    let rise {sunrise}
+    let set_ {sunset}
+    let uv {uvi}
+    use exact
+  end
+else
+  fetch https://api.openweathermap.org/data/2.5/weather?lat={lat}&lon={lon}&appid={secret:apikey}&units={set.units|or:metric}
+    as here
+  let off {here.timezone}
+  each part here
+    let rush {wind.speed}
+    let gust {wind.gust}
+    let from {wind.deg}
+    let rise {sys.sunrise}
+    let set_ {sys.sunset}
+    let uv {none}
+    use exact
+  end
+end
+
+[part exact]
+section {place}
+row {main.temp, temp|decimal:1}° {weather.0.description|capital}
+beside Feels like {main.feels_like, feels_like|decimal:1}°
+use sky
+use measures
+use air
+use sun
+
+[* step]
+let when_ {value|before:\t}
+let spot {value|after:\t}
+use spot
+use ask
+when plan = onecall
+  let today {=floor((at + off) / 86400)}
+  each one.hourly
+    when dt = {when_}
+      use moment
+    end
+  end
+else
+  let off {steps.city.timezone}
+  let today {=floor((now + off) / 86400)}
+  each steps.list
+    when dt = {when_}
+      use moment
+    end
+  end
+end
+
+[part moment]
+let day {=floor((dt + off) / 86400)}
+use weekday
+let t {=dt + off}
+let rush {wind.speed, wind_speed}
+let gust {wind.gust, wind_gust}
+let from {wind.deg, wind_deg}
+let chance {=round(pop * 100)}
+let fall {rain.3h, snow.3h, rain.1h, snow.1h}
+section {place}, {called} {=floor(t % 86400 / 3600)|pad:2}:{=floor(t % 3600 / 60)|pad:2}
+row {main.temp, temp|decimal:1}° {weather.0.description|capital}
+beside Feels like {main.feels_like, feels_like|decimal:1}° · rain {chance} % · {fall|then:{fall|decimal:1} mm}
+use sky
+use measures
+when uvi
+  row UV Index {uvi|decimal:0}
+  icon sun
+end
+
+[* warning]
+let which {value|before:\t}
+let spot {value|after:\t}
+use spot
+use ask
+each one.alerts
+  when nr = {which}
+    page # {event}
+    page {sender_name} · from {start|date} {start|clock} until {end|date} {end|clock}, as this Mac's clock says
+    page
+    page {description|replace:\n=\n\n}
+    copy {description}
+    label Copy the Warning
+  end
+end
+
+[do * keep]
+let place {value|after: |after: }
+forget places {place}
+keep places {place}\t{value.1}\t{value.2}
+say {place} is on top of your places
+
+[do * drop]
+forget places {value}
+say {value} is gone

@@ -1,0 +1,425 @@
+# Without an account: links that Telegram itself knows, and the pages of public channels.
+[open]
+let who {typed|trim|replace:https://=|replace:http://=|replace:t.me/=|replace:@=|replace:s/=|before:?|before:/}
+let digits_ {typed|replace:+=|replace: =|replace:-=|replace:(=|replace:)=}
+let phone_ 
+when =digits_ > 99999
+  let phone_ {digits_}
+end
+when phone_
+  let who +{phone_}
+  let to_ phone={phone_}
+  let link_ https://t.me/+{phone_}
+  let name_ +{phone_}
+  let face_ 
+  let reads_ 
+  section Phone Number
+  row {name_}
+  icon phone
+  open tg://resolve?{to_|raw}
+  label Open the Chat
+  do write {to_}
+  label Write to It
+  question text What do you want to say?
+  kind long
+  when reads_
+    go posts {who}
+    label Read Its Posts
+  end
+  when who in people
+    do forget {who}
+    label Keep on Top No More
+  else
+    do keep {who}\t{name_}\t{face_}
+    label Keep on Top
+  end
+  copy {link_}
+  label Copy the Link
+  copy {who}
+  label Copy the Name
+else
+  let len_ {who|length|or:0}
+  when len_ > 3
+    let blank_ {who|word:2}
+    when !blank_
+      fetch https://t.me/{who}
+        failed * go on
+      let name_ {.|after:og:title" content="|before:"|unescape}
+      let face_ {.|after:og:image" content="|before:"}
+      let size_ {.|after:tgme_page_extra">|before:</div>|plain|line}
+      let about_ {.|after:og:description" content="|before:"|unescape|replace:\t= }
+      let reads_ {.|after:tgme_page_context_link" href="/s/|before:"}
+      when face_ has telegram.org/img
+        let face_ 
+      end
+      let to_ domain={who}
+      let link_ https://t.me/{who}
+      when size_
+        section Found
+        row {name_}
+        beside {size_}
+        note @{who}
+        picture {face_}
+        icon user
+        page # {name_}
+        page {about_}
+        label Read about It
+        open tg://resolve?{to_|raw}
+        label Open the Chat
+        do write {to_}
+        label Write to It
+        question text What do you want to say?
+        kind long
+        when reads_
+          go posts {who}
+          label Read Its Posts
+        end
+        when who in people
+          do forget {who}
+          label Keep on Top No More
+        else
+          do keep {who}\t{name_}\t{face_}
+          label Keep on Top
+        end
+        copy {link_}
+        label Copy the Link
+        copy {who}
+        label Copy the Name
+      else
+        section Not Found by Its Page
+        row @{who}
+        beside Telegram may still know it
+        icon user
+        let name_ {who}
+        let face_ 
+        open tg://resolve?{to_|raw}
+        label Open the Chat
+        do write {to_}
+        label Write to It
+        question text What do you want to say?
+        kind long
+        when reads_
+          go posts {who}
+          label Read Its Posts
+        end
+        when who in people
+          do forget {who}
+          label Keep on Top No More
+        else
+          do keep {who}\t{name_}\t{face_}
+          label Keep on Top
+        end
+        copy {link_}
+        label Copy the Link
+        copy {who}
+        label Copy the Name
+      end
+    end
+  end
+end
+kept people
+each lines
+    let hay_ {1} {2}
+    let who {1}
+    let name_ {2, 1}
+    let face_ {3}
+    let link_ https://t.me/{1}
+    let to_ domain={1}
+    let digits_ {1|before:+}
+    when !digits_
+      let to_ phone={1|after:+}
+    end
+    let reads_ yes
+    when !digits_
+      let reads_ 
+    end
+    section Kept
+    row {name_}
+    beside {who}
+    picture {face_}
+    icon user
+    open tg://resolve?{to_|raw}
+    label Open the Chat
+    do write {to_}
+    label Write to It
+    question text What do you want to say?
+    kind long
+    when reads_
+      go posts {who}
+      label Read Its Posts
+    end
+    when who in people
+      do forget {who}
+      label Keep on Top No More
+    else
+      do keep {who}\t{name_}\t{face_}
+      label Keep on Top
+    end
+    copy {link_}
+    label Copy the Link
+    copy {who}
+    label Copy the Name
+  end
+nothing Type a user name, a phone number or a link
+
+[* posts]
+let chan_ {value}
+let words_ 
+fetch https://t.me/s/{chan_}?before={more}&q={words_}
+  failed * go on
+let name_ {.|after:og:title" content="|before:"|unescape}
+let flat_ {.|replace:\n= |replace:tgme_widget_message_wrap=\n}
+let first_ 
+let n_ 0
+each lines flat_
+  let id_ {.|after:data-post="|before:"}
+  when id_
+    set n_ {=n_ + 1}
+    when !first_
+      set first_ {id_|after:/}
+    end
+  end
+end
+when n_ = 0
+  nothing {words_|then:It says nothing about that|or:This channel is not public, or there is none called that}
+end
+each lines flat_
+  reverse
+  let id_ {.|after:data-post="|before:"}
+  when id_
+    let nr_ {id_|after:/}
+    let html_ {.|after:js-message_text" dir="auto">|before:</div>}
+    let text_ {html_|markdown}
+    let when_ {.|after:<time datetime="|before:"}
+    let views_ {.|after:message_views">|before:<}
+    let photo_ {.|after:photo_wrap|after:url('|before:'}
+    let film_ {.|after:video_thumb|after:url('|before:'}
+    let kind_ {photo_|then:A picture}
+    let kind_ {film_|then:A video|or:{kind_}}
+    section {name_}
+    row {html_|replace:<br/>=\n|plain|trim|line|or:{kind_}|or:A Post}
+    words {html_|plain}
+    note {views_}{views_|then: views} · {when_|ago}
+    picture {photo_, film_}
+    icon message-circle
+    page {text_|or:{kind_}|or:Open it in Telegram to see it.}
+    page  
+    page {when_|date} {when_|clock}
+    label Read
+    open tg://resolve?domain={chan_}&post={nr_}
+    label Open in Telegram
+    when html_ has href="https://
+      open https://{html_|after:href="https://|before:"|unescape|raw}
+      label Open the First Link in It
+    end
+    open https://t.me/{id_|raw}
+    label Open in the Browser
+    copy {html_|replace:<br/>=\n|plain|trim}
+    label Copy the Text
+    copy https://t.me/{id_|raw}
+    label Copy the Link
+    when chan_ in channels
+      do drop {chan_}
+      label Follow This Channel No More
+    else
+      do follow {chan_}\t{name_}
+      label Follow This Channel
+    end
+  end
+end
+when first_ > 1
+  more {first_}
+end
+
+[channels]
+let chan_ {typed|word:1|replace:https://t.me/=|replace:t.me/=|replace:s/=|replace:@=}
+let words_ {typed|after: }
+let len_ {chan_|length|or:0}
+when len_ > 3
+  fetch https://t.me/s/{chan_}?before={more}&q={words_}
+    failed * go on
+  let name_ {.|after:og:title" content="|before:"|unescape}
+  let flat_ {.|replace:\n= |replace:tgme_widget_message_wrap=\n}
+  let first_ 
+  let n_ 0
+  each lines flat_
+    let id_ {.|after:data-post="|before:"}
+    when id_
+      set n_ {=n_ + 1}
+      when !first_
+        set first_ {id_|after:/}
+      end
+    end
+  end
+  when n_ = 0
+    nothing {words_|then:It says nothing about that|or:This channel is not public, or there is none called that}
+  end
+  each lines flat_
+    reverse
+    let id_ {.|after:data-post="|before:"}
+    when id_
+      let nr_ {id_|after:/}
+      let html_ {.|after:js-message_text" dir="auto">|before:</div>}
+      let text_ {html_|markdown}
+      let when_ {.|after:<time datetime="|before:"}
+      let views_ {.|after:message_views">|before:<}
+      let photo_ {.|after:photo_wrap|after:url('|before:'}
+      let film_ {.|after:video_thumb|after:url('|before:'}
+      let kind_ {photo_|then:A picture}
+      let kind_ {film_|then:A video|or:{kind_}}
+      section {name_}
+      row {html_|replace:<br/>=\n|plain|trim|line|or:{kind_}|or:A Post}
+      words {html_|plain}
+      note {views_}{views_|then: views} · {when_|ago}
+      picture {photo_, film_}
+      icon message-circle
+      page {text_|or:{kind_}|or:Open it in Telegram to see it.}
+      page  
+      page {when_|date} {when_|clock}
+      label Read
+      open tg://resolve?domain={chan_}&post={nr_}
+      label Open in Telegram
+      when html_ has href="https://
+        open https://{html_|after:href="https://|before:"|unescape|raw}
+        label Open the First Link in It
+      end
+      open https://t.me/{id_|raw}
+      label Open in the Browser
+      copy {html_|replace:<br/>=\n|plain|trim}
+      label Copy the Text
+      copy https://t.me/{id_|raw}
+      label Copy the Link
+      when chan_ in channels
+        do drop {chan_}
+        label Follow This Channel No More
+      else
+        do follow {chan_}\t{name_}
+        label Follow This Channel
+      end
+    end
+  end
+  when first_ > 1
+    more {first_}
+  end
+else
+  kept channels
+    each lines
+      section Channels That You Follow
+      row {2, 1}
+      beside @{1}
+      icon message-circle
+      go posts {1}
+      label Read
+      open tg://resolve?domain={1}
+      label Open in Telegram
+      do drop {1}
+      label Follow It No More
+      copy https://t.me/{1}
+      label Copy the Link
+    end
+  data known
+  each lines
+    section Well Known
+    row {2}
+    beside @{1}
+    icon star
+    go posts {1}
+    label Read
+    do follow {1}\t{2}
+    label Follow
+  end
+end
+
+[write]
+let text_ {typed, selection}
+when text_
+  section {typed|then:Send|or:Send What Is Selected}
+  row Choose the Chat in Telegram
+  beside {text_|line}
+  icon play
+  open tg://msg_url?url={text_|encode|raw}
+  label Choose
+end
+kept people
+each lines
+    let to_ domain={1}
+    let digits_ {1|before:+}
+    when !digits_
+      let to_ phone={1|after:+}
+    end
+    section Kept
+    row {2, 1}
+    beside {text_|line|or:{1}}
+    picture {3}
+    icon user
+    when text_
+      open tg://resolve?{to_|raw}&text={text_|encode|raw}
+      label Write It There
+    else
+      do write {to_}
+      label Write
+      question text What do you want to say?
+      kind long
+    end
+  end
+nothing Type what you want to say, or select a text first
+
+[places]
+data places
+  each lines
+    section {1}
+    row {2}
+    icon {4}
+    open tg://{3|raw}
+    label Open
+    copy tg://{3|raw}
+    label Copy the Link
+  end
+
+[do * write]
+when answer.text
+  open tg://resolve?{value|raw}&text={answer.text|encode|raw}
+  say Press Send in Telegram
+else
+  say There is nothing to say
+end
+
+[do * keep]
+keep people {value}
+say It stands on top now
+
+[do * forget]
+forget people {value}
+say It is not kept any more
+
+[do * follow]
+keep channels {value}
+say You find it in Telegram Channels
+
+[do * drop]
+forget channels {value}
+say You follow it no more
+
+[data places]
+Go To	Chats	chats/search	search
+Go To	Contacts	contacts	users
+Go To	Saved Messages	settings/saved-messages	bookmark
+Go To	Your Profile	settings/my-profile	user
+Go To	Calls	settings/calls	phone
+Go To	Settings	settings	sliders
+New	New Message	new	plus
+New	New Group	new/group	users
+New	New Channel	new/channel	message-circle
+Settings	Edit Your Profile	settings/edit	user
+Settings	Folders	settings/folders	folder
+Settings	Notifications	settings/notifications	bell
+Settings	Privacy and Security	settings/privacy	lock
+Settings	Data and Storage	settings/data	database
+Settings	Look	settings/appearance	contrast
+Settings	Language	settings/language	globe
+Settings	Devices	settings/devices	monitor
+Settings	Your QR Code	settings/qr-code	M3 3h4v4H3zM9 3h4v4H9zM3 9h4v4H3zM9 9h4v4H9z
+
+[data known]
+telegram	Telegram News
+durov	Pavel Durov

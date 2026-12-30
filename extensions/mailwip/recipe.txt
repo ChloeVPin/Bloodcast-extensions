@@ -1,0 +1,178 @@
+[part alias]
+section {domain}
+row {from} → {to}
+icon mail
+copy {from}@{domain}
+label Copy Alias
+ask remove {domain}~{from}~{to}
+label Delete Alias
+open https://app.mailwip.com/domains/{domain}
+label View Aliases Online
+
+[part aliases]
+fetch https://api.mailwip.com/v1/domains/{domain}/aliases
+  header apikey: {secret:key}
+let wanted {typed|lower|trim}
+each data
+  let a {from|lower}
+  let b {to|lower}
+  when wanted = {a} || wanted = {b}
+    use alias
+  end
+end
+each data
+  match {from} {to}
+  let a {from|lower}
+  let b {to|lower}
+  when wanted != {a} && wanted != {b}
+    use alias
+  end
+end
+when typed has @
+  section {domain}
+  row Forward to {typed}
+  beside choose the part before @{domain}
+  icon plus
+  do create {domain}~{typed}
+  label Create New Alias
+  question from Name before the @
+end
+nothing No alias yet: type where mail should go
+
+[part mails]
+fetch https://api.mailwip.com/v1/mails?status={filter|or:sent}&limit={set.limit|or:20}{only|then:&domain=}{only}
+  header apikey: {secret:key}
+each data
+  match {subject} {from} {to}
+  section {only|or:All Domains}
+  row {subject|or:No subject}
+  beside {from}
+  note {to|list} · {created_at|ago} · {status|capital}
+  icon mail
+  page # {subject}\n\n{from} → {to|list}\n\n{body|or:}{htmlbody|plain}
+  copy {id}
+  label Copy ID to Clipboard
+  copy {.|json}
+  label Copy Email as JSON
+  open https://app.mailwip.com/
+  label Open Mailwip Dashboard
+end
+
+[search]
+let wanted {typed|lower|trim}
+let have
+kept domains
+each lines
+  when 1 = {wanted}
+    set have yes
+  end
+end
+kept domains
+each lines
+  match {1}
+  row {1}
+  beside your domain
+  icon globe
+  go aliases {1}
+  label Show Aliases
+  go mails {1}
+  label Show Emails
+  open https://app.mailwip.com/domains/{1}
+  label View Aliases Online
+  copy {1}
+  label Copy
+  ask delete {1}
+  label Delete Domain from Mailwip
+  do forget {1}
+  label Remove from This List
+end
+when typed has . && !have
+  row Add {typed}
+  beside to the list here, not to your account
+  icon plus
+  do add {typed|lower}
+  label Add New Local Domain
+end
+row Open Mailwip Dashboard
+icon external-link
+open https://app.mailwip.com/
+label Open
+open https://mailwip.com/api/?javascript#email-aliases
+label Go to API Reference
+settings key
+label Open Extension Preferences
+
+[search aliases]
+let domain {value}
+use aliases
+
+[aliases]
+kept domains
+each lines
+  row {1}
+  icon globe
+  go of {1}
+  label Show Aliases
+end
+nothing Add a domain with the command Domains first
+
+[aliases of]
+let domain {value}
+use aliases
+
+[emails]
+let only
+use mails
+kept domains
+each lines
+  section Only One Domain
+  row {1}
+  icon globe
+  go mails {1}
+  label Show Emails
+end
+nothing No email
+
+[search mails]
+let only {value}
+use mails
+nothing No email
+
+[do search add]
+keep domains {value}
+say Added
+
+[do search forget]
+forget domains {value}
+say Removed
+
+[do search delete]
+fetch https://api.mailwip.com/v1/domains/batch/
+  method DELETE
+  header apikey: {secret:key}
+  header Content-Type: application/json
+  body {"domains":["{value}"]}
+forget domains {value}
+say Deleted
+
+[do * create]
+let domain {value|before:~}
+let to {value|after:~}
+fetch https://api.mailwip.com/v1/domains/{domain}/aliases
+  method POST
+  header apikey: {secret:key}
+  header Content-Type: application/json
+  body {"from":"{answer.from}","to":"{to}"}
+say Alias created
+
+[do * remove]
+let domain {value|before:~}
+let rest {value|after:~}
+let from {rest|before:~}
+let to {rest|after:~}
+fetch https://api.mailwip.com/v1/domains/{domain}/aliases/
+  method DELETE
+  header apikey: {secret:key}
+  header Content-Type: application/json
+  body {"from":"{from}","to":"{to}"}
+say Deleted

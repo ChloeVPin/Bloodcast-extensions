@@ -1,0 +1,116 @@
+[orders]
+let endpoint orders
+let field status
+let fallback any
+use search
+
+[customers]
+let endpoint customers
+let field role
+let fallback all
+use search
+
+[products]
+let endpoint products
+let field status
+let fallback any
+use search
+
+[stores]
+row Choose Default Store
+settings active
+label Select Store
+row {set.one|or:Add Store 1}
+note Store 1
+settings one
+label Edit Address
+settings key-one
+label Edit Consumer Key
+settings secret-one
+label Edit Consumer Secret
+row {set.two|or:Add Store 2}
+note Store 2
+settings two
+label Edit Address
+settings key-two
+label Edit Consumer Key
+settings secret-two
+label Edit Consumer Secret
+row {set.three|or:Add Store 3}
+note Store 3
+settings three
+label Edit Address
+settings key-three
+label Edit Consumer Key
+settings secret-three
+label Edit Consumer Secret
+
+[part search]
+let active {set.active|or:one}
+let ready no
+when active = one && set.one && set.key-one && set.secret-one
+  set ready yes
+  let store {set.one|site}
+  fetch {set.one|site}/wp-json/wc/v3/{endpoint}?per_page=20&page={more|or:1}&search={typed}&{field}={filter|or:{fallback}}
+  header Authorization: Basic {base64:{secret:key-one}:{secret:secret-one}}
+end
+when active = two && set.two && set.key-two && set.secret-two
+  set ready yes
+  let store {set.two|site}
+  fetch {set.two|site}/wp-json/wc/v3/{endpoint}?per_page=20&page={more|or:1}&search={typed}&{field}={filter|or:{fallback}}
+  header Authorization: Basic {base64:{secret:key-two}:{secret:secret-two}}
+end
+when active = three && set.three && set.key-three && set.secret-three
+  set ready yes
+  let store {set.three|site}
+  fetch {set.three|site}/wp-json/wc/v3/{endpoint}?per_page=20&page={more|or:1}&search={typed}&{field}={filter|or:{fallback}}
+  header Authorization: Basic {base64:{secret:key-three}:{secret:secret-three}}
+end
+when ready = no
+  row Set Up Store {active|map:one=1,two=2,three=3}
+  settings {active}
+  label Settings
+  settings active
+  label Select Store
+else
+  each .
+    section {store|after://}
+    when endpoint = orders
+      row Order #{number}
+      beside {billing.first_name} {billing.last_name}
+      note {status|replace:-= |capital} · {total} {currency}
+      open {store}/wp-admin/post.php?post={id}&action=edit
+      label Open Order
+      copy {number}
+      label Copy Number
+    end
+    when endpoint = customers
+      let name {first_name} {last_name}
+      row {name|trim|or:{username}|or:{email}}
+      beside {email}
+      note {role|replace:_= |capital}
+      open {store}/wp-admin/user-edit.php?user_id={id}
+      label Open Customer
+      copy {email}
+      label Copy Email
+    end
+    when endpoint = products
+      row {name|plain}
+      beside {sku} · {stock_status|map:instock=In stock,outofstock=Out of stock,onbackorder=On backorder}
+      note {status|map:publish=Published|capital} · {price_html|plain}
+      open {store}/wp-admin/post.php?post={id}&action=edit
+      label Open Product
+      copy {permalink}
+      label Copy Link
+      copy {sku}
+      label Copy SKU
+    end
+    settings active
+    label Select Store
+  end
+  let count {.|count}
+  when count = 20
+    more {more|or:1|plus:1}
+  end
+  nothing No matches. Check the filter or try another search
+end

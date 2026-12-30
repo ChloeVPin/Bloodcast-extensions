@@ -1,0 +1,242 @@
+[search]
+let amount {typed|word:1}
+when amount > 0
+  let second {typed|word:2}
+  let money {set.currency}
+  let what {typed|after: }
+  data currencies
+  each lines
+    when 1 = {second|upper}
+      set money {1}
+      set what {typed|after: |after: }
+    end
+  end
+  when what
+    let sum {amount}
+    when money
+      set sum {amount} {money}
+    end
+    row Add {sum} for {what}
+    beside Without a group
+    ask add {amount}\t{what}\t{money|or:-}
+    label Add
+    fetch https://secure.splitwise.com/api/v3.0/get_groups
+    header Authorization: Bearer {secret:key}
+    each groups
+      when id != 0
+        row Add {amount} to {name}
+        beside {what} · split equally, you paid
+        ask group {id}\t{amount}\t{what}\t{money|or:-}
+        label Add
+      end
+    end
+    fetch https://secure.splitwise.com/api/v3.0/get_current_user
+    header Authorization: Bearer {secret:key}
+    let me {user.id}
+    fetch https://secure.splitwise.com/api/v3.0/get_friends
+    header Authorization: Bearer {secret:key}
+    each friends
+      let half {=amount / 2|fixed:2}
+      let rest {=amount - half|fixed:2}
+      row Split with {first_name} {last_name}
+      beside {what} · you paid, each owes half
+      ask friend {me} {id} {amount} {half} {rest} 0 {money|or:-} {what}
+      label Add
+      row {first_name} Paid, Split in Half
+      beside {what}
+      ask friend {id} {me} {amount} {half} {rest} 0 {money|or:-} {what}
+      label Add
+    end
+  end
+end
+fetch https://secure.splitwise.com/api/v3.0/get_expenses?limit={set.limit|or:100}
+header Authorization: Bearer {secret:key}
+each expenses
+  match {description}
+  let show 1
+  when deleted_at
+    let show 0
+  end
+  when show = 1
+    row {description}
+    beside {category.name}
+    note {currency_code} {cost} · {date|cut:0,10|date}
+    open https://secure.splitwise.com/expenses/{id}
+    label Open
+    go expense {id}
+    label Change
+    ask delete {id}
+    label Delete
+    copy {cost}
+    label Copy Amount
+  end
+end
+nothing You have no expense like that
+
+[search expense]
+fetch https://secure.splitwise.com/api/v3.0/get_expense/{value}
+header Authorization: Bearer {secret:key}
+when typed
+  let first {typed|word:1}
+  when first > 0
+    row Change the Cost to {typed}
+    ask cost {value} {typed}
+    label Change
+  end
+  row Change the Description to {typed}
+  ask text {value}\t{typed}
+  label Change
+else
+  row {expense.description}
+  beside {expense.currency_code} {expense.cost} · {expense.date|cut:0,10|date}
+  each expense.users
+    row {user.first_name} {user.last_name}
+    note paid {paid_share} · owes {owed_share}
+  end
+  open {expense.receipt.original}
+  label View Receipt
+end
+
+[friends]
+fetch https://secure.splitwise.com/api/v3.0/get_friends
+header Authorization: Bearer {secret:key}
+each friends
+  row {first_name} {last_name}
+  beside {email}
+  note {balance.0.currency_code} {balance.0.amount}
+  open https://secure.splitwise.com/#/friends/{id}
+  label Open
+end
+fetch https://secure.splitwise.com/api/v3.0/get_groups
+header Authorization: Bearer {secret:key}
+each groups
+  when id != 0
+    section Groups
+    row {name}
+    open https://secure.splitwise.com/#/groups/{id}
+    label Open
+  end
+end
+nothing No friend and no group
+
+[do search add]
+let money {value|after:\t|after:\t}
+when money = -
+  fetch https://secure.splitwise.com/api/v3.0/create_expense
+  method POST
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/json
+  body {"cost":"{value|before:\t}","description":"{value|after:\t|before:\t}","group_id":0,"split_equally":true}
+  say Added
+else
+  fetch https://secure.splitwise.com/api/v3.0/create_expense
+  method POST
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/json
+  body {"cost":"{value|before:\t}","description":"{value|after:\t|before:\t}","currency_code":"{money}","group_id":0,"split_equally":true}
+  say Added
+end
+
+[do search group]
+let id {value|before:\t}
+let tail {value|after:\t}
+let money {tail|after:\t|after:\t}
+when money = -
+  fetch https://secure.splitwise.com/api/v3.0/create_expense
+  method POST
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/json
+  body {"cost":"{tail|before:\t}","description":"{tail|after:\t|before:\t}","group_id":{id},"split_equally":true}
+  say Added
+else
+  fetch https://secure.splitwise.com/api/v3.0/create_expense
+  method POST
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/json
+  body {"cost":"{tail|before:\t}","description":"{tail|after:\t|before:\t}","currency_code":"{money}","group_id":{id},"split_equally":true}
+  say Added
+end
+
+[do search friend]
+let payer {value|word:1}
+let other {value|word:2}
+let cost {value|word:3}
+let half {value|word:4}
+let rest {value|word:5}
+let money {value|word:7}
+let what {value|after: |after: |after: |after: |after: |after: |after: }
+when money = -
+  fetch https://secure.splitwise.com/api/v3.0/create_expense
+  method POST
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/json
+  body {"cost":"{cost}","description":"{what}","group_id":0,"users__0__user_id":{payer},"users__0__paid_share":"{cost}","users__0__owed_share":"{half}","users__1__user_id":{other},"users__1__paid_share":"0.00","users__1__owed_share":"{rest}"}
+  say Added
+else
+  fetch https://secure.splitwise.com/api/v3.0/create_expense
+  method POST
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/json
+  body {"cost":"{cost}","description":"{what}","currency_code":"{money}","group_id":0,"users__0__user_id":{payer},"users__0__paid_share":"{cost}","users__0__owed_share":"{half}","users__1__user_id":{other},"users__1__paid_share":"0.00","users__1__owed_share":"{rest}"}
+  say Added
+end
+
+[do search delete]
+fetch https://secure.splitwise.com/api/v3.0/delete_expense/{value}
+method POST
+header Authorization: Bearer {secret:key}
+say Deleted
+
+[do search cost]
+fetch https://secure.splitwise.com/api/v3.0/update_expense/{value|word:1}
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"cost":"{value|word:2}"}
+say Changed
+
+[do search text]
+fetch https://secure.splitwise.com/api/v3.0/update_expense/{value|before:\t}
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"description":"{value|after:\t}"}
+say Changed
+
+[data currencies]
+USD
+EUR
+GBP
+CHF
+SEK
+NOK
+DKK
+PLN
+CZK
+HUF
+RON
+CAD
+AUD
+NZD
+JPY
+CNY
+HKD
+SGD
+INR
+BRL
+MXN
+ARS
+CLP
+COP
+ZAR
+TRY
+ILS
+AED
+SAR
+THB
+IDR
+MYR
+PHP
+KRW
+TWD
+VND

@@ -1,0 +1,505 @@
+# Who is in a chat comes from Messages itself, what was written from its database, which is only read.
+[part access]
+  section Messages
+  row Let Bloodcast Read Your Messages
+  beside Turn it on under Full Disk Access
+  icon lock
+  open x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles
+  label Open System Settings
+
+[part chat]
+  row {name}
+  beside {who}{who|then:: }{said|line}
+  note {new_} · {at|ago}
+  words {address}
+  when unread > 0
+    icon dot #3b82f6
+  else
+    icon {many|map:yes=users,*=|or:user}
+  end
+  when set.first != open
+    when set.first != write
+      go chat {chat}\t{name}\t{address}
+      label Read
+    end
+  end
+  when set.first = write
+    do say {chat}\t{address}\t{name}
+    label Write
+    question text What do you want to say to {name}?
+    kind long
+  end
+  open sms://open?message-guid={id|encode|raw}
+  label Open in Messages
+  let first_ {set.first|or:read}
+  when first_ != read
+    go chat {chat}\t{name}\t{address}
+    label Read Here
+  end
+  do say {chat}\t{address}\t{name}
+  label Write
+  question text What do you want to say to {name}?
+  kind long
+  when !many
+    open facetime://{address|raw}
+    label Call with FaceTime
+    open facetime-audio://{address|raw}
+    label Call without Video
+  end
+  when pinned_
+    do unpin {chat}
+    label Keep on Top No More
+  else
+    do pin {chat}
+    label Keep on Top
+  end
+  copy {address}
+  label Copy the Address
+
+[chats]
+  script on flat(s)\nif s is missing value then return ""\nset AppleScript's text item delimiters to {return, linefeed, tab}\nset p to text items of (s as text)\nset AppleScript's text item delimiters to " "\nset s to p as text\nset AppleScript's text item delimiters to ""\nreturn s\nend flat\non quoted_(s)\nset AppleScript's text item delimiters to "'"\nset p to text items of my flat(s)\nset AppleScript's text item delimiters to "''"\nset s to p as text\nset AppleScript's text item delimiters to ""\nreturn "'" & s & "'"\nend quoted_\ntell application "Messages"\nwith timeout of 30 seconds\nset v to {"('','')"}\nset o to {}\nset k to {}\nrepeat with c in chats\ntry\nset h to handle of participants of c\nset f to full name of participants of c\nset q to {}\nrepeat with i from 1 to count of h\nset x to my flat(item i of h)\nset y to my flat(item i of f)\nif y is "" then set y to x\nset end of q to y\nif k does not contain x and y is not x then\nset end of k to x\nset end of v to "(" & my quoted_(x) & "," & my quoted_(y) & ")"\nend if\nend repeat\nset n to my flat(name of c)\nset AppleScript's text item delimiters to ", "\nset q to q as text\nset h to h as text\nset AppleScript's text item delimiters to ""\nif n is "" then set n to q\nif n is not "" then set end of o to (id of c) & tab & n & tab & q & tab & h\nend try\nend repeat\nset AppleScript's text item delimiters to ","\nset v to v as text\nset AppleScript's text item delimiters to linefeed\nset o to o as text\nset AppleScript's text item delimiters to ""\nreturn v & linefeed & o\nend timeout\nend tell
+    failed * go on
+  let first_ {.|line}
+  let names_ {first_|or:('','')}
+  let chats_ {.|after:\n}
+  run sqlite3
+    with -readonly
+    with {home}/Library/Messages/chat.db
+    with WITH names(h,n) AS (SELECT lower(column1),column2 FROM (VALUES {names_})), t AS (SELECT chat_id,max(message_date) d FROM chat_message_join GROUP BY chat_id ORDER BY d DESC LIMIT 150), m AS (SELECT c.guid chat,c.chat_identifier address,CASE WHEN ifnull(c.display_name,'')!='' THEN c.display_name WHEN c.style=43 THEN ifnull((SELECT group_concat(ifnull((SELECT n FROM names WHERE h=lower(q.id) LIMIT 1),q.id),', ') FROM chat_handle_join z JOIN handle q ON q.ROWID=z.handle_id WHERE z.chat_id=c.ROWID),'Group') ELSE ifnull((SELECT n FROM names WHERE h=lower(c.chat_identifier) LIMIT 1),c.chat_identifier) END name,c.style=43 many,m.is_from_me me,ifnull((SELECT n FROM names WHERE h=lower(ifnull(h.id,c.chat_identifier)) LIMIT 1),ifnull(h.id,c.chat_identifier)) who,t.d/1000000000+978307200 at,trim(replace((SELECT CASE WHEN ifnull(m.text,'')!='' THEN m.text WHEN ifnull(p,0)=0 THEN '' WHEN k='81' THEN CAST(substr(b,p+6,(instr('0123456789ABCDEF',substr(w,1,1))-1)*16+(instr('0123456789ABCDEF',substr(w,2,1))-1)+256*((instr('0123456789ABCDEF',substr(w,3,1))-1)*16+(instr('0123456789ABCDEF',substr(w,4,1))-1))) AS TEXT) ELSE CAST(substr(b,p+4,(instr('0123456789ABCDEF',substr(k,1,1))-1)*16+(instr('0123456789ABCDEF',substr(k,2,1))-1)) AS TEXT) END FROM (SELECT b,p,hex(substr(b,p+3,1)) k,hex(substr(b,p+4,2)) w FROM (SELECT m.attributedBody b,instr(m.attributedBody,x'84012B') p))),char(65532),''),' '||char(10)) said,m.guid id, (SELECT count(*) FROM chat_message_join y JOIN message x ON x.ROWID=y.message_id WHERE y.chat_id=c.ROWID AND x.is_read=0 AND x.is_from_me=0 AND x.item_type=0) unread, (SELECT count(*) FROM message_attachment_join y WHERE y.message_id=m.ROWID) files FROM t JOIN chat c ON c.ROWID=t.chat_id JOIN message m ON m.ROWID=(SELECT y.message_id FROM chat_message_join y JOIN message x ON x.ROWID=y.message_id WHERE y.chat_id=c.ROWID AND x.item_type=0 AND ifnull(x.associated_message_type,0)=0 ORDER BY y.message_date DESC LIMIT 1) LEFT JOIN handle h ON h.ROWID=m.handle_id WHERE ifnull(c.is_filtered,0) NOT IN ({set.leave|map:none=9,junk=2,all=1;2|or:2|replace:;=,}) ORDER BY t.d DESC) SELECT json_object('ok','yes','rows',json_group_array(json_object('chat',chat,'address',address,'name',name,'many',iif(many,'yes',''),'who',iif(me,'You',iif(many,who,'')),'at',at,'said',iif(said='' AND files>0,'A file',said),'id',id,'unread',unread))) FROM m
+    failed * go on
+  when ok
+    each rows
+      when chat in pins
+        let new_ 
+        when unread > 0
+          let new_ {unread} new
+        end
+        let pinned_ yes
+        section On Top
+        use chat
+      end
+    end
+    each rows
+      when !chat in pins
+        when unread > 0
+          let new_ {unread} new
+          let pinned_ 
+          section New
+          use chat
+        end
+      end
+    end
+    each rows
+      when !chat in pins
+        when unread = 0
+          let new_ 
+          let pinned_ 
+          section Chats
+          use chat
+        end
+      end
+    end
+    nothing There is no chat yet
+  else
+    use plain
+    use access
+  end
+
+[part plain]
+  each lines chats_
+    let chat {1}
+    let name {2}
+    let address {4}
+    let many 
+    section Chats
+    row {name}
+    beside {3|replace:{name}=}
+    words {4}
+    icon user
+    do say {chat}\t{address}\t{name}
+    label Write
+    question text What do you want to say to {name}?
+    kind long
+    open sms://open?addresses={4|encode|raw}
+    label Open in Messages
+    copy {4}
+    label Copy the Address
+  end
+
+[part message]
+  let title_ {said|line}
+  let files_ {files|count}
+  when !title_
+    let title_ {files.0.name}
+    when files_ > 1
+      let title_ {files_} files
+    end
+    when audio
+      let title_ Audio Message
+    end
+  end
+  when title_
+  row {title_}
+  beside {there_}
+  words {who} {name} {address} {said}
+  let whose_ {me|then:You}
+  when many
+    let whose_ {who}
+  end
+  note {whose_} · {at|ago}
+  when new
+    icon dot #3b82f6
+  else
+    when files_ > 0
+      icon {files.0.kind|before:/|map:image=image,video=video,audio=volume,*=file-text|or:file-text}
+    else
+      icon {me|map:yes=check,*=|or:message-circle}
+    end
+  end
+  when files_ > 0
+    each files
+      open {.path|replace:~={home}}
+      label Open {.name}
+    end
+  end
+  page **{who}** · {at|date} {at|clock}
+  page  
+  page {said|replace:\n=\n\n}
+  label Read
+  do say {chat}\t{address}\t{name}
+  label Answer
+  question text What do you want to say to {name}?
+  kind long
+  open sms://open?message-guid={id|encode|raw}
+  label Open in Messages
+  when said has https://
+    open https://{said|after:https://|before:\n|before: |raw}
+    label Open the Link in It
+    copy https://{said|after:https://|before:\n|before: }
+    label Copy the Link in It
+  end
+  when files_ > 0
+    each files
+      show {.path|replace:~={home}}
+      label Show {.name} in Finder
+    end
+  end
+  copy {said}
+  label Copy the Text
+  when !inside_
+    go chat {chat}\t{name}\t{address}
+    label Show the Whole Chat
+  end
+  remind {=now + 3600} Answer {name}
+  label Remind Me in 1 Hour
+  end
+
+[* chat]
+  script on flat(s)\nif s is missing value then return ""\nset AppleScript's text item delimiters to {return, linefeed, tab}\nset p to text items of (s as text)\nset AppleScript's text item delimiters to " "\nset s to p as text\nset AppleScript's text item delimiters to ""\nreturn s\nend flat\non quoted_(s)\nset AppleScript's text item delimiters to "'"\nset p to text items of my flat(s)\nset AppleScript's text item delimiters to "''"\nset s to p as text\nset AppleScript's text item delimiters to ""\nreturn "'" & s & "'"\nend quoted_\ntell application "Messages"\nwith timeout of 30 seconds\nset v to {"('','')"}\nset o to {}\nset k to {}\nrepeat with c in chats\ntry\nset h to handle of participants of c\nset f to full name of participants of c\nset q to {}\nrepeat with i from 1 to count of h\nset x to my flat(item i of h)\nset y to my flat(item i of f)\nif y is "" then set y to x\nset end of q to y\nif k does not contain x and y is not x then\nset end of k to x\nset end of v to "(" & my quoted_(x) & "," & my quoted_(y) & ")"\nend if\nend repeat\nset n to my flat(name of c)\nset AppleScript's text item delimiters to ", "\nset q to q as text\nset h to h as text\nset AppleScript's text item delimiters to ""\nif n is "" then set n to q\nif n is not "" then set end of o to (id of c) & tab & n & tab & q & tab & h\nend try\nend repeat\nset AppleScript's text item delimiters to ","\nset v to v as text\nset AppleScript's text item delimiters to linefeed\nset o to o as text\nset AppleScript's text item delimiters to ""\nreturn v & linefeed & o\nend timeout\nend tell
+    failed * go on
+  let first_ {.|line}
+  let names_ {first_|or:('','')}
+  let chats_ {.|after:\n}
+  run sqlite3
+    with -readonly
+    with {home}/Library/Messages/chat.db
+    with WITH names(h,n) AS (SELECT lower(column1),column2 FROM (VALUES {names_})), m AS (SELECT m.guid id,c.guid chat,c.chat_identifier address,CASE WHEN ifnull(c.display_name,'')!='' THEN c.display_name WHEN c.style=43 THEN ifnull((SELECT group_concat(ifnull((SELECT n FROM names WHERE h=lower(q.id) LIMIT 1),q.id),', ') FROM chat_handle_join z JOIN handle q ON q.ROWID=z.handle_id WHERE z.chat_id=c.ROWID),'Group') ELSE ifnull((SELECT n FROM names WHERE h=lower(c.chat_identifier) LIMIT 1),c.chat_identifier) END name,c.style=43 many,m.is_from_me me, ifnull((SELECT n FROM names WHERE h=lower(ifnull(h.id,c.chat_identifier)) LIMIT 1),ifnull(h.id,c.chat_identifier)) who,(CASE WHEN j.message_date>0 THEN j.message_date ELSE m.date END)/1000000000+978307200 at,trim(replace((SELECT CASE WHEN ifnull(m.text,'')!='' THEN m.text WHEN ifnull(p,0)=0 THEN '' WHEN k='81' THEN CAST(substr(b,p+6,(instr('0123456789ABCDEF',substr(w,1,1))-1)*16+(instr('0123456789ABCDEF',substr(w,2,1))-1)+256*((instr('0123456789ABCDEF',substr(w,3,1))-1)*16+(instr('0123456789ABCDEF',substr(w,4,1))-1))) AS TEXT) ELSE CAST(substr(b,p+4,(instr('0123456789ABCDEF',substr(k,1,1))-1)*16+(instr('0123456789ABCDEF',substr(k,2,1))-1)) AS TEXT) END FROM (SELECT b,p,hex(substr(b,p+3,1)) k,hex(substr(b,p+4,2)) w FROM (SELECT m.attributedBody b,instr(m.attributedBody,x'84012B') p))),char(65532),''),' '||char(10)) said,m.is_read=0 AND m.is_from_me=0 new,ifnull(m.is_audio_message,0) audio,json((SELECT json_group_array(json_object('name',ifnull(a.transfer_name,'File'),'path',a.filename,'kind',ifnull(a.mime_type,''),'size',a.total_bytes)) FROM message_attachment_join y JOIN attachment a ON a.ROWID=y.attachment_id WHERE y.message_id=m.ROWID AND a.filename IS NOT NULL AND a.filename NOT LIKE '%.pluginPayloadAttachment')) files FROM chat_message_join j JOIN message m ON m.ROWID=j.message_id JOIN chat c ON c.ROWID=j.chat_id LEFT JOIN handle h ON h.ROWID=m.handle_id WHERE m.item_type=0 AND ifnull(m.associated_message_type,0)=0 AND c.guid='{value.1|replace:'=''}' ORDER BY j.message_date DESC LIMIT 150) SELECT json_object('ok','yes','rows',json_group_array(json_object('id',id,'chat',chat,'address',address,'name',name,'many',iif(many,'yes',''),'me',iif(me,'yes',''),'who',iif(me,'You',who),'at',at,'said',said,'new',iif(new,'yes',''),'audio',iif(audio,'yes',''),'files',json(files)))) FROM (SELECT * FROM m WHERE 1 LIMIT 150)
+    failed * go on
+  let there_ 
+  let chat {value.1}
+  let name {value.2}
+  let address {value.3}
+  let inside_ yes
+  section {name}
+  row Write Something
+  icon plus
+  do say {chat}\t{address}\t{name}
+  label Write
+  question text What do you want to say to {name}?
+  kind long
+  when ok
+    section The Newest First
+    each rows
+      use message
+    end
+  else
+    use access
+  end
+
+[search]
+  script on flat(s)\nif s is missing value then return ""\nset AppleScript's text item delimiters to {return, linefeed, tab}\nset p to text items of (s as text)\nset AppleScript's text item delimiters to " "\nset s to p as text\nset AppleScript's text item delimiters to ""\nreturn s\nend flat\non quoted_(s)\nset AppleScript's text item delimiters to "'"\nset p to text items of my flat(s)\nset AppleScript's text item delimiters to "''"\nset s to p as text\nset AppleScript's text item delimiters to ""\nreturn "'" & s & "'"\nend quoted_\ntell application "Messages"\nwith timeout of 30 seconds\nset v to {"('','')"}\nset o to {}\nset k to {}\nrepeat with c in chats\ntry\nset h to handle of participants of c\nset f to full name of participants of c\nset q to {}\nrepeat with i from 1 to count of h\nset x to my flat(item i of h)\nset y to my flat(item i of f)\nif y is "" then set y to x\nset end of q to y\nif k does not contain x and y is not x then\nset end of k to x\nset end of v to "(" & my quoted_(x) & "," & my quoted_(y) & ")"\nend if\nend repeat\nset n to my flat(name of c)\nset AppleScript's text item delimiters to ", "\nset q to q as text\nset h to h as text\nset AppleScript's text item delimiters to ""\nif n is "" then set n to q\nif n is not "" then set end of o to (id of c) & tab & n & tab & q & tab & h\nend try\nend repeat\nset AppleScript's text item delimiters to ","\nset v to v as text\nset AppleScript's text item delimiters to linefeed\nset o to o as text\nset AppleScript's text item delimiters to ""\nreturn v & linefeed & o\nend timeout\nend tell
+    failed * go on
+  let first_ {.|line}
+  let names_ {first_|or:('','')}
+  let chats_ {.|after:\n}
+  let test_ 1
+  when filter = unread
+    let test_ new
+  end
+  when filter = me
+    let test_ me
+  end
+  when filter = people
+    let test_ NOT me AND who!=address
+  end
+  when filter = files
+    let test_ files!='[]'
+  end
+  when filter = links
+    let test_ said LIKE '%http%'
+  end
+  when filter = audio
+    let test_ audio
+  end
+  let words_ 1
+  each words {typed}
+    let word_ {.|replace:'=''}
+    set words_ {words_} AND said||' '||who||' '||name||' '||address LIKE '%{word_}%'
+  end
+  run sqlite3
+    with -readonly
+    with {home}/Library/Messages/chat.db
+    with WITH names(h,n) AS (SELECT lower(column1),column2 FROM (VALUES {names_})), m AS (SELECT m.guid id,c.guid chat,c.chat_identifier address,CASE WHEN ifnull(c.display_name,'')!='' THEN c.display_name WHEN c.style=43 THEN ifnull((SELECT group_concat(ifnull((SELECT n FROM names WHERE h=lower(q.id) LIMIT 1),q.id),', ') FROM chat_handle_join z JOIN handle q ON q.ROWID=z.handle_id WHERE z.chat_id=c.ROWID),'Group') ELSE ifnull((SELECT n FROM names WHERE h=lower(c.chat_identifier) LIMIT 1),c.chat_identifier) END name,c.style=43 many,m.is_from_me me, ifnull((SELECT n FROM names WHERE h=lower(ifnull(h.id,c.chat_identifier)) LIMIT 1),ifnull(h.id,c.chat_identifier)) who,(CASE WHEN j.message_date>0 THEN j.message_date ELSE m.date END)/1000000000+978307200 at,trim(replace((SELECT CASE WHEN ifnull(m.text,'')!='' THEN m.text WHEN ifnull(p,0)=0 THEN '' WHEN k='81' THEN CAST(substr(b,p+6,(instr('0123456789ABCDEF',substr(w,1,1))-1)*16+(instr('0123456789ABCDEF',substr(w,2,1))-1)+256*((instr('0123456789ABCDEF',substr(w,3,1))-1)*16+(instr('0123456789ABCDEF',substr(w,4,1))-1))) AS TEXT) ELSE CAST(substr(b,p+4,(instr('0123456789ABCDEF',substr(k,1,1))-1)*16+(instr('0123456789ABCDEF',substr(k,2,1))-1)) AS TEXT) END FROM (SELECT b,p,hex(substr(b,p+3,1)) k,hex(substr(b,p+4,2)) w FROM (SELECT m.attributedBody b,instr(m.attributedBody,x'84012B') p))),char(65532),''),' '||char(10)) said,m.is_read=0 AND m.is_from_me=0 new,ifnull(m.is_audio_message,0) audio,json((SELECT json_group_array(json_object('name',ifnull(a.transfer_name,'File'),'path',a.filename,'kind',ifnull(a.mime_type,''),'size',a.total_bytes)) FROM message_attachment_join y JOIN attachment a ON a.ROWID=y.attachment_id WHERE y.message_id=m.ROWID AND a.filename IS NOT NULL AND a.filename NOT LIKE '%.pluginPayloadAttachment')) files FROM chat_message_join j JOIN message m ON m.ROWID=j.message_id JOIN chat c ON c.ROWID=j.chat_id LEFT JOIN handle h ON h.ROWID=m.handle_id WHERE m.item_type=0 AND ifnull(m.associated_message_type,0)=0 AND ifnull(c.is_filtered,0) NOT IN ({set.leave|map:none=9,junk=2,all=1;2|or:2|replace:;=,}) ORDER BY j.message_date DESC LIMIT {typed|then:40000|or:3000}) SELECT json_object('ok','yes','rows',json_group_array(json_object('id',id,'chat',chat,'address',address,'name',name,'many',iif(many,'yes',''),'me',iif(me,'yes',''),'who',iif(me,'You',who),'at',at,'said',said,'new',iif(new,'yes',''),'audio',iif(audio,'yes',''),'files',json(files)))) FROM (SELECT * FROM m WHERE {test_} AND {words_} LIMIT 100)
+    failed * go on
+  when ok
+    each rows
+      let there_ 
+      let there_ {name}
+      section {typed|then:Found|or:The Newest First}
+      use message
+    end
+    nothing {typed|then:Nobody wrote that|or:There is no such message}
+  else
+    use access
+  end
+
+[unread]
+  script on flat(s)\nif s is missing value then return ""\nset AppleScript's text item delimiters to {return, linefeed, tab}\nset p to text items of (s as text)\nset AppleScript's text item delimiters to " "\nset s to p as text\nset AppleScript's text item delimiters to ""\nreturn s\nend flat\non quoted_(s)\nset AppleScript's text item delimiters to "'"\nset p to text items of my flat(s)\nset AppleScript's text item delimiters to "''"\nset s to p as text\nset AppleScript's text item delimiters to ""\nreturn "'" & s & "'"\nend quoted_\ntell application "Messages"\nwith timeout of 30 seconds\nset v to {"('','')"}\nset o to {}\nset k to {}\nrepeat with c in chats\ntry\nset h to handle of participants of c\nset f to full name of participants of c\nset q to {}\nrepeat with i from 1 to count of h\nset x to my flat(item i of h)\nset y to my flat(item i of f)\nif y is "" then set y to x\nset end of q to y\nif k does not contain x and y is not x then\nset end of k to x\nset end of v to "(" & my quoted_(x) & "," & my quoted_(y) & ")"\nend if\nend repeat\nset n to my flat(name of c)\nset AppleScript's text item delimiters to ", "\nset q to q as text\nset h to h as text\nset AppleScript's text item delimiters to ""\nif n is "" then set n to q\nif n is not "" then set end of o to (id of c) & tab & n & tab & q & tab & h\nend try\nend repeat\nset AppleScript's text item delimiters to ","\nset v to v as text\nset AppleScript's text item delimiters to linefeed\nset o to o as text\nset AppleScript's text item delimiters to ""\nreturn v & linefeed & o\nend timeout\nend tell
+    failed * go on
+  let first_ {.|line}
+  let names_ {first_|or:('','')}
+  let chats_ {.|after:\n}
+  run sqlite3
+    with -readonly
+    with {home}/Library/Messages/chat.db
+    with WITH names(h,n) AS (SELECT lower(column1),column2 FROM (VALUES {names_})), m AS (SELECT m.guid id,c.guid chat,c.chat_identifier address,CASE WHEN ifnull(c.display_name,'')!='' THEN c.display_name WHEN c.style=43 THEN ifnull((SELECT group_concat(ifnull((SELECT n FROM names WHERE h=lower(q.id) LIMIT 1),q.id),', ') FROM chat_handle_join z JOIN handle q ON q.ROWID=z.handle_id WHERE z.chat_id=c.ROWID),'Group') ELSE ifnull((SELECT n FROM names WHERE h=lower(c.chat_identifier) LIMIT 1),c.chat_identifier) END name,c.style=43 many,m.is_from_me me, ifnull((SELECT n FROM names WHERE h=lower(ifnull(h.id,c.chat_identifier)) LIMIT 1),ifnull(h.id,c.chat_identifier)) who,(CASE WHEN j.message_date>0 THEN j.message_date ELSE m.date END)/1000000000+978307200 at,trim(replace((SELECT CASE WHEN ifnull(m.text,'')!='' THEN m.text WHEN ifnull(p,0)=0 THEN '' WHEN k='81' THEN CAST(substr(b,p+6,(instr('0123456789ABCDEF',substr(w,1,1))-1)*16+(instr('0123456789ABCDEF',substr(w,2,1))-1)+256*((instr('0123456789ABCDEF',substr(w,3,1))-1)*16+(instr('0123456789ABCDEF',substr(w,4,1))-1))) AS TEXT) ELSE CAST(substr(b,p+4,(instr('0123456789ABCDEF',substr(k,1,1))-1)*16+(instr('0123456789ABCDEF',substr(k,2,1))-1)) AS TEXT) END FROM (SELECT b,p,hex(substr(b,p+3,1)) k,hex(substr(b,p+4,2)) w FROM (SELECT m.attributedBody b,instr(m.attributedBody,x'84012B') p))),char(65532),''),' '||char(10)) said,m.is_read=0 AND m.is_from_me=0 new,ifnull(m.is_audio_message,0) audio,json((SELECT json_group_array(json_object('name',ifnull(a.transfer_name,'File'),'path',a.filename,'kind',ifnull(a.mime_type,''),'size',a.total_bytes)) FROM message_attachment_join y JOIN attachment a ON a.ROWID=y.attachment_id WHERE y.message_id=m.ROWID AND a.filename IS NOT NULL AND a.filename NOT LIKE '%.pluginPayloadAttachment')) files FROM chat_message_join j JOIN message m ON m.ROWID=j.message_id JOIN chat c ON c.ROWID=j.chat_id LEFT JOIN handle h ON h.ROWID=m.handle_id WHERE m.item_type=0 AND ifnull(m.associated_message_type,0)=0 AND m.is_read=0 AND m.is_from_me=0 AND ifnull(c.is_filtered,0) NOT IN ({set.leave|map:none=9,junk=2,all=1;2|or:2|replace:;=,}) ORDER BY j.message_date DESC LIMIT 200) SELECT json_object('ok','yes','rows',json_group_array(json_object('id',id,'chat',chat,'address',address,'name',name,'many',iif(many,'yes',''),'me',iif(me,'yes',''),'who',iif(me,'You',who),'at',at,'said',said,'new',iif(new,'yes',''),'audio',iif(audio,'yes',''),'files',json(files)))) FROM (SELECT * FROM m WHERE 1 LIMIT 100)
+    failed * go on
+  when ok
+    each rows
+      let there_ 
+      section {name}
+      use message
+    end
+    nothing You have read everything
+  else
+    use access
+  end
+
+[part target]
+  when what_
+    row {what_}
+    beside To {2}
+    icon play
+    ask say {1}\t{4}\t{2}\t{what_}
+    label Send
+  else
+    row {2}
+    beside {3|replace:{2}=}
+    words {4}
+    icon user
+    do say {1}\t{4}\t{2}
+    label Write
+    question text What do you want to say to {2}?
+    kind long
+    open sms://open?addresses={4|encode|raw}
+    label Open in Messages
+  end
+
+[send]
+  script on flat(s)\nif s is missing value then return ""\nset AppleScript's text item delimiters to {return, linefeed, tab}\nset p to text items of (s as text)\nset AppleScript's text item delimiters to " "\nset s to p as text\nset AppleScript's text item delimiters to ""\nreturn s\nend flat\non quoted_(s)\nset AppleScript's text item delimiters to "'"\nset p to text items of my flat(s)\nset AppleScript's text item delimiters to "''"\nset s to p as text\nset AppleScript's text item delimiters to ""\nreturn "'" & s & "'"\nend quoted_\ntell application "Messages"\nwith timeout of 30 seconds\nset v to {"('','')"}\nset o to {}\nset k to {}\nrepeat with c in chats\ntry\nset h to handle of participants of c\nset f to full name of participants of c\nset q to {}\nrepeat with i from 1 to count of h\nset x to my flat(item i of h)\nset y to my flat(item i of f)\nif y is "" then set y to x\nset end of q to y\nif k does not contain x and y is not x then\nset end of k to x\nset end of v to "(" & my quoted_(x) & "," & my quoted_(y) & ")"\nend if\nend repeat\nset n to my flat(name of c)\nset AppleScript's text item delimiters to ", "\nset q to q as text\nset h to h as text\nset AppleScript's text item delimiters to ""\nif n is "" then set n to q\nif n is not "" then set end of o to (id of c) & tab & n & tab & q & tab & h\nend try\nend repeat\nset AppleScript's text item delimiters to ","\nset v to v as text\nset AppleScript's text item delimiters to linefeed\nset o to o as text\nset AppleScript's text item delimiters to ""\nreturn v & linefeed & o\nend timeout\nend tell
+    failed * go on
+  let first_ {.|line}
+  let names_ {first_|or:('','')}
+  let chats_ {.|after:\n}
+  let to_ {typed|before::|trim}
+  let what_ {typed|after::|trim}
+  let any_ 
+  when to_ has @
+    let any_ yes
+  end
+  let digits_ {to_|replace:+=|replace: =|replace:-=|replace:(=|replace:)=}
+  when =digits_ > 99
+    let any_ yes
+  end
+  when any_
+    section New
+    when what_
+      row {what_}
+      beside To {to_}
+      icon plus
+      ask new {to_}\t{what_}
+      label Send
+    else
+      row {to_}
+      icon plus
+      do new {to_}
+      label Write
+      question text What do you want to say to {to_}?
+      kind long
+    end
+  end
+  each lines chats_
+    let fits_ yes
+    when to_
+      let fits_ 
+      when 2 has {to_}
+        let fits_ yes
+      end
+    end
+    when fits_
+      section {what_|then:Send It|or:Who Is It For?}
+      use target
+    end
+  end
+  when to_
+    each lines chats_
+      let fits_ yes
+      when to_
+        let fits_ 
+        let hay_ {3} {4}
+        when hay_ has {to_}
+          let fits_ yes
+        end
+      end
+      when 2 has {to_}
+        let fits_ 
+      end
+      when fits_
+        section With Them in It
+        use target
+      end
+    end
+  end
+  when to_
+    section Contacts
+    row Look for {to_} in Contacts
+    icon search
+    go contacts {to_}\t{what_}
+    label Look
+  else
+    when !chats_
+      nothing Type a name, a number or an address
+    end
+  end
+
+[* contacts]
+  script on flat(s)\nif s is missing value then return ""\nreturn s as text\nend flat\ntell application "Contacts"\nwith timeout of 30 seconds\nset o to {}\nrepeat with p in (people whose name contains "{value.1}")\nset n to my flat(name of p)\nrepeat with x in phones of p\nset end of o to n & tab & (value of x) & tab & my flat(label of x)\nend repeat\nrepeat with x in emails of p\nset end of o to n & tab & (value of x) & tab & my flat(label of x)\nend repeat\nif (count of o) > 80 then exit repeat\nend repeat\nset AppleScript's text item delimiters to linefeed\nset o to o as text\nset AppleScript's text item delimiters to ""\nreturn o\nend timeout\nend tell
+    failed * Contacts did not answer
+  let what_ {value.2}
+  each lines
+    section {1}
+    let clean_ {2|replace: =|replace:-=|replace:(=|replace:)=}
+    row {2}
+    beside {3|replace:_$!<=|replace:>!$_=|lower}
+    icon user
+    when what_
+      ask new {clean_}\t{what_}
+      label Send
+    else
+      do new {clean_}
+      label Write
+      question text What do you want to say to {1}?
+      kind long
+    end
+    copy {2}
+    label Copy
+  end
+  nothing Nobody in Contacts is called that
+
+[do * say]
+  let text_ {answer.text, value.4}
+  when text_
+    script tell application "Messages"\nwith timeout of 20 seconds\ntry\nsend "{text_}" to chat id "{value.1}"\nreturn "sent"\non error\nsend "{text_}" to participant "{value.2}" of (first account whose service type is iMessage)\nreturn "sent"\nend try\nend timeout\nend tell
+      failed * Messages did not send it. Is it signed in?
+    say Sent to {value.3}
+  else
+    say There is nothing to send
+  end
+
+[do * new]
+  let text_ {answer.text, value.2}
+  when text_
+    script tell application "Messages"\nwith timeout of 20 seconds\ntry\nsend "{text_}" to participant "{value.1}" of (first account whose service type is iMessage)\nreturn "sent"\non error\nsend "{text_}" to participant "{value.1}" of (first account whose service type is SMS)\nreturn "sent"\nend try\nend timeout\nend tell
+      failed * Messages did not send it. Is it signed in?
+    say Sent to {value.1}
+  else
+    say There is nothing to send
+  end
+
+[do * pin]
+  keep pins {value}
+  say It stands on top now
+
+[do * unpin]
+  forget pins {value}
+  say It stands with the others again
+
+[do code]
+  run sqlite3
+    with -readonly
+    with {home}/Library/Messages/chat.db
+    with SELECT 'ok'; SELECT (CASE WHEN j.message_date>0 THEN j.message_date ELSE m.date END)/1000000000+978307200||char(9)||ifnull(h.id,'')||char(9)||substr(replace(replace(trim(replace((SELECT CASE WHEN ifnull(m.text,'')!='' THEN m.text WHEN ifnull(p,0)=0 THEN '' WHEN k='81' THEN CAST(substr(b,p+6,(instr('0123456789ABCDEF',substr(w,1,1))-1)*16+(instr('0123456789ABCDEF',substr(w,2,1))-1)+256*((instr('0123456789ABCDEF',substr(w,3,1))-1)*16+(instr('0123456789ABCDEF',substr(w,4,1))-1))) AS TEXT) ELSE CAST(substr(b,p+4,(instr('0123456789ABCDEF',substr(k,1,1))-1)*16+(instr('0123456789ABCDEF',substr(k,2,1))-1)) AS TEXT) END FROM (SELECT b,p,hex(substr(b,p+3,1)) k,hex(substr(b,p+4,2)) w FROM (SELECT m.attributedBody b,instr(m.attributedBody,x'84012B') p))),char(65532),''),' '||char(10)),char(10),' '),char(9),' '),1,600) FROM message m JOIN chat_message_join j ON j.message_id=m.ROWID LEFT JOIN handle h ON h.ROWID=m.handle_id WHERE m.is_from_me=0 AND m.date/1000000000+978307200>{now}-900 ORDER BY m.date DESC LIMIT 60
+    failed * go on
+  let ok_ {.|line}
+  let all_ {.|after:\n}
+  when !ok_
+    say Bloodcast may not read your messages yet. Turn it on in System Settings under Full Disk Access
+  else
+    let best_ 
+    when all_
+      script on codes(t)\nset best to {}\nset spare to {}\nset prior to ""\nset c to 0\nrepeat with p in paragraphs of t\nset c to c + 1\nif c > 150 then exit repeat\nset p to p as text\nif (length of p) > 600 then set p to text 1 thru 600 of p\nif p is not "" then\nset near to false\nrepeat with w in {"code", "otp", " pin", "kod", "código", "codice", "passw", "passcode", "verif", "验证码", "認証", "인증"}\nif (prior & " " & p) contains w then set near to true\nend repeat\nset digits to ""\nset l to " "\nset half to ""\nset chain to false\nrepeat with k in (characters of (p & " "))\nset k to k as text\nif k is in "0123456789" then\nset digits to digits & k\nelse\nif digits is not "" then\nset n to length of digits\nif n is 3 and near and l is in " :" and k is in " -" and half is "" then\nset half to digits\nelse\nif n is 3 and half is not "" then\nset end of best to half & digits\nelse if n ≥ 4 and n ≤ 8 and not chain and l is not in "+(-/.,$€£#@&=%_:abcdefghijklmnopqrstuvwxyz" and k is not in "-)/$€£%@_=&abcdefghijklmnopqrstuvwxyz" then\nif near then\nset end of best to digits\nelse if not (n is 4 and (digits starts with "19" or digits starts with "20")) then\nset end of spare to digits\nend if\nelse if n ≥ 4 and n ≤ 8 and near and l is in ":-" and k is in " .,;" then\nset end of best to digits\nend if\nset half to ""\nend if\nset digits to ""\nset chain to (k is in " -")\nelse if k is not " " and k is not "-" then\nset half to ""\nset chain to false\nend if\nset l to k\nend if\nend repeat\nset prior to p\nend if\nend repeat\nreturn best & spare\nend codes\nset o to {}\nrepeat with l in paragraphs of "{all_}"\nset l to l as text\nset AppleScript's text item delimiters to tab\nset p to text items of l\nset AppleScript's text item delimiters to ""\nif (count of p) > 2 then\nset f to my codes(item 3 of p)\nif (count of f) > 0 then set end of o to (item 1 of p) & tab & (item 2 of p) & tab & (item 1 of f) & tab & (item 3 of p)\nend if\nend repeat\nset AppleScript's text item delimiters to linefeed\nset o to o as text\nset AppleScript's text item delimiters to ""\nreturn o
+        failed * go on
+      each lines
+        take 1
+        set best_ {3}
+      end
+    end
+    when best_
+      paste {best_}
+      say Pasted {best_}
+    else
+      say No code came in the last 15 minutes
+    end
+  end
+
+[codes]
+  run sqlite3
+    with -readonly
+    with {home}/Library/Messages/chat.db
+    with SELECT 'ok'; SELECT (CASE WHEN j.message_date>0 THEN j.message_date ELSE m.date END)/1000000000+978307200||char(9)||ifnull(h.id,'')||char(9)||substr(replace(replace(trim(replace((SELECT CASE WHEN ifnull(m.text,'')!='' THEN m.text WHEN ifnull(p,0)=0 THEN '' WHEN k='81' THEN CAST(substr(b,p+6,(instr('0123456789ABCDEF',substr(w,1,1))-1)*16+(instr('0123456789ABCDEF',substr(w,2,1))-1)+256*((instr('0123456789ABCDEF',substr(w,3,1))-1)*16+(instr('0123456789ABCDEF',substr(w,4,1))-1))) AS TEXT) ELSE CAST(substr(b,p+4,(instr('0123456789ABCDEF',substr(k,1,1))-1)*16+(instr('0123456789ABCDEF',substr(k,2,1))-1)) AS TEXT) END FROM (SELECT b,p,hex(substr(b,p+3,1)) k,hex(substr(b,p+4,2)) w FROM (SELECT m.attributedBody b,instr(m.attributedBody,x'84012B') p))),char(65532),''),' '||char(10)),char(10),' '),char(9),' '),1,600) FROM message m JOIN chat_message_join j ON j.message_id=m.ROWID LEFT JOIN handle h ON h.ROWID=m.handle_id WHERE m.is_from_me=0 AND m.date/1000000000+978307200>{now}-86400 ORDER BY m.date DESC LIMIT 60
+    failed * go on
+  let ok_ {.|line}
+  let all_ {.|after:\n}
+  when !ok_
+    use access
+  else
+    when all_
+      script on codes(t)\nset best to {}\nset spare to {}\nset prior to ""\nset c to 0\nrepeat with p in paragraphs of t\nset c to c + 1\nif c > 150 then exit repeat\nset p to p as text\nif (length of p) > 600 then set p to text 1 thru 600 of p\nif p is not "" then\nset near to false\nrepeat with w in {"code", "otp", " pin", "kod", "código", "codice", "passw", "passcode", "verif", "验证码", "認証", "인증"}\nif (prior & " " & p) contains w then set near to true\nend repeat\nset digits to ""\nset l to " "\nset half to ""\nset chain to false\nrepeat with k in (characters of (p & " "))\nset k to k as text\nif k is in "0123456789" then\nset digits to digits & k\nelse\nif digits is not "" then\nset n to length of digits\nif n is 3 and near and l is in " :" and k is in " -" and half is "" then\nset half to digits\nelse\nif n is 3 and half is not "" then\nset end of best to half & digits\nelse if n ≥ 4 and n ≤ 8 and not chain and l is not in "+(-/.,$€£#@&=%_:abcdefghijklmnopqrstuvwxyz" and k is not in "-)/$€£%@_=&abcdefghijklmnopqrstuvwxyz" then\nif near then\nset end of best to digits\nelse if not (n is 4 and (digits starts with "19" or digits starts with "20")) then\nset end of spare to digits\nend if\nelse if n ≥ 4 and n ≤ 8 and near and l is in ":-" and k is in " .,;" then\nset end of best to digits\nend if\nset half to ""\nend if\nset digits to ""\nset chain to (k is in " -")\nelse if k is not " " and k is not "-" then\nset half to ""\nset chain to false\nend if\nset l to k\nend if\nend repeat\nset prior to p\nend if\nend repeat\nreturn best & spare\nend codes\nset o to {}\nrepeat with l in paragraphs of "{all_}"\nset l to l as text\nset AppleScript's text item delimiters to tab\nset p to text items of l\nset AppleScript's text item delimiters to ""\nif (count of p) > 2 then\nset f to my codes(item 3 of p)\nif (count of f) > 0 then set end of o to (item 1 of p) & tab & (item 2 of p) & tab & (item 1 of f) & tab & (item 3 of p)\nend if\nend repeat\nset AppleScript's text item delimiters to linefeed\nset o to o as text\nset AppleScript's text item delimiters to ""\nreturn o
+        failed * go on
+      each lines
+        section Codes of the Last Day
+        row {3}
+        beside {2}
+        words {4}
+        note {1|ago}
+        icon key
+        paste {3}
+        label Paste
+        copy-secret {3}
+        label Copy
+        page {4}
+        label Read
+      end
+    end
+    nothing No code came in the last day
+  end

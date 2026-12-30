@@ -1,0 +1,172 @@
+[search]
+fetch {set.server|site}/api/v1/links?sort=0&searchQueryString={typed}&searchByName=true&searchByUrl=true&searchByDescription=true&searchByTags=true&searchByTextContent=true
+  header Authorization: Bearer {secret:key}
+each response
+  row {name, url}
+  beside {url|after://|before:/}
+  note {collection.name} · {updatedAt|ago}
+  icon bookmark
+  open {url}
+  label Open in Browser
+  copy {url}
+  label Copy URL
+  ask delete {id}
+  label Delete Link
+  go add new
+  label Create New Link
+end
+nothing No link found
+
+[search add]
+row Type or Paste an Address
+beside Then choose a collection
+icon plus
+
+[do search delete]
+fetch {set.server|site}/api/v1/links/{value}
+  method DELETE
+  header Authorization: Bearer {secret:key}
+say Deleted
+
+[collections]
+fetch {set.server|site}/api/v1/collections
+  header Authorization: Bearer {secret:key}
+each response
+  match {name}
+  row {name}
+  beside {_count.links} links
+  note {parent.name|then:in }{parent.name}
+  icon folder
+  go links {id}
+  label Show Its Links
+  open {set.server|site}/collections/{id}
+  label Open in Browser
+end
+nothing No collection of that name
+
+[collections links]
+fetch {set.server|site}/api/v1/links?sort=0&collectionId={value}
+  header Authorization: Bearer {secret:key}
+each response
+  row {name, url}
+  beside {url|after://|before:/}
+  note {description|line}
+  icon bookmark
+  open {url}
+  label Open in Browser
+  copy {url}
+  label Copy URL
+end
+nothing No link in this collection
+
+[add]
+fetch {set.server|site}/api/v1/collections
+  header Authorization: Bearer {secret:key}
+let web
+when typed has ://
+  set web {typed}
+end
+each response
+  let show
+  when web
+    set show 1
+  end
+  when name has {typed}
+    set show 1
+  end
+  when !typed
+    set show 1
+  end
+  when show
+  section {web|then:Save the Address To|or:Save the Page of a Browser To}
+  when web
+    row {name}
+    icon plus
+    do save {id}~{web}
+    label Add the Website
+    question name Name
+    start
+    about Left empty, Linkwarden takes the one of the page
+    question tags Tags
+    start
+    about Up to three, with spaces between
+    question about Description
+    start
+  else
+    row {name}, from Safari
+    icon globe
+    do save {id}~safari
+    label Add the Website
+    question name Name
+    start
+    about Left empty, Linkwarden takes the one of the page
+    question tags Tags
+    start
+    about Up to three, with spaces between
+    question about Description
+    start
+    row {name}, from Chrome
+    icon globe
+    do save {id}~chrome
+    label Add the Website
+    question name Name
+    start
+    about Left empty, Linkwarden takes the one of the page
+    question tags Tags
+    start
+    about Up to three, with spaces between
+    question about Description
+    start
+  end
+  end
+end
+nothing No collection yet: make one in Linkwarden
+
+[do add save]
+let id {value|before:~}
+let url {value|after:~}
+when url = safari
+  script tell application "Safari" to return URL of front document
+    failed * Safari has no page open, or Bloodcast may not ask it
+  set url {.|trim}
+end
+when url = chrome
+  script tell application "Google Chrome" to return URL of active tab of front window
+    failed * Chrome has no page open, or Bloodcast may not ask it
+  set url {.|trim}
+end
+let title {answer.name|or:}
+let about {answer.about|or:}
+let t1 {answer.tags|word:1}
+let t2 {answer.tags|word:2}
+let t3 {answer.tags|word:3}
+when t3
+  fetch {set.server|site}/api/v1/links
+    method POST
+    header Authorization: Bearer {secret:key}
+    header Content-Type: application/json
+    body {"url":"{url}","name":"{title|or:}","description":"{about|or:}","type":"url","tags":[{"name":"{t1}"},{"name":"{t2}"},{"name":"{t3}"}],"collection":{"id":{id}}}
+else
+  when t2
+    fetch {set.server|site}/api/v1/links
+      method POST
+      header Authorization: Bearer {secret:key}
+      header Content-Type: application/json
+      body {"url":"{url}","name":"{title|or:}","description":"{about|or:}","type":"url","tags":[{"name":"{t1}"},{"name":"{t2}"}],"collection":{"id":{id}}}
+  else
+    when t1
+      fetch {set.server|site}/api/v1/links
+        method POST
+        header Authorization: Bearer {secret:key}
+        header Content-Type: application/json
+        body {"url":"{url}","name":"{title|or:}","description":"{about|or:}","type":"url","tags":[{"name":"{t1}"}],"collection":{"id":{id}}}
+    else
+      fetch {set.server|site}/api/v1/links
+        method POST
+        header Authorization: Bearer {secret:key}
+        header Content-Type: application/json
+        body {"url":"{url}","name":"{title|or:}","description":"{about|or:}","type":"url","tags":[],"collection":{"id":{id}}}
+    end
+  end
+end
+say Link added

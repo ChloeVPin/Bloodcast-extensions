@@ -1,0 +1,154 @@
+[pages]
+let api {set.base|or:https://api.getport.io}
+let app {api|replace://api.=//app.}
+fetch {api|raw}/v1/auth/access_token
+method POST
+header Content-Type: application/json
+body {"clientId":"{set.id}","clientSecret":"{secret:secret}"}
+failed 401 Port did not take these credentials
+fetch {api|raw}/v1/pages
+header Authorization: Bearer {accessToken}
+each pages
+  match {title} {identifier}
+  let show yes
+  when identifier has $
+    set show
+  end
+  when type = entity
+    set show
+  end
+  when type = user
+    set show
+  end
+  when type = team
+    set show
+  end
+  when type = run
+    set show
+  end
+  when filter = dashboard
+    when type != dashboard
+      set show
+    end
+  end
+  when filter = blueprint-entities
+    when type != blueprint-entities
+      set show
+    end
+  end
+  when show
+  let name {title,identifier}
+  when name has {{
+    set name {identifier}
+  end
+  row {name}
+  beside {identifier}
+  note {type|map:dashboard=Dashboard,blueprint-entities=Catalog}
+  open {app|raw}/{identifier}
+  label Open in Port
+  copy {app|raw}/{identifier}
+  label Copy URL
+  copy {identifier}
+  label Copy Identifier
+  end
+end
+nothing No page is called that
+
+[actions]
+let api {set.base|or:https://api.getport.io}
+let app {api|replace://api.=//app.}
+fetch {api|raw}/v1/auth/access_token
+method POST
+header Content-Type: application/json
+body {"clientId":"{set.id}","clientSecret":"{secret:secret}"}
+failed 401 Port did not take these credentials
+fetch {api|raw}/v1/actions
+header Authorization: Bearer {accessToken}
+each actions
+  match {title} {identifier} {description}
+  sort title
+  row {title}
+  beside {description}
+  note {blueprint} · {trigger.operation,trigger.type|lower|capital}
+  open {app|raw}/self-serve?action={identifier}
+  label Open in Port
+  copy {app|raw}/self-serve?action={identifier}
+  label Copy URL
+  copy {identifier}
+  label Copy Identifier
+end
+nothing No action is called that
+
+[entities]
+when typed
+  let api {set.base|or:https://api.getport.io}
+  let app {api|replace://api.=//app.}
+  fetch {api|raw}/v1/auth/access_token
+  method POST
+  header Content-Type: application/json
+  body {"clientId":"{set.id}","clientSecret":"{secret:secret}"}
+  failed 401 Port did not take these credentials
+  fetch {api|raw}/v1/entities/search
+  method POST
+  header Content-Type: application/json
+  body {"combinator":"or","rules":[{"property":"$title","operator":"contains","value":"{typed|lower}"},{"property":"$identifier","operator":"contains","value":"{typed|lower}"}]}
+  header Authorization: Bearer {accessToken}
+  each entities
+    row {title,identifier}
+    beside {identifier}
+    note {blueprint|replace:_= |replace:-= |capital}
+    open {app|raw}/{blueprint}Entity?identifier={identifier|encode}
+    label Open in Port
+    copy {app|raw}/{blueprint}Entity?identifier={identifier|encode}
+    label Copy URL
+    copy {identifier}
+    label Copy Identifier
+  end
+  nothing No entity is called that
+else
+  nothing Type a title or an identifier
+end
+
+[ask]
+when typed
+  row Ask Port AI
+    beside {typed}
+    go answer {typed}
+    label Ask Port AI
+else
+  row Open Port AI
+    beside Or type a question here
+    open https://app.getport.io
+end
+
+[ask answer]
+let api {set.base|or:https://api.getport.io}
+let app {api|replace://api.=//app.}
+fetch {api|raw}/v1/auth/access_token
+method POST
+header Content-Type: application/json
+body {"clientId":"{set.id}","clientSecret":"{secret:secret}"}
+failed 401 Port did not take these credentials
+fetch {api|raw}/v1/ai/invoke
+method POST
+header Content-Type: application/json
+body {"userPrompt":"{value}","tools":[]}
+header Authorization: Bearer {accessToken}
+let out
+let on
+each lines
+  let line {.}
+  when line has event: execution
+    set on yes
+  else
+    when on
+      set out {out}{line|after:data: }
+      set on
+    end
+  end
+end
+page {out|or:Port AI sent no answer}
+copy {out}
+label Copy Answer
+copy {value}\n\n{out}
+label Copy Full Response

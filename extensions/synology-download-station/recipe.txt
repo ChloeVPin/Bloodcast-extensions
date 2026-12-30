@@ -1,0 +1,406 @@
+[part login]
+let base {set.url|site}
+fetch {base}/webapi/auth.cgi
+method POST
+header Content-Type: application/x-www-form-urlencoded
+body api=SYNO.API.Auth&version=3&method=login&account={set.username|encode}&passwd={encode:{secret:password}}&session=DownloadStation&format=sid
+failed * The NAS did not answer. Look at its address in the settings {refusal}
+as auth
+let sid {auth.data.sid}
+let why
+when !sid
+  let code {auth.error.code}
+  set why {code|map:100=Unknown error,101=Invalid parameter,102=The NAS has no such API. Is Download Station installed?,103=The NAS has no such method,104=This version of Download Station is too old,105=This account may not do that,106=The session ran out,107=Another sign-in ended this session,400=No such account or wrong password,401=The account is disabled,402=Permission denied,403=This account wants a 2-step code. Use an account without one,404=The 2-step code was refused,*=Sign-in failed}
+end
+
+[part facts]
+let st {status}
+let name {st|map:downloading=Downloading,extracting=Extracting,finishing=Finishing,seeding=Seeding,waiting=Waiting,paused=Paused,finished=Finished,error=Error,*=Unknown}
+let done {additional.transfer.size_downloaded|or:0}
+let ds {additional.transfer.speed_download|or:0}
+let us {additional.transfer.speed_upload|or:0}
+let pct
+let down
+let up
+let eta
+when size > 0
+  set pct {=round(done / size * 100)}%
+end
+when ds > 0
+  set down ↓ {additional.transfer.speed_download|size}/s
+end
+when us > 0
+  set up ↑ {additional.transfer.speed_upload|size}/s
+end
+when ds > 0 && st = downloading
+  when =done < size
+    let left {=floor((size - done) / ds)}
+    set eta {left}s left
+    when left >= 60
+      set eta {=floor(left / 60)}m left
+    end
+    when left >= 3600
+      set eta {=floor(left / 3600)}h left
+    end
+    when left >= 86400
+      set eta {=floor(left / 86400)}d left
+    end
+  end
+end
+
+[part taskrow]
+row {title}
+beside {size|size}
+when st = downloading
+  note {pct} · {down} · {up} · {eta}
+else
+  note {name}
+end
+when st = downloading
+  icon download #3b82f6
+end
+when st = extracting
+  icon download #8b5cf6
+end
+when st = finishing
+  icon check #30a46c
+end
+when st = seeding
+  icon upload #30a46c
+end
+when st = waiting
+  icon clock #f5d90a
+end
+when st = paused
+  icon dot #f76b15
+end
+when st = finished
+  icon check #30a46c
+end
+when st = error
+  icon close #e5484d
+end
+go task {id}
+label Show Details
+when st = downloading || st = waiting || st = seeding
+  do pause {id}
+  label Pause Task
+end
+when st = paused || st = error
+  do resume {id}
+  label Resume Task
+end
+copy {title}
+label Copy Task Title
+when additional.detail.uri
+  copy {additional.detail.uri}
+  label Copy Download URL
+end
+ask delete {id}
+label Delete Task
+
+[tasks]
+use login
+when !sid
+  nothing {why}
+else
+  nothing No download tasks. Add one with Add New Task
+  fetch {base}/webapi/DownloadStation/task.cgi?api=SYNO.DownloadStation.Task&_sid={sid|encode}&version=1&method=list&additional=detail,transfer
+  failed * The NAS did not answer. Look at its address in the settings {refusal}
+  as list
+  let which {filter|or:all}
+  when which = all
+    section Downloading
+    each list.data.tasks
+      when status = downloading
+        use facts
+        use taskrow
+      end
+    end
+    section Extracting
+    each list.data.tasks
+      when status = extracting
+        use facts
+        use taskrow
+      end
+    end
+    section Finishing
+    each list.data.tasks
+      when status = finishing
+        use facts
+        use taskrow
+      end
+    end
+    section Seeding
+    each list.data.tasks
+      when status = seeding
+        use facts
+        use taskrow
+      end
+    end
+    section Waiting
+    each list.data.tasks
+      when status = waiting
+        use facts
+        use taskrow
+      end
+    end
+    section Paused
+    each list.data.tasks
+      when status = paused
+        use facts
+        use taskrow
+      end
+    end
+    section Finished
+    each list.data.tasks
+      when status = finished
+        use facts
+        use taskrow
+      end
+    end
+    section Error
+    each list.data.tasks
+      when status = error
+        use facts
+        use taskrow
+      end
+    end
+  else
+    each list.data.tasks
+      when status = {which}
+        use facts
+        use taskrow
+      end
+    end
+  end
+  section Other
+  row Add New Task
+  beside A link, FTP address or magnet link
+  icon plus
+  do add
+  label Add Task
+  question url File URL
+  kind text
+  question dest Destination
+  about A folder on the NAS. Leave empty for its usual one
+  kind text
+end
+
+[tasks task]
+use login
+when !sid
+  nothing {why}
+else
+  nothing That task is gone
+  fetch {base}/webapi/DownloadStation/task.cgi?api=SYNO.DownloadStation.Task&_sid={sid|encode}&version=1&method=getinfo&id={value}&additional=detail,transfer
+  failed * The NAS did not answer. Look at its address in the settings {refusal}
+  as one
+  each one.data.tasks
+    use facts
+    page # {title}
+    page
+    page **Status** {name}
+    page
+    when additional.detail.destination
+      page **Destination** {additional.detail.destination}
+      page
+    end
+    page **Size** {size|size}
+    page
+    when size > 0
+      page **Progress** {pct} · {done|size} of {size|size}
+      page
+    end
+    page **Download** {ds|size}/s · **Upload** {us|size}/s
+    page
+    when eta
+      page **Time remaining** {eta}
+      page
+    end
+    let ty {type|upper}
+    page **Type** {ty} · **User** {username}
+    page
+    when additional.detail.create_time > 0
+      page **Created** {additional.detail.create_time|date}
+      page
+    end
+    when additional.detail.started_time > 0
+      page **Started** {additional.detail.started_time|date}
+      page
+    end
+    when additional.detail.completed_time > 0
+      page **Completed** {additional.detail.completed_time|date}
+      page
+    end
+    when additional.detail.waiting_seconds > 0
+      page **Waited** {additional.detail.waiting_seconds} seconds
+      page
+    end
+    when type = bt
+      page **Pieces** {additional.transfer.downloaded_pieces} of {additional.detail.total_pieces}
+      page
+      page **Peers** {additional.detail.connected_peers} connected · {additional.detail.total_peers} in all
+      page
+      page **Seeders** {additional.detail.connected_seeders} · **Leechers** {additional.detail.connected_leechers}
+      page
+      when additional.detail.seedelapsed > 0
+        let sh {=floor(additional.detail.seedelapsed / 3600)}
+        let sm {=floor(additional.detail.seedelapsed % 3600 / 60)}
+        page **Seeding for** {sh}h {sm}m
+      end
+    end
+    row Copy Task Title
+    icon copy
+    copy {title}
+    when additional.detail.uri
+      row Copy Download URL
+      icon link
+      copy {additional.detail.uri}
+    end
+    when st = downloading || st = waiting || st = seeding
+      row Pause Task
+      icon dot #f76b15
+      do pause {id}
+      label Pause Task
+    end
+    when st = paused || st = error
+      row Resume Task
+      icon play
+      do resume {id}
+      label Resume Task
+    end
+    row Delete Task
+    icon close
+    ask delete {id}
+    label Delete Task
+  end
+end
+
+[do tasks pause]
+use login
+when !sid
+  say {why}
+else
+  fetch {base}/webapi/DownloadStation/task.cgi?api=SYNO.DownloadStation.Task&_sid={sid|encode}&version=1&method=pause&id={value}
+  failed * The NAS did not answer. Look at its address in the settings {refusal}
+  as res
+  when res.success = true
+    say Task paused
+  else
+    let code {res.error.code|or:res.data.0.error}
+    say {code|map:100=Unknown error,101=Invalid parameter,102=The NAS has no such API. Is Download Station installed?,103=The NAS has no such method,104=This version of Download Station is too old,105=This account may not do that,106=The session ran out,107=Another sign-in ended this session,400=No such account or wrong password,401=The account is disabled,402=Permission denied,403=This account wants a 2-step code. Use an account without one,404=The 2-step code was refused,*=The NAS refused that}
+  end
+end
+
+[do tasks resume]
+use login
+when !sid
+  say {why}
+else
+  fetch {base}/webapi/DownloadStation/task.cgi?api=SYNO.DownloadStation.Task&_sid={sid|encode}&version=1&method=resume&id={value}
+  failed * The NAS did not answer. Look at its address in the settings {refusal}
+  as res
+  when res.success = true
+    say Task resumed
+  else
+    let code {res.error.code|or:res.data.0.error}
+    say {code|map:100=Unknown error,101=Invalid parameter,102=The NAS has no such API. Is Download Station installed?,103=The NAS has no such method,104=This version of Download Station is too old,105=This account may not do that,106=The session ran out,107=Another sign-in ended this session,400=No such account or wrong password,401=The account is disabled,402=Permission denied,403=This account wants a 2-step code. Use an account without one,404=The 2-step code was refused,*=The NAS refused that}
+  end
+end
+
+[do tasks delete]
+use login
+when !sid
+  say {why}
+else
+  fetch {base}/webapi/DownloadStation/task.cgi?api=SYNO.DownloadStation.Task&_sid={sid|encode}&version=1&method=delete&id={value}
+  failed * The NAS did not answer. Look at its address in the settings {refusal}
+  as res
+  when res.success = true
+    say Task deleted
+  else
+    let code {res.error.code|or:res.data.0.error}
+    say {code|map:100=Unknown error,101=Invalid parameter,102=The NAS has no such API. Is Download Station installed?,103=The NAS has no such method,104=This version of Download Station is too old,105=This account may not do that,106=The session ran out,107=Another sign-in ended this session,400=No such account or wrong password,401=The account is disabled,402=Permission denied,403=This account wants a 2-step code. Use an account without one,404=The 2-step code was refused,*=The NAS refused that}
+  end
+end
+
+[do tasks add]
+let url {answer.url|or:{value}}
+let scheme {url|trim|lower|before::}
+when scheme != http && scheme != https && scheme != ftp && scheme != magnet
+  say Enter a valid HTTP, HTTPS, FTP or magnet link
+else
+  let dest {answer.dest|trim}
+  let more
+  when dest
+    set more &destination={dest|encode}
+  end
+  use login
+  when !sid
+    say {why}
+  else
+    fetch {base}/webapi/DownloadStation/task.cgi
+    method POST
+    header Content-Type: application/x-www-form-urlencoded
+    body api=SYNO.DownloadStation.Task&version=3&method=create&uri={url|trim|encode}{more|raw}&_sid={sid|encode}
+    failed * The NAS did not answer. Look at its address in the settings {refusal}
+    as res
+    when res.success = true
+      say Download task added
+    else
+      let code {res.error.code}
+      say {code|map:100=Unknown error,101=Invalid parameter,102=The NAS has no such API. Is Download Station installed?,103=The NAS has no such method,104=This version of Download Station is too old,105=This account may not do that,106=The session ran out,107=Another sign-in ended this session,400=No such account or wrong password,401=The account is disabled,402=Permission denied,403=This account wants a 2-step code. Use an account without one,404=The 2-step code was refused,*=The NAS refused that}
+    end
+  end
+end
+
+[do add add]
+let url {answer.url|or:{value}}
+let scheme {url|trim|lower|before::}
+when scheme != http && scheme != https && scheme != ftp && scheme != magnet
+  say Enter a valid HTTP, HTTPS, FTP or magnet link
+else
+  let dest {answer.dest|trim}
+  let more
+  when dest
+    set more &destination={dest|encode}
+  end
+  use login
+  when !sid
+    say {why}
+  else
+    fetch {base}/webapi/DownloadStation/task.cgi
+    method POST
+    header Content-Type: application/x-www-form-urlencoded
+    body api=SYNO.DownloadStation.Task&version=3&method=create&uri={url|trim|encode}{more|raw}&_sid={sid|encode}
+    failed * The NAS did not answer. Look at its address in the settings {refusal}
+    as res
+    when res.success = true
+      say Download task added
+    else
+      let code {res.error.code}
+      say {code|map:100=Unknown error,101=Invalid parameter,102=The NAS has no such API. Is Download Station installed?,103=The NAS has no such method,104=This version of Download Station is too old,105=This account may not do that,106=The session ran out,107=Another sign-in ended this session,400=No such account or wrong password,401=The account is disabled,402=Permission denied,403=This account wants a 2-step code. Use an account without one,404=The 2-step code was refused,*=The NAS refused that}
+    end
+  end
+end
+
+[add]
+when !typed
+  row Add New Task
+  beside A link, FTP address or magnet link
+  icon plus
+  do add
+  label Add Task
+  question url File URL
+  kind text
+  question dest Destination
+  about A folder on the NAS. Leave empty for its usual one
+  kind text
+else
+  row Add Task
+  beside {typed}
+  icon plus
+  do add {typed}
+  label Add Task
+end

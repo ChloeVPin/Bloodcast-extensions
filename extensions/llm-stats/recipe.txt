@@ -1,0 +1,232 @@
+[arenas]
+let f {filter|or:text-to-website}
+data arenas
+each lines
+  when 1 = {f}
+    let arena {2}
+    let page {3}
+  end
+end
+when f = stock-arena
+  fetch https://api.zeroeval.com/stock-arena/leaderboard?limit=50&offset=0
+  each leaderboard
+    match {model_name} {organization}
+    row {nr}. {model_name}
+    beside {organization|capital|replace:Openai=OpenAI|replace:Xai=xAI|replace:Deepseek=DeepSeek|replace:Moonshotai=Moonshot AI}
+    note {percent_gain|fixed:2}% · {total_trades} trades
+    go model {model_id}
+    label Show Details
+    open https://llm-stats.com/models/{model_id}
+    label Show in Browser
+    open https://llm-stats.com/playground?m1={model_id}
+    label Open Playground
+    go compare {model_id}
+    label Compare With
+    open https://llm-stats.com/arenas/{page}
+    label Open the {arena} Arena
+  end
+else
+  fetch https://api.zeroeval.com/magia/arenas/{f}/leaderboard?limit=50&offset=0
+  each leaderboard
+    match {model_name} {organization}
+    row {nr}. {model_name}
+    beside {organization|capital|replace:Openai=OpenAI|replace:Xai=xAI|replace:Deepseek=DeepSeek|replace:Moonshotai=Moonshot AI}
+    note {conservative_rating|fixed:1} · {wins|plural:win/wins}
+    go model {model_id}
+    label Show Details
+    open https://llm-stats.com/models/{model_id}
+    label Show in Browser
+    open https://llm-stats.com/playground?m1={model_id}
+    label Open Playground
+    go compare {model_id}
+    label Compare With
+    open https://llm-stats.com/arenas/{page}
+    label Open the {arena} Arena
+    copy {model_name}
+    label Copy Name
+  end
+  when !leaderboard.0.model_id
+    row The {arena} arena has no votes to rank yet
+    open https://llm-stats.com/arenas/{page}
+    label Open the Arena
+  end
+end
+nothing No model in this arena is called that
+
+[benchmarks]
+let f {filter|or:general}
+fetch https://api.zeroeval.com/leaderboard/categories/{f}/benchmarks?top_n=1
+each benchmarks
+  match {name}
+  sort model_count down
+  take 60
+  when top_models.0.model_name
+    row {name}
+    beside {top_models.0.model_name} leads
+    note {model_count|plural:model/models}
+    go bench {f}/{benchmark_id}
+    label Show Ranking
+    open https://llm-stats.com/benchmarks/{benchmark_id}
+    label Show in Browser
+    copy {top_models.0.model_name}
+    label Copy the Leader
+  end
+end
+nothing No ranked benchmark is called that here
+
+[benchmarks bench]
+let id {value|after:/}
+fetch https://api.zeroeval.com/leaderboard/categories/{value|before:/}/benchmarks?top_n=15
+each benchmarks
+  when benchmark_id = {id}
+    section {name}
+    let board {benchmark_id}
+    each top_models
+      row {rank}. {model_name}
+      beside {organization_name}
+      note {benchmark_score|times:1000|over:1000}
+      go model {model_id}
+      label Show Details
+      open https://llm-stats.com/models/{model_id}
+      label Show in Browser
+      open https://llm-stats.com/playground?m1={model_id}
+      label Open Playground
+      go compare {model_id}
+      label Compare With
+      open https://llm-stats.com/benchmarks/{board}
+      label Open the Benchmark
+    end
+    row About This Benchmark
+    beside {description}
+    page {description}
+    open https://llm-stats.com/benchmarks/{board}
+    label Show in Browser
+  end
+end
+
+[models]
+let f {filter|or:params}
+let order {f} down
+when typed
+  let order release_date down
+end
+when f = input_price
+  let order input_price
+end
+when f = output_price
+  let order output_price
+end
+fetch https://api.zeroeval.com/leaderboard/models/full?justCanonicals=true&include_benchmarks=false
+each .
+  match {name} {organization} {model_id}
+  sort {order}
+  take 80
+  let shown {params|short|then:{params|short} parameters}
+  when f = context
+    set shown {context|short|then:{context|short} context}
+  end
+  when f = throughput
+    set shown {throughput|then:{throughput} tokens/s}
+  end
+  when f = input_price
+    set shown {input_price|then:${input_price}/M in}
+  end
+  when f = output_price
+    set shown {output_price|then:${output_price}/M out}
+  end
+  let has yes
+  when f = input_price
+    when !input_price
+      set has
+    end
+  end
+  when f = output_price
+    when !output_price
+      set has
+    end
+  end
+  when has
+    row {name}
+    beside {organization|capital|replace:Openai=OpenAI|replace:Xai=xAI|replace:Deepseek=DeepSeek|replace:Moonshotai=Moonshot AI}
+    note {shown}
+    go model {model_id}
+    label Show Details
+    open https://llm-stats.com/models/{model_id}
+    label Show in Browser
+    open https://llm-stats.com/playground?m1={model_id}
+    label Open Playground
+    go compare {model_id}
+    label Compare With
+    copy {name|or:{model_name}}
+    label Copy Name
+  end
+end
+nothing No model is called that
+
+[* model]
+fetch https://api.zeroeval.com/leaderboard/models/{value}
+  failed 404 LLM Stats has no page for this model yet
+page # {name}
+page {organization.name}
+page
+page {description}
+page
+page {providers.0.limits.max_input_tokens|short|then:- Context window: {providers.0.limits.max_input_tokens|short} tokens}
+page {param_count|short|then:- Parameters: {param_count|short}}
+page {providers.0.pricing.input_per_million|then:- Input price: ${providers.0.pricing.input_per_million} per million}
+page {providers.0.pricing.output_per_million|then:- Output price: ${providers.0.pricing.output_per_million} per million}
+page {license.name|then:- License: {license.name}}
+page {release_date|then:- Released: {release_date}}
+page {knowledge_cutoff|then:- Knows up to: {knowledge_cutoff}}
+page
+page ## Benchmarks
+page
+each benchmarks
+  page - [{name}](https://llm-stats.com/benchmarks/{benchmark_id}): {score}
+end
+page
+page {sources.playground|then:- [Their playground]({sources.playground})}
+page {sources.api_ref|then:- [API reference]({sources.api_ref})}
+page {sources.paper|then:- [Paper]({sources.paper})}
+page {sources.scorecard_blog|then:- [Announcement]({sources.scorecard_blog})}
+page {sources.repo|then:- [Code]({sources.repo})}
+page {sources.weights|then:- [Weights]({sources.weights})}
+open https://llm-stats.com/models/{model_id}
+label Show in Browser
+open https://llm-stats.com/playground?m1={model_id}
+label Open Playground
+go compare {model_id}
+label Compare With
+
+[* compare]
+fetch https://api.zeroeval.com/leaderboard/models/full?justCanonicals=true&include_benchmarks=false
+each .
+  match {name} {organization} {model_id}
+  sort release_date down
+  take 60
+  when model_id != {value}
+    row {name}
+    beside {organization|capital|replace:Openai=OpenAI|replace:Xai=xAI|replace:Deepseek=DeepSeek|replace:Moonshotai=Moonshot AI}
+    open https://llm-stats.com/models/compare/{value}-vs-{model_id}
+    label Compare in Browser
+  end
+end
+nothing No model is called that
+
+[data arenas]
+text-to-website	Website	coding-arena/text-to-website
+chat-arena	Chat	llm-arena/chat-arena
+threejs	3D	coding-arena/threejs
+text-to-game	Game	coding-arena/text-to-game
+p5-animation	Animation	coding-arena/p5-animation
+text-to-svg	Text to SVG	coding-arena/text-to-svg
+dataviz	Data Visualization	coding-arena/dataviz
+tonejs	MIDI	coding-arena/tonejs
+text-to-image	Text to Image	image-arena/text-to-image
+image-to-image	Image to Image	image-arena/image-to-image
+text-to-video	Text to Video	video-arena/text-to-video
+image-to-video	Image to Video	video-arena/image-to-video
+video-editing	Video Editing	video-arena/video-editing
+text-to-speech	Text to Speech	audio-arena/text-to-speech
+music	Text to Music	audio-arena/music
+stock-arena	Stock Trading	trading-arena

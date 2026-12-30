@@ -1,0 +1,145 @@
+/// The value as types in Swift and in Objective-C. A field that is null or missing in one of several objects is optional.
+namespace jsoneditor
+
+priv struct Field { key: str, kind: str, count: u64 }
+priv struct Shape { name: str, count: u64, fields: Vec<Field> }
+
+priv const SWIFT_WORDS: str = " as associatedtype break case catch class continue default defer deinit do else enum extension fallthrough false fileprivate for func guard if import in init inout internal is let nil operator private protocol public repeat rethrows return self static struct subscript super switch throw throws true try typealias var where while "
+priv const OBJC_WORDS: str = " auto break case char class const continue copy debugDescription default description do double else enum extern float for goto hash if inline int isa long new register restrict return self short signed sizeof static struct super superclass switch typedef union unsigned void volatile while zone "
+
+/// A kind is written as `int`, `double`, `bool`, `str`, `any`, `#Name` for an object, `[` before what a list holds and `?` before what may
+/// be null. An empty one isn't known yet.
+priv fn joined(a: str, b: str) -> str {
+    if a == b { return a.clone() }
+    if a.starts_with("?") || b.starts_with("?") { let inner = joined(std.text.strip_prefix(a, "?") ?? a, std.text.strip_prefix(b, "?") ?? b); return "?$inner" }
+    if a.len() == 0u64 { return b.clone() }
+    if b.len() == 0u64 { return a.clone() }
+    if a.starts_with("[") && b.starts_with("[") { let inner = joined(a[1u64..].clone(), b[1u64..].clone()); return "[$inner" }
+    if (a == "int" && b == "double") || (a == "double" && b == "int") { "double" } else { "any" }
+}
+
+priv fn kind_of(mut all: Vec<Shape>, move v: Value, hint: str) -> str {
+    match move v {
+        Value.Null => "?"
+        Value.Bool(_) => "bool"
+        Value.Number(n) => if n.contains(".") || n.contains("e") || n.contains("E") || n.len() > 18u64 { "double" } else { "int" }
+        Value.Str(_) => "str"
+        Value.List(items) => {
+            let inner = ""
+            for it in move items { let k = kind_of(mut all, it, hint); inner = joined(inner, k) }
+            "[$inner"
+        }
+        Value.Object(pairs) => {
+            let at = all.find_index(|s| s.name == hint) ?? all.len()
+            if at == all.len() { all.push(Shape { name: hint.clone(), count: 0, fields: [] }) }
+            all[at].count += 1u64
+            for (key, val) in move pairs {
+                let k = kind_of(mut all, val, type_name(key, "Nested"))
+                let f = all[at].fields.find_index(|f| f.key == key) ?? all[at].fields.len()
+                if f == all[at].fields.len() { all[at].fields.push(Field { key, kind: k, count: 1 }) } else { let was = all[at].fields[f].kind.clone(); all[at].fields[f].kind = joined(was, k); all[at].fields[f].count += 1u64 }
+            }
+            "#$hint"
+        }
+    }
+}
+
+/// `user_id` is `userId`, `URL` is `url`, `first name` is `firstName`.
+pub fn small_name(key: str) -> str {
+    let out = ""
+    let upper = false
+    for i in 0u64..key.len() {
+        let b = key.byte(i)
+        if !std.text.is_ascii_alnum(b) { upper = out.len() > 0u64; continue }
+        out.push(if upper { key[i..i + 1u64].upper() } else { key[i..i + 1u64].clone() })
+        upper = false
+    }
+    if out.len() == 0u64 { return "field" }
+    if out == out.upper() { return if std.text.is_ascii_digit(out.byte(0u64)) { "n${out.lower()}" } else { out.lower() } }
+    if std.text.is_ascii_digit(out.byte(0u64)) { return "n$out" }
+    "${out[0u64..1u64].lower()}${out[1u64..]}"
+}
+
+/// Names as they are used, each only once.
+priv fn names_of(s: Shape, name: str -> str) -> Vec<str> {
+    let out: Vec<str> = []
+    for f in s.fields { let n = name(f.key); let one = n.clone(); let i = 2u64; while out.contains(one) { one = "$n$i"; i += 1u64 }; out.push(one) }
+    out
+}
+
+priv fn shapes(move v: Value, root: str) -> (str, Vec<Shape>) {
+    let all: Vec<Shape> = []
+    let is_object = v is .Object(_)
+    let kind = kind_of(mut all, v, if is_object { root.clone() } else { "Item" })
+    for i in 0u64..all.len() { for k in 0u64..all[i].fields.len() { if all[i].fields[k].count < all[i].count && !all[i].fields[k].kind.starts_with("?") { let was = all[i].fields[k].kind.clone(); all[i].fields[k].kind = "?$was" } } }
+    (if is_object { "" } else { kind }, all)
+}
+
+priv fn swift_kind(k: str) -> str {
+    if k.starts_with("?") { let inner = swift_kind(k[1u64..]); return "$inner?" }
+    if k.starts_with("[") { let inner = swift_kind(k[1u64..]); return "[$inner]" }
+    if k.starts_with("#") { return k[1u64..].clone() }
+    match k { "int" => "Int", "double" => "Double", "bool" => "Bool", "str" => "String", _ => "JSONValue" }
+}
+
+priv const SWIFT_VALUE: str = "enum JSONValue: Codable {\n    case null, bool(Bool), number(Double), string(String), list([JSONValue]), object([String: JSONValue])\n\n    init(from decoder: Decoder) throws {\n        let one = try decoder.singleValueContainer()\n        if one.decodeNil() { self = .null }\n        else if let value = try? one.decode(Bool.self) { self = .bool(value) }\n        else if let value = try? one.decode(Double.self) { self = .number(value) }\n        else if let value = try? one.decode(String.self) { self = .string(value) }\n        else if let value = try? one.decode([JSONValue].self) { self = .list(value) }\n        else { self = .object(try one.decode([String: JSONValue].self)) }\n    }\n\n    func encode(to encoder: Encoder) throws {\n        var one = encoder.singleValueContainer()\n        switch self {\n        case .null: try one.encodeNil()\n        case .bool(let value): try one.encode(value)\n        case .number(let value): try one.encode(value)\n        case .string(let value): try one.encode(value)\n        case .list(let value): try one.encode(value)\n        case .object(let value): try one.encode(value)\n        }\n    }\n}"
+
+/// The value as structs or classes in Swift, and how many there are.
+pub fn swift(move v: Value, root: str, classes: bool) -> (str, u64) {
+    let (outer, all) = shapes(v, root)
+    let out: Vec<str> = []
+    let mixed = false
+    if outer.len() > 0u64 { let k = swift_kind(outer); if k.contains("JSONValue") { mixed = true }; out.push("typealias $root = $k") }
+    for s in all {
+        let names = names_of(s, small_name)
+        let (lines, keys, other) = ("", "", false)
+        for i in 0u64..names.len() {
+            let k = swift_kind(s.fields[i].kind)
+            if k.contains("JSONValue") { mixed = true }
+            let shown = if SWIFT_WORDS.contains(" ${names[i]} ") { "`${names[i]}`" } else { names[i].clone() }
+            lines.push("    let $shown: $k\n")
+            if names[i] == s.fields[i].key { keys.push("        case $shown\n") } else { other = true; keys.push("        case $shown = ${kit.in_json(s.fields[i].key)}\n") }
+        }
+        out.push("${if classes { "final class" } else { "struct" }} ${s.name}: Codable {\n$lines${if other { "\n    enum CodingKeys: String, CodingKey {\n$keys    }\n" } else { "" }}}")
+    }
+    if mixed { out.push(SWIFT_VALUE.clone()) }
+    (std.text.join(out, "\n\n"), all.len())
+}
+
+/// How a property is kept, its type, and whether a star stands before the name.
+priv fn objc_kind(k: str, prefix: str, inside: bool) -> (str, str) {
+    if k.starts_with("?") {
+        let (_, t) = objc_kind(k[1u64..], prefix, true)
+        return (if inside { "" } else { "strong, nullable" }, t)
+    }
+    if k.starts_with("[") { let (_, t) = objc_kind(k[1u64..], prefix, true); return ("copy", if t == "id " { "NSArray *" } else { "NSArray<${t.trim()}> *" }) }
+    if k.starts_with("#") { return ("strong", "$prefix${k[1u64..]} *") }
+    match k {
+        "int" => if inside { ("strong", "NSNumber *") } else { ("assign", "NSInteger ") }
+        "double" => if inside { ("strong", "NSNumber *") } else { ("assign", "double ") }
+        "bool" => if inside { ("strong", "NSNumber *") } else { ("assign", "BOOL ") }
+        "str" => ("copy", "NSString *")
+        _ => ("strong", "id ")
+    }
+}
+
+/// The value as interfaces in Objective-C, and how many there are.
+pub fn objective_c(move v: Value, root: str, prefix: str) -> (str, u64) {
+    let (outer, all) = shapes(v, root)
+    let out: Vec<str> = ["#import <Foundation/Foundation.h>"]
+    if all.len() > 0u64 { out.push(std.text.join(["@class $prefix${s.name};" for s in all], "\n")) }
+    out.push("NS_ASSUME_NONNULL_BEGIN")
+    if outer.len() > 0u64 { let (_, t) = objc_kind(outer, prefix, true); out.push("typedef $t$prefix$root;") }
+    for s in all {
+        let names = names_of(s, small_name)
+        let lines = ""
+        for i in 0u64..names.len() {
+            let (kept, t) = objc_kind(s.fields[i].kind, prefix, false)
+            let n = names[i].clone()
+            let shown = if n == "id" { "identifier" } else if OBJC_WORDS.contains(" $n ") || n.starts_with("new") || n.starts_with("copy") { "the${n[0u64..1u64].upper()}${n[1u64..]}" } else { n }
+            lines.push("@property (nonatomic, $kept) $t$shown;${if shown != s.fields[i].key { " // ${s.fields[i].key.replace("\n", " ")}" } else { "" }}\n")
+        }
+        out.push("@interface $prefix${s.name} : NSObject\n$lines@end")
+    }
+    out.push("NS_ASSUME_NONNULL_END")
+    (std.text.join(out, "\n\n"), all.len())
+}

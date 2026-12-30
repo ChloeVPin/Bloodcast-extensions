@@ -1,0 +1,872 @@
+[part space]
+# The namespace that was chosen, the first one of the settings, or all.
+let space_ {set.namespace|replace:,= |word:1}
+kept space
+each lines
+  take 1
+  set space_ {1}
+end
+when space_ = *
+  set space_ {none}
+end
+let where_ --all-namespaces
+when space_
+  set where_ --namespace={space_}
+end
+
+[part no-answer]
+row The Cluster Does Not Answer
+beside Is it running, and may you see {space_|or:all namespaces}?
+icon cloud
+do nothing
+label Try Again
+go namespaces
+label Choose a Namespace
+go contexts
+label Choose a Cluster
+
+[do * nothing]
+say Asked again
+
+[part pod]
+let ns {1}
+let name {2}
+let again {=0}
+each words {6}
+  set again {=again + {.}}
+end
+let parts_ {5|length}
+let ready_ {5|replace:0=|length|or:0}
+let why_ {7|trim|word:1|map:Completed=}
+let state_ {4}
+when why_
+  set state_ {why_}
+end
+let last_ {11|replace:<no value>=}
+when last_
+  set state_ Ending
+end
+let often_ {none}
+when again > 0
+  set often_ {again|plural:restart/restarts}
+end
+let some_ {none}
+when ready_ != {parts_} && 4 = Running && !why_
+  set some_ {ready_} of {parts_} ready
+end
+let only_ yes
+let second_ {9|word:2}
+when second_
+  set only_ {none}
+end
+row {name}
+beside {in_|then:{ns}}
+words {4} {8|replace:<no value>=} {10|replace:<no value>=} {why_}
+note {state_|map:Running=,Succeeded=Done,Pending=Waiting,ContainerCreating=Starting,CrashLoopBackOff=Keeps crashing,ImagePullBackOff=Finds no image,ErrImagePull=Finds no image,OOMKilled=Needed too much memory,Error=Failed} · {some_} · {often_} · {3|ago}
+icon dot {color_}
+go log {ns}\t{name}
+label Read Its Log
+each words {9}
+  when !only_
+    go log {ns}\t{name}\t{.}
+    label Read the Log of {.}
+  end
+end
+when again > 0
+  go before {ns}\t{name}
+  label Read the Log before the Restart
+end
+go describe pod\t{ns}\t{name}
+label Describe
+go yaml pod\t{ns}\t{name}
+label Show as YAML
+copy kubectl exec -it --namespace={ns} {name} -- sh
+label Copy the Command for a Shell
+copy kubectl logs --follow --namespace={ns} {name}
+label Copy the Command That Follows Its Log
+copy {10|replace:<no value>=}
+label Copy Its Address
+go pods-on {8|replace:<no value>=}
+label Show What Else Runs on {8}
+copy {name}
+label Copy the Name
+ask delete pod\t{ns}\t{name}
+label Delete. What it belongs to starts a new one
+
+[part health]
+# `ill_` says whether something is wrong with it.
+let ill_ {none}
+let color_ {4|map:Running=#30a46c,Succeeded=#8b8d98,Failed=#e5484d,*=#f5a524}
+when 4 != Succeeded
+  when 5 has 0 || 4 != Running
+    set ill_ yes
+    when color_ = #30a46c
+      set color_ #f5a524
+    end
+  end
+  when 7 has Crash || 7 has Err || 7 has BackOff || 7 has OOM
+    set ill_ yes
+    set color_ #e5484d
+  end
+end
+
+[part asleep]
+run kubectl
+  with version
+  with --output=json
+  as there
+  failed * go on
+
+when !there.serverVersion.gitVersion
+  use no-answer
+end
+
+[pods]
+use space
+run kubectl
+  with get
+  with pods
+  with {where_}
+  with -o=go-template={{ range .items }}{{ .metadata.namespace }}\t{{ .metadata.name }}\t{{ .metadata.creationTimestamp }}\t{{ .status.phase }}\t{{ range .status.containerStatuses }}{{ if .ready }}1{{ else }}0{{ end }}{{ end }}\t{{ range .status.containerStatuses }}{{ .restartCount }} {{ end }}\t{{ range .status.containerStatuses }}{{ with .state.waiting }}{{ .reason }} {{ end }}{{ with .state.terminated }}{{ .reason }} {{ end }}{{ end }}\t{{ .spec.nodeName }}\t{{ range .spec.containers }}{{ .name }} {{ end }}\t{{ .status.podIP }}\t{{ .metadata.deletionTimestamp }}\n{{ end }}
+  as list
+  failed * go on
+let in_ yes
+when space_
+  set in_ {none}
+end
+each lines list
+  use health
+  when ill_
+    section Something Is Wrong
+    use pod
+  end
+end
+when filter != ill
+  each lines list
+    sort 1
+    use health
+    when !ill_
+      section {1}
+      set in_ {none}
+      use pod
+    end
+  end
+end
+when !list
+  use asleep
+end
+nothing {filter|or:any|map:ill=Every pod is well,*=No pod runs here}
+
+[* pods-of]
+let space_ x
+run kubectl
+  with get
+  with pods
+  with --namespace={value.1}
+  with --selector={value.2}
+  with -o=go-template={{ range .items }}{{ .metadata.namespace }}\t{{ .metadata.name }}\t{{ .metadata.creationTimestamp }}\t{{ .status.phase }}\t{{ range .status.containerStatuses }}{{ if .ready }}1{{ else }}0{{ end }}{{ end }}\t{{ range .status.containerStatuses }}{{ .restartCount }} {{ end }}\t{{ range .status.containerStatuses }}{{ with .state.waiting }}{{ .reason }} {{ end }}{{ with .state.terminated }}{{ .reason }} {{ end }}{{ end }}\t{{ .spec.nodeName }}\t{{ range .spec.containers }}{{ .name }} {{ end }}\t{{ .status.podIP }}\t{{ .metadata.deletionTimestamp }}\n{{ end }}
+  as list
+  failed * Kubernetes did not do it. You may not be allowed to, or the cluster does not answer
+let in_ yes
+when space_
+  set in_ {none}
+end
+each lines list
+  use health
+  when ill_
+    section Something Is Wrong
+    use pod
+  end
+end
+when list
+  each lines list
+    sort 1
+    use health
+    when !ill_
+      section {1}
+      set in_ {none}
+      use pod
+    end
+  end
+end
+nothing No pod belongs to it
+
+[* pods-on]
+let space_ {none}
+run kubectl
+  with get
+  with pods
+  with --all-namespaces
+  with --field-selector=spec.nodeName={value}
+  with -o=go-template={{ range .items }}{{ .metadata.namespace }}\t{{ .metadata.name }}\t{{ .metadata.creationTimestamp }}\t{{ .status.phase }}\t{{ range .status.containerStatuses }}{{ if .ready }}1{{ else }}0{{ end }}{{ end }}\t{{ range .status.containerStatuses }}{{ .restartCount }} {{ end }}\t{{ range .status.containerStatuses }}{{ with .state.waiting }}{{ .reason }} {{ end }}{{ with .state.terminated }}{{ .reason }} {{ end }}{{ end }}\t{{ .spec.nodeName }}\t{{ range .spec.containers }}{{ .name }} {{ end }}\t{{ .status.podIP }}\t{{ .metadata.deletionTimestamp }}\n{{ end }}
+  as list
+  failed * Kubernetes did not do it. You may not be allowed to, or the cluster does not answer
+let in_ yes
+when space_
+  set in_ {none}
+end
+each lines list
+  use health
+  when ill_
+    section Something Is Wrong
+    use pod
+  end
+end
+when list
+  each lines list
+    sort 1
+    use health
+    when !ill_
+      section {1}
+      set in_ {none}
+      use pod
+    end
+  end
+end
+nothing Nothing runs on it
+
+[part log]
+let text_ {none}
+each lines
+  let line_ {.|replace:[0m=|replace:[1m=|replace:[2m=|replace:[22m=|replace:[31m=|replace:[32m=|replace:[33m=|replace:[34m=|replace:[35m=|replace:[36m=|replace:[37m=|replace:[39m=|replace:[90m=|replace:[1;31m=|replace:[1;32m=|replace:[1;33m=|replace:[1;34m=|replace:[1;36m=|replace:[0;31m=|replace:[0;32m=|replace:[0;33m=|replace:[0;36m=|replace:[m=}
+  set text_ {line_}\n{text_}
+end
+when text_
+  page # {value.2}
+  let of_ The newest line is on top
+  let more_ {value.3}
+  when more_
+    set of_ The container {value.3}. The newest line is on top
+  end
+  page {of_}
+  page
+  page ```
+  page {text_}
+  page ```
+  copy {text_}
+  label Copy
+  let cmd_ kubectl logs --follow --namespace={value.1} {value.2}
+  when more_
+    set cmd_ {cmd_} --container={value.3}
+  end
+  copy {cmd_}
+  label Copy the Command That Follows It
+end
+nothing It has written nothing
+
+[* log]
+run kubectl
+  with logs
+  with --tail=400
+  with --namespace={value.1}
+  with {value.3|then:--container=}{value.3}
+  with {value.2}
+  failed * There is no log to read. With several containers, choose one of them
+use log
+
+[* before]
+run kubectl
+  with logs
+  with --tail=400
+  with --previous
+  with --namespace={value.1}
+  with {value.2}
+  failed * Nothing is left of the time before
+use log
+
+[* describe]
+run kubectl
+  with describe
+  with {value.1}
+  with {value.3}
+  with {value.2|then:--namespace=}{value.2}
+  failed * It is gone, or you may not see it
+let text_ {.}
+# A page takes the blanks away that a line begins with, so these are others.
+page # {value.3}
+page
+page ```
+page {text_|replace:  =  }
+page ```
+copy {text_}
+label Copy
+
+[* yaml]
+run kubectl
+  with get
+  with {value.1}
+  with {value.3}
+  with --output=yaml
+  with {value.2|then:--namespace=}{value.2}
+  failed * It is gone, or you may not see it
+let text_ {.}
+# A page takes the blanks away that a line begins with, so these are others.
+page # {value.3}
+page
+page ```
+page {text_|replace:  =  }
+page ```
+copy {text_}
+label Copy
+let cmd_ kubectl edit {value.1} {value.3}
+let ns_ {value.2}
+when ns_
+  set cmd_ {cmd_} --namespace={value.2}
+end
+copy {cmd_}
+label Copy the Command That Edits It
+
+[do * delete]
+run kubectl
+  with delete
+  with {value.1}
+  with {value.3}
+  with --wait=false
+  with {value.2|then:--namespace=}{value.2}
+  failed * Kubernetes did not do it. You may not be allowed to, or the cluster does not answer
+say Deleted
+
+[workloads]
+use space
+let kinds_ deployments,statefulsets,daemonsets
+when filter && filter != all
+  set kinds_ {filter}
+end
+run kubectl
+  with get
+  with {kinds_}
+  with {where_}
+  with -o=go-template={{ range .items }}{{ .kind }}\t{{ .metadata.namespace }}\t{{ .metadata.name }}\t{{ .metadata.creationTimestamp }}\t{{ .status.readyReplicas }}\t{{ .spec.replicas }}\t{{ .status.numberReady }}\t{{ .status.desiredNumberScheduled }}\t{{ range .spec.template.spec.containers }}{{ .image }} {{ end }}\t{{ range $k, $v := .spec.selector.matchLabels }}{{ $k }}={{ $v }},{{ end }}!\n{{ end }}
+  as list
+  failed * go on
+each lines list
+  let kind_ {1|lower}
+  let ns {2}
+  let name {3}
+  let ready_ {5, 7}
+  let all_ {6}
+  let ready_ {5|replace:<no value>=|or:0}
+  when kind_ = daemonset
+    set ready_ {7|replace:<no value>=|or:0}
+    set all_ {8|replace:<no value>=|or:0}
+  end
+  let color_ #30a46c
+  when ready_ < {all_}
+    set color_ #f5a524
+  end
+  when ready_ = 0
+    set color_ #e5484d
+  end
+  when all_ = 0
+    set color_ #8b8d98
+  end
+  let labels_ {10|replace:,!=|replace:!=}
+  section {1|map:Deployment=Deployments,StatefulSet=StatefulSets,DaemonSet=DaemonSets}
+  row {name}
+  beside {ns} · {9|word:1|last:/}
+  words {9}
+  note {all_|map:0=Switched off,*=}{all_|map:0=,*=x|then:{ready_} of {all_} ready} · {4|ago}
+  icon dot {color_}
+  go pods-of {ns}\t{labels_}
+  label Show Its Pods
+  ask restart {kind_}\t{ns}\t{name}
+  label Restart, One Pod after the Other
+  when kind_ != daemonset
+    do scale {kind_}\t{ns}\t{name}
+    label Change How Many
+    question many How many pods?
+    about 0 switches it off
+    start {all_}
+  end
+  ask undo {kind_}\t{ns}\t{name}
+  label Go Back to the Version before
+  copy {9|trim}
+  label Copy the Image
+  go describe {kind_}\t{ns}\t{name}
+  label Describe
+  go yaml {kind_}\t{ns}\t{name}
+  label Show as YAML
+  copy {name}
+  label Copy the Name
+  ask delete {kind_}\t{ns}\t{name}
+  label Delete
+end
+when !list
+  use asleep
+end
+nothing Nothing of this kind runs here
+
+[do * restart]
+run kubectl
+  with rollout
+  with restart
+  with {value.1}/{value.3}
+  with --namespace={value.2}
+  failed * Kubernetes did not do it. You may not be allowed to, or the cluster does not answer
+say Restarts, one pod after the other
+
+[do * undo]
+run kubectl
+  with rollout
+  with undo
+  with {value.1}/{value.3}
+  with --namespace={value.2}
+  failed * There is no version before, or you may not do this
+say Goes back to the version before
+
+[do * scale]
+run kubectl
+  with scale
+  with {value.1}/{value.3}
+  with --replicas={answer.many}
+  with --namespace={value.2}
+  failed * Kubernetes did not do it. You may not be allowed to, or the cluster does not answer
+say {answer.many|plural:pod/pods} from now on
+
+[services]
+use space
+run kubectl
+  with get
+  with services
+  with {where_}
+  with -o=go-template={{ range .items }}{{ .metadata.namespace }}\t{{ .metadata.name }}\t{{ .metadata.creationTimestamp }}\t{{ .spec.type }}\t{{ .spec.clusterIP }}\t{{ range .spec.ports }}{{ .port }}/{{ .protocol }} {{ end }}\t{{ range .status.loadBalancer.ingress }}{{ with .ip }}{{ . }} {{ end }}{{ with .hostname }}{{ . }} {{ end }}{{ end }}\t{{ range $k, $v := .spec.selector }}{{ $k }}={{ $v }},{{ end }}!\n{{ end }}
+  as list
+  failed * go on
+each lines list
+  sort 1
+  let ns {1}
+  let name {2}
+  let port_ {6|word:1|before:/}
+  let out_ {7|word:1}
+  let labels_ {8|replace:,!=|replace:!=}
+  section {ns}
+  row {name}
+  beside {out_, 5|map:None=no address of its own}
+  words {4} {5} {7}
+  note {4|map:ClusterIP=Inside only,NodePort=On every node,LoadBalancer=From outside,ExternalName=Another name} · {6|replace:/TCP=|trim|replace: =, }
+  icon globe {4|map:ClusterIP=#8b8d98,*=#3e63dd}
+  when labels_
+    go pods-of {ns}\t{labels_}
+    label Show Its Pods
+  end
+  when out_
+    open http://{out_}:{port_}
+    label Open in the Browser
+  end
+  copy {name}.{ns}.svc.cluster.local
+  label Copy Its Address in the Cluster
+  copy kubectl port-forward --namespace={ns} service/{name} {port_}:{port_}
+  label Copy the Command That Brings It to localhost
+  go describe service\t{ns}\t{name}
+  label Describe
+  go yaml service\t{ns}\t{name}
+  label Show as YAML
+  copy {name}
+  label Copy the Name
+  ask delete service\t{ns}\t{name}
+  label Delete
+end
+when !list
+  use asleep
+end
+nothing No service is here
+
+[nodes]
+let space_ {none}
+run kubectl
+  with get
+  with nodes
+  with -o=go-template={{ range .items }}{{ .metadata.name }}\t{{ .metadata.creationTimestamp }}\t{{ range .status.conditions }}{{ if eq .status "True" }}{{ .type }} {{ end }}{{ end }}\t{{ range $k, $v := .metadata.labels }}{{ $k }} {{ end }}\t{{ .status.nodeInfo.kubeletVersion }}\t{{ .status.capacity.cpu }}\t{{ .status.capacity.memory }}\t{{ .spec.unschedulable }}\n{{ end }}
+  as list
+  failed * go on
+also run kubectl
+  with top
+  with nodes
+  with --no-headers
+  as top_
+  failed * go on
+
+when !list
+  use asleep
+end
+each lines list
+  let name {1}
+  let load_ {none}
+  each lines top_
+    let of_ {.|word:1}
+    when of_ = {name}
+      set load_ CPU {.|word:3}, memory {.|word:5}
+    end
+  end
+  let color_ #e5484d
+  let state_ Not ready
+  let is_ {3}
+  when is_ has Ready
+    set color_ #30a46c
+    set state_ {none}
+  end
+  when is_ has Pressure
+    set color_ #f5a524
+    set state_ {is_|replace:Ready=|trim|replace:MemoryPressure=Little memory|replace:DiskPressure=Little room|replace:PIDPressure=Too many processes}
+  end
+  let off_ {8|replace:<no value>=}
+  when off_
+    set state_ Takes nothing new
+    set color_ #f5a524
+  end
+  let kubemem_ {7|replace:Ki=}
+  let role_ {none}
+  when 4 has node-role.kubernetes.io/control-plane
+    set role_ Control plane
+  end
+  row {name}
+  beside {role_}
+  note {state_} · {load_|or:{6} cores, {=round(kubemem_ / 1048576)} GB} · {5}
+  icon server {color_}
+  go pods-on {name}
+  label Show What Runs on It
+  when off_
+    do uncordon {name}
+    label Take New Pods Again
+  else
+    ask cordon {name}
+    label Take No New Pods
+  end
+  go describe node\t\t{name}
+  label Describe
+  go yaml node\t\t{name}
+  label Show as YAML
+  copy kubectl drain {name} --ignore-daemonsets
+  label Copy the Command That Empties It
+  copy {name}
+  label Copy the Name
+end
+nothing No node is here
+
+[do * cordon]
+run kubectl
+  with cordon
+  with {value}
+  failed * Kubernetes did not do it. You may not be allowed to, or the cluster does not answer
+say {value} takes nothing new
+
+[do * uncordon]
+run kubectl
+  with uncordon
+  with {value}
+  failed * Kubernetes did not do it. You may not be allowed to, or the cluster does not answer
+say {value} takes new pods again
+
+[events]
+use space
+run kubectl
+  with get
+  with events
+  with {where_}
+  with -o=go-template={{ range .items }}{{ .metadata.namespace }}\t{{ .type }}\t{{ .reason }}\t{{ .involvedObject.kind }}\t{{ .involvedObject.name }}\t{{ with .lastTimestamp }}{{ . }}{{ else }}{{ .eventTime }}{{ end }}\t{{ .reportingComponent }}\t{{ .count }}\t{{ printf "%q" .message }}\n{{ end }}
+  as list
+  failed * go on
+each lines list
+  sort 6 down
+  let show_ yes
+  when filter = warnings && 2 != Warning
+    set show_ {none}
+  end
+  when show_
+    let ns {1}
+    let kind_ {4|lower}
+    let name {5}
+    let when_ {6}
+    let says_ {9|replace:"=}
+    read words_ [{9}]
+    each words_
+      set says_ {.|line}
+    end
+    row {says_}
+    beside {4} {name}
+    words {3} {ns}
+    note {when_|ago}
+    icon {2|map:Warning=dot #f5a524,*=dot #8b8d98}
+    page # {3}\n\n{says_}\n\n{4} **{name}** in {ns}\n\n{8|replace:<no value>=1|plural:time/times}, lately {when_|ago}
+    label Read It
+    go describe {kind_}\t{ns}\t{name}
+    label Describe
+    go yaml {kind_}\t{ns}\t{name}
+    label Show as YAML
+    copy {says_}
+    label Copy the Text
+  end
+end
+when !list
+  use asleep
+end
+nothing Nothing happened in the last hour
+
+[usage]
+use space
+run kubectl
+  with top
+  with pods
+  with {where_}
+  with --no-headers
+  as list
+  failed * The cluster does not measure this. It needs the metrics-server
+
+each lines list
+  let ns {space_}
+  let name {.|word:1}
+  let cpu_ {.|word:2}
+  let mem_ {.|word:3}
+  when !space_
+    set ns {.|word:1}
+    set name {.|word:2}
+    set cpu_ {.|word:3}
+    set mem_ {.|word:4}
+  end
+  row {name}
+  beside {ns}
+  note {mem_} memory · {cpu_} CPU
+  icon activity
+  go log {ns}\t{name}
+  label Read Its Log
+  go describe pod\t{ns}\t{name}
+  label Describe
+  go yaml pod\t{ns}\t{name}
+  label Show as YAML
+  copy {name}
+  label Copy the Name
+  ask delete pod\t{ns}\t{name}
+  label Delete
+end
+nothing No pod runs here
+
+[all]
+use space
+let kind_ {filter|or:configmaps}
+let more_ {none}
+when kind_ = configmaps
+  set more_ {{ range $k, $v := .data }}{{ $k }} {{ end }}
+end
+when kind_ = secrets
+  set more_ {{ .type }}
+end
+when kind_ = ingresses
+  set more_ {{ range .spec.rules }}{{ .host }} {{ end }}
+end
+when kind_ = jobs
+  set more_ {{ with .status.succeeded }}{{ . }} done{{ end }}{{ with .status.failed }} {{ . }} failed{{ end }}{{ with .status.active }} {{ . }} running{{ end }}
+end
+when kind_ = cronjobs
+  set more_ {{ .spec.schedule }}
+end
+when kind_ = persistentvolumeclaims
+  set more_ {{ .status.phase }} {{ .spec.resources.requests.storage }} {{ .spec.storageClassName }}
+end
+when kind_ = persistentvolumes
+  set more_ {{ .status.phase }} {{ .spec.capacity.storage }} {{ .spec.storageClassName }}
+end
+when kind_ = replicasets
+  set more_ {{ with .status.readyReplicas }}{{ . }}{{ else }}0{{ end }} of {{ .spec.replicas }} ready
+end
+when kind_ = horizontalpodautoscalers
+  set more_ {{ .status.currentReplicas }} now, {{ .spec.minReplicas }} to {{ .spec.maxReplicas }}
+end
+when kind_ = endpoints
+  set more_ {{ range .subsets }}{{ range .addresses }}{{ .ip }} {{ end }}{{ end }}
+end
+when kind_ = resourcequotas
+  set more_ {{ range $k, $v := .status.hard }}{{ $k }} {{ $v }} {{ end }}
+end
+when kind_ = limitranges
+  set more_ {{ range .spec.limits }}{{ .type }} {{ end }}
+end
+when kind_ = podtemplates
+  set more_ {{ range .template.spec.containers }}{{ .image }} {{ end }}
+end
+when kind_ = replicationcontrollers
+  set more_ {{ with .status.readyReplicas }}{{ . }}{{ else }}0{{ end }} of {{ .spec.replicas }} ready
+end
+when kind_ = customresourcedefinitions
+  set more_ {{ .spec.group }}
+end
+run kubectl
+  with get
+  with {kind_}
+  with {where_}
+  with -o=go-template={{ range .items }}{{ .metadata.namespace }}\t{{ .metadata.name }}\t{{ .metadata.creationTimestamp }}\t{more_|raw}\n{{ end }}
+  as list
+  failed * go on
+
+each lines list
+  sort 1
+  let ns {1|replace:<no value>=}
+  let name {2}
+  section {ns|or:All of the Cluster}
+  row {name}
+  beside {4|replace:<no value>=|trim}
+  note {3|ago}
+  icon box
+  go describe {kind_}\t{ns}\t{name}
+  label Describe
+  go yaml {kind_}\t{ns}\t{name}
+  label Show as YAML
+  when kind_ = cronjobs
+    do now {ns}\t{name}
+    label Run It Now
+  end
+  copy {name}
+  label Copy the Name
+  ask delete {kind_}\t{ns}\t{name}
+  label Delete
+end
+when !list
+  use asleep
+end
+nothing There is none
+
+[do * now]
+run kubectl
+  with create
+  with job
+  with {value.2}-{now}
+  with --from=cronjob/{value.2}
+  with --namespace={value.1}
+  failed * Kubernetes did not do it. You may not be allowed to, or the cluster does not answer
+say Runs now
+
+[namespaces]
+use space
+run kubectl
+  with get
+  with namespaces
+  with -o=go-template={{ range .items }}{{ .metadata.name }}\t{{ .status.phase }}\t{{ .metadata.creationTimestamp }}\n{{ end }}
+  as list
+  failed * go on
+
+row All Namespaces
+icon {space_|then:globe|or:check #30a46c}
+do space *
+label Use All
+each lines list
+  row {1}
+  note {2|map:Active=,Terminating=Ending} · {3|ago}
+  icon box
+  when 1 = {space_}
+    icon check #30a46c
+  end
+  do space {1}
+  label Use It
+  copy {1}
+  label Copy the Name
+end
+when !list
+  each words {set.namespace|replace:,= }
+    row {.}
+    icon box
+    do space {.}
+    label Use It
+  end
+  row Name Them Yourself
+  beside You may not list them, or the cluster does not answer
+  icon sliders
+  settings namespace
+end
+
+[* namespaces]
+use space
+run kubectl
+  with get
+  with namespaces
+  with -o=go-template={{ range .items }}{{ .metadata.name }}\t{{ .status.phase }}\t{{ .metadata.creationTimestamp }}\n{{ end }}
+  as list
+  failed * go on
+
+row All Namespaces
+icon {space_|then:globe|or:check #30a46c}
+do space *
+label Use All
+each lines list
+  row {1}
+  note {2|map:Active=,Terminating=Ending} · {3|ago}
+  icon box
+  when 1 = {space_}
+    icon check #30a46c
+  end
+  do space {1}
+  label Use It
+  copy {1}
+  label Copy the Name
+end
+when !list
+  each words {set.namespace|replace:,= }
+    row {.}
+    icon box
+    do space {.}
+    label Use It
+  end
+  row Name Them Yourself
+  beside You may not list them, or the cluster does not answer
+  icon sliders
+  settings namespace
+end
+
+[do * space]
+keep space {value}
+when value = *
+  say From all namespaces
+else
+  say From {value}
+end
+
+[contexts]
+run kubectl
+  with config
+  with view
+  with --output=json
+  failed * kubectl knows no cluster yet
+let now_ {current-context}
+each contexts
+  row {name}
+  beside {context.cluster} · {context.namespace}
+  icon server
+  when name = {now_}
+    icon check #30a46c
+    note In use
+  end
+  do cluster {name}
+  label Use It
+  copy {name}
+  label Copy the Name
+end
+nothing kubectl knows no cluster yet
+
+[* contexts]
+run kubectl
+  with config
+  with view
+  with --output=json
+  failed * kubectl knows no cluster yet
+let now_ {current-context}
+each contexts
+  row {name}
+  beside {context.cluster} · {context.namespace}
+  icon server
+  when name = {now_}
+    icon check #30a46c
+    note In use
+  end
+  do cluster {name}
+  label Use It
+  copy {name}
+  label Copy the Name
+end
+nothing kubectl knows no cluster yet
+
+[do * cluster]
+run kubectl
+  with config
+  with use-context
+  with {value}
+  failed * Kubernetes did not do it. You may not be allowed to, or the cluster does not answer
+forget space
+say Everything comes from {value} now

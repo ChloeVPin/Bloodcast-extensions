@@ -1,0 +1,93 @@
+# The video that is typed, or else the copied one; Return asks Gistly, so that typing costs no video
+[part pick]
+let video {typed|trim}
+let held {clipboard|trim}
+when !video
+  when held has youtu
+    set video {held}
+  end
+end
+
+[part offer]
+use pick
+when video
+  row Get the {kind}
+  beside {video}
+  icon file-text
+  go {kind|lower} {video}
+  label Show
+else
+  nothing Type a video's address or ID, or copy it first
+end
+
+[insights]
+let kind Insights
+when value
+  use show
+else
+  use offer
+end
+
+[transcript]
+let kind Transcript
+when value
+  use show
+else
+  use offer
+end
+
+[summary]
+let kind Summary
+when value
+  use show
+else
+  use offer
+end
+
+[part show]
+when set.key
+  fetch https://gist.ly/api/v1/public?type={kind|lower}&url={value}
+    header Content-Type: application/json
+    header Authorization: Bearer {secret:key}
+    failed 429 Daily limit reached: five videos a day without a key
+    failed 400 {refusal.message}
+    failed 404 {refusal.message}
+    as got
+else
+  fetch https://gist.ly/api/v1/public?type={kind|lower}&url={value}
+    header Content-Type: application/json
+    failed 429 Daily limit reached: five videos a day without a key
+    failed 400 {refusal.message}
+    failed 404 {refusal.message}
+    as got
+end
+let address {value}
+when address has youtu
+else
+  set address https://www.youtube.com/watch?v={value}
+end
+fetch https://www.youtube.com/oembed?format=json&url={address}
+  failed * go on
+  as info
+page # {info.title|or:{kind}|markdown}
+page ## {kind}
+let n {got.content|count}
+when n = 0
+  page {got.message|or:Not available for this video}
+end
+each got.content
+  when text
+    let at {=floor(offset / 3600)|pad:2}:{=floor(offset % 3600 / 60)|pad:2}:{=floor(offset % 60)|pad:2}
+    page
+    page **{at}** {text}
+  else
+    page
+    page {.}
+  end
+end
+copy {got.content|list:text|or:{got.content|list}}
+label Copy to Clipboard
+open {address|raw}
+label Go to Video
+open {info.author_url}
+label Go to Channel

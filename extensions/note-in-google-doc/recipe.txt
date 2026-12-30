@@ -1,0 +1,79 @@
+[search]
+kept default
+let chosen
+let title
+each lines
+  take 1
+  set chosen {1}
+  set title {2}
+end
+fetch https://www.googleapis.com/drive/v3/files?q=mimeType%3D'application/vnd.google-apps.document'+and+trashed%3Dfalse&orderBy=modifiedTime+desc&pageSize=50&fields=files(id,name,modifiedTime)
+  header Authorization: Bearer {secret:account}
+when typed
+  when chosen
+    section Default
+    row Send to {title}
+    icon upload
+    do send {chosen} {typed}
+    label Send
+  end
+  section All Docs
+  each files
+    when id != {chosen}
+      row Send to {name}
+      note {modifiedTime|ago}
+      icon file-text
+      do send {id} {typed}
+      label Send
+      do default {id} {name}
+      label Set as Default
+      open https://docs.google.com/document/d/{id}/edit
+      label Open in Google Docs
+    end
+  end
+  row Create New Doc
+  icon plus
+  do create {typed}
+  label Create New Doc
+  question title Title
+else
+  section All Docs
+  each files
+    row {name}
+    note {modifiedTime|ago}
+    icon file-text
+    open https://docs.google.com/document/d/{id}/edit
+    label Open in Google Docs
+    do default {id} {name}
+    label Set as Default
+  end
+  nothing Type a note, then pick the document
+end
+
+[do search send]
+let doc {value|word:1}
+fetch https://docs.googleapis.com/v1/documents/{doc}:batchUpdate
+  method POST
+  header Authorization: Bearer {secret:account}
+  header Content-Type: application/json
+  body {"requests":[{"insertText":{"endOfSegmentLocation":{},"text":"{value|after: }\n"}}]}
+say Note added
+
+[do search default]
+keep default {value|word:1}\t{value|after: }
+say Set as default
+
+[do search create]
+fetch https://docs.googleapis.com/v1/documents
+  method POST
+  header Authorization: Bearer {secret:account}
+  header Content-Type: application/json
+  body {"title":"{answer.title}"}
+  as new
+fetch https://docs.googleapis.com/v1/documents/{new.documentId}:batchUpdate
+  method POST
+  header Authorization: Bearer {secret:account}
+  header Content-Type: application/json
+  body {"requests":[{"insertText":{"endOfSegmentLocation":{},"text":"{value}\n"}}]}
+keep default {new.documentId}\t{answer.title}
+say Document made and note added

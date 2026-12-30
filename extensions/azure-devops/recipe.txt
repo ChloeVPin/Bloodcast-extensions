@@ -1,0 +1,100 @@
+[search]
+let base {set.server|or:dev.azure.com|site}/{set.org}
+let proj {base}/{set.project}
+fetch {base|raw}/_apis/connectionData
+header Authorization: Basic {base64::{secret:token}}
+failed * go on
+let me {authenticatedUser.id}
+when me
+  fetch {proj|raw}/_apis/git/pullrequests?searchCriteria.status=active&searchCriteria.reviewerId={me}&api-version={set.version|or:7.1}
+  header Authorization: Basic {base64::{secret:token}}
+  each value
+    match {title} {repository.name}
+    section Waiting for Your Review
+    row {title}
+    beside {repository.name}
+    note {createdBy.displayName} · {creationDate|ago}
+    open {proj|raw}/_git/{repository.name}/pullrequest/{pullRequestId}
+    label Open
+    copy {pullRequestId}
+    label Copy Number
+    do fav {repository.name}
+    label Keep Repository on Top
+  end
+end
+fetch {proj|raw}/_apis/git/pullrequests?searchCriteria.status=active&api-version={set.version|or:7.1}
+header Authorization: Basic {base64::{secret:token}}
+each value
+  match {title} {repository.name}
+  when repository.name in favorites
+    section Kept Repositories
+    row {title}
+    beside {repository.name}
+    note {createdBy.displayName} · {creationDate|ago}
+    open {proj|raw}/_git/{repository.name}/pullrequest/{pullRequestId}
+    label Open
+    copy {pullRequestId}
+    label Copy Number
+    do fav {repository.name}
+    label Keep Repository on Top
+  end
+end
+each value
+  match {title} {repository.name}
+  section Pull Requests
+  row {title}
+  beside {repository.name}
+  note {createdBy.displayName} · {creationDate|ago}
+  open {proj|raw}/_git/{repository.name}/pullrequest/{pullRequestId}
+  label Open
+  copy {pullRequestId}
+  label Copy Number
+  do fav {repository.name}
+  label Keep Repository on Top
+end
+when set.also
+  fetch {base|raw}/{set.also}/_apis/git/pullrequests?searchCriteria.status=active&api-version={set.version|or:7.1}
+  header Authorization: Basic {base64::{secret:token}}
+  each value
+    match {title} {repository.name}
+    section Another Project
+    row {title}
+    beside {repository.name}
+    note {createdBy.displayName} · {creationDate|ago}
+    open {base|raw}/{set.also}/_git/{repository.name}/pullrequest/{pullRequestId}
+    label Open
+    copy {pullRequestId}
+    label Copy Number
+    do fav {repository.name}
+    label Keep Repository on Top
+  end
+end
+fetch {proj|raw}/_apis/pipelines/approvals?state=pending&api-version={set.version|or:7.1}-preview.1
+header Authorization: Basic {base64::{secret:token}}
+failed * go on
+each value
+  match {pipeline.name}
+  section Waiting for Approval
+  row {pipeline.name}
+  note {createdOn|ago}
+  icon dot #f5a524
+  open {pipeline.owner._links.web.href}
+  label Open
+end
+fetch {proj|raw}/_apis/build/builds?%24top=30&api-version={set.version|or:7.1}
+header Authorization: Basic {base64::{secret:token}}
+each value
+  match {definition.name} {sourceBranch}
+  section Pipelines
+  row {definition.name}
+  beside {sourceBranch|replace:refs/heads/=}
+  note {buildNumber} · {queueTime|ago}
+  icon {result|map:succeeded=dot #30a46c,failed=dot #e5484d,canceled=dot #8b8d98,partiallySucceeded=dot #f5a524,*=dot #3b82f6}
+  open {_links.web.href}
+  label Open
+end
+nothing Nothing like that in this project
+
+[do search fav]
+keep favorites {value}
+say Kept on top

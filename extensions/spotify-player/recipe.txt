@@ -1,0 +1,1411 @@
+# Playing goes through AppleScript, a line with tabs for a song. The library, the queue and results come from Spotify's Web API, Personal tier,
+# with the user's own app and account. What it answers is described at developer.spotify.com/documentation/web-api.
+[part menu]
+let id_ {uri|last::}
+do play {uri}\t{context_}
+label Play
+when kind_ = Album
+  go album {id_}
+  label Show Its Songs
+end
+when kind_ = Artist
+  go artist {id_}\t{title_}
+  label Show the Albums
+end
+when kind_ = Podcast
+  go show {id_}\t{title_}
+  label Show the Episodes
+end
+when kind_ = Playlist && set.account
+  go list {id_}\t{title_}\t{own_}
+  label Show Its Songs
+end
+let one_ {kind_|map:Song=yes,Episode=yes,*=}
+when one_ && set.account
+  do queue {uri}\t{title_}
+  label Add to the Queue
+  go addto {uri}\t{title_}
+  label Add to a Playlist
+end
+when album_
+  go album {album_}
+  label Show the Album
+end
+when set.account
+  when saved_
+    ask unsave {uri}
+    label Remove from Your Library
+  else
+    do save {uri}
+    label Save in Your Library
+  end
+end
+when uri in favorites
+  do forget {uri}
+  label Remove from Favorites
+else
+  when !set.account
+    do keep {uri}\t{title_}\t{who_}\t{kind_}\t{pic_}
+    label Mark as Favorite
+  end
+end
+open {uri}
+label Show in Spotify
+copy https://open.spotify.com/{uri|after:spotify:|replace::=/}
+label Copy Link
+
+[part clear]
+let context_ 
+let saved_ 
+let album_ 
+let own_ 
+
+[part a-song]
+let secs {=round(duration_ms / 1000)}
+let uri {.uri}
+let title_ {name}
+let who_ {artists|list:name}{show.name}
+let kind_ {type|map:episode=Episode,*=Song}
+let pic_ {album.images.2.url, album.images.0.url, images.0.url}
+let album_ {album.id}
+row {title_}
+beside {who_}{album.name|then: · }{album.name}
+note {=floor(secs / 60)}:{=secs % 60|pad:2}
+picture {pic_}
+icon music
+use menu
+
+[part a-album]
+let uri {.uri}
+let title_ {name}
+let who_ {artists|list:name}
+let kind_ Album
+let pic_ {images.2.url, images.0.url}
+row {title_}
+beside {artists|list:name}
+note {release_date|cut:0,4} · {total_tracks|plural:song}
+picture {pic_}
+icon database
+use menu
+
+[part a-artist]
+let uri {.uri}
+let title_ {name}
+let who_ 
+let kind_ Artist
+let pic_ {images.2.url, images.0.url}
+row {title_}
+beside 
+picture {pic_}
+icon user
+use menu
+
+[part a-list]
+when name
+  let own_ 
+  let by_ by {owner.display_name}
+  when owner.id = {me.id}
+    let own_ yes
+    let by_ 
+  end
+  let uri {.uri}
+  let title_ {name}
+  let who_ {owner.display_name}
+  let kind_ Playlist
+  let pic_ {images.0.url}
+  row {title_}
+  beside {by_}
+  note {items.total, tracks.total|plural:song}
+  picture {pic_}
+  icon list
+  use menu
+end
+
+[part a-podcast]
+let uri {.uri}
+let title_ {name}
+let who_ {publisher}
+let kind_ Podcast
+let pic_ {images.2.url, images.0.url}
+row {title_}
+beside {publisher}
+note {total_episodes|plural:episode}
+picture {pic_}
+icon headphones
+use menu
+
+[part a-episode]
+let mins {=round(duration_ms / 60000)}
+let uri {.uri}
+let title_ {name}
+let who_ {show.name}
+let kind_ Episode
+let pic_ {images.2.url, images.0.url}
+row {title_}
+beside {show.name, description|line}
+note {mins} min · {release_date|date}
+picture {pic_}
+icon headphones
+use menu
+
+[part sign-in]
+row Sign In to Spotify
+beside {why_}
+icon key
+settings account
+label Sign In
+
+[part kept]
+kept favorites
+each lines
+  section Marked Here
+  let uri {1}
+  let title_ {2}
+  let who_ {3}
+  let kind_ {4}
+  let pic_ {5}
+  row {title_}
+  beside {3}
+  note {4}
+  picture {pic_}
+  icon heart
+  use menu
+end
+
+[playing]
+again 5
+use clear
+script if application "Spotify" is not running then return ""\ntell application "Spotify"\nif player state is stopped then return ""\nset t to current track\nreturn (player state as text) & tab & (name of t) & tab & (artist of t) & tab & (album of t) & tab & ((player position) as integer) & tab & (duration of t) & tab & shuffling & tab & repeating & tab & (sound volume) & tab & (id of t) & tab & (artwork url of t)\nend tell
+  failed * Spotify did not answer. Is it installed?
+let text_ {.}
+let uri {.|word:10}
+when text_ && set.account
+  fetch https://api.spotify.com/v1/me/library/contains?uris={uri}
+    header Authorization: Bearer {secret:account}
+    failed * go on
+    as has
+  let saved_ {has.0|map:true=yes,*=}
+end
+each lines
+  let at {5}
+  let long {=floor({6|or:0} / 1000)}
+  let title_ {2}
+  let who_ {3}
+  let kind_ Song
+  let pic_ {11}
+  section {4|or:Now Playing}
+  row {2}
+  beside {3}
+  picture {11}
+  when 1 = playing
+    note {=floor(at / 60)}:{=at % 60|pad:2} of {=floor(long / 60)}:{=long % 60|pad:2}
+    do playpause
+    label Pause
+  else
+    note Paused at {=floor(at / 60)}:{=at % 60|pad:2}
+    do playpause
+    label Play
+  end
+  go lyrics
+  label Show Lyrics
+  when set.account
+    go addto {uri}\t{2}
+    label Add to a Playlist
+  end
+  copy https://open.spotify.com/{uri|after:spotify:|replace::=/}
+  label Copy Link
+  copy {3} – {2}
+  label Copy the Song
+  copy <iframe src="https://open.spotify.com/embed/{uri|after:spotify:|replace::=/}" width="100%" height="152" frameborder="0" allow="autoplay; encrypted-media; picture-in-picture" loading="lazy"></iframe>
+  label Copy as a Player for a Website
+  open {uri}
+  label Show in Spotify
+  section Player
+  row Next Song
+  icon next
+  do next
+  label Skip
+  row Previous Song
+  icon previous
+  do previous
+  label Go Back
+  row Favorite
+  words like love heart save library
+  when set.account
+    when saved_
+      icon heart #e5484d
+      note In Your Library
+      ask unsave {uri}
+      label Remove from Your Library
+    else
+      icon heart
+      do save {uri}
+      label Save in Your Library
+    end
+  else
+    when uri in favorites
+      icon heart #e5484d
+      note Yes
+      do forget {uri}
+      label Take the Mark Away
+    else
+      icon heart
+      note No
+      do keep {uri}\t{2}\t{3}\tSong\t{11}
+      label Mark as Favorite
+    end
+  end
+  row Volume
+  icon volume
+  note {9} %
+  go volume
+  label Change
+  do louder
+  label Louder
+  do quieter
+  label Quieter
+  when set.account
+    row Device
+    icon monitor
+    go devices
+    label Choose Another
+    row Queue
+    icon list
+    go queue
+    label Show What Comes Next
+  end
+  row Shuffle
+  icon dice
+  note {7|map:true=On,*=Off}
+  do shuffle
+  label Turn {7|map:true=Off,*=On}
+  row Repeat
+  icon refresh
+  note {8|map:true=On,*=Off}
+  do repeat
+  label Turn {8|map:true=Off,*=On}
+  row Beginning
+  beside Play it again
+  icon previous
+  do restart
+  label Start Again
+end
+when !text_
+  let state {=0}
+  when set.account
+    fetch https://api.spotify.com/v1/me/player?additional_types=episode
+      header Authorization: Bearer {secret:account}
+      failed * go on
+      as state
+  end
+  when state.item.uri
+    let uri {state.item.uri}
+    let at {=floor(state.progress_ms / 1000)}
+    section On {state.device.name}
+    row {state.item.name}
+    beside {state.item.artists|list:name}{state.item.show.name}
+    picture {state.item.album.images.0.url, state.item.images.0.url}
+    icon music
+    when state.is_playing = true
+      note {=floor(at / 60)}:{=at % 60|pad:2}
+      do there pause
+      label Pause
+    else
+      note Paused
+      do there play
+      label Play
+    end
+    go addto {uri}\t{state.item.name}
+    label Add to a Playlist
+    do save {uri}
+    label Save in Your Library
+    copy https://open.spotify.com/{uri|after:spotify:|replace::=/}
+    label Copy Link
+    section Player
+    row Next Song
+    icon next
+    do there next
+    label Skip
+    row Previous Song
+    icon previous
+    do there previous
+    label Go Back
+    row Device
+    icon monitor
+    note {state.device.name}
+    go devices
+    label Choose Another
+    row Queue
+    icon list
+    go queue
+    label Show What Comes Next
+  else
+    row Nothing Is Playing
+    icon music
+    do play
+    label Play
+  end
+end
+
+[do * there]
+when value.1 = next || value.1 = previous
+  fetch https://api.spotify.com/v1/me/player/{value.1}
+    header Authorization: Bearer {secret:account}
+    method POST
+    failed 403 Spotify allows that only with Premium
+    failed 404 Spotify plays nowhere. Start it on a device first
+else
+  fetch https://api.spotify.com/v1/me/player/{value.1}
+    header Authorization: Bearer {secret:account}
+    method PUT
+    failed 403 Spotify allows that only with Premium
+    failed 404 Spotify plays nowhere. Start it on a device first
+end
+say {value.1|map:pause=Paused,play=Playing,next=The next song,previous=The song before}
+
+[part playpause]
+script tell application "Spotify"\nplaypause\ndelay 0.2\nreturn player state as text\nend tell
+  failed * Spotify did not answer
+when . =
+  say Nothing is playing in Spotify
+else
+  say {.|trim|map:playing=Playing,*=Paused}
+end
+
+[do playpause]
+use playpause
+
+[do * playpause]
+use playpause
+
+[do pause]
+script if application "Spotify" is not running then return ""\ntell application "Spotify"\npause\nreturn "x"\nend tell
+  failed * Spotify did not answer
+when . =
+  say Nothing is playing in Spotify
+else
+  say Paused
+end
+
+[part next]
+script tell application "Spotify"\nnext track\ndelay 0.3\nreturn (name of current track) & " by " & (artist of current track)\nend tell
+  failed * Spotify did not answer
+when . =
+  say Nothing is playing in Spotify
+else
+  say {.|trim}
+end
+
+[do next]
+use next
+
+[do * next]
+use next
+
+[part previous]
+script tell application "Spotify"\nprevious track\ndelay 0.3\nreturn (name of current track) & " by " & (artist of current track)\nend tell
+  failed * Spotify did not answer
+when . =
+  say Nothing is playing in Spotify
+else
+  say {.|trim}
+end
+
+[do previous]
+use previous
+
+[do * previous]
+use previous
+
+[part louder]
+script tell application "Spotify"\nset v to sound volume + 10\nif v > 100 then set v to 100\nset sound volume to v\nreturn v as text\nend tell
+  failed * Spotify did not answer
+when . =
+  say Nothing is playing in Spotify
+else
+  say Volume {.|trim} %
+end
+
+[do louder]
+use louder
+
+[do * louder]
+use louder
+
+[part quieter]
+script tell application "Spotify"\nset v to sound volume - 10\nif v < 0 then set v to 0\nset sound volume to v\nreturn v as text\nend tell
+  failed * Spotify did not answer
+when . =
+  say Nothing is playing in Spotify
+else
+  say Volume {.|trim} %
+end
+
+[do quieter]
+use quieter
+
+[do * quieter]
+use quieter
+
+[part shuffle]
+script tell application "Spotify"\nset shuffling to not shuffling\nreturn shuffling as text\nend tell
+  failed * Spotify did not answer
+when . =
+  say Nothing is playing in Spotify
+else
+  say Shuffle is {.|trim|map:true=on,*=off}
+end
+
+[do shuffle]
+use shuffle
+
+[do * shuffle]
+use shuffle
+
+[part repeat]
+script tell application "Spotify"\nset repeating to not repeating\nreturn repeating as text\nend tell
+  failed * Spotify did not answer
+when . =
+  say Nothing is playing in Spotify
+else
+  say Repeat is {.|trim|map:true=on,*=off}
+end
+
+[do repeat]
+use repeat
+
+[do * repeat]
+use repeat
+
+[part restart]
+script if application "Spotify" is not running then return ""\ntell application "Spotify"\nset player position to 0\nplay\nreturn "x"\nend tell
+  failed * Spotify did not answer
+when . =
+  say Nothing is playing in Spotify
+else
+  say From the beginning
+end
+
+[do restart]
+use restart
+
+[do * restart]
+use restart
+
+[do forward]
+script if application "Spotify" is not running then return ""\ntell application "Spotify"\nset player position to (player position + 15)\nreturn "x"\nend tell
+  failed * Spotify did not answer
+when . =
+  say Nothing is playing in Spotify
+else
+  say 15 seconds on
+end
+
+[do back]
+script if application "Spotify" is not running then return ""\ntell application "Spotify"\nset p to player position - 15\nif p < 0 then set p to 0\nset player position to p\nreturn "x"\nend tell
+  failed * Spotify did not answer
+when . =
+  say Nothing is playing in Spotify
+else
+  say 15 seconds back
+end
+
+[do play]
+script tell application "Spotify"\nplay\nreturn "x"\nend tell
+  failed * Spotify did not answer. Is it installed?
+say Playing
+
+[do * play]
+when value.2
+  script tell application "Spotify"\nplay track "{value.1}" in context "{value.2}"\nreturn "x"\nend tell
+    failed * Spotify did not answer. Is it installed?
+else
+  when value
+    script tell application "Spotify"\nplay track "{value.1}"\nreturn "x"\nend tell
+      failed * Spotify did not answer. Is it installed?
+  else
+    script tell application "Spotify"\nplay\nreturn "x"\nend tell
+      failed * Spotify did not answer. Is it installed?
+  end
+end
+say Playing
+
+[do favorite]
+script if application "Spotify" is not running then return ""\ntell application "Spotify"\nif player state is stopped then return ""\nset t to current track\nreturn (id of t) & tab & (name of t) & tab & (artist of t) & tab & "Song" & tab & (artwork url of t)\nend tell
+  failed * Spotify did not answer
+when . =
+  say Nothing is playing in Spotify
+else
+  let line_ {.}
+  let uri {.|word:1}
+  let title_ {.|word:2}
+  when set.account
+    fetch https://api.spotify.com/v1/me/library/contains?uris={uri}
+      header Authorization: Bearer {secret:account}
+      as has
+    when has.0 = true
+      fetch https://api.spotify.com/v1/me/library?uris={uri}
+        header Authorization: Bearer {secret:account}
+        method DELETE
+      say {title_} is in your library no more
+    else
+      fetch https://api.spotify.com/v1/me/library?uris={uri}
+        header Authorization: Bearer {secret:account}
+        method PUT
+      say {title_} is in your library now
+    end
+  else
+    when uri in favorites
+      forget favorites {uri}
+      say No favorite any more
+    else
+      keep favorites {line_}
+      say {title_} is a favorite now
+    end
+  end
+end
+
+[do link]
+script if application "Spotify" is not running then return ""\ntell application "Spotify"\nif player state is stopped then return ""\nset t to current track\nreturn id of t\nend tell
+  failed * Spotify did not answer
+when . =
+  say Nothing is playing in Spotify
+else
+  copy https://open.spotify.com/{.|trim|after:spotify:|replace::=/}
+  say Copied the link
+end
+
+[do current]
+script if application "Spotify" is not running then return ""\ntell application "Spotify"\nif player state is stopped then return ""\nset t to current track\nreturn (artist of t) & " – " & (name of t)\nend tell
+  failed * Spotify did not answer
+when . =
+  say Nothing is playing in Spotify
+else
+  copy {.|trim}
+  say Copied {.|trim}
+end
+
+[search]
+use clear
+when typed has open.spotify.com/
+  let path {typed|after:open.spotify.com/|before:?}
+  row Play This Link
+  beside {path|before:/|capital}
+  icon play #30a46c
+  do play spotify:{path|replace:/=:}
+  label Play
+  open spotify:{path|replace:/=:}
+  label Show in Spotify
+else
+when !set.account
+  when typed
+    row {typed}
+    beside Search in Spotify
+    icon search
+    open spotify:search:{typed}
+    label Search
+    copy https://open.spotify.com/search/{typed|encode}
+    label Copy Link
+  else
+    use kept
+  end
+  let why_ See the results here
+  use sign-in
+else
+when typed
+  fetch https://api.spotify.com/v1/search?type={filter|or:track,album,artist,playlist,show,episode}&limit=10&best_match=true&q={typed}
+    header Authorization: Bearer {secret:account}
+    as all
+  let best_ {all.best_match.items.0.uri}
+  each all.best_match.items
+    let album_ 
+    section Best Match
+    when type = track
+      use a-song
+    end
+    when type = album
+      use a-album
+    end
+    when type = artist
+      use a-artist
+    end
+    when type = playlist
+      use a-list
+    end
+    when type = show
+      use a-podcast
+    end
+    when type = episode
+      use a-episode
+    end
+  end
+  each all.tracks.items
+    section Songs
+    when uri != {best_}
+      use a-song
+    end
+  end
+  let album_ 
+  each all.albums.items
+    section Albums
+    when uri != {best_}
+      use a-album
+    end
+  end
+  each all.artists.items
+    section Artists
+    when uri != {best_}
+      use a-artist
+    end
+  end
+  each all.playlists.items
+    section Playlists
+    when uri != {best_}
+      use a-list
+    end
+  end
+  each all.shows.items
+    section Podcasts
+    when uri != {best_}
+      use a-podcast
+    end
+  end
+  each all.episodes.items
+    section Episodes
+    when uri != {best_}
+      use a-episode
+    end
+  end
+  nothing Spotify has nothing called that
+else
+  use kept
+  fetch https://api.spotify.com/v1/me/player/recently-played?limit=30
+    header Authorization: Bearer {secret:account}
+    as last
+  each last.items
+    once {track.uri}
+    section Played Last
+    let secs {=round(track.duration_ms / 1000)}
+    let uri {track.uri}
+    let title_ {track.name}
+    let who_ {track.artists|list:name}{track.show.name}
+    let kind_ {track.type|map:episode=Episode,*=Song}
+    let pic_ {track.album.images.2.url, track.album.images.0.url, track.images.0.url}
+    let album_ {track.album.id}
+    row {title_}
+    beside {who_}{track.album.name|then: · }{track.album.name}
+    note {played_at|ago}
+    picture {pic_}
+    icon music
+    use menu
+  end
+  nothing Type a song, an album, an artist or a podcast
+end
+end
+end
+
+[* album]
+use clear
+fetch https://api.spotify.com/v1/albums/{value}
+  header Authorization: Bearer {secret:account}
+  as one
+let context_ {one.uri}
+let cover_ {one.images.2.url, one.images.0.url}
+each one.tracks.items
+  section {one.name}
+  let secs {=round(duration_ms / 1000)}
+  let uri {.uri}
+  let title_ {name}
+  let who_ {artists|list:name}
+  let kind_ Song
+  let pic_ {cover_}
+  row {title_}
+  beside {artists|list:name}
+  note {=floor(secs / 60)}:{=secs % 60|pad:2}
+  picture {pic_}
+  icon music
+  use menu
+end
+
+[* artist]
+use clear
+fetch https://api.spotify.com/v1/artists/{value.1}/albums?limit=10&include_groups=album,single&offset={more|or:0}
+  header Authorization: Bearer {secret:account}
+  as found
+each found.items
+  section {album_type|map:album=Albums,*=Singles}
+  use a-album
+end
+let at_ {more|or:0}
+when found.next
+  more {=at_ + 10}
+end
+
+[* show]
+use clear
+fetch https://api.spotify.com/v1/shows/{value.1}/episodes?limit=20&offset={more|or:0}
+  header Authorization: Bearer {secret:account}
+  as found
+each found.items
+  section {value.2}
+  use a-episode
+end
+let at_ {more|or:0}
+when found.next
+  more {=at_ + 20}
+end
+
+[* list]
+use clear
+let list_ {value.1}
+let mine_ {value.3}
+let context_ spotify:playlist:{list_}
+fetch https://api.spotify.com/v1/playlists/{list_}/items?limit=100&additional_types=track,episode&offset={more|or:0}&fields=next,items(item(name,uri,type,duration_ms,release_date,artists(name),album(id,name,images),show(name),images))
+  header Authorization: Bearer {secret:account}
+  failed 404 Spotify does not show the songs of its own playlists here
+  failed 403 Spotify does not show the songs of this playlist here
+  as found
+each found.items
+  when item.uri
+    section {value.2}
+    let secs {=round(item.duration_ms / 1000)}
+    let uri {item.uri}
+    let title_ {item.name}
+    let who_ {item.artists|list:name}{item.show.name}
+    let kind_ {item.type|map:episode=Episode,*=Song}
+    let pic_ {item.album.images.2.url, item.album.images.0.url, item.images.0.url}
+    let album_ {item.album.id}
+    row {title_}
+    beside {who_}{item.album.name|then: · }{item.album.name}
+    note {=floor(secs / 60)}:{=secs % 60|pad:2}
+    picture {pic_}
+    icon music
+    use menu
+    when mine_
+      ask drop {list_}\t{uri}\t{title_}
+      label Remove from This Playlist
+    end
+  end
+end
+let at_ {more|or:0}
+when found.next
+  more {=at_ + 100}
+end
+nothing It is empty
+
+[library]
+use clear
+let album_ 
+let kind_of {filter|or:all}
+when !set.account
+  let why_ See your songs, albums and playlists here
+  use kept
+  use sign-in
+else
+let saved_ yes
+when !more
+  use kept
+end
+when kind_of = all
+  fetch https://api.spotify.com/v1/me
+    header Authorization: Bearer {secret:account}
+    as me
+  also https://api.spotify.com/v1/me/playlists?limit=50
+    header Authorization: Bearer {secret:account}
+    failed * go on
+    as playlists
+  also https://api.spotify.com/v1/me/tracks?limit=20
+    header Authorization: Bearer {secret:account}
+    failed * go on
+    as songs
+  also https://api.spotify.com/v1/me/albums?limit=20
+    header Authorization: Bearer {secret:account}
+    failed * go on
+    as albums
+  also https://api.spotify.com/v1/me/following?type=artist&limit=20
+    header Authorization: Bearer {secret:account}
+    failed * go on
+    as artists
+  also https://api.spotify.com/v1/me/shows?limit=20
+    header Authorization: Bearer {secret:account}
+    failed * go on
+    as podcasts
+  each playlists.items
+    section Playlists
+    use a-list
+  end
+  let album_ 
+  each songs.items
+    section Songs
+    let secs {=round(track.duration_ms / 1000)}
+    let uri {track.uri}
+    let title_ {track.name}
+    let who_ {track.artists|list:name}{track.show.name}
+    let kind_ {track.type|map:episode=Episode,*=Song}
+    let pic_ {track.album.images.2.url, track.album.images.0.url, track.images.0.url}
+    let album_ {track.album.id}
+    row {title_}
+    beside {who_}{track.album.name|then: · }{track.album.name}
+    note {=floor(secs / 60)}:{=secs % 60|pad:2}
+    picture {pic_}
+    icon music
+    use menu
+  end
+  let album_ 
+  each albums.items
+    section Albums
+    let uri {album.uri}
+    let title_ {album.name}
+    let who_ {album.artists|list:name}
+    let kind_ Album
+    let pic_ {album.images.2.url, album.images.0.url}
+    row {title_}
+    beside {album.artists|list:name}
+    note {album.release_date|cut:0,4} · {album.total_tracks|plural:song}
+    picture {pic_}
+    icon database
+    use menu
+  end
+  let album_ 
+  each artists.artists.items
+    section Artists
+    use a-artist
+  end
+  let album_ 
+  each podcasts.items
+    section Podcasts
+    let uri {show.uri}
+    let title_ {show.name}
+    let who_ {show.publisher}
+    let kind_ Podcast
+    let pic_ {show.images.2.url, show.images.0.url}
+    row {title_}
+    beside {show.publisher}
+    note {show.total_episodes|plural:episode}
+    picture {pic_}
+    icon headphones
+    use menu
+  end
+  let album_ 
+end
+when kind_of = playlists
+  fetch https://api.spotify.com/v1/me
+    header Authorization: Bearer {secret:account}
+    as me
+  also https://api.spotify.com/v1/me/playlists?limit=50&offset={more|or:0}
+    header Authorization: Bearer {secret:account}
+    as playlists
+  each playlists.items
+    section Playlists
+    use a-list
+  end
+  let at_ {more|or:0}
+  when playlists.next
+    more {=at_ + 50}
+  end
+end
+when kind_of = songs
+  fetch https://api.spotify.com/v1/me/tracks?limit=50&offset={more|or:0}
+    header Authorization: Bearer {secret:account}
+    as songs
+  each songs.items
+    section Songs
+    let secs {=round(track.duration_ms / 1000)}
+    let uri {track.uri}
+    let title_ {track.name}
+    let who_ {track.artists|list:name}{track.show.name}
+    let kind_ {track.type|map:episode=Episode,*=Song}
+    let pic_ {track.album.images.2.url, track.album.images.0.url, track.images.0.url}
+    let album_ {track.album.id}
+    row {title_}
+    beside {who_}{track.album.name|then: · }{track.album.name}
+    note {=floor(secs / 60)}:{=secs % 60|pad:2}
+    picture {pic_}
+    icon music
+    use menu
+  end
+  let at_ {more|or:0}
+  when songs.next
+    more {=at_ + 50}
+  end
+end
+when kind_of = albums
+  fetch https://api.spotify.com/v1/me/albums?limit=50&offset={more|or:0}
+    header Authorization: Bearer {secret:account}
+    as albums
+  each albums.items
+    section Albums
+    let uri {album.uri}
+    let title_ {album.name}
+    let who_ {album.artists|list:name}
+    let kind_ Album
+    let pic_ {album.images.2.url, album.images.0.url}
+    row {title_}
+    beside {album.artists|list:name}
+    note {album.release_date|cut:0,4} · {album.total_tracks|plural:song}
+    picture {pic_}
+    icon database
+    use menu
+  end
+  let at_ {more|or:0}
+  when albums.next
+    more {=at_ + 50}
+  end
+end
+when kind_of = artists
+  fetch https://api.spotify.com/v1/me/following?type=artist&limit=50{more|then:&after=}{more}
+    header Authorization: Bearer {secret:account}
+    as artists
+  each artists.artists.items
+    section Artists
+    use a-artist
+  end
+  let next_ {artists.artists.cursors.after}
+  when next_
+    more {next_}
+  end
+end
+when kind_of = podcasts
+  fetch https://api.spotify.com/v1/me/shows?limit=50&offset={more|or:0}
+    header Authorization: Bearer {secret:account}
+    as podcasts
+  each podcasts.items
+    section Podcasts
+    let uri {show.uri}
+    let title_ {show.name}
+    let who_ {show.publisher}
+    let kind_ Podcast
+    let pic_ {show.images.2.url, show.images.0.url}
+    row {title_}
+    beside {show.publisher}
+    note {show.total_episodes|plural:episode}
+    picture {pic_}
+    icon headphones
+    use menu
+  end
+  let at_ {more|or:0}
+  when podcasts.next
+    more {=at_ + 50}
+  end
+end
+when kind_of = episodes
+  fetch https://api.spotify.com/v1/me/episodes?limit=50&offset={more|or:0}
+    header Authorization: Bearer {secret:account}
+    as episodes
+  each episodes.items
+    section Episodes
+    let mins {=round(episode.duration_ms / 60000)}
+    let uri {episode.uri}
+    let title_ {episode.name}
+    let who_ {episode.show.name}
+    let kind_ Episode
+    let pic_ {episode.images.2.url, episode.images.0.url}
+    row {title_}
+    beside {episode.show.name, episode.description|line}
+    note {mins} min · {episode.release_date|date}
+    picture {pic_}
+    icon headphones
+    use menu
+  end
+  let at_ {more|or:0}
+  when episodes.next
+    more {=at_ + 50}
+  end
+end
+when kind_of = playlists || kind_of = all
+  when !more
+    section New
+    row New Playlist
+    icon plus
+    do create
+    label Create
+    question name What is it called?
+  end
+end
+nothing Nothing is saved there yet
+end
+
+[recent]
+use clear
+when !set.account
+  let why_ See what you played
+  use sign-in
+else
+fetch https://api.spotify.com/v1/me/player/recently-played?limit=50
+  header Authorization: Bearer {secret:account}
+  as last
+each last.items
+  section {played_at|date}
+  let secs {=round(track.duration_ms / 1000)}
+  let uri {track.uri}
+  let title_ {track.name}
+  let who_ {track.artists|list:name}{track.show.name}
+  let kind_ {track.type|map:episode=Episode,*=Song}
+  let pic_ {track.album.images.2.url, track.album.images.0.url, track.images.0.url}
+  let album_ {track.album.id}
+  row {title_}
+  beside {who_}{track.album.name|then: · }{track.album.name}
+  note {played_at|clock}
+  picture {pic_}
+  icon music
+  use menu
+end
+nothing You played nothing yet
+end
+
+[top]
+use clear
+let range_ {filter|or:month|map:month=short_term,half=medium_term,year=long_term,*=short_term}
+when !set.account
+  let why_ See what you play most
+  use sign-in
+else
+fetch https://api.spotify.com/v1/me/top/tracks?limit=50&time_range={range_}
+  header Authorization: Bearer {secret:account}
+  as songs
+also https://api.spotify.com/v1/me/top/artists?limit=10&time_range={range_}
+  header Authorization: Bearer {secret:account}
+  as most
+each most.items
+  section Artists
+  use a-artist
+end
+each songs.items
+  section Songs
+  use a-song
+end
+nothing You played too little for that yet
+end
+
+[part queue]
+use clear
+when !set.account
+  let why_ See what comes next
+  use sign-in
+else
+fetch https://api.spotify.com/v1/me/player/queue
+  header Authorization: Bearer {secret:account}
+  as all
+when all.currently_playing.uri
+  section Now
+  row {all.currently_playing.name}
+  beside {all.currently_playing.artists|list:name}{all.currently_playing.show.name}
+  picture {all.currently_playing.album.images.2.url, all.currently_playing.images.0.url}
+  icon music
+  do next
+  label Skip
+  open {all.currently_playing.uri}
+  label Show in Spotify
+end
+each all.queue
+  section Next
+  use a-song
+end
+nothing Nothing comes next
+end
+
+[queue]
+use queue
+
+[* queue]
+use queue
+
+[part devices]
+when !set.account
+  let why_ Choose where it plays
+  use sign-in
+else
+fetch https://api.spotify.com/v1/me/player/devices
+  header Authorization: Bearer {secret:account}
+  as all
+each all.devices
+  let how_ Play Here
+  row {name}
+  beside {type|capital}
+  note {volume_percent}{volume_percent|then: %}
+  when is_active = true
+    icon check #30a46c
+    note Plays Here
+    let how_ Play
+  else
+    icon {type|lower|map:computer=monitor,smartphone=phone,speaker=volume,tv=film,*=headphones}
+  end
+  when is_restricted = true
+    note Cannot Be Controlled
+    copy {name}
+    label Copy the Name
+  else
+    do move {id}\t{name}
+    label {how_}
+  end
+end
+nothing Spotify is open nowhere. Start it on a device, and it stands here
+end
+
+[devices]
+use devices
+
+[* devices]
+use devices
+
+[part add-to]
+when !set.account
+  let why_ Add songs to your playlists
+  use sign-in
+else
+when !uri
+  nothing Nothing is playing in Spotify
+else
+  fetch https://api.spotify.com/v1/me
+    header Authorization: Bearer {secret:account}
+    as me
+  also https://api.spotify.com/v1/me/playlists?limit=50&offset={more|or:0}
+    header Authorization: Bearer {secret:account}
+    as found
+  each found.items
+    when owner.id = {me.id} || collaborative = true
+      section Add {title_} to
+      row {name}
+      note {items.total, tracks.total|plural:song}
+      picture {images.0.url}
+      icon list
+      do add {id}\t{uri}\t{name}
+      label Add
+      do again {id}\t{uri}\t{name}
+      label Add Even If It Is There
+      ask drop {id}\t{uri}\t{title_}
+      label Take It Out
+    end
+  end
+  let at_ {more|or:0}
+  when found.next
+    more {=at_ + 50}
+  end
+  when !found.next
+    section New
+    row New Playlist with It
+    icon plus
+    do create {uri}
+    label Create
+    question name What is it called?
+  end
+end
+end
+
+[* addto]
+let uri {value.1}
+let title_ {value.2}
+use add-to
+
+[addto]
+script if application "Spotify" is not running then return ""\ntell application "Spotify"\nif player state is stopped then return ""\nset t to current track\nreturn (id of t) & tab & (name of t)\nend tell
+  failed * Spotify did not answer. Is it installed?
+let uri {.|word:1}
+let title_ {.|word:2}
+when !uri && set.account
+  fetch https://api.spotify.com/v1/me/player?additional_types=episode
+    header Authorization: Bearer {secret:account}
+    failed * go on
+    as state
+  let uri {state.item.uri}
+  let title_ {state.item.name}
+end
+use add-to
+
+[do * add]
+fetch https://api.spotify.com/v1/playlists/{value.1}/items?limit=100&offset=0&fields=items(item(uri))
+  header Authorization: Bearer {secret:account}
+  failed * go on
+  as p0
+also https://api.spotify.com/v1/playlists/{value.1}/items?limit=100&offset=100&fields=items(item(uri))
+  header Authorization: Bearer {secret:account}
+  failed * go on
+  as p1
+also https://api.spotify.com/v1/playlists/{value.1}/items?limit=100&offset=200&fields=items(item(uri))
+  header Authorization: Bearer {secret:account}
+  failed * go on
+  as p2
+also https://api.spotify.com/v1/playlists/{value.1}/items?limit=100&offset=300&fields=items(item(uri))
+  header Authorization: Bearer {secret:account}
+  failed * go on
+  as p3
+also https://api.spotify.com/v1/playlists/{value.1}/items?limit=100&offset=400&fields=items(item(uri))
+  header Authorization: Bearer {secret:account}
+  failed * go on
+  as p4
+let all_ {p0.items|json}{p1.items|json}{p2.items|json}{p3.items|json}{p4.items|json}
+when all_ has {value.2}
+  say It is in {value.3} already
+else
+  fetch https://api.spotify.com/v1/playlists/{value.1}/items
+    header Authorization: Bearer {secret:account}
+    method POST
+    header Content-Type: application/json
+    body {"uris":["{value.2}"]}
+    failed 403 You may not change this playlist
+  say It is in {value.3} now
+end
+
+[do * again]
+fetch https://api.spotify.com/v1/playlists/{value.1}/items
+  header Authorization: Bearer {secret:account}
+  method POST
+  header Content-Type: application/json
+  body {"uris":["{value.2}"]}
+  failed 403 You may not change this playlist
+say It is in {value.3} now
+
+[do * drop]
+fetch https://api.spotify.com/v1/playlists/{value.1}/items
+  header Authorization: Bearer {secret:account}
+  method DELETE
+  header Content-Type: application/json
+  body {"items":[{"uri":"{value.2}"}]}
+  failed 403 You may not change this playlist
+say {value.3} is out of the playlist
+
+[do * create]
+when answer.name
+  fetch https://api.spotify.com/v1/me/playlists
+    header Authorization: Bearer {secret:account}
+    method POST
+    header Content-Type: application/json
+    body {"name":"{answer.name}","public":false}
+    as made
+  when value
+    fetch https://api.spotify.com/v1/playlists/{made.id}/items
+      header Authorization: Bearer {secret:account}
+      method POST
+      header Content-Type: application/json
+      body {"uris":["{value}"]}
+  end
+  say The playlist {answer.name} is there
+else
+  say It needs a name
+end
+
+[do * queue]
+fetch https://api.spotify.com/v1/me/player/queue?uri={value.1}
+  header Authorization: Bearer {secret:account}
+  method POST
+  failed 403 Spotify allows that only with Premium
+  failed 404 Spotify plays nowhere. Start it on a device first
+say {value.2} is in the queue
+
+[do * move]
+fetch https://api.spotify.com/v1/me/player
+  header Authorization: Bearer {secret:account}
+  method PUT
+  header Content-Type: application/json
+  body {"device_ids":["{value.1}"],"play":true}
+  failed 403 Spotify allows that only with Premium
+  failed 404 Spotify plays nowhere. Start it on a device first
+say It plays on {value.2} now
+
+[do * save]
+fetch https://api.spotify.com/v1/me/library?uris={value}
+  header Authorization: Bearer {secret:account}
+  method PUT
+say It is in your library now
+
+[do * unsave]
+fetch https://api.spotify.com/v1/me/library?uris={value}
+  header Authorization: Bearer {secret:account}
+  method DELETE
+say It is in your library no more
+
+[do * keep]
+keep favorites {value}
+say It is a favorite now
+
+[do * forget]
+forget favorites {value}
+say No favorite any more
+
+[part volume]
+script if application "Spotify" is not running then return ""\ntell application "Spotify"\nreturn sound volume as text\nend tell
+  failed * Spotify did not answer. Is it installed?
+let loud {.|trim}
+when typed > 0
+  row {typed} %
+  icon volume
+  do set-volume {typed}
+  label Set
+end
+when loud
+  section It Is at {loud} %
+end
+row Louder
+icon volume
+do louder
+label Turn Up
+row Quieter
+icon volume
+do quieter
+label Turn Down
+row 100 %
+icon volume
+do set-volume 100
+label Set
+row 75 %
+icon volume
+do set-volume 75
+label Set
+row 50 %
+icon volume
+do set-volume 50
+label Set
+row 25 %
+icon volume
+do set-volume 25
+label Set
+row Silent
+icon volume-off
+do set-volume 0
+label Set
+
+[volume]
+use volume
+
+[* volume]
+use volume
+
+[do * set-volume]
+script tell application "Spotify"\nset v to ("{value}" as integer)\nif v > 100 then set v to 100\nif v < 0 then set v to 0\nset sound volume to v\nreturn v as text\nend tell
+  failed * Type a number from 0 to 100
+say Volume {.|trim} %
+
+[part lyrics]
+script if application "Spotify" is not running then return ""\ntell application "Spotify"\nif player state is stopped then return ""\nset t to current track\nreturn (name of t) & tab & (artist of t)\nend tell
+  failed * Spotify did not answer. Is it installed?
+when . =
+  nothing Nothing is playing in Spotify
+else
+  let song {.|word:1}
+  let who {.|word:2}
+  let short {song|before: - |before: (}
+  fetch https://lrclib.net/api/search?track_name={short}&artist_name={who}
+  let words {0.plainLyrics}
+  when words
+    page # {song}
+    page {who}
+    page
+    page {words|replace:\n=\n\n}
+    copy {words}
+    label Copy the Lyrics
+    open https://lrclib.net/search/{who}%20{short}
+    label Open on LRCLIB
+  else
+    when 0.instrumental
+      nothing It has no words, only music
+    else
+      nothing Nobody has written down the lyrics of {song} yet
+    end
+  end
+end
+
+[lyrics]
+use lyrics
+
+[* lyrics]
+use lyrics

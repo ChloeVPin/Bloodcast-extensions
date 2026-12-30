@@ -1,0 +1,227 @@
+[ask]
+when !set.token
+  row Connect Kimi
+  settings token
+  label Add API Key
+else
+  let prefix {filter|map:explain=Explain in plain language,edit=Edit for clarity,summary=Summarize the main points}
+  let prompt {typed|replace:\t= }
+  when filter && filter != normal && typed
+    let prompt {prefix}: {typed}
+  end
+  let model {set.model|or:kimi-k2.5}
+  when !typed && set.auto = yes && selection
+    let prompt {selection|replace:\t= }
+  end
+  when prompt
+    use option
+    read profiles {set.profiles}
+    each profiles
+      when option && option != {model}
+        let model {option}
+        use option
+      end
+    end
+  else
+    row Write a Longer Question
+    beside {model}
+    do long {model}
+    label Compose
+    question prompt Question for Kimi
+    kind long
+    about The answer will be copied
+    row Choose a Model
+    settings model
+    label Settings
+    row Set Writing Instructions
+    settings instruction
+    label Settings
+  end
+end
+
+[part option]
+row {prompt|line}
+beside {model}
+when set.save = yes && set.pause != yes
+  do submit {model} - {prompt}
+  label Ask and Copy
+  go response {model} - {prompt}
+  label Read Here
+else
+  go response {model} - {prompt}
+  label Ask Kimi
+  do submit {model} - {prompt}
+  label Ask and Copy
+end
+copy {prompt}
+label Copy Question
+settings model
+label Model Settings
+
+[do ask long]
+let prompt {answer.prompt}
+let model {value}
+let previous -
+when prompt
+  use submit
+else
+  say Enter a question first
+end
+
+[do * submit]
+use parse
+use submit
+
+[part submit]
+use request
+when outputText
+  when set.save = yes && set.pause != yes
+    keep answers {new.uuid}\t{model}\t{prompt|replace:\t= |replace:\n=⏎}\t{outputText|replace:\t= |replace:\n=⏎}
+  end
+  copy {outputText}
+else
+  say Kimi returned no text
+end
+
+[part parse]
+let model {value.1}
+let previous {value.2}
+let prompt {value|after: |after: }
+
+[part request]
+let instruction {set.instruction|or:Answer the question directly.}
+let heat 1
+read profiles {set.profiles}
+each profiles
+  when option = {model}
+    set instruction {.prompt, instruction}
+    set heat {temperature|or:1}
+  end
+end
+let tokens 4096
+each profiles
+  when option = {model}
+    set tokens {max_tokens|or:4096}
+  end
+end
+when previous = resume
+  fetch https://api.moonshot.ai/v1/chat/completions
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"model":"{model}","messages":[{"role":"system","content":"{instruction}"},{"role":"user","content":"{value.3|replace:⏎=\n}"},{"role":"assistant","content":"{value.4|replace:⏎=\n}"},{"role":"user","content":"{value.5}"}],"temperature":{=min(1,max(0,heat))},"max_tokens":{=round(tokens)}}
+  let prompt {value.3|replace:⏎=\n}\n\n{value.4|replace:⏎=\n}\n\n{value.5}
+else
+  fetch https://api.moonshot.ai/v1/chat/completions
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"model":"{model}","messages":[{"role":"system","content":"{instruction}"},{"role":"user","content":"{prompt}"}],"temperature":{=min(1,max(0,heat))},"max_tokens":{=round(tokens)}}
+end
+let outputText {choices.0.message.content}
+
+[* response]
+use parse
+use request
+when outputText
+  page {outputText}
+  copy {outputText}
+  label Copy Answer
+  go follow {model}\tresume\t{prompt|replace:\t= |replace:\n=⏎}\t{outputText|replace:\t= |replace:\n=⏎}
+  label Ask Follow-Up
+  when set.pause != yes
+    do save {new.uuid}\t{model}\t{prompt|replace:\t= |replace:\n=⏎}\t{outputText|replace:\t= |replace:\n=⏎}
+    label Save Answer
+  end
+  paste {outputText}
+  label Paste Answer
+  go response {model} - {prompt}
+  label Ask Again
+  copy {prompt}
+  label Copy Question
+else
+  nothing Kimi returned no text. Try a shorter question
+end
+
+[* follow]
+when typed
+  row {typed}
+  beside {value.1}
+  go response {value}\t{typed|replace:\t= }
+  label Ask Follow-Up
+else
+  nothing Type a follow-up for this conversation
+end
+
+[do * save]
+keep answers {value}
+say Saved in Kimi History
+
+[history]
+kept answers
+each lines
+  match {3} {4}
+  row {3|replace:⏎= }
+  beside {4|replace:⏎= }
+  note {2}
+  go saved {1}
+  label Read Answer
+  copy {4|replace:⏎=\n}
+  label Copy Answer
+  copy {3|replace:⏎=\n}
+  label Copy Question
+  go response {2} - {3|replace:⏎=\n}
+  label Ask Again
+  ask remove {1}
+  label Delete Answer
+end
+nothing Save an answer in Ask Kimi to see it here
+
+[history saved]
+kept answers
+each lines
+  when 1 = {value}
+    page # {3|replace:⏎= }\n\n{4|replace:⏎=\n}
+    copy {4|replace:⏎=\n}
+    label Copy Answer
+    go follow {2}\tresume\t{3}\t{4}
+    label Continue Conversation
+  end
+end
+
+[do history remove]
+forget answers {value}
+say Answer deleted
+
+[models]
+let model {set.model|or:kimi-k2.5}
+when !typed || model has {typed}
+  row {model}
+  note Default
+  settings model
+  label Edit Model
+  settings instruction
+  label Edit Instructions
+  copy {model}
+  label Copy ID
+end
+read profiles {set.profiles}
+each profiles
+  match {option} {name}
+  row {name, option}
+  beside {option}
+  settings profiles
+  label Edit Profiles
+  copy {option}
+  label Copy ID
+end
+when !typed
+  row Add or Import Models
+  settings profiles
+  label Edit Profiles
+  copy {set.profiles}
+  label Export Profiles
+  copy [{"name":"Writing","option":"kimi-k2.5","prompt":"Write plainly","temperature":"0.7"}]
+  label Copy Example
+end
+nothing No matching model. Clear the search to add one

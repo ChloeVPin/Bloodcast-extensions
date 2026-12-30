@@ -1,0 +1,150 @@
+[search]
+let line {typed|or:{clipboard}|line|trim|replace: \ = |replace:==\s|replace: -d = |replace: --rm = |replace: --detach = |replace: -it = |replace: -ti = }
+when line has docker run
+  let flag 
+  let image 
+  let args 
+  let ports 
+  let volumes 
+  let env 
+  let net 
+  let restart 
+  let name 
+  let other 
+  each words {line|after:docker run }
+    when image
+      set args {args} {.}
+    else
+      when flag
+        when flag = -p
+          set ports {ports}\n      - "{.}"
+        end
+        when flag = -v
+          set volumes {volumes}\n      - {.}
+        end
+        when flag = -e
+          set env {env}\n      - {.}
+        end
+        when flag = --name
+          set name {.}
+        end
+        when flag = --network
+          set net {.}
+        end
+        when flag = --restart
+          set restart {.}
+        end
+        set flag 
+      else
+        let first {.|cut:0,1}
+        when first = -
+          set flag {.|replace:--publish=-p|replace:--volume=-v|replace:--env=-e|replace:--net =--network}
+          when . = --net
+            set flag --network
+          end
+        else
+          set image {.}
+        end
+      end
+    end
+  end
+  let service {name|or:{image|before::|after:/|or:{image|before::}}}
+  let out services:\n  {service}:\n    image: {image}
+  when name
+    set out {out}\n    container_name: {name}
+  end
+  when restart
+    set out {out}\n    restart: {restart}
+  end
+  when net
+    set out {out}\n    network_mode: {net}
+  end
+  when ports
+    set out {out}\n    ports:{ports}
+  end
+  when volumes
+    set out {out}\n    volumes:{volumes}
+  end
+  when env
+    set out {out}\n    environment:{env}
+  end
+  when args
+    set out {out}\n    command: {args|trim}
+  end
+  row Copy the Compose File
+  beside {service}: {image}
+  copy {out}
+  label Copy
+  paste {out}
+  label Paste
+else
+  nothing Paste or copy a command that starts with docker run
+end
+
+[back]
+let text {clipboard}
+when text has image:
+  let image 
+  let name 
+  let part 
+  let out 
+  each words {text|replace:\n= ¶ }
+    when . = ¶
+    else
+      when . = image:
+        set part image
+      else
+        when . = container_name:
+          set part name
+        else
+          when . = ports:
+            set part -p
+          else
+            when . = volumes:
+              set part -v
+            else
+              when . = environment:
+                set part -e
+              else
+                when . = restart:
+                  set part restart
+                else
+                  when . != -
+                    when part = image
+                      set image {.}
+                      set part 
+                    end
+                    when part = name
+                      set name {.}
+                      set part 
+                    end
+                    when part = restart
+                      set out {out} --restart {.|replace:"=}
+                      set part 
+                    end
+                    when part has -
+                      set out {out} {part} {.|replace:"=}
+                    end
+                  end
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+  let run docker run
+  when name
+    set run {run} --name {name}
+  end
+  set run {run}{out} {image}
+  row {run}
+  beside docker run
+  copy {run}
+  label Copy
+  paste {run}
+  label Paste
+else
+  nothing Copy a Compose file with one service first
+end

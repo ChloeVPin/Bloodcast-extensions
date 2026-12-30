@@ -1,0 +1,76 @@
+namespace easy_ocr
+
+priv const TEMP: str = "area-ocr.png"
+
+priv fn languages(a: kit.Ask) -> str {
+    let raw = kit.setting(a, "languages")
+    if raw.trim().len() == 0u64 { return "eng" }
+    let codes: Vec<str> = []
+    for part in raw.lower().split("+") {
+        let code = part.trim().clone()
+        if code.len() == 0u64 || codes.contains(code) { continue }
+        for b in std.bytes.of_str(code) {
+            if !(b >= 97u8 && b <= 122u8) && b != 95u8 { return "" }
+        }
+        if code.len() > 24u64 || codes.len() == 8u64 { return "" }
+        codes.push(code)
+    }
+    std.text.join(codes, "+")
+}
+
+priv fn result(a: kit.Ask, mut r: kit.Rows, n: u64) {
+    let .Some(read) = kit.came(a, n) else {
+        kit.say(mut r, "Check that Tesseract and the chosen languages are installed")
+        return
+    }
+    let lines = read.replace("\r\n", "\n").trim().clone()
+    if lines.len() == 0u64 { kit.say(mut r, "No text found. Try a larger selection"); return }
+    let text = match kit.setting(a, "lines") {
+        "space" => std.text.join([l.trim().clone() for l in lines.lines() if l.trim().len() > 0u64], " ")
+        "html" => lines.replace("\n", "<br>")
+        _ => lines
+    }
+    kit.copy(mut r, text, "")
+}
+
+pub fn rows_for(a: kit.Ask) -> kit.Rows {
+    let r = kit.Rows {}
+    let lang = languages(a)
+    if !a.does {
+        kit.row(mut r, "Choose an Image")
+        kit.beside(mut r, "Read with Tesseract")
+        kit.note(mut r, lang)
+        kit.do_it(mut r, "read", "Copy Text")
+        kit.question(mut r, "file", "Image", "file", "")
+        kit.settings(mut r, "languages")
+        return r
+    }
+    if lang.len() == 0u64 { kit.say(mut r, "Use language codes such as eng or eng+deu"); return r }
+    let area = a.command == "area"
+    if area && a.came.len() == 0u64 {
+        kit.run(mut r, "screencapture", ["-i", "-s", "-t", "png", TEMP])
+        return r
+    }
+    if area && kit.failed(a, 0u64) != 0 { kit.say(mut r, "No area captured"); return r }
+    let path = if area { TEMP } else { kit.answered(a, "file") }
+    if !area && !path.starts_with("/") { kit.say(mut r, "Choose an image file"); return r }
+    let at = if area { 1u64 } else { 0u64 }
+    if a.came.len() == at { kit.run(mut r, "tesseract", [path, "stdout", "-l", lang]) }
+    else { result(a, mut r, at) }
+    r
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } {
+    let a = kit.asked()
+    let r = rows_for(a)
+    // The private capture is needed only between the two requests, even when recognition fails.
+    if a.does && a.command == "area" && !r.text.starts_with("run tesseract\n") {
+        let _ = try std.sys.Fs.remove(TEMP)
+        if std.sys.Fs.exists(TEMP) ?? true {
+            let failed = kit.Rows {}
+            kit.say(mut failed, "Could not remove the temporary capture")
+            return kit.answer(failed)
+        }
+    }
+    kit.answer(r)
+}

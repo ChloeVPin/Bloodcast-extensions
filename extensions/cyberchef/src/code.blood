@@ -1,0 +1,274 @@
+/// Lays out code with braces and packs it: JavaScript, CSS, JSON and what else is written like C. It goes by the signs alone, and
+/// leaves texts, notes and patterns as they are.
+namespace cyberchef
+
+pub enum Kind { Text, Note, Word, Sign, Break }
+pub struct Bit { pub kind: Kind, pub text: str }
+
+priv fn is_name(b: u8) -> bool { std.text.is_ascii_alnum(b) || b is 95u8 | 36u8 || b > 127u8 }
+
+/// Where the text ends that begins at `at` with this quote. In a template `${…}` may hold more of them.
+priv fn quoted(t: str, at: u64) -> u64 {
+    let q = t.byte(at)
+    let i = at + 1u64
+    while i < t.len() {
+        let b = t.byte(i)
+        if b == 92u8 { i += 2u64; continue }
+        if b == q { return i + 1u64 }
+        if b == 10u8 && q != 96u8 { return i }
+        if q == 96u8 && std.text.matches_at(t, i, "$${") {
+            let deep = 1u64
+            i += 2u64
+            while i < t.len() && deep > 0u64 {
+                let c = t.byte(i)
+                if c == 123u8 { deep += 1u64 } else if c == 125u8 { deep -= 1u64 }
+                if c is 34u8 | 39u8 | 96u8 { i = quoted(t, i) } else { i += 1u64 }
+            }
+            continue
+        }
+        i += 1u64
+    }
+    t.len()
+}
+
+/// Where the pattern ends that begins with the slash at `at`, or `None` if that slash divides.
+priv fn slashed(t: str, at: u64, before: str) -> Option<u64> {
+    if before.len() > 0u64 {
+        let last = before.byte(before.len() - 1u64)
+        if last is 41u8 | 93u8 | 125u8 { return .None }
+        if is_name(last) && !(before is "return" | "typeof" | "case" | "in" | "of" | "delete" | "void" | "throw" | "new" | "else" | "do") { return .None }
+    }
+    let i = at + 1u64
+    let set = false
+    while i < t.len() {
+        let b = t.byte(i)
+        if b == 10u8 { return .None }
+        if b == 92u8 { i += 2u64; continue }
+        if b == 91u8 { set = true } else if b == 93u8 { set = false }
+        if b == 47u8 && !set { return .Some(std.text.skip_bytes(t, i + 1u64, |x| std.text.is_ascii_alpha(x))) }
+        i += 1u64
+    }
+    .None
+}
+
+/// The code in its parts. `css` has no notes with `//`, no patterns, and names with dashes.
+pub fn bits(t: str, css: bool) -> Vec<Bit> {
+    let out: Vec<Bit> = []
+    let i = 0u64
+    let before = ""
+    while i < t.len() {
+        let b = t.byte(i)
+        if b <= 32u8 {
+            let end = std.text.skip_bytes(t, i, |x| x <= 32u8)
+            let lines = std.text.count(t[i..end], "\n")
+            if lines > 0u64 { out.push(Bit { kind: Kind.Break, text: if lines > 1u64 { "\n\n" } else { "\n" } }) } else { out.push(Bit { kind: Kind.Break, text: " " }) }
+            i = end
+            continue
+        }
+        let from = i
+        let kind = Kind.Sign
+        if b is 34u8 | 39u8 || (b == 96u8 && !css) { i = std.num.min(quoted(t, i), t.len()); kind = Kind.Text }
+        else if std.text.matches_at(t, i, "/*") { i = std.num.min((std.text.find_from(t, "*/", i + 2u64) ?? t.len()) + 2u64, t.len()); kind = Kind.Note }
+        else if !css && std.text.matches_at(t, i, "//") { i = std.text.skip_bytes(t, i, |x| x != 10u8); kind = Kind.Note }
+        else if css && std.text.matches_at(t, i, "url(") { i = std.num.min((std.text.find_from(t, ")", i) ?? t.len()) + 1u64, t.len()); kind = Kind.Word }
+        else if !css && b == 47u8 && slashed(t, i, before) is .Some(end) { i = end; kind = Kind.Text }
+        else if is_name(b) || (css && b is 45u8 | 35u8 | 46u8 | 37u8 | 64u8) { i = std.text.skip_bytes(t, i, |x| is_name(x) || (css && x is 45u8 | 35u8 | 46u8 | 37u8 | 64u8)); kind = Kind.Word }
+        else {
+            i += 1u64
+            if !css { for s in ["===", "!==", "**=", "...", "<<=", ">>=", "&&=", "||=", "??=", "=>", "==", "!=", "<=", ">=", "&&", "||", "??", "?.", "++", "--", "+=", "-=", "*=", "/=", "%=", "**", "<<", ">>", "->", "::", "|=", "&=", "^="] {
+                if std.text.matches_at(t, from, s) { i = from + s.len(); break }
+            } }
+        }
+        let text = t[from..i].clone()
+        if !(kind is .Note) { before = text.clone() }
+        out.push(Bit { kind, text })
+    }
+    out
+}
+
+priv fn new_line(mut out: str, deep: u64) {
+    let end = std.text.rskip_bytes(out, out.len(), |b| b is 32u8 | 10u8)
+    let blank = std.text.count(out[end..], "\n") > 1u64
+    out = out[0u64..end].clone()
+    if out.len() == 0u64 { return }
+    out.push(if blank { "\n\n" } else { "\n" })
+    out.push(std.text.repeat("  ", deep))
+}
+
+priv fn ends_line(out: str) -> bool { let end = std.text.rskip_bytes(out, out.len(), |b| b == 32u8); end == 0u64 || out.byte(end - 1u64) == 10u8 }
+
+/// JavaScript and its like: a statement in each line, two spaces for each brace.
+pub fn laid_out(text: str) -> str {
+    let all = bits(text, false)
+    let out = ""
+    let braces: Vec<str> = []
+    let last = ""
+    for i in 0u64..all.len() {
+        let b = all[i]
+        let deep = [x.clone() for x in braces if x == "{"].len()
+        if b.kind is .Break {
+            if ends_line(out) { if b.text == "\n\n" && out.len() > 0u64 && !out.trim_end().ends_with("{") { let tidy = out.trim_end().clone(); out = "$tidy\n\n${std.text.repeat("  ", deep)}" }; continue }
+            if b.text == " " || (braces.len() > 0u64 && braces[braces.len() - 1u64] != "{") { if !out.ends_with(" ") && !out.ends_with("(") && !out.ends_with("[") { out.push(" ") }; continue }
+            new_line(mut out, deep)
+            if b.text == "\n\n" { let tidy = out.trim_end().clone(); out = "$tidy\n\n${std.text.repeat("  ", deep)}" }
+            continue
+        }
+        if b.kind is .Note {
+            // What stood behind a statement stays there.
+            if i > 0u64 && !all[i - 1u64].text.contains("\n") && b.text.starts_with("//") && ends_line(out) && out.trim().len() > 0u64 { out = "${out.trim_end()} " }
+            if !ends_line(out) && !out.ends_with(" ") { out.push(" ") }
+            out.push(b.text)
+            if b.text.starts_with("//") || b.text.contains("\n") { new_line(mut out, deep) }
+            continue
+        }
+        let next = ""
+        for k in i + 1u64..all.len() { if !(all[k].kind is .Break) { next = all[k].text.clone(); break } }
+        match b.text {
+            "{" => {
+                if !ends_line(out) && !out.ends_with(" ") && !out.ends_with("(") && !out.ends_with("[") { out.push(" ") }
+                out.push("{")
+                braces.push("{")
+                if next == "}" { last = "{"; continue }
+                new_line(mut out, deep + 1u64)
+            }
+            "}" => {
+                if braces.len() > 0u64 { braces.truncate(braces.len() - 1u64) }
+                let deep = [x.clone() for x in braces if x == "{"].len()
+                if last == "{" { out = out.trim_end().clone() } else { new_line(mut out, deep) }
+                out.push("}")
+                if next is "else" | "catch" | "finally" | "while" { out.push(" ") } else if !(next is ")" | "]" | "," | ";" | "." | "(" | "" | "?." | ":" | "?" | "=" | "from") { new_line(mut out, deep) }
+            }
+            ";" => {
+                out = out.trim_end().clone()
+                out.push(";")
+                if braces.len() > 0u64 && braces[braces.len() - 1u64] != "{" { out.push(" ") } else { new_line(mut out, deep) }
+            }
+            "," => {
+                out = out.trim_end().clone()
+                out.push(",")
+                if braces.len() > 0u64 && braces[braces.len() - 1u64] == "{" { new_line(mut out, deep) } else { out.push(" ") }
+            }
+            "(" | "[" => {
+                if last is "if" | "for" | "while" | "switch" | "catch" | "return" | "function" && !out.ends_with(" ") { out.push(" ") }
+                out.push(b.text)
+                braces.push(b.text.clone())
+            }
+            ")" | "]" => {
+                if out.ends_with(" ") && !ends_line(out) { out = out.trim_end().clone() }
+                if braces.len() > 0u64 { braces.truncate(braces.len() - 1u64) }
+                out.push(b.text)
+            }
+            "." | "?." | "++" | "--" | "!" | "~" | "..." | "::" | "->" => out.push(b.text)
+            ":" => { if !out.ends_with(" ") || !out.contains("?") { out = out.trim_end().clone() }; out.push(":"); if !(next is "") { out.push(" ") } }
+            _ => {
+                let sign = b.kind is .Sign
+                let alone = sign && (last is "" | "(" | "[" | "," | "=" | ":" | "?" | ";" | "{" | "}" | "return" | "&&" | "||" | "=>" | "==" | "===" || (last.len() > 0u64 && !is_name(last.byte(last.len() - 1u64)) && !(last is ")" | "]") && !(last.byte(0u64) is 34u8 | 39u8 | 96u8)))
+                if sign && !alone {
+                    if !ends_line(out) && !out.ends_with(" ") { out.push(" ") }
+                    out.push(b.text)
+                    out.push(" ")
+                } else {
+                    if last.len() > 0u64 && is_name(last.byte(last.len() - 1u64)) && !sign && !out.ends_with(" ") && !ends_line(out) { out.push(" ") }
+                    if last is "}" | ")" && !sign && !out.ends_with(" ") && !ends_line(out) { out.push(" ") }
+                    out.push(b.text)
+                }
+            }
+        }
+        last = b.text.clone()
+    }
+    let lines = [l.trim_end().clone() for l in out.trim().split("\n")]
+    std.text.join(lines, "\n")
+}
+
+/// Without notes and the spaces that nobody needs. A line that may end a statement by itself stays one.
+pub fn packed(text: str) -> str {
+    let out = ""
+    let gap = ""
+    for b in bits(text, false) {
+        if b.kind is .Note { if b.text.starts_with("/*!") { out.push(b.text); gap = "\n" } else if b.text.contains("\n") || b.text.starts_with("//") { gap = "\n" } else if gap == "" { gap = " " }; continue }
+        if b.kind is .Break { if b.text.contains("\n") { gap = "\n" } else if gap == "" { gap = " " }; continue }
+        if gap != "" && out.len() > 0u64 {
+            let x = out.byte(out.len() - 1u64)
+            let y = b.text.byte(0u64)
+            let open = x is 123u8 | 40u8 | 91u8 | 44u8 | 59u8 | 58u8 | 63u8 | 61u8 | 38u8 | 124u8 | 42u8 | 60u8 | 62u8 | 37u8 | 94u8 || (x == 10u8)
+            let shut = y is 41u8 | 93u8 | 44u8 | 59u8 | 58u8 | 63u8 | 61u8 | 38u8 | 124u8 | 42u8 | 46u8 | 60u8 | 62u8 | 37u8 | 94u8 || y == 125u8
+            if gap == "\n" && !open && !shut { out.push("\n") }
+            else if (is_name(x) && is_name(y)) || (x == y && x is 43u8 | 45u8) || (x == 47u8 && y == 47u8) || (gap == " " && std.text.is_ascii_digit(x) && y == 46u8) { out.push(" ") }
+        }
+        gap = ""
+        out.push(b.text)
+    }
+    out.replace(";}", "}")
+}
+
+/// CSS: a rule in each line, a space behind the colon, a free line between blocks.
+pub fn css(text: str) -> str {
+    let out = ""
+    let deep = 0u64
+    let round = 0u64
+    let all = bits(text, true)
+    for i in 0u64..all.len() {
+        let b = all[i]
+        if b.kind is .Break { if !ends_line(out) && !out.ends_with(" ") && !out.ends_with("(") { out.push(" ") }; continue }
+        if b.kind is .Note { if !ends_line(out) { new_line(mut out, deep) }; out.push(b.text); new_line(mut out, deep); continue }
+        match b.text {
+            "{" => { out = out.trim_end().clone(); out.push(" {"); deep += 1u64; new_line(mut out, deep) }
+            "}" => {
+                if deep > 0u64 { deep -= 1u64 }
+                let tidy = out.trim_end().clone()
+                if !tidy.ends_with(";") && !tidy.ends_with("}") && !tidy.ends_with("{") && !tidy.ends_with("*/") { tidy.push(";") }
+                out = tidy
+                new_line(mut out, deep)
+                out.push("}")
+                let more = false
+                for k in i + 1u64..all.len() { if !(all[k].kind is .Break) { more = all[k].text != "}"; break } }
+                out.push(if more { "\n\n" } else { "\n" })
+                out.push(std.text.repeat("  ", deep))
+            }
+            ";" => { out = out.trim_end().clone(); out.push(";"); new_line(mut out, deep) }
+            "(" => { round += 1u64; out.push("(") }
+            ")" => { if round > 0u64 { round -= 1u64 }; out = out.trim_end().clone(); out.push(")") }
+            "," => {
+                out = out.trim_end().clone()
+                out.push(",")
+                let rule = false
+                for k in i + 1u64..all.len() { if all[k].text is "{" { rule = true; break }; if all[k].text is ";" | "}" { break } }
+                if rule && round == 0u64 && !line_begins_with(out, "@") { new_line(mut out, deep) } else { out.push(" ") }
+            }
+            ":" => {
+                let rule = false
+                for k in i + 1u64..all.len() { if all[k].text is "{" { rule = true; break }; if all[k].text is ";" | "}" { break } }
+                if rule && round == 0u64 { out.push(":") } else { out = out.trim_end().clone(); out.push(": ") }
+            }
+            ">" | "+" | "~" => { if round == 0u64 { if !out.ends_with(" ") && !ends_line(out) { out.push(" ") }; out.push(b.text); out.push(" ") } else { out.push(b.text) } }
+            _ => out.push(b.text)
+        }
+    }
+    std.text.join([l.trim_end().clone() for l in out.trim().split("\n")], "\n")
+}
+
+priv fn line_begins_with(out: str, sign: str) -> bool {
+    let at = std.text.rfind(out, "\n") ?? 0u64
+    out[at..].trim().starts_with(sign)
+}
+
+pub fn css_packed(text: str) -> str {
+    let out = ""
+    let gap = false
+    let deep = 0u64
+    let value = false
+    for b in bits(text, true) {
+        if b.kind is .Break { gap = true; continue }
+        if b.kind is .Note { if b.text.starts_with("/*!") { out.push(b.text) } else { gap = true }; continue }
+        if gap && out.len() > 0u64 {
+            let x = out.byte(out.len() - 1u64)
+            let y = b.text.byte(0u64)
+            let tight = x is 123u8 | 125u8 | 59u8 | 44u8 | 40u8 || y is 123u8 | 125u8 | 59u8 | 44u8 | 41u8 || (value && x == 58u8) || (value && y == 58u8) || (deep == 0u64 && (x is 62u8 | 126u8 || y is 62u8 | 126u8))
+            if !tight { out.push(" ") }
+        }
+        gap = false
+        if b.text == "{" { deep += 1u64; value = true } else if b.text == "}" { if deep > 0u64 { deep -= 1u64 }; value = deep > 0u64; if out.ends_with(";") { out = out[0u64..out.len() - 1u64].clone() } }
+        out.push(b.text)
+    }
+    out
+}

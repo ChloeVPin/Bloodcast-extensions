@@ -1,0 +1,92 @@
+[search]
+let dot {typed|replace:.= }
+when typed has .
+  when typed has http
+    row Watch This Page
+    beside {typed}
+    do create {typed}
+    label Create Watch
+  end
+end
+let order {filter|or:changed}
+fetch {set.server|site}/api/v1/watch
+  header x-api-key: {secret:key}
+each pairs .
+  match {is.title} {is.url}
+  sort is.last_{order} down
+  row {is.title|or:{is.url}}
+  beside {is.url}
+  note {is.last_changed|ago}
+  when is.last_error
+    icon dot #e5484d
+  end
+  go watch {key}
+  label View Details
+  open {set.server|site}/preview/{key}
+  label Preview
+  open {set.server|site}/diff/{key}
+  label View Diff
+  open {set.server|site}/edit/{key}
+  label Edit
+  open {is.url}
+  label Open the Page
+  do check {key}
+  label Check Now
+  ask delete {key}
+  label Delete Watch
+end
+nothing Nothing is watched. Paste an address to watch it
+
+[search watch]
+fetch {set.server|site}/api/v1/watch/{value}
+  header x-api-key: {secret:key}
+let title {title|or:{url}}
+let link {url}
+let changed {last_changed}
+let checked {last_checked}
+fetch {set.server|site}/api/v1/watch/{value}/history
+  header x-api-key: {secret:key}
+let count {.|count}
+fetch {set.server|site}/api/v1/watch/{value}/history/latest
+  header x-api-key: {secret:key}
+  failed * go on
+page # {title}
+page {link}
+page
+page - **Last changed** {changed|ago}
+page - **Last checked** {checked|ago}
+page - **Saved versions** {count}
+page
+page ## Latest Snapshot
+page ```
+each lines
+  take 200
+  page {.}
+end
+page ```
+open {set.server|site}/diff/{value}
+label View History
+copy {link}
+label Copy Address
+
+[do search create]
+fetch {set.server|site}/api/v1/watch
+  method POST
+  header Content-Type: application/json
+  header x-api-key: {secret:key}
+  body { "url":"{value}" }
+  failed * The watch could not be made
+say Now watching
+
+[do search check]
+fetch {set.server|site}/api/v1/watch/{value}?recheck=1
+  header x-api-key: {secret:key}
+  failed * That did not work
+say Checking now
+
+[do search delete]
+fetch {set.server|site}/api/v1/watch/{value}
+  method DELETE
+  header x-api-key: {secret:key}
+  failed * The watch could not be deleted
+say Watch deleted

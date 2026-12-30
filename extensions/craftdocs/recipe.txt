@@ -1,0 +1,349 @@
+[part spaces]
+# What Craft has for each space is one search index. Its name ends in the ID of the space.
+let dir {home|replace:'=''}/Library/Containers/{set.app|or:com.lukilabs.lukiapp}/Data/Library/Application Support/{set.app|or:com.lukilabs.lukiapp}/Search
+let names
+kept names
+each lines
+  let id {1}
+  let called {2|replace:'=''}
+  set names {names},('{id}','{called}')
+end
+let offs
+kept off
+each lines
+  let id {.}
+  set offs {offs},('{id}')
+end
+run sqlite3
+  with -init
+  with /dev/null
+  with -json
+  with -batch
+  with :memory:
+  input WITH n(id,name) AS (VALUES ('-','-'){names}), o(id) AS (VALUES ('-'){offs}), f AS (SELECT substr(name,-43,36) id, name file, instr(name,'||')=0 main FROM fsdir('{dir}') WHERE name LIKE '%.sqlite') SELECT id, file, main, (SELECT name FROM n WHERE n.id=f.id LIMIT 1) called, id IN (SELECT id FROM o) off FROM f ORDER BY main DESC, id LIMIT 9
+  failed * Cannot read the search index of Craft. Open Craft once and let it sync
+as spaces
+
+[search]
+let q {typed|trim}
+use spaces
+let many
+when spaces.1.id
+  set many yes
+end
+let plain {q|replace:"= |replace:'=''}
+let exact
+let lastp
+let every
+each words {plain}
+  let w "{.}"
+  set exact {exact} {w}
+  set every {every} {w}*
+end
+set exact {exact|trim}
+set every {every|trim}
+let match (content : ({exact}) OR exactMatchContent : ({exact})) OR (content : ({exact}*) OR exactMatchContent : ({exact}*)) OR (content : ({every}))
+let attach
+let union
+each spaces
+  when off != 1
+    let file {file|replace:'=''}
+    let called {called|replace:'=''}
+    let other Unnamed Space
+    when main = 1
+      set other Primary Space
+    end
+    let id {id}
+    set attach {attach} ATTACH 'file:{file}?mode=ro' AS s{nr};
+    let source FROM s{nr}.BlockSearch ORDER BY customRank LIMIT 40
+    when q
+      set source FROM s{nr}.BlockSearch('{match}') ORDER BY rank + customRank LIMIT 40
+    end
+    let part SELECT * FROM (SELECT '{id}' space, '{called|or:{other}}' called, b.*, (SELECT d.content FROM s{nr}.BlockSearch d WHERE d.documentId = b.documentId AND d.entityType = 'document' LIMIT 1) name FROM (SELECT id, content, type, entityType, documentId {source}) b)
+    when union
+      set union {union} UNION ALL {part}
+    else
+      set union {part}
+    end
+  end
+end
+when !union
+  nothing No spaces found. Open Craft once and let it sync
+else
+  run sqlite3
+    with -init
+    with /dev/null
+    with -json
+    with -batch
+    with :memory:
+    input {attach} WITH hits AS ({union}) SELECT * FROM hits
+    failed * Cannot read the search index of Craft. Open Craft once and let it sync
+  as hits
+end
+each hits
+  let id {id}
+  let space {space}
+  let doc {documentId}
+  row {name, content|line}
+  when name != {content}
+    beside {content|line}
+  end
+  when many
+    note {called|or:{space}}
+  end
+  when entityType = document
+    icon file-text
+  else
+    icon align-left
+  end
+  open craftdocs://open?blockId={id}&spaceId={space}
+  label Open in Craft
+  go document {space} {doc}
+  label Show Document
+  copy craftdocs://open?blockId={id}&spaceId={space}
+  label Copy Link
+  copy {content}
+  label Copy Text
+end
+when union
+  when q
+    section Create New Document
+    each spaces
+      take 1
+      row Create “{q}”
+      icon plus
+      open craftdocs://createdocument?spaceId={id}&title={q}&content=&folderId=
+      label Create in Craft
+    end
+  else
+    nothing Nothing to show
+  end
+end
+
+[search document]
+use spaces
+let space {value|word:1}
+let doc {value|word:2|replace:'=''}
+let found
+each spaces
+  when id = {space}
+    set found {file|replace:'=''}
+  end
+end
+when !found
+  nothing This space is not there any more
+else
+  run sqlite3
+    with -init
+    with /dev/null
+    with -json
+    with -batch
+    with :memory:
+    input ATTACH 'file:{found}?mode=ro' AS s; SELECT id, content, type, entityType FROM s.BlockSearch WHERE documentId = '{doc}'
+    failed * Cannot read the search index of Craft. Open Craft once and let it sync
+  as blocks
+  each blocks
+    when entityType = document
+      page # {content}
+      page
+    end
+  end
+  each blocks
+    when entityType != document
+      when type = code
+        page ```
+        page {content}
+        page ```
+      else
+        page {content}
+      end
+      page
+    end
+  end
+  open craftdocs://open?blockId={doc}&spaceId={space}
+  label Open in Craft
+end
+
+[days]
+let q {typed|trim}
+use spaces
+let day
+when q
+  let t {q|unix}
+  when t
+    let iso {t|later:0|iso}
+    set day {q|word:1}
+  end
+end
+each spaces
+  when off != 1
+    let other Unnamed Space
+    when main = 1
+      set other Primary Space
+    end
+    section {called|or:{other}}
+    let space {id}
+    each words Today Yesterday Tomorrow
+      match {.}
+      let ref {.|lower}
+      when !day
+        row {.}
+        icon calendar
+        open craftdocs://openByQuery?query={ref}&spaceId={space}
+        label Open {.}'s Note
+      end
+    end
+    when day
+      row {day}
+      beside Daily note of this day
+      icon calendar
+      open craftdocs://openByQuery?query={day}&spaceId={space}
+      label Open {day}
+    end
+  end
+end
+nothing Type today, yesterday, tomorrow or a date such as 2027-01-05
+
+[add]
+use spaces
+row Add to Today's Daily Note
+beside The text is also copied
+icon plus
+do add
+label Add
+question text Content
+kind long
+about What to add to today's daily note
+question space Space
+kind choice
+each spaces
+  when off != 1
+    let short {id|cut:0,8}
+    let other Space {short}
+    when main = 1
+      set other Primary Space
+    end
+    choice {id} {called|or:{other}}
+  end
+end
+
+[do add add]
+let text {answer.text|trim}
+when !text
+  say Write something first
+else
+  use spaces
+  let space {answer.space}
+  let found
+  each spaces
+    when id = {space} || !space && main = 1
+      set found {file|replace:'=''}
+      set space {id}
+    end
+  end
+  when !found
+    say No spaces found. Open Craft once and let it sync
+  else
+    let said {text|replace:'=''}
+    let before {set.prefix|replace:'=''}
+    let after {set.suffix|replace:'=''}
+    let form {set.time|or:24}
+    let stamp {set.stamp|or:yes}
+    run sqlite3
+      with -init
+      with /dev/null
+      with -json
+      with -batch
+      with :memory:
+      input ATTACH 'file:{found}?mode=ro' AS s; WITH t AS (SELECT CASE '{form}' WHEN 'seconds' THEN strftime('%H:%M:%S','now','localtime') WHEN '12' THEN ((CAST(strftime('%H','now','localtime') AS INTEGER) + 11) % 12 + 1) || strftime(':%M','now','localtime') || CASE WHEN strftime('%H','now','localtime') < '12' THEN ' AM' ELSE ' PM' END ELSE strftime('%H:%M','now','localtime') END clock, CASE WHEN '{before}' = '' THEN ': ' ELSE '{before}' END before, strftime('%Y.%m.%d','now','localtime') day) SELECT CASE WHEN '{stamp}' IN ('yes','on','true','1') THEN '**' || clock || '**' ELSE '' END || before || '{said}' || '{after}' content, (SELECT id FROM s.BlockSearch('content : ("' || t.day || '") OR exactMatchContent : ("' || t.day || '")') WHERE entityType = 'document' ORDER BY rank + customRank LIMIT 1) block FROM t
+      failed * Cannot read the search index of Craft. Open Craft once and let it sync
+    each .
+      copy {content}
+      when block
+        then open craftdocs://createblock?parentBlockId={block}&spaceId={space}&content={content}&index={set.position|or:999999}
+        say Added to the daily note, and copied
+      else
+        then open craftdocs://openByQuery?query=today&spaceId={space}
+        say Copied. Today's daily note is being made: paste it there
+      end
+    end
+  end
+end
+
+[spaces]
+use spaces
+each spaces
+  let id {id}
+  let file {file}
+  let other Unnamed Space
+  when main = 1
+    set other Primary Space
+  end
+  row {called|or:{other}}
+  beside {id}
+  let kind
+  when main = 1
+    set kind Primary
+  end
+  let state Enabled
+  when off = 1
+    set state Disabled
+  end
+  note {kind} · {state}
+  when off = 1
+    icon close
+  else
+    icon check
+  end
+  do rename {id}
+  label Rename Space
+  question name Space Name
+  about Leave empty to use the ID
+  start {called}
+  when off = 1
+    do enable {id}
+    label Enable Space
+  else
+    when main != 1
+      ask disable {id}
+      label Disable Space
+    end
+  end
+  copy {id}
+  label Copy Space ID
+  go tutorial
+  label Show Space ID Tutorial
+end
+nothing No spaces found. Open Craft once and let it sync
+
+[spaces tutorial]
+page # How to determine your Spaces
+page
+page You only need this once per Space.
+page
+page 1. Open Craft and switch to the Space you want to name.
+page 2. Open any document in it.
+page 3. Right-click any block.
+page 4. Choose **Copy As**, then **Deeplink**.
+page
+page The Space ID is the value after `spaceId=` in the copied link. Back in Manage Spaces, find that ID and rename it.
+open craftdocs://
+label Open Craft
+
+[do spaces rename]
+let called {answer.name|trim}
+when called
+  keep names {value}\t{called}
+  say Space renamed
+else
+  keep names {value}\t
+  say Custom name removed
+end
+
+[do spaces disable]
+keep off {value}
+say Space disabled
+
+[do spaces enable]
+forget off {value}
+say Space enabled

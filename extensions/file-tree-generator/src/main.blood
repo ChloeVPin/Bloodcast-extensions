@@ -1,0 +1,103 @@
+/// Draws folders and files as a tree. What stands further in belongs to what stands above it, and paths are put together.
+namespace file_tree_generator
+
+struct Item { deep: u64, name: str }
+
+priv const EXAMPLE: str = "my-app\n  src\n    main.blood\n    main_tests.blood\n  README.md\n  package.blood"
+
+/// How far a line is in, and its name without the sign of a list.
+priv fn read_line(l: str) -> (u64, str) {
+    let deep = 0u64
+    let i = 0u64
+    while i < l.len() {
+        let b = l.byte(i)
+        if b == 9u8 { deep += 4u64 } else if b == 32u8 { deep += 1u64 } else { break }
+        i += 1u64
+    }
+    let rest = l[i..].clone().trim().clone()
+    let marks = std.text.skip_bytes(rest, 0u64, |b| b == 35u8)
+    if marks > 0u64 && marks < rest.len() && rest.byte(marks) == 32u8 { return (deep + marks - 1u64, rest[marks..].clone().trim().clone()) }
+    for m in ["- ", "* ", "+ ", "• "] { if rest.starts_with(m) { return (deep, rest[m.len()..].clone().trim().clone()) } }
+    (deep, rest)
+}
+
+/// A tree that was drawn before can be read again.
+priv fn undrawn(t: str) -> str {
+    t.replace("\u{A0}", " ").replace("├── ", "    ").replace("└── ", "    ").replace("│   ", "    ").replace("|-- ", "    ").replace("`-- ", "    ").replace("|   ", "    ")
+}
+
+priv fn items(text: str) -> Vec<Item> {
+    let lines = [l.clone() for l in kit.lines_of(undrawn(text)) if l.trim().len() > 0u64]
+    let paths = lines.len() > 0u64 && lines.any(|l| l.trim().trim_matches("/").contains("/")) && !lines.any(|l| l.starts_with(" ") || l.starts_with("\t"))
+    let out: Vec<Item> = []
+    if paths {
+        let last: Vec<str> = []
+        let all = [l.trim().clone() for l in lines]
+        all.sort()
+        for l in all {
+            let clean = if l.starts_with("./") { l[2u64..].clone() } else { l.clone() }
+            let folder = clean.ends_with("/")
+            let parts = [p.clone() for p in clean.split("/") if p.len() > 0u64]
+            let same = 0u64
+            while same < parts.len() && same < last.len() && parts[same] == last[same] { same += 1u64 }
+            for i in same..parts.len() { out.push(Item { deep: i, name: if folder && i == parts.len() - 1u64 { "${parts[i]}/" } else { parts[i].clone() } }) }
+            last = parts
+        }
+        return out
+    }
+    // However many spaces are used, a step in is one level.
+    let steps: Vec<u64> = []
+    for l in lines {
+        let (deep, name) = read_line(l)
+        while steps.len() > 0u64 && steps[steps.len() - 1u64] > deep { steps.truncate(steps.len() - 1u64) }
+        if steps.len() == 0u64 || steps[steps.len() - 1u64] < deep { steps.push(deep) }
+        out.push(Item { deep: steps.len() - 1u64, name: name })
+    }
+    out
+}
+
+pub fn tree(text: str, ascii: bool, slash: bool, root: bool) -> str {
+    let all = items(text)
+    let top = [i.name.clone() for i in all if i.deep == 0u64].len()
+    // One folder that holds all is the root itself.
+    let own = !root && top == 1u64 && all.len() > 1u64
+    let out: Vec<str> = []
+    if root { out.push(".") }
+    let open: Vec<bool> = []
+    for i in 0u64..all.len() {
+        let it = all[i]
+        let more = false
+        for k in i + 1u64..all.len() { if all[k].deep < it.deep { break }; if all[k].deep == it.deep { more = true; break } }
+        let folder = i + 1u64 < all.len() && all[i + 1u64].deep > it.deep
+        let name = if slash && folder && !it.name.ends_with("/") { "${it.name}/" } else { it.name.clone() }
+        open.truncate(it.deep)
+        let line = ""
+        for k in 0u64..open.len() { if own && k == 0u64 { continue }; line.push(if open[k] { if ascii { "|   " } else { "│   " } } else { "    " }) }
+        if !(own && it.deep == 0u64) { line.push(if more { if ascii { "|-- " } else { "├── " } } else if ascii { "`-- " } else { "└── " }) }
+        out.push("$line$name")
+        open.push(more)
+    }
+    std.text.join(out, "\n")
+}
+
+pub fn rows_for(a: kit.Ask) -> kit.Rows needs { std.sys.Fs } {
+    let r = kit.Rows {}
+    if kit.text_given(a) { return r }
+    let g = kit.given(a)
+    if a.typed.trim().len() > 0u64 { g = kit.Given { text: a.typed.replace("\\n", "\n"), from: "Typed" } }
+    if a.value == "example" { g = kit.Given { text: EXAMPLE.clone(), from: "Example" } }
+    if g.text.len() == 0u64 {
+        kit.given_row(mut r, g, "Folders and Files")
+        kit.row(mut r, "Show an Example"); kit.icon(mut r, "folder"); kit.go(mut r, "example", "Show")
+        return r
+    }
+    let t = tree(g.text, kit.fact(a, "filter") == "ascii", kit.setting(a, "slash") == "yes", kit.setting(a, "root") == "yes")
+    kit.page(mut r, "```\n$t\n```")
+    kit.copy(mut r, t, "Copy Tree")
+    kit.paste(mut r, t, "Paste Tree")
+    kit.copy(mut r, "```\n$t\n```", "Copy for Markdown")
+    kit.offer_text(mut r, g, "Folders and Files")
+    r
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } { kit.answer(rows_for(kit.asked())) }

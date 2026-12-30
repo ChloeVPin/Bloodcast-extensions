@@ -1,0 +1,84 @@
+[streams]
+let base {set.server|site}
+fetch {base}/api/v2?apikey={secret:key}&cmd=get_server_info
+failed * Tautulli did not answer: check the address and the API key
+let server {response.data.pms_identifier}
+fetch {base}/api/v2?apikey={secret:key}&cmd=get_activity
+failed * Tautulli did not answer: check the address and the API key
+each response.data.sessions
+  match {user} {full_title}
+  row {user}
+  beside {full_title}
+  note {stream_video_decision|map:copy=Direct Stream,direct play=Direct Play,transcode=Transcode}
+  icon {state|map:playing=play,paused=clock,*=dot}
+  picture {user_thumb}
+  let video Direct Stream ({video_codec|upper} {video_full_resolution} {video_dynamic_range})
+  when stream_video_decision = transcode
+    set video {video_codec|upper} ({transcode_hw_decoding|map:1=hw,*=cpu}) {video_full_resolution} {video_dynamic_range} → {stream_video_codec|upper} ({transcode_hw_encoding|map:1=hw,*=cpu}) {stream_video_full_resolution} {stream_video_dynamic_range}
+  end
+  let audio Direct Stream ({audio_codec|upper} {audio_channel_layout})
+  when audio_decision = transcode
+    set audio {audio_codec|upper} {audio_channel_layout} → {stream_audio_codec|upper} {stream_audio_channel_layout} ({stream_audio_decision})
+  end
+  page # {full_title}
+  page User: {user}
+  when media_type = episode
+    page
+    page Episode: S{parent_media_index} • E{media_index}
+  end
+  page
+  page Progress: {=floor(view_offset / 3600000)|pad:2}:{=floor((view_offset % 3600000) / 60000)|pad:2}:{=floor((view_offset % 60000) / 1000)|pad:2} / {=floor(duration / 3600000)|pad:2}:{=floor((duration % 3600000) / 60000)|pad:2}:{=floor((duration % 60000) / 1000)|pad:2}
+  page
+  page State: {state|capital}
+  page
+  let rate Unknown
+  when stream_bitrate
+    set rate {=stream_bitrate / 1000|fixed:1} mbps
+  end
+  page Stream bitrate: {rate}
+  page
+  page Stream type: {stream_video_decision|map:copy=Direct Stream,direct play=Direct Play,transcode=Transcode}
+  when stream_video_decision = transcode
+    let speed {transcode_speed}x
+    when throttled = 1
+      set speed throttled
+    end
+    page
+    page Transcode speed: {speed}
+    page
+    page Container: {container} → {stream_container}
+    page
+    page Video: {video}
+    page
+    page Audio: {audio}
+  end
+  page
+  page Platform: {platform|capital}
+  page
+  page Product: {product|capital}
+  page
+  page Location: {location|upper}: {ip_address_public} {secure|map:1=(secure),*=(not secure)}
+  open {base}
+  label Open Tautulli
+  when server
+    open https://app.plex.tv/desktop/#!/server/{server}/details?key=%2Flibrary%2Fmetadata%2F{rating_key}
+    label Open in Plex
+  end
+  do art {rating_key} {thumb}
+  label Copy Artwork
+  copy {full_title}
+  label Copy Title
+  copy {ip_address_public}
+  label Copy IP Address
+end
+nothing It is quiet: Tautulli sees no active streams
+open {base}
+label Open Tautulli
+
+[do streams art]
+let thumb {value|after: }
+fetch {set.server|site}/api/v2?apikey={secret:key}&cmd=pms_image_proxy&img={thumb}
+save poster.jpg
+failed * The artwork could not be fetched
+copy-picture poster.jpg
+say Copied the artwork

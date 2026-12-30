@@ -1,0 +1,23 @@
+namespace easy_ocr
+
+test "only a direct request starts an interactive selection" {
+    let a = kit.Ask { command: "area", does: true, facts: [("set", "languages JPN + eng+jpn+")] }
+    assert rows_for(a).text.starts_with("run screencapture\nwith -i\nwith -s\n")
+    a.came = [.Failed(1)]
+    assert rows_for(a).text == "say No area captured\n"
+    a.came = [.Text("")]
+    assert rows_for(a).text == "run tesseract\nwith area-ocr.png\nwith stdout\nwith -l\nwith jpn+eng\n"
+    a.came.push(.Text("Grüße 😀\n駅\n"))
+    assert rows_for(a).text == "copy Grüße 😀\\n駅\n"
+    a.came = [.Text(""), .Failed(1)]
+    assert rows_for(a).text.contains("installed")
+}
+
+test "language codes and image names cannot introduce options" {
+    let a = kit.Ask { command: "image", does: true, facts: [("answer", "file /Files/One two.png"), ("set", "languages --help")] }
+    assert !rows_for(a).text.contains("run ")
+    a.facts = [("answer", "file -bad.png")]
+    assert !rows_for(a).text.contains("run ")
+    a.facts = [("answer", "file /Files/One two.png")]
+    assert rows_for(a).text.contains("with /Files/One two.png\n")
+}

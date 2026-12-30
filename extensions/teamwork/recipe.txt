@@ -1,0 +1,805 @@
+[search]
+nothing No tasks
+let done false
+when filter = completed
+  set done true
+end
+fetch {set.url}/projects/api/v3/me.json
+header Accept: application/json
+header Authorization: Basic {base64:{secret:token}:x}
+failed 401 Teamwork refused the API token
+failed * {errors.0.detail|or:Teamwork did not answer}
+as me
+let uid {me.person.id, me.id}
+let who
+when uid
+  set who &responsiblePartyIds={uid}
+end
+let find
+when typed
+  set find &searchTerm={typed|trim|encode}
+end
+fetch {set.url}/projects/api/v3/tasks.json?includeCompletedTasks={done}&include=projects,tasklists,tasks.tasklists&fields%5Btasks%5D=id,projectId,tasklistId,name,status,dueDate&fields%5Btasklists%5D=id,projectId,name&pageSize=100&orderBy=dateUpdated&orderMode=desc{who|raw}{find|raw}
+header Accept: application/json
+header Authorization: Basic {base64:{secret:token}:x}
+failed 401 Teamwork refused the API token
+failed * {errors.0.detail|or:Teamwork did not answer}
+as ts
+when !typed && done = false
+  kept star
+  section Starred
+  each lines
+    let tid {1}
+    let pid {2}
+    let tn {3}
+    let tl {4}
+    let du {5}
+    let st {6}
+    row {tn}
+    when st = completed
+      icon check #30a46c
+    else
+      icon dot #8e8e93
+    end
+    beside {tl}
+    let dd
+    when du
+      set dd Due {du|date}
+    end
+    note ★ · {dd}
+    do start {tid}¤{pid}
+    label Start Timer
+    do seen {tid}
+    then open {set.url|raw}/app/tasks/{tid}
+    label Open in Teamwork
+    copy {set.url}/app/tasks/{tid}
+    label Copy Task Link
+    copy {tn}
+    label Copy Task Name
+    do unstar {tid}
+    label Remove Star
+    do again {tid}
+    label Refresh Task
+  end
+  kept recent
+  section Recent
+  let shown 0
+  let most {set.recent|or:5}
+  each lines
+    let tid {1}
+    when !tid in star && shown < {most}
+      set shown {=shown + 1}
+      let pid {2}
+      let tn {3}
+      let tl {4}
+      let du {5}
+      let st {6}
+      row {tn}
+      when st = completed
+        icon check #30a46c
+      else
+        icon dot #8e8e93
+      end
+      beside {tl}
+      let dd
+      when du
+        set dd Due {du|date}
+      end
+      note {dd}
+      do start {tid}¤{pid}
+      label Start Timer
+      do seen {tid}
+      then open {set.url|raw}/app/tasks/{tid}
+      label Open in Teamwork
+      copy {set.url}/app/tasks/{tid}
+      label Copy Task Link
+      copy {tn}
+      label Copy Task Name
+      when tid in star
+        do unstar {tid}
+        label Remove Star
+      else
+        do star {tid}
+        label Star Task
+      end
+      do again {tid}
+      label Refresh Task
+      do forget {tid}
+      label Remove from Recents
+    end
+  end
+else
+  kept star
+end
+when done = true
+  section Completed
+else
+  section Assigned to Me
+end
+each ts.tasks
+  let tid {id}
+  let tn {name|or:Task {id}}
+  let du {dueDate}
+  let st {status}
+  let lid {tasklistId}
+  let tl
+  let pid
+  each pairs ts.included.tasklists
+    when key = {lid}
+      set tl {is.name}
+      set pid {is.projectId}
+    end
+  end
+  when done = true && st = completed
+    row {tn}
+    when st = completed
+      icon check #30a46c
+    else
+      icon dot #8e8e93
+    end
+    beside {tl}
+    let dd
+    when du
+      set dd Due {du|date}
+    end
+    note {dd}
+    do start {tid}¤{pid}
+    label Start Timer
+    do seen {tid}
+    then open {set.url|raw}/app/tasks/{tid}
+    label Open in Teamwork
+    copy {set.url}/app/tasks/{tid}
+    label Copy Task Link
+    copy {tn}
+    label Copy Task Name
+    when tid in star
+      do unstar {tid}
+      label Remove Star
+    else
+      do star {tid}
+      label Star Task
+    end
+  end
+  when done = false && st != completed
+    row {tn}
+    when st = completed
+      icon check #30a46c
+    else
+      icon dot #8e8e93
+    end
+    beside {tl}
+    let dd
+    when du
+      set dd Due {du|date}
+    end
+    note {dd}
+    do start {tid}¤{pid}
+    label Start Timer
+    do seen {tid}
+    then open {set.url|raw}/app/tasks/{tid}
+    label Open in Teamwork
+    copy {set.url}/app/tasks/{tid}
+    label Copy Task Link
+    copy {tn}
+    label Copy Task Name
+    when tid in star
+      do unstar {tid}
+      label Remove Star
+    else
+      do star {tid}
+      label Star Task
+    end
+  end
+end
+
+[do search seen]
+fetch {set.url}/projects/api/v3/tasks/{value}.json?include=projects,tasklists&fields%5Btasks%5D=id,projectId,tasklistId,name,status,dueDate&fields%5Btasklists%5D=id,projectId,name
+header Accept: application/json
+header Authorization: Basic {base64:{secret:token}:x}
+failed 401 Teamwork refused the API token
+failed * {errors.0.detail|or:Teamwork did not answer}
+as one
+let lid {one.task.tasklistId}
+let tl
+let pid
+each pairs one.included.tasklists
+  when key = {lid}
+    set tl {is.name}
+    set pid {is.projectId}
+  end
+end
+forget recent {value}
+when one.task.dueDate
+  keep recent {value}\t{pid|or:0}\t{one.task.name}\t{tl}\t{one.task.dueDate}\t{one.task.status|or:new}
+else
+  keep recent {value}\t{pid|or:0}\t{one.task.name}\t{tl}\t\t{one.task.status|or:new}
+end
+
+[do search star]
+fetch {set.url}/projects/api/v3/tasks/{value}.json?include=projects,tasklists&fields%5Btasks%5D=id,projectId,tasklistId,name,status,dueDate&fields%5Btasklists%5D=id,projectId,name
+header Accept: application/json
+header Authorization: Basic {base64:{secret:token}:x}
+failed 401 Teamwork refused the API token
+failed * {errors.0.detail|or:Teamwork did not answer}
+as one
+let lid {one.task.tasklistId}
+let tl
+let pid
+each pairs one.included.tasklists
+  when key = {lid}
+    set tl {is.name}
+    set pid {is.projectId}
+  end
+end
+forget star {value}
+when one.task.dueDate
+  keep star {value}\t{pid|or:0}\t{one.task.name}\t{tl}\t{one.task.dueDate}\t{one.task.status|or:new}
+else
+  keep star {value}\t{pid|or:0}\t{one.task.name}\t{tl}\t\t{one.task.status|or:new}
+end
+say Task starred
+
+[do search unstar]
+forget star {value}
+say Star removed
+
+[do search forget]
+forget recent {value}
+say Removed from the recent tasks
+
+[do search again]
+fetch {set.url}/projects/api/v3/tasks/{value}.json?include=projects,tasklists&fields%5Btasks%5D=id,projectId,tasklistId,name,status,dueDate&fields%5Btasklists%5D=id,projectId,name
+header Accept: application/json
+header Authorization: Basic {base64:{secret:token}:x}
+failed 401 Teamwork refused the API token
+failed * {errors.0.detail|or:Teamwork did not answer}
+as one
+let lid {one.task.tasklistId}
+let tl
+let pid
+each pairs one.included.tasklists
+  when key = {lid}
+    set tl {is.name}
+    set pid {is.projectId}
+  end
+end
+kept star
+when value in star
+  forget star {value}
+  when one.task.dueDate
+    keep star {value}\t{pid|or:0}\t{one.task.name}\t{tl}\t{one.task.dueDate}\t{one.task.status|or:new}
+  else
+    keep star {value}\t{pid|or:0}\t{one.task.name}\t{tl}\t\t{one.task.status|or:new}
+  end
+end
+kept recent
+when value in recent
+  forget recent {value}
+  when one.task.dueDate
+    keep recent {value}\t{pid|or:0}\t{one.task.name}\t{tl}\t{one.task.dueDate}\t{one.task.status|or:new}
+  else
+    keep recent {value}\t{pid|or:0}\t{one.task.name}\t{tl}\t\t{one.task.status|or:new}
+  end
+end
+say Task refreshed
+
+[do search start]
+let tid {value|before:¤}
+let pid {value|after:¤}
+fetch {set.url}/projects/api/v3/me/timers.json?skipCounts=true&pageSize=100
+header Accept: application/json
+header Authorization: Basic {base64:{secret:token}:x}
+failed 401 Teamwork refused the API token
+failed * {errors.0.detail|or:Teamwork did not answer}
+as tm
+let held
+each tm.timers
+  when taskId = {tid} && running != true && isRunning != true
+    set held {id}
+  end
+end
+when held
+  fetch {set.url}/projects/api/v3/me/timers/{held}/resume.json
+  method PUT
+  header Accept: application/json
+  header Authorization: Basic {base64:{secret:token}:x}
+  header Content-Type: application/json
+  body {}
+  failed 401 Teamwork refused the API token
+  failed * {errors.0.detail|or:Teamwork did not answer}
+  as r
+else
+  fetch {set.url}/projects/api/v3/me/timers.json
+  method POST
+  header Accept: application/json
+  header Authorization: Basic {base64:{secret:token}:x}
+  header Content-Type: application/json
+  body {"timer":{"projectId":{pid|raw},"taskId":{tid|raw}}}
+  failed 401 Teamwork refused the API token
+  failed 403 A timer is already running on this task
+  failed * {errors.0.detail|or:Teamwork could not start the timer}
+  as r
+end
+fetch {set.url}/projects/api/v3/tasks/{tid}.json?include=projects,tasklists&fields%5Btasks%5D=id,projectId,tasklistId,name,status,dueDate&fields%5Btasklists%5D=id,projectId,name
+header Accept: application/json
+header Authorization: Basic {base64:{secret:token}:x}
+failed 401 Teamwork refused the API token
+failed * {errors.0.detail|or:Teamwork did not answer}
+as one
+let lid {one.task.tasklistId}
+let tl
+let pid
+each pairs one.included.tasklists
+  when key = {lid}
+    set tl {is.name}
+    set pid {is.projectId}
+  end
+end
+forget recent {tid}
+when one.task.dueDate
+  keep recent {tid}\t{pid|or:0}\t{one.task.name}\t{tl}\t{one.task.dueDate}\t{one.task.status|or:new}
+else
+  keep recent {tid}\t{pid|or:0}\t{one.task.name}\t{tl}\t\t{one.task.status|or:new}
+end
+say Timer started: {one.task.name}
+
+[timers]
+nothing No timers found
+fetch {set.url}/projects/api/v3/me/timers.json?include=projects,projects.companies,tasks,tasks.tasklists,tasks.parentTasks&fields%5Btasks%5D=tasklistId,parentTaskId,name&fields%5Bprojects%5D=name,companyId&skipCounts=true&pageSize=50
+header Accept: application/json
+header Authorization: Basic {base64:{secret:token}:x}
+failed 401 Teamwork refused the API token
+failed * {errors.0.detail|or:Teamwork did not answer}
+as tm
+section Running
+each tm.timers
+  let tid {taskId|or:0}
+  let prj {projectId|or:0}
+  let tn
+  let pn
+  each pairs tm.included.tasks
+    when key = {tid}
+      set tn {is.name}
+    end
+  end
+  each pairs tm.included.projects
+    when key = {prj}
+      set pn {is.name}
+    end
+  end
+  when !tn
+    set tn {description|or:Teamwork timer}
+  end
+  let sec {duration|or:0}
+  let on
+  when running = true || isRunning = true
+    set on yes
+  end
+  when on && lastStartedAt
+    let t1 {serverTime|unix}
+    when !t1
+      set t1 {now}
+    end
+    let t0 {lastStartedAt|unix}
+    set sec {=sec + max(0, floor(t1 - t0))}
+  end
+  let h {=floor(sec / 3600)}
+  let m {=floor(sec % 3600 / 60)}
+  let el {m}m
+  when h > 0
+    set el {h}h {m|pad:2}m
+  end
+  when on
+    row {tn}
+    beside {pn}
+    note {el}
+    icon play #30a46c
+    do pause {id}
+    label Pause Timer
+    do stop {id}¤{el}
+    label Stop and Log Timer
+    when tid > 0
+      open {set.url}/app/tasks/{tid}
+      label Open Task
+    end
+  end
+end
+section Paused
+each tm.timers
+  let tid {taskId|or:0}
+  let prj {projectId|or:0}
+  let tn
+  let pn
+  each pairs tm.included.tasks
+    when key = {tid}
+      set tn {is.name}
+    end
+  end
+  each pairs tm.included.projects
+    when key = {prj}
+      set pn {is.name}
+    end
+  end
+  when !tn
+    set tn {description|or:Teamwork timer}
+  end
+  let sec {duration|or:0}
+  let on
+  when running = true || isRunning = true
+    set on yes
+  end
+  when on && lastStartedAt
+    let t1 {serverTime|unix}
+    when !t1
+      set t1 {now}
+    end
+    let t0 {lastStartedAt|unix}
+    set sec {=sec + max(0, floor(t1 - t0))}
+  end
+  let h {=floor(sec / 3600)}
+  let m {=floor(sec % 3600 / 60)}
+  let el {m}m
+  when h > 0
+    set el {h}h {m|pad:2}m
+  end
+  when !on
+    row {tn}
+    beside {pn}
+    note {el}
+    icon clock
+    do resume {id}
+    label Resume Timer
+    do stop {id}¤{el}
+    label Stop and Log Timer
+    when tid > 0
+      open {set.url}/app/tasks/{tid}
+      label Open Task
+    end
+  end
+end
+
+[resume]
+nothing No paused timers
+fetch {set.url}/projects/api/v3/me/timers.json?include=projects,projects.companies,tasks,tasks.tasklists,tasks.parentTasks&fields%5Btasks%5D=tasklistId,parentTaskId,name&fields%5Bprojects%5D=name,companyId&skipCounts=true&pageSize=50
+header Accept: application/json
+header Authorization: Basic {base64:{secret:token}:x}
+failed 401 Teamwork refused the API token
+failed * {errors.0.detail|or:Teamwork did not answer}
+as tm
+section Paused
+each tm.timers
+  let tid {taskId|or:0}
+  let prj {projectId|or:0}
+  let tn
+  let pn
+  each pairs tm.included.tasks
+    when key = {tid}
+      set tn {is.name}
+    end
+  end
+  each pairs tm.included.projects
+    when key = {prj}
+      set pn {is.name}
+    end
+  end
+  when !tn
+    set tn {description|or:Teamwork timer}
+  end
+  let sec {duration|or:0}
+  let on
+  when running = true || isRunning = true
+    set on yes
+  end
+  when on && lastStartedAt
+    let t1 {serverTime|unix}
+    when !t1
+      set t1 {now}
+    end
+    let t0 {lastStartedAt|unix}
+    set sec {=sec + max(0, floor(t1 - t0))}
+  end
+  let h {=floor(sec / 3600)}
+  let m {=floor(sec % 3600 / 60)}
+  let el {m}m
+  when h > 0
+    set el {h}h {m|pad:2}m
+  end
+  when !on
+    row {tn}
+    beside {pn}
+    note {el}
+    icon clock
+    do resume {id}
+    label Resume Timer
+    do stop {id}¤{el}
+    label Stop and Log Timer
+    when tid > 0
+      open {set.url}/app/tasks/{tid}
+      label Open Task
+    end
+  end
+end
+
+[stop]
+nothing No timers found
+fetch {set.url}/projects/api/v3/me/timers.json?include=projects,projects.companies,tasks,tasks.tasklists,tasks.parentTasks&fields%5Btasks%5D=tasklistId,parentTaskId,name&fields%5Bprojects%5D=name,companyId&skipCounts=true&pageSize=50
+header Accept: application/json
+header Authorization: Basic {base64:{secret:token}:x}
+failed 401 Teamwork refused the API token
+failed * {errors.0.detail|or:Teamwork did not answer}
+as tm
+section Running
+each tm.timers
+  let tid {taskId|or:0}
+  let prj {projectId|or:0}
+  let tn
+  let pn
+  each pairs tm.included.tasks
+    when key = {tid}
+      set tn {is.name}
+    end
+  end
+  each pairs tm.included.projects
+    when key = {prj}
+      set pn {is.name}
+    end
+  end
+  when !tn
+    set tn {description|or:Teamwork timer}
+  end
+  let sec {duration|or:0}
+  let on
+  when running = true || isRunning = true
+    set on yes
+  end
+  when on && lastStartedAt
+    let t1 {serverTime|unix}
+    when !t1
+      set t1 {now}
+    end
+    let t0 {lastStartedAt|unix}
+    set sec {=sec + max(0, floor(t1 - t0))}
+  end
+  let h {=floor(sec / 3600)}
+  let m {=floor(sec % 3600 / 60)}
+  let el {m}m
+  when h > 0
+    set el {h}h {m|pad:2}m
+  end
+  when on
+    row {tn}
+    beside {pn}
+    note {el}
+    icon play #30a46c
+    do stop {id}¤{el}
+    label Stop and Log Timer
+    do pause {id}
+    label Pause Timer
+    when tid > 0
+      open {set.url}/app/tasks/{tid}
+      label Open Task
+    end
+  end
+end
+section Paused
+each tm.timers
+  let tid {taskId|or:0}
+  let prj {projectId|or:0}
+  let tn
+  let pn
+  each pairs tm.included.tasks
+    when key = {tid}
+      set tn {is.name}
+    end
+  end
+  each pairs tm.included.projects
+    when key = {prj}
+      set pn {is.name}
+    end
+  end
+  when !tn
+    set tn {description|or:Teamwork timer}
+  end
+  let sec {duration|or:0}
+  let on
+  when running = true || isRunning = true
+    set on yes
+  end
+  when on && lastStartedAt
+    let t1 {serverTime|unix}
+    when !t1
+      set t1 {now}
+    end
+    let t0 {lastStartedAt|unix}
+    set sec {=sec + max(0, floor(t1 - t0))}
+  end
+  let h {=floor(sec / 3600)}
+  let m {=floor(sec % 3600 / 60)}
+  let el {m}m
+  when h > 0
+    set el {h}h {m|pad:2}m
+  end
+  when !on
+    row {tn}
+    beside {pn}
+    note {el}
+    icon clock
+    do stop {id}¤{el}
+    label Stop and Log Timer
+    do resume {id}
+    label Resume Timer
+    when tid > 0
+      open {set.url}/app/tasks/{tid}
+      label Open Task
+    end
+  end
+end
+
+[do timers pause]
+fetch {set.url}/projects/api/v3/me/timers/{value}/pause.json
+method PUT
+header Accept: application/json
+header Authorization: Basic {base64:{secret:token}:x}
+header Content-Type: application/json
+body {}
+failed 401 Teamwork refused the API token
+failed * {errors.0.detail|or:Teamwork did not answer}
+say Timer paused
+
+[do timers resume]
+fetch {set.url}/projects/api/v3/me/timers/{value}/resume.json
+method PUT
+header Accept: application/json
+header Authorization: Basic {base64:{secret:token}:x}
+header Content-Type: application/json
+body {}
+failed 401 Teamwork refused the API token
+failed * {errors.0.detail|or:Teamwork did not answer}
+say Timer resumed
+
+[do timers stop]
+let tm_ {value|before:¤}
+let el_ {value|after:¤}
+fetch {set.url}/projects/api/v3/me/timers/{tm_}/complete.json
+method PUT
+header Accept: application/json
+header Authorization: Basic {base64:{secret:token}:x}
+header Content-Type: application/json
+body {}
+failed 401 Teamwork refused the API token
+failed * {errors.0.detail|or:Teamwork did not answer}
+say Logged {el_}
+
+[do resume pause]
+fetch {set.url}/projects/api/v3/me/timers/{value}/pause.json
+method PUT
+header Accept: application/json
+header Authorization: Basic {base64:{secret:token}:x}
+header Content-Type: application/json
+body {}
+failed 401 Teamwork refused the API token
+failed * {errors.0.detail|or:Teamwork did not answer}
+say Timer paused
+
+[do resume resume]
+fetch {set.url}/projects/api/v3/me/timers/{value}/resume.json
+method PUT
+header Accept: application/json
+header Authorization: Basic {base64:{secret:token}:x}
+header Content-Type: application/json
+body {}
+failed 401 Teamwork refused the API token
+failed * {errors.0.detail|or:Teamwork did not answer}
+say Timer resumed
+
+[do resume stop]
+let tm_ {value|before:¤}
+let el_ {value|after:¤}
+fetch {set.url}/projects/api/v3/me/timers/{tm_}/complete.json
+method PUT
+header Accept: application/json
+header Authorization: Basic {base64:{secret:token}:x}
+header Content-Type: application/json
+body {}
+failed 401 Teamwork refused the API token
+failed * {errors.0.detail|or:Teamwork did not answer}
+say Logged {el_}
+
+[do stop pause]
+fetch {set.url}/projects/api/v3/me/timers/{value}/pause.json
+method PUT
+header Accept: application/json
+header Authorization: Basic {base64:{secret:token}:x}
+header Content-Type: application/json
+body {}
+failed 401 Teamwork refused the API token
+failed * {errors.0.detail|or:Teamwork did not answer}
+say Timer paused
+
+[do stop resume]
+fetch {set.url}/projects/api/v3/me/timers/{value}/resume.json
+method PUT
+header Accept: application/json
+header Authorization: Basic {base64:{secret:token}:x}
+header Content-Type: application/json
+body {}
+failed 401 Teamwork refused the API token
+failed * {errors.0.detail|or:Teamwork did not answer}
+say Timer resumed
+
+[do stop stop]
+let tm_ {value|before:¤}
+let el_ {value|after:¤}
+fetch {set.url}/projects/api/v3/me/timers/{tm_}/complete.json
+method PUT
+header Accept: application/json
+header Authorization: Basic {base64:{secret:token}:x}
+header Content-Type: application/json
+body {}
+failed 401 Teamwork refused the API token
+failed * {errors.0.detail|or:Teamwork did not answer}
+say Logged {el_}
+
+[do pause]
+fetch {set.url}/projects/api/v3/me/timers.json?include=projects,projects.companies,tasks,tasks.tasklists,tasks.parentTasks&fields%5Btasks%5D=tasklistId,parentTaskId,name&fields%5Bprojects%5D=name,companyId&skipCounts=true&pageSize=50
+header Accept: application/json
+header Authorization: Basic {base64:{secret:token}:x}
+failed 401 Teamwork refused the API token
+failed * {errors.0.detail|or:Teamwork did not answer}
+as tm
+let done
+each tm.timers
+  when !done && running = true || !done && isRunning = true
+    set done yes
+    let tid {taskId|or:0}
+    let prj {projectId|or:0}
+    let tn
+    let pn
+    each pairs tm.included.tasks
+      when key = {tid}
+        set tn {is.name}
+      end
+    end
+    each pairs tm.included.projects
+      when key = {prj}
+        set pn {is.name}
+      end
+    end
+    when !tn
+      set tn {description|or:Teamwork timer}
+    end
+    let sec {duration|or:0}
+    let on
+    when running = true || isRunning = true
+      set on yes
+    end
+    when on && lastStartedAt
+      let t1 {serverTime|unix}
+      when !t1
+        set t1 {now}
+      end
+      let t0 {lastStartedAt|unix}
+      set sec {=sec + max(0, floor(t1 - t0))}
+    end
+    let h {=floor(sec / 3600)}
+    let m {=floor(sec % 3600 / 60)}
+    let el {m}m
+    when h > 0
+      set el {h}h {m|pad:2}m
+    end
+    let rid {id}
+    fetch {set.url}/projects/api/v3/me/timers/{rid}/pause.json
+    method PUT
+    header Accept: application/json
+    header Authorization: Basic {base64:{secret:token}:x}
+    header Content-Type: application/json
+    body {}
+    failed 401 Teamwork refused the API token
+    failed * {errors.0.detail|or:Teamwork did not answer}
+    as p
+    say Paused: {tn}
+  end
+end
+when !done
+  say No Teamwork timer is running
+end

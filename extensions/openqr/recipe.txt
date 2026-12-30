@@ -1,0 +1,198 @@
+[search]
+when !set.key
+  row Add Your OpenQR API Key
+  icon key
+  settings key
+else
+  when !typed
+    nothing Type a text or an address
+  else
+    row Generate QR Code
+    beside {typed}
+    icon image
+    go {filter|or:png} {typed}
+    label Generate
+    open https://openqr.uk/dashboard
+    label Open Dashboard
+  end
+end
+
+[* png]
+fetch https://openqr.uk/v1/qr
+  method POST
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/json
+  body {"data":"{value|line|replace:"=\"}","format":"png","size":1024}
+  failed * {refusal.error.message, refusal.message}
+  save qr.png
+row QR Code
+beside {value}
+picture qr.png
+copy-picture qr.png
+label Copy File to Clipboard
+open qr.png
+label Open File
+copy {value}
+label Copy the Text
+
+[* svg]
+fetch https://openqr.uk/v1/qr
+  method POST
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/json
+  body {"data":"{value|line|replace:"=\"}","format":"svg","size":1024}
+  failed * {refusal.error.message, refusal.message}
+  save qr.svg
+row QR Code (SVG)
+beside {value}
+picture qr.svg
+open qr.svg
+label Open File
+do copysvg {value}
+label Copy SVG Markup
+
+[do * copysvg]
+fetch https://openqr.uk/v1/qr
+  method POST
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/json
+  body {"data":"{value|line|replace:"=\"}","format":"svg","size":1024}
+  failed * {refusal.error.message, refusal.message}
+  as svg
+copy {svg}
+say Copied
+
+[create]
+when !typed
+  nothing Type the address the code should lead to
+else
+  let url {typed|trim}
+  when url|cut:0,4 != http
+    set url https://{url}
+  end
+  row Create Dynamic QR Code
+  beside {url}
+  icon image
+  do create {url}
+  label Create
+  question label Label
+  about Can be left empty
+end
+
+[do create create]
+fetch https://openqr.uk/v1/dynamic
+  method POST
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/json
+  body {"destination":"{value}","label":"{answer.label|line|replace:"=\"}"}
+  failed * {refusal.error.message, refusal.message}
+copy {short_url}
+say Short address copied
+
+[manage]
+fetch https://openqr.uk/v1/dynamic?limit=100
+  header Authorization: Bearer {secret:key}
+  failed * {refusal.error.message, refusal.message}
+each codes
+  match {label} {slug} {destination}
+  row {label, slug}
+  beside {destination}
+  note {status|replace:active=} · {created_at|date}
+  icon image
+  go code {id}
+  label Show QR Code
+  copy {short_url}
+  label Copy Short URL
+  open {short_url}
+  label Open Short URL
+  open {destination}
+  label Open Destination
+  do edit {id}
+  label Edit / Re-Point Code
+  question destination Destination URL
+  about Leave empty to keep it
+  question label Label
+  about Leave empty to keep it
+  go scans {id}
+  label View Scan Analytics
+  open https://openqr.uk/dashboard/{id}
+  label Open in Dashboard
+  ask delete {id}
+  label Delete Code
+end
+nothing No dynamic codes yet
+
+[* code]
+fetch https://openqr.uk/v1/dynamic/{value}
+  header Authorization: Bearer {secret:key}
+  failed * {refusal.error.message, refusal.message}
+  as code
+fetch https://openqr.uk/v1/qr
+  method POST
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/json
+  body {"data":"{code.short_url}","format":"png","size":1024}
+  failed * {refusal.error.message, refusal.message}
+  save code.png
+row {code.label, code.slug}
+beside {code.short_url}
+note {code.destination}
+picture code.png
+copy-picture code.png
+label Copy QR Code Image
+open code.png
+label Show QR Code Full Size
+open https://openqr.uk/dashboard/{value}
+label Open in Dashboard
+copy {code.short_url}
+label Copy Short URL
+
+[* scans]
+fetch https://openqr.uk/v1/dynamic/{value}/scans
+  header Authorization: Bearer {secret:key}
+  failed * {refusal.error.message, refusal.message}
+row {scans.total} scans
+beside {scans.last7} in the last 7 days
+icon globe
+note {scans.topCountry} · {scans.topDevice}
+each analytics.by_country
+  section Countries
+  row {.value|or:Unknown}
+  beside {n}
+  icon globe
+end
+each analytics.by_device
+  section Devices
+  row {.value|or:Unknown}
+  beside {n}
+  icon globe
+end
+each analytics.by_referrer
+  section Referrers
+  row {.value|or:Unknown}
+  beside {n}
+  icon globe
+end
+
+[do manage edit]
+let fields
+when answer.destination
+  set fields {fields},"destination":"{answer.destination}"
+end
+when answer.label
+  set fields {fields},"label":"{answer.label|line|replace:"=\"}"
+end
+fetch https://openqr.uk/v1/dynamic/{value}
+  method PATCH
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/json
+  body {{fields|after:,|raw}}
+  failed * {refusal.error.message, refusal.message}
+say Saved
+
+[do manage delete]
+fetch https://openqr.uk/v1/dynamic/{value}
+  method DELETE
+  header Authorization: Bearer {secret:key}
+  failed * {refusal.error.message, refusal.message}
+say Deleted

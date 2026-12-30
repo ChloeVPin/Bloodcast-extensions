@@ -1,0 +1,432 @@
+[scrape]
+let u {typed|trim}
+let solid {u|replace: =}
+when u has . && u = {solid}
+  when !u has ://
+    set u https://{u}
+  end
+  row Read the Page
+  note {u}
+  icon file-text
+  go page {u}
+  label Read the Page
+  open {u}
+  label Open in Browser
+else
+  nothing Type the address of a page
+end
+[seo]
+let u {typed|trim}
+let solid {u|replace: =}
+when u has . && u = {solid}
+  when !u has ://
+    set u https://{u}
+  end
+  row Audit the Page
+  note {u}
+  icon search
+  go page {u}
+  label Audit the Page
+  open {u}
+  label Open in Browser
+else
+  nothing Type the address of a page
+end
+[contacts]
+let u {typed|trim}
+let solid {u|replace: =}
+when u has . && u = {solid}
+  when !u has ://
+    set u https://{u}
+  end
+  row Find Contacts
+  note {u}
+  icon users
+  go page {u}
+  label Find Contacts
+  open {u}
+  label Open in Browser
+else
+  nothing Type the address of a page
+end
+
+[part get]
+fetch {value|raw}
+failed * The page could not be read
+let all {.}
+let title
+each tags title
+  set title {title|or:{in|plain|trim}}
+end
+let desc
+let ogtitle
+let ogdesc
+let ogimage
+let ogurl
+let ogtype
+let site
+let robots
+let viewport
+each tags meta
+  let k {said|attribute:property|or:{said|attribute:name}|lower}
+  let v {said|attribute:content|unescape}
+  when k = description
+    set desc {v}
+  end
+  when k = og:title
+    set ogtitle {v}
+  end
+  when k = og:description
+    set ogdesc {v}
+  end
+  when k = og:image
+    set ogimage {v}
+  end
+  when k = og:url
+    set ogurl {v}
+  end
+  when k = og:type
+    set ogtype {v}
+  end
+  when k = og:site_name
+    set site {v}
+  end
+  when k = robots
+    set robots {v}
+  end
+  when k = viewport
+    set viewport {v}
+  end
+end
+
+[scrape page]
+use get
+let body {all|after:<body|after:>|before:</body>|or:{all}}
+let md {body|markdown|trim}
+let text {body|plain|trim}
+let data
+each tags script
+  let a {said|attribute:type|lower}
+  when a has ld+json
+    set data {data|or:{in|trim}}
+  end
+end
+when md
+  page # {title|or:{value}}
+  page Source: [{value}]({value})
+  page ---
+  page {md}
+  copy {md}
+  label Copy Clean Markdown
+  copy {text}
+  label Copy Clean Text
+  when data
+    copy {data}
+    label Copy Structured Data (JSON-LD)
+  end
+  open {value|raw}
+  label Open in Browser
+else
+  nothing Nothing to read on this page
+end
+
+[seo page]
+use get
+let lang
+each tags html
+  set lang {said|attribute:lang}
+end
+let canonical
+each tags link
+  let r {said|attribute:rel|lower}
+  when r = canonical
+    set canonical {said|attribute:href}
+  end
+end
+let h1 0
+each tags h1
+  set h1 {=h1 + 1}
+end
+let blind 0
+each tags img
+  when !said has alt=
+    set blind {=blind + 1}
+  end
+end
+let issues
+let score 100
+let missing
+let gone 0
+when !title
+  set issues {issues}The page has no title¶
+  set score {=score - 15}
+end
+when title
+  let n {title|tally:chars}
+  when n > 60
+    set issues {issues}The title is longer than 60 characters ({n})¶
+    set score {=score - 5}
+  end
+end
+when !desc
+  set issues {issues}The page has no meta description¶
+  set score {=score - 15}
+end
+when desc
+  let n {desc|tally:chars}
+  when n > 160
+    set issues {issues}The description is longer than 160 characters ({n})¶
+    set score {=score - 5}
+  end
+end
+when !canonical
+  set issues {issues}No canonical link¶
+  set score {=score - 5}
+end
+when !viewport
+  set issues {issues}No viewport tag for small screens¶
+  set score {=score - 10}
+end
+when !lang
+  set issues {issues}The page does not say its language¶
+  set score {=score - 5}
+end
+when h1 != 1
+  set issues {issues}It has {h1} main headings, one is usual¶
+  set score {=score - 5}
+end
+when blind > 0
+  set issues {issues}Images without alt text: {blind}¶
+  set score {=score - 5}
+end
+when robots has noindex
+  set issues {issues}Search engines are told not to list it¶
+  set score {=score - 20}
+end
+when !ogtitle
+  set missing {missing}og:title¶
+  set gone {=gone + 1}
+end
+when !ogdesc
+  set missing {missing}og:description¶
+  set gone {=gone + 1}
+end
+when !ogimage
+  set missing {missing}og:image¶
+  set gone {=gone + 1}
+end
+when !ogurl
+  set missing {missing}og:url¶
+  set gone {=gone + 1}
+end
+when !ogtype
+  set missing {missing}og:type¶
+  set gone {=gone + 1}
+end
+set score {=max(score - gone * 5, 0)}
+section Health Score
+row {score}/100
+when gone = 0
+  note OpenGraph complete
+else
+  note OpenGraph incomplete
+end
+when score >= 80
+  icon dot #30a46c
+else
+  icon dot #f5a623
+end
+open {value|raw}
+label Open in Browser
+copy {issues|replace:¶=\n|trim|or:No issues found}
+label Copy Findings
+section Metadata
+row {title|or:{ogtitle|or:Missing}}
+note Title
+icon file-text
+copy {title|or:{ogtitle}}
+label Copy Title
+row {desc|or:{ogdesc|or:Missing}}
+note Description
+icon file-text
+copy {desc|or:{ogdesc}}
+label Copy Description
+section Missing OpenGraph tags ({gone})
+let missinglist {missing|replace:¶=\n}
+each lines missinglist
+  row {.}
+  icon warning-triangle
+end
+section Findings
+let issueslist {issues|replace:¶=\n}
+each lines issueslist
+  row {.}
+  icon dot
+  copy {.}
+  label Copy Finding
+end
+
+[contacts page]
+use get
+let body {all|after:<body|after:>|before:</body>|or:{all}}
+let found |
+let emails
+let phones
+let social
+let sfound |
+each tags a
+  let href {said|attribute:href|unescape|trim}
+  let low {href|lower}
+  when low has mailto:
+    let e {href|after::|before:?}
+    let key |{e|lower}|
+    when e has @ && !found has {key}
+      set found {found}{e|lower}|
+      set emails {emails}{e}¶
+    end
+  end
+  when low has tel:
+    let p {href|after::}
+    let key |{p}|
+    when !found has {key}
+      set found {found}{p}|
+      set phones {phones}{p}¶
+    end
+  end
+  let net
+  when low has linkedin.com/
+    set net LinkedIn
+  end
+  when low has twitter.com/ || low has ://x.com/
+    set net X
+  end
+  when low has facebook.com/
+    set net Facebook
+  end
+  when low has instagram.com/
+    set net Instagram
+  end
+  when low has youtube.com/
+    set net YouTube
+  end
+  when low has github.com/
+    set net GitHub
+  end
+  when low has tiktok.com/
+    set net TikTok
+  end
+  when net && !sfound has |{net}|
+    set sfound {sfound}{net}|
+    set social {social}{net}\t{href}¶
+  end
+end
+each words {body|plain}
+  let w {.|trim}
+  when w has @ && w has .
+    let e {w|replace:(=|replace:)=|replace:,=|replace:;=|replace:<=|replace:>=|replace:"=}
+    let end {e|last:.}
+    let size {end|tally:chars}
+    let user {e|before:@}
+    let key |{e|lower}|
+    when user && size > 1 && size < 8 && !found has {key} && end != png && end != jpg && end != svg && end != webp
+      set found {found}{e|lower}|
+      set emails {emails}{e}¶
+    end
+  end
+end
+let tech
+when all has /wp-content/
+  set tech {tech}WordPress¶
+end
+when all has cdn.shopify.com
+  set tech {tech}Shopify¶
+end
+when all has __NEXT_DATA__ || all has /_next/static/
+  set tech {tech}Next.js¶
+end
+when all has wixstatic.com
+  set tech {tech}Wix¶
+end
+when all has squarespace
+  set tech {tech}Squarespace¶
+end
+when all has webflow
+  set tech {tech}Webflow¶
+end
+when all has googletagmanager.com
+  set tech {tech}Google Tag Manager¶
+end
+when all has google-analytics.com || all has gtag(
+  set tech {tech}Google Analytics¶
+end
+when all has js.hs-scripts.com
+  set tech {tech}HubSpot¶
+end
+when all has js.stripe.com
+  set tech {tech}Stripe¶
+end
+when all has widget.intercom.io
+  set tech {tech}Intercom¶
+end
+when all has jquery
+  set tech {tech}jQuery¶
+end
+let domain {value|after:://|before:/}
+section Company
+row {site|or:{title|or:Unknown company}}
+note {domain}
+icon building
+open {value|raw}
+label Open in Browser
+copy {domain}
+label Copy Domain
+section Emails
+when emails
+  let emailslist {emails|replace:¶=\n}
+  each lines emailslist
+    row {.}
+    icon mail
+    copy {.}
+    label Copy Email
+  end
+else
+  row No public email found
+  icon close
+end
+section Phones
+when phones
+  let phoneslist {phones|replace:¶=\n}
+  each lines phoneslist
+    row {.}
+    icon phone
+    copy {.}
+    label Copy Phone
+  end
+else
+  row No public phone found
+  icon close
+end
+section Social Profiles
+let sociallist {social|replace:¶=\n}
+each lines sociallist
+  row {1}
+  note {2}
+  icon link
+  open {2|raw}
+  label Open Profile
+  copy {2}
+  label Copy Link
+end
+section Technologies
+when tech
+  let techlist {tech|replace:¶=\n}
+  each lines techlist
+    row {.}
+    icon cpu
+    copy {.}
+    label Copy Technology
+  end
+else
+  row No technologies detected
+  icon close
+end

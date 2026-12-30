@@ -1,0 +1,248 @@
+[search]
+when typed
+  fetch https://www.cheapshark.com/api/1.0/games?limit={set.results|or:25}&title={typed}
+  each .
+    row {external}
+    note from ${cheapest}
+    picture {thumb}
+    go prices {gameID}
+    label Compare Stores
+    open https://www.cheapshark.com/redirect?dealID={cheapestDealID|raw}
+    label Open Cheapest
+    do save {gameID}~{external}
+    label Save Game
+    copy {external}: ${cheapest}
+    label Copy Price
+  end
+  nothing No game is called that
+else
+  nothing Type the name of a game
+end
+
+[* prices]
+fetch https://www.cheapshark.com/api/1.0/games?id={value}
+as game
+fetch https://www.cheapshark.com/api/1.0/stores
+as stores
+let wanted {set.stores|lower}
+row All-Time Low: ${game.cheapestPriceEver.price}
+beside {game.info.title}
+note {game.cheapestPriceEver.date|date}
+icon trophy
+do save {value}~{game.info.title}
+label Save Game
+each game.deals
+  let shop {storeID}
+  let cost {price}
+  let off {savings}
+  let deal {dealID}
+  each stores
+    when storeID = {shop}
+      let name {storeName|lower}
+      let show yes
+      when wanted
+        when wanted has {name}
+        else
+          set show no
+        end
+      end
+      when show = yes
+        row {storeName}
+        note ${cost} · {off|decimal:0}% off
+        open https://www.cheapshark.com/redirect?dealID={deal|raw}
+        label Open in the Store
+        copy {game.info.title}: ${cost} at {storeName}
+        label Copy Price
+      end
+    end
+  end
+end
+
+[top]
+fetch https://www.cheapshark.com/api/1.0/deals?sortBy=Deal%20Rating&pageSize=60&upperPrice={set.price|or:50}
+as deals
+fetch https://www.cheapshark.com/api/1.0/stores
+as stores
+let least {set.discount|or:0}
+let wanted {set.stores|lower}
+let seen |
+each deals
+  match {title}
+  let shop {storeID}
+  let off {savings}
+  let keep yes
+  when =off < least
+    set keep no
+  end
+  let store x
+  each stores
+    when storeID = {shop}
+      set store {storeName}
+    end
+  end
+  let name {store|lower}
+  when wanted
+    when wanted has {name}
+    else
+      set keep no
+    end
+  end
+  let mine |{gameID}|
+  when seen has {mine}
+    set keep no
+  end
+  when keep = yes
+    set seen {seen}{gameID}|
+    row {title}
+    beside {store}
+    note ${salePrice} · {off|decimal:0}% off
+    picture {thumb}
+    open https://www.cheapshark.com/redirect?dealID={dealID|raw}
+    label Open in the Store
+    go prices {gameID}
+    label Compare Stores
+    do save {gameID}~{title}
+    label Save Game
+  end
+end
+nothing No deal fits
+
+[free]
+let kind &type=game
+when set.addons = on
+  let kind
+end
+let where
+when filter = pc
+  let where platform=pc
+end
+when filter = playstation
+  let where platform=ps4.ps5
+end
+when filter = xbox
+  let where platform=xbox-one.xbox-series-xs
+end
+when filter = switch
+  let where platform=switch
+end
+when filter = mobile
+  let where platform=android.ios
+end
+when filter = vr
+  let where platform=vr
+end
+kept ignored
+let hidden |
+each lines
+  set hidden {hidden}{1}|
+end
+when where
+  fetch https://www.gamerpower.com/api/filter?{where|raw}{kind|raw}
+else
+  fetch https://www.gamerpower.com/api/giveaways?sort-by=date{kind|raw}
+end
+as giveaways
+when filter = ignored
+  kept ignored
+  each lines
+    match {2}
+    row {2}
+    do unignore {1}
+    label Show Again
+  end
+  nothing Nothing is ignored
+else
+  each giveaways
+    match {title}
+    let mine |{id}|
+    when hidden has {mine}
+    else
+      row {title}
+      beside {platforms}
+      when worth != N/A
+        note Worth {worth}
+      end
+      picture {thumbnail}
+      open {open_giveaway_url}
+      label Get It
+      page # {title}\n\n{description}\n\n{instructions}\n\nEnds: {end_date}
+      label Read
+      copy {open_giveaway_url}
+      label Copy Link
+      do ignore {id}~{title}
+      label Ignore
+    end
+  end
+  nothing Nothing is being given away here
+end
+
+[saved]
+kept saved
+let ids
+each lines
+  set ids {ids},{1}
+end
+when ids
+  fetch https://www.cheapshark.com/api/1.0/games?ids={ids|after:,|raw}
+  let order is.info.title
+  when filter = price
+    let order is.deals.0.price
+  end
+  when filter = discount
+    each pairs .
+      sort is.deals.0.savings down
+      match {is.info.title}
+      row {is.info.title}
+      note ${is.deals.0.price} · {is.deals.0.savings|decimal:0}% off · low ${is.cheapestPriceEver.price}
+      picture {is.info.thumb}
+      go prices {key}
+      label Compare Stores
+      do forget {key}
+      label Remove
+    end
+  else
+    each pairs .
+      sort {order}
+      match {is.info.title}
+      let show yes
+      when filter = deals
+        when is.deals.0.savings < 1
+          set show no
+        end
+      end
+      when filter = best
+        when =is.deals.0.price > is.cheapestPriceEver.price
+          set show no
+        end
+      end
+      when show = yes
+        row {is.info.title}
+        note ${is.deals.0.price} · {is.deals.0.savings|decimal:0}% off · low ${is.cheapestPriceEver.price}
+        picture {is.info.thumb}
+        go prices {key}
+        label Compare Stores
+        do forget {key}
+        label Remove
+      end
+    end
+  end
+  nothing None of your saved games fits
+else
+  nothing Save a game from the search to watch its price
+end
+
+[do * save]
+keep saved {value|before:~}\t{value|after:~}
+say Game saved
+
+[do saved forget]
+forget saved {value}
+say Removed
+
+[do free ignore]
+keep ignored {value|before:~}\t{value|after:~}
+say Ignored
+
+[do free unignore]
+forget ignored {value}
+say Shown again

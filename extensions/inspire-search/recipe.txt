@@ -1,0 +1,143 @@
+[part list]
+let order {filter|or:default}
+when order = default
+  let order {set.sort|or:mostrecent}
+end
+fetch https://inspirehep.net/api/literature?fields=titles,collaborations,authors.full_name,earliest_date,citation_count,arxiv_eprints,publication_info,number_of_pages,abstracts,keywords,document_type,dois,imprints&size=9&sort={order}&page={page}&q={q}
+failed * Inspire HEP cannot load results just now
+let total {hits.total}
+let what {order|map:mostrecent=Most recent,leastrecent=Least recent,mostcited=Most cited}
+section {what} of {total|thousands} results
+each hits.hits
+  let n {={page} * 9 - 9 + nr}
+  let who {metadata.authors.0.full_name}
+  when metadata.authors.1
+    let who {metadata.authors.0.full_name} and others
+  end
+  when metadata.collaborations.0
+    let who {metadata.collaborations.0.value} Collaboration
+  end
+  row {n}. {metadata.titles.0.title|plain}
+  beside {who}
+  note {metadata.earliest_date|cut:0,4} · cited {metadata.citation_count|thousands}
+  icon book
+  go detail {id}
+  label View Details
+  open https://inspirehep.net/literature/{id}
+  label Open in Browser
+  do bib {id}
+  label Copy BibTeX to Clipboard
+  do addbib {id}
+  label Add BibTeX to Clipboard
+  copy https://inspirehep.net/literature/{id}
+  label Copy URL to Clipboard
+  go refs {id}
+  label Show References
+  go cites {id}
+  label Show Citations
+end
+let last {=page * 9}
+when =last < total
+  row Next Page
+  beside page {=page + 1}
+  icon rocket
+  go turn {=page + 1} {q}
+  label Next Page
+end
+when =page > 1
+  row Previous Page
+  beside page {=page - 1}
+  icon rocket
+  go turn {=page - 1} {q}
+  label Previous Page
+end
+
+[search]
+let q {typed|trim}
+let page 1
+use list
+nothing No paper matches that
+
+[* turn]
+let page {value|word:1}
+let q {value|after: }
+use list
+nothing No more results
+
+[* cites]
+let page 1
+let q refersto:recid:{value}
+use list
+nothing Nothing cites this paper yet
+
+[* refs]
+let page 1
+let q citedby:recid:{value}
+use list
+nothing No references are recorded
+
+[* detail]
+fetch https://inspirehep.net/api/literature/{value|raw}?fields=titles,collaborations,authors.full_name,earliest_date,citation_count,arxiv_eprints,publication_info,number_of_pages,abstracts,keywords,document_type,dois,imprints
+failed * Inspire HEP cannot load that paper
+let authors
+each metadata.authors
+  when nr < 16
+    set authors {authors}{authors|then:; }{full_name}
+  end
+end
+page # {metadata.titles.0.title|plain}
+page
+page {authors}
+page
+page - Year: {metadata.earliest_date|cut:0,4}
+page - Citations: {metadata.citation_count}
+page - arXiv: {metadata.arxiv_eprints.0.value}
+page - Journal: {metadata.publication_info.0.journal_title} {metadata.publication_info.0.journal_volume}
+page - DOI: {metadata.dois.0.value}
+page - Publisher: {metadata.imprints.0.publisher}
+page - Pages: {metadata.number_of_pages}
+page - Type: {metadata.document_type|list}
+let words
+each metadata.keywords
+  when nr < 12
+    each pairs .
+      when key = value
+        set words {words}{words|then:, }{is}
+      end
+    end
+  end
+end
+page - Keywords: {words}
+page
+page ## Abstract
+page
+page {metadata.abstracts.0.value|plain}
+open https://inspirehep.net/literature/{id}
+label Open in Browser
+do bib {id}
+label Copy BibTeX to Clipboard
+do addbib {id}
+label Add BibTeX to Clipboard
+copy https://inspirehep.net/literature/{id}
+label Copy URL to Clipboard
+open https://arxiv.org/pdf/{metadata.arxiv_eprints.0.value}
+label Open the arXiv PDF
+open https://doi.org/{metadata.dois.0.value}
+label Open the DOI
+go refs {id}
+label Show References
+go cites {id}
+label Show Citations
+
+[do * bib]
+fetch https://inspirehep.net/api/literature/{value|raw}?format=bibtex
+failed * BibTeX not found
+copy {.}
+say Copied to the clipboard
+
+[do * addbib]
+fetch https://inspirehep.net/api/literature/{value|raw}?format=bibtex
+failed * BibTeX not found
+let all {clipboard}{clipboard|then:¦¦}{.}
+copy {all|replace:¦=\n}
+say Added to the clipboard

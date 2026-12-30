@@ -1,0 +1,1756 @@
+[part postlist]
+let floor
+let today
+when range = today
+  set today {now|date}
+end
+when range = 7
+  set floor {=now - 604800}
+end
+when range = 30
+  set floor {=now - 2592000}
+end
+when range = 90
+  set floor {=now - 7776000}
+end
+fetch https://api.postproxy.dev/api/posts?per_page=100{st|then:&status={st}}{pid|then:&profile_id={pid}}
+header Authorization: Bearer {secret:key}
+failed 401 Postproxy refused the API key. Put a new one in the settings
+failed * Postproxy did not answer. {refusal.message, refusal.error, refusal.errors.0}
+let all_ {data|json}
+when !all_
+  set all_ {.|json}
+end
+read posts {all_|or:[]}
+let ids
+let n 0
+each posts
+  when id && n < 50
+    set ids {ids}{ids|then:,}{id}
+    set n {=n + 1}
+  end
+end
+when ids
+  fetch https://api.postproxy.dev/api/posts/stats?post_ids={ids|raw}
+  header Authorization: Bearer {secret:key}
+  failed * go on
+  as sts
+end
+each posts
+  match {body, content} {status} {platforms|list:platform}
+  let text {body, content|line|or:(no text)}
+  let nets
+  each platforms
+    let net {platform|map:twitter=X,x=X,google_business=Google Business,linkedin=LinkedIn,tiktok=TikTok,youtube=YouTube,instagram=Instagram,facebook=Facebook,threads=Threads,pinterest=Pinterest,bluesky=Bluesky,telegram=Telegram,*=*}
+    when !(nets has {net})
+      set nets {nets}{nets|then:, }{net}
+    end
+  end
+  let t {created_at|unix}
+  let d {created_at|date}
+  let keep_ {id}
+  when keep_ && !floor && !today || keep_ && floor && =t >= floor || keep_ && today && d = {today}
+    let want {id}
+    let seen 0
+    each pairs sts.data
+      when key = {want}
+        each is.platforms
+          each records
+            reverse
+            take 1
+            each pairs stats
+              when key has impression
+                set seen {=seen + is}
+              end
+            end
+          end
+        end
+      end
+    end
+    row {text}
+    beside {status|replace:_= |capital}
+    let shown
+    when seen > 0
+      set shown {seen|thousands} impressions
+    end
+    let due
+    when scheduled_at
+      set due {scheduled_at|date} {scheduled_at|clock}
+    end
+    note {nets} · {shown} · {due, d}
+    icon {status|map:processed=check,published=check,scheduled=clock,draft=note,media_processing_failed=close,failed=close,*=refresh}
+    go post {id}
+    label View Post
+    when draft
+      ask publish {id}
+      label Publish Now
+    end
+    open https://app.postproxy.dev/posts/{id}
+    label Open Post on Postproxy
+    copy {body, content}
+    label Copy Text
+  end
+end
+nothing No posts match
+
+[part postpage]
+let who {value|word:1}
+let days {value|word:2}
+let from
+when days
+  set from {=now - days * 86400|iso}
+end
+fetch https://api.postproxy.dev/api/posts/{who}
+header Authorization: Bearer {secret:key}
+failed 401 Postproxy refused the API key. Put a new one in the settings
+failed * Postproxy did not answer. {refusal.message, refusal.error, refusal.errors.0}
+also https://api.postproxy.dev/api/posts/stats?post_ids={who}{from|then:&from={from}}
+header Authorization: Bearer {secret:key}
+failed * go on
+as sts
+also https://api.postproxy.dev/api/profiles
+header Authorization: Bearer {secret:key}
+failed * go on
+as accounts
+let pid {id}
+let ap {accounts.data|json}
+when !ap
+  set ap {accounts|json}
+end
+read people {ap|or:[]}
+section Content
+row {body, content|line|or:(no text)}
+beside {status|replace:_= |capital}
+note Created {created_at|date} {created_at|clock}
+icon note
+go text {pid}
+label Read Whole Post
+when draft
+  ask publish {pid}
+  label Publish Now
+end
+open https://app.postproxy.dev/posts/{pid}
+label Open Post on Postproxy
+copy {body, content}
+label Copy Text
+ask delete {pid}
+label Delete Post
+when scheduled_at
+  row Scheduled
+  beside {scheduled_at|date} {scheduled_at|clock}
+  icon clock
+end
+when draft
+  row Draft
+  beside Not published yet
+  icon note
+  ask publish {pid}
+  label Publish Now
+end
+section Media
+each media
+  let kind {content_type|before:/|or:media|capital}
+  row {kind} {nr}
+  beside {content_type}
+  icon {kind|map:Image=image,Video=video,*=link}
+  open {url, source_url|raw}
+  label Open Media
+  copy {url, source_url}
+  label Copy Media URL
+end
+section Platforms
+each platforms
+  let plat {platform|lower}
+  let link {permalink, url}
+  let net {platform|map:twitter=X,x=X,google_business=Google Business,linkedin=LinkedIn,tiktok=TikTok,youtube=YouTube,instagram=Instagram,facebook=Facebook,threads=Threads,pinterest=Pinterest,bluesky=Bluesky,telegram=Telegram,*=*}
+  let shown
+  when insights.impressions
+    set shown {insights.impressions|thousands} impressions
+  end
+  row {net}
+  beside {status|capital}
+  note {error} · {shown} · {attempted_at|ago}
+  icon {status|map:published=check,failed=close,deleted=trash,*=clock}
+  when link
+    open {link|raw}
+    label Open Post on Platform
+    copy {link}
+    label Copy Link
+  end
+  let is_c {plat|map:instagram=yes,facebook=yes,threads=yes,youtube=yes,linkedin=yes,*=}
+  when is_c
+    each people
+      let theirs {platform|lower}
+      when theirs = {plat}
+        row Comments on {name}
+        beside {net}
+        icon message-circle
+        go thread {pid} {id}
+        label View Comments
+      end
+    end
+  end
+end
+section Analytics
+let total 0
+let had
+each pairs sts.data
+  when key = {pid}
+    each is.platforms
+      let who_ {profile_id}
+      let net {platform|map:twitter=X,x=X,google_business=Google Business,linkedin=LinkedIn,tiktok=TikTok,youtube=YouTube,instagram=Instagram,facebook=Facebook,threads=Threads,pinterest=Pinterest,bluesky=Bluesky,telegram=Telegram,*=*}
+      let person
+      each people
+        when id = {who_}
+          set person {name}
+        end
+      end
+      each records
+        reverse
+        take 1
+        each pairs stats
+          when key has impression
+            set total {=total + is}
+          end
+          set had yes
+          row {key|replace:_= |capital:words}
+          beside {is|thousands}
+          note {net} · {person}
+          icon bar-chart
+        end
+      end
+    end
+  end
+end
+row Impressions
+beside {total|thousands}
+note {days|map:7=Last 7 days,30=Last 30 days,90=Last 90 days,*=All time|or:All time}
+icon bar-chart
+open https://app.postproxy.dev/posts/{pid}
+label Open Analytics on Postproxy
+row Analytics: Last 7 Days
+icon calendar
+go post {pid} 7
+row Analytics: Last 30 Days
+icon calendar
+go post {pid} 30
+row Analytics: Last 90 Days
+icon calendar
+go post {pid} 90
+when days
+  row Analytics: All Time
+  icon calendar
+  go post {pid}
+end
+
+[part textpage]
+fetch https://api.postproxy.dev/api/posts/{value}
+header Authorization: Bearer {secret:key}
+failed 401 Postproxy refused the API key. Put a new one in the settings
+failed * Postproxy did not answer. {refusal.message, refusal.error, refusal.errors.0}
+page # Post
+page
+page {body, content|or:(no text)}
+copy {body, content}
+label Copy Text
+open https://app.postproxy.dev/posts/{value}
+label Open Post on Postproxy
+
+[part thread]
+let po {value|word:1}
+let pr {value|word:2}
+fetch https://api.postproxy.dev/api/posts/{po}/comments?profile_id={pr}&per_page=50
+header Authorization: Bearer {secret:key}
+failed 401 Postproxy refused the API key. Put a new one in the settings
+failed * Postproxy did not answer. {refusal.message, refusal.error, refusal.errors.0}
+let all_ {data|json}
+when !all_
+  set all_ {.|json}
+end
+read list {all_|or:[]}
+each list
+  match {body} {author_username}
+  when id
+    row {author_username|or:Unknown}: {body|line}
+    when like_count > 0
+      beside ♥ {like_count}
+    end
+    let hid
+    when is_hidden
+      set hid Hidden
+    end
+    note {hid} · {posted_at, created_at|ago}
+    icon message-circle
+    do creply {po} {pr} {id}
+    label Reply
+    question text Reply
+    kind long
+    when is_hidden
+      do cact unhide {po} {pr} {id}
+      label Unhide
+    else
+      do cact hide {po} {pr} {id}
+      label Hide
+    end
+    do cact like {po} {pr} {id}
+    label Like
+    do cact unlike {po} {pr} {id}
+    label Unlike
+    ask cdelete {po} {pr} {id}
+    label Delete Comment
+    when permalink
+      open {permalink|raw}
+      label Open Comment on Platform
+    end
+    copy {body}
+    label Copy Comment
+    each replies
+      row Reply by {author_username|or:Unknown}: {body|line}
+      when like_count > 0
+        beside ♥ {like_count}
+      end
+      let hid
+      when is_hidden
+        set hid Hidden
+      end
+      note {hid} · {posted_at, created_at|ago}
+      icon message-circle
+      do creply {po} {pr} {id}
+      label Reply
+      question text Reply
+      kind long
+      when is_hidden
+        do cact unhide {po} {pr} {id}
+        label Unhide
+      else
+        do cact hide {po} {pr} {id}
+        label Hide
+      end
+      do cact like {po} {pr} {id}
+      label Like
+      do cact unlike {po} {pr} {id}
+      label Unlike
+      ask cdelete {po} {pr} {id}
+      label Delete Comment
+      when permalink
+        open {permalink|raw}
+        label Open Comment on Platform
+      end
+      copy {body}
+      label Copy Comment
+    end
+  end
+end
+nothing No comments on this post yet
+
+[part comments]
+let only {value}
+fetch https://api.postproxy.dev/api/profiles
+header Authorization: Bearer {secret:key}
+failed 401 Postproxy refused the API key. Put a new one in the settings
+failed * Postproxy did not answer. {refusal.message, refusal.error, refusal.errors.0}
+let all_ {data|json}
+when !all_
+  set all_ {.|json}
+end
+read accounts {all_|or:[]}
+fetch https://api.postproxy.dev/api/posts?per_page=30{only|then:&profile_id={only}}
+header Authorization: Bearer {secret:key}
+failed 401 Postproxy refused the API key. Put a new one in the settings
+failed * Postproxy did not answer. {refusal.message, refusal.error, refusal.errors.0}
+let all_ {data|json}
+when !all_
+  set all_ {.|json}
+end
+read posts {all_|or:[]}
+let used 0
+each posts
+  let po {id}
+  let title {body, content|line|clip:40|or:(no text)}
+  when po
+    let done |
+    each platforms
+      let plat {platform|lower}
+      let link {permalink, url}
+      let is_c {plat|map:instagram=yes,facebook=yes,threads=yes,youtube=yes,linkedin=yes,*=}
+      when is_c && !(done has |{plat}|)
+        set done {done}{plat}|
+        each accounts
+          let theirs {platform|lower}
+          let pr {id}
+          let person {name}
+          when theirs = {plat} && !only && used < 30 || theirs = {plat} && only && pr = {only} && used < 30
+            set used {=used + 1}
+            also https://api.postproxy.dev/api/posts/{po}/comments?profile_id={pr}&per_page=20
+            header Authorization: Bearer {secret:key}
+            failed * go on
+            as got
+            let said_ {got.data|json}
+            when !said_
+              set said_ {got|json}
+            end
+            read said {said_|or:[]}
+            each said
+              match {body} {author_username} {title}
+              when id
+                section {person}: {title}
+                row {author_username|or:Unknown}: {body|line}
+                when like_count > 0
+                  beside ♥ {like_count}
+                end
+                let hid
+                when is_hidden
+                  set hid Hidden
+                end
+                note {hid} · {posted_at, created_at|ago}
+                icon message-circle
+                do creply {po} {pr} {id}
+                label Reply
+                question text Reply
+                kind long
+                when is_hidden
+                  do cact unhide {po} {pr} {id}
+                  label Unhide
+                else
+                  do cact hide {po} {pr} {id}
+                  label Hide
+                end
+                do cact like {po} {pr} {id}
+                label Like
+                do cact unlike {po} {pr} {id}
+                label Unlike
+                ask cdelete {po} {pr} {id}
+                label Delete Comment
+                when permalink
+                  open {permalink|raw}
+                  label Open Comment on Platform
+                end
+                copy {body}
+                label Copy Comment
+                go thread {po} {pr}
+                label View Comments
+                go post {po}
+                label View Post
+                when link
+                  open {link|raw}
+                  label Open Post on Platform
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+end
+section Show Only
+each accounts
+  let plat {platform|lower}
+  let is_c {plat|map:instagram=yes,facebook=yes,threads=yes,youtube=yes,linkedin=yes,*=}
+  when !only && is_c
+    row {name}
+    beside {platform|map:twitter=X,x=X,google_business=Google Business,linkedin=LinkedIn,tiktok=TikTok,youtube=YouTube,instagram=Instagram,facebook=Facebook,threads=Threads,pinterest=Pinterest,bluesky=Bluesky,telegram=Telegram,*=*}
+    icon user
+    go comments {id}
+    label Show Its Comments
+  end
+end
+nothing No recent comments
+
+[part chats]
+let only {value}
+fetch https://api.postproxy.dev/api/profiles
+header Authorization: Bearer {secret:key}
+failed 401 Postproxy refused the API key. Put a new one in the settings
+failed * Postproxy did not answer. {refusal.message, refusal.error, refusal.errors.0}
+let all_ {data|json}
+when !all_
+  set all_ {.|json}
+end
+read accounts {all_|or:[]}
+each accounts
+  let plat {platform|lower}
+  let pr {id}
+  let person {name}
+  let is_d {plat|map:facebook=yes,instagram=yes,telegram=yes,bluesky=yes,*=}
+  when !only && is_d || only && id = {only} && is_d
+    also https://api.postproxy.dev/api/profiles/{pr}/chats?per_page=50
+    header Authorization: Bearer {secret:key}
+    failed * go on
+    as found
+    let items__ {found.data|json}
+    when !items__
+      set items__ {found|json}
+    end
+    read items_ {items__|or:[]}
+    each items_
+      match {participant_name} {participant_username} {person}
+      when id
+        let user {participant_username}
+        let ext {participant_external_id}
+        let handle {participant_username, participant_external_id}
+        let url
+        when plat = instagram && handle
+          set url https://www.instagram.com/{handle}/
+        end
+        when plat = facebook && ext
+          set url https://www.facebook.com/{ext}
+        end
+        when plat = telegram && user
+          set url https://t.me/{user}
+        end
+        when plat = bluesky && handle
+          set url https://bsky.app/profile/{handle}
+        end
+        section {person}
+        row {participant_name, participant_username|or:Unknown}
+        when user
+          beside @{user}
+        end
+        note {last_message_at, last_inbound_at, last_outbound_at|ago}
+        icon message-circle
+        go chat {id} {plat}
+        label View Chat
+        do send {id}
+        label Write a Message
+        question text Message
+        kind long
+        open https://app.postproxy.dev/chats/{id}
+        label Open Chat on Postproxy
+        when url
+          open {url|raw}
+          label Open Participant Profile on Platform
+        end
+        when user
+          copy {user}
+          label Copy Username
+        end
+        when ext
+          copy {ext}
+          label Copy Participant Id
+        end
+      end
+    end
+  end
+end
+section Show Only
+each accounts
+  let plat {platform|lower}
+  let is_d {plat|map:facebook=yes,instagram=yes,telegram=yes,bluesky=yes,*=}
+  when !only && is_d
+    row {name}
+    beside {platform|map:twitter=X,x=X,google_business=Google Business,linkedin=LinkedIn,tiktok=TikTok,youtube=YouTube,instagram=Instagram,facebook=Facebook,threads=Threads,pinterest=Pinterest,bluesky=Bluesky,telegram=Telegram,*=*}
+    icon user
+    go chats {id}
+    label Show Its Chats
+  end
+end
+nothing No conversations
+
+[part chat]
+let cid {value|word:1}
+let plat {value|word:2}
+fetch https://api.postproxy.dev/api/chats/{cid}/messages?per_page=50
+header Authorization: Bearer {secret:key}
+failed 401 Postproxy refused the API key. Put a new one in the settings
+failed * Postproxy did not answer. {refusal.message, refusal.error, refusal.errors.0}
+let all_ {data|json}
+when !all_
+  set all_ {.|json}
+end
+read list {all_|or:[]}
+section
+row Write a Message
+icon plus
+do send {cid}
+label Write
+question text Message
+kind long
+open https://app.postproxy.dev/chats/{cid}
+label Open Chat on Postproxy
+section Messages
+each list
+  match {body}
+  when id
+    let marks
+    each reactions
+      set marks {marks}{emoji, reaction}
+    end
+    row {body|line|or:(no text)}
+    beside {marks}
+    let who {direction|map:inbound=Them,*=You}
+    note {who} · {external_posted_at, created_at|ago}
+    icon {direction|map:inbound=download,*=upload}
+    copy {body}
+    label Copy Message
+    do send {cid}
+    label Reply
+    question text Message
+    kind long
+    when plat = facebook || plat = instagram
+      do react {id}
+      label React
+      question how Reaction
+      kind choice
+      choice love Love
+      choice like Like
+      choice smile Smile
+      choice wow Wow
+      choice sad Sad
+      choice angry Angry
+      ask unreact {id}
+      label Remove Reaction
+    end
+  end
+end
+nothing No messages
+
+[part reviewpick]
+fetch https://api.postproxy.dev/api/profiles
+header Authorization: Bearer {secret:key}
+failed 401 Postproxy refused the API key. Put a new one in the settings
+failed * Postproxy did not answer. {refusal.message, refusal.error, refusal.errors.0}
+let all_ {data|json}
+when !all_
+  set all_ {.|json}
+end
+read accounts {all_|or:[]}
+each accounts
+  let plat {platform|lower}
+  when plat = google_business
+    row {name}
+    beside Google Business
+    icon star
+    go reviewsof {id}
+    label View Reviews
+    open https://app.postproxy.dev/profiles/{id}
+    label Open Profile on Postproxy
+  end
+end
+nothing No Google Business profile is connected
+
+[part reviews]
+fetch https://api.postproxy.dev/api/profiles/{value}/comments?per_page=50
+header Authorization: Bearer {secret:key}
+failed 401 Postproxy refused the API key. Put a new one in the settings
+failed * Postproxy did not answer. {refusal.message, refusal.error, refusal.errors.0}
+let all_ {data|json}
+when !all_
+  set all_ {.|json}
+end
+read list {all_|or:[]}
+let pr {value}
+each list
+  match {body} {author_username}
+  when id
+    let answered
+    let answer_
+    each replies
+      take 1
+      set answered {id}
+      set answer_ {body}
+    end
+    row {author_username|or:Reviewer}: {body|line|or:(no text)}
+    when answered
+      beside Replied
+      icon check
+    else
+      icon star
+    end
+    note {posted_at, created_at|date}
+    go review {pr} {id}
+    label Read Review
+    do rreply {pr} {id}
+    when answered
+      label Edit Reply
+    else
+      label Reply
+    end
+    question text Your Response
+    kind long
+    when answered
+      start {answer_}
+    end
+    when answered
+      ask rdelete {pr} {answered}
+      label Delete Reply
+    end
+    when permalink
+      open {permalink|raw}
+      label Open Review on Platform
+    end
+    copy {body}
+    label Copy Review
+  end
+end
+nothing No Google Business reviews for this profile yet
+
+[part review]
+let pr {value|word:1}
+let rv {value|word:2}
+fetch https://api.postproxy.dev/api/profiles/{pr}/comments?per_page=50
+header Authorization: Bearer {secret:key}
+failed 401 Postproxy refused the API key. Put a new one in the settings
+failed * Postproxy did not answer. {refusal.message, refusal.error, refusal.errors.0}
+let all_ {data|json}
+when !all_
+  set all_ {.|json}
+end
+read list {all_|or:[]}
+each list
+  when id = {rv}
+    page # {author_username|or:Reviewer}
+    page
+    page {body|or:(no text)}
+    page
+    page Posted {posted_at, created_at|date}
+    each replies
+      page
+      page ## Your reply
+      page
+      page {body}
+    end
+    when permalink
+      open {permalink|raw}
+      label Open Review on Platform
+    end
+    copy {body}
+    label Copy Review
+  end
+end
+
+[part stats]
+fetch https://api.postproxy.dev/api/profiles
+header Authorization: Bearer {secret:key}
+failed 401 Postproxy refused the API key. Put a new one in the settings
+failed * Postproxy did not answer. {refusal.message, refusal.error, refusal.errors.0}
+let all_ {data|json}
+when !all_
+  set all_ {.|json}
+end
+read accounts {all_|or:[]}
+let pr {value}
+let plat
+let person
+let count
+let gid
+each accounts
+  when id = {pr}
+    set plat {platform|lower}
+    set person {name}
+    set count {post_count}
+    set gid {profile_group_id}
+  end
+end
+let need
+let place
+let is_s {plat|map:facebook=yes,linkedin=yes,telegram=yes,*=}
+when is_s
+  set need yes
+  also https://api.postproxy.dev/api/profiles/{pr}/placements
+  header Authorization: Bearer {secret:key}
+  failed 401 Postproxy refused the API key. Put a new one in the settings
+  failed * Postproxy did not answer. {refusal.message, refusal.error, refusal.errors.0}
+  as places
+  let spots_ {places.data|json}
+  when !spots_
+    set spots_ {places|json}
+  end
+  read spots {spots_|or:[]}
+  each spots
+    when id && !place
+      set place {id}
+    end
+  end
+end
+section {person}
+row Platform
+beside {plat|map:twitter=X,x=X,google_business=Google Business,linkedin=LinkedIn,tiktok=TikTok,youtube=YouTube,instagram=Instagram,facebook=Facebook,threads=Threads,pinterest=Pinterest,bluesky=Bluesky,telegram=Telegram,*=*}
+icon globe
+row Posts
+beside {count|thousands}
+icon note
+go posts {pr}
+label View Posts
+when plat && !need || plat && place
+  also https://api.postproxy.dev/api/profiles/{pr}/stats{place|then:?placement_id={place}}
+  header Authorization: Bearer {secret:key}
+  failed 401 Postproxy refused the API key. Put a new one in the settings
+  failed * Postproxy did not answer. {refusal.message, refusal.error, refusal.errors.0}
+  as numbers
+  each numbers.data.records
+    reverse
+    take 1
+    let when_ {recorded_at}
+    each pairs stats
+      row {key|replace:_= |capital:words}
+      beside {is|thousands}
+      note Recorded {when_|date}
+      icon bar-chart
+    end
+  end
+end
+when need && !place
+  row No page or channel is available
+  note Connect one in the Postproxy dashboard
+  icon link
+  open https://app.postproxy.dev/profiles/{pr}
+end
+row Open Profile on Postproxy
+icon globe
+open https://app.postproxy.dev/profiles/{pr}
+
+[part to]
+fetch https://api.postproxy.dev/api/profiles
+header Authorization: Bearer {secret:key}
+failed 401 Postproxy refused the API key. Put a new one in the settings
+failed * Postproxy did not answer. {refusal.message, refusal.error, refusal.errors.0}
+let all_ {data|json}
+when !all_
+  set all_ {.|json}
+end
+read accounts {all_|or:[]}
+let dest {value}
+let group
+let plat
+let title
+when value has group:
+  set group {value|after:group:}
+  set title the group
+end
+each accounts
+  when id = {dest}
+    set plat {platform|lower}
+    set title {name}
+  end
+end
+let is_p {plat|map:facebook=yes,linkedin=yes,pinterest=yes,telegram=yes,google_business=yes,*=}
+when is_p
+  also https://api.postproxy.dev/api/profiles/{dest}/placements
+  header Authorization: Bearer {secret:key}
+  failed * go on
+  as places
+end
+let spots_ {places.data|json}
+when !spots_
+  set spots_ {places|json}
+end
+read spots {spots_|or:[]}
+let need {plat|map:facebook=Facebook Page,pinterest=Pinterest Board,telegram=Telegram Channel,google_business=Google Business Location,*=}
+let label_ {plat|map:facebook=Facebook Page,linkedin=LinkedIn Organization,pinterest=Pinterest Board,telegram=Telegram Channel,google_business=Google Business Location,*=}
+row Write Post for {title}
+icon pin
+do post {dest}
+label Write Post
+question body Body
+kind long
+about What’s happening?
+when label_
+  question place {label_}
+  kind choice
+  when plat = linkedin
+    choice - Personal Profile
+  end
+  each spots
+    when id
+      choice {id} {name}
+    end
+  end
+end
+when !group
+  question also Also To
+  kind choice
+  choice - Nobody else
+  each accounts
+    when id != {dest}
+      choice {id} {name} ({platform})
+    end
+  end
+  question also2 And To
+  kind choice
+  choice - Nobody else
+  each accounts
+    when id != {dest}
+      choice {id} {name} ({platform})
+    end
+  end
+end
+question at Schedule
+kind text
+about Such as 2027-01-05 18:30. Empty to publish now
+question draft Draft
+kind choice
+choice no No, publish it
+choice yes Yes, save and do not publish yet
+question media Media Addresses
+kind long
+about One on each line. Empty for a text post
+question params Platform Parameters
+kind long
+about JSON by network, such as {"instagram":{"format":"reel"}}. May be empty
+when !group
+  row Write Post with a File for {title}
+  note A picture or a video from this Mac
+  icon upload
+  do postfile {dest}
+  label Write Post
+  question file Media File
+  kind file
+  question body Body
+  kind long
+  about What’s happening?
+  when label_
+    question place {label_}
+    kind choice
+    when plat = linkedin
+      choice - Personal Profile
+    end
+    each spots
+      when id
+        choice {id} {name}
+      end
+    end
+  end
+  when !group
+    question also Also To
+    kind choice
+    choice - Nobody else
+    each accounts
+      when id != {dest}
+        choice {id} {name} ({platform})
+      end
+    end
+    question also2 And To
+    kind choice
+    choice - Nobody else
+    each accounts
+      when id != {dest}
+        choice {id} {name} ({platform})
+      end
+    end
+  end
+  question at Schedule
+  kind text
+  about Such as 2027-01-05 18:30. Empty to publish now
+  question draft Draft
+  kind choice
+  choice no No, publish it
+  choice yes Yes, save and do not publish yet
+  question media One More Media Address
+  kind text
+  about May be empty
+end
+row Open Dashboard on Postproxy
+icon globe
+open https://app.postproxy.dev
+
+[part pick]
+fetch https://api.postproxy.dev/api/profiles
+header Authorization: Bearer {secret:key}
+failed 401 Postproxy refused the API key. Put a new one in the settings
+failed * Postproxy did not answer. {refusal.message, refusal.error, refusal.errors.0}
+also https://api.postproxy.dev/api/profile_groups/
+header Authorization: Bearer {secret:key}
+failed * go on
+as groups
+let all_ {data|json}
+when !all_
+  set all_ {.|json}
+end
+read accounts {all_|or:[]}
+section Post To
+each accounts
+  match {name} {platform}
+  when id
+    row {name}
+    beside {platform|map:twitter=X,x=X,google_business=Google Business,linkedin=LinkedIn,tiktok=TikTok,youtube=YouTube,instagram=Instagram,facebook=Facebook,threads=Threads,pinterest=Pinterest,bluesky=Bluesky,telegram=Telegram,*=*}
+    icon user
+    go to {id}
+    label Choose
+  end
+end
+section Whole Groups
+let teams_ {groups.data|json}
+when !teams_
+  set teams_ {groups|json}
+end
+read teams {teams_|or:[]}
+each teams
+  match {name}
+  when profiles_count > 0
+    row {name}
+    beside {profiles_count} profiles
+    icon users
+    go to group:{id}
+    label Choose
+  end
+end
+when typed
+  nothing No profile matches
+else
+  nothing No connected profiles
+end
+
+[part do-publish]
+fetch https://api.postproxy.dev/api/posts/{value}/publish
+method POST
+header Authorization: Bearer {secret:key}
+failed 401 Postproxy refused the API key. Put a new one in the settings
+failed * Postproxy did not answer. {refusal.message, refusal.error, refusal.errors.0}
+say Publishing
+
+[part do-delete]
+fetch https://api.postproxy.dev/api/posts/{value}
+method DELETE
+header Authorization: Bearer {secret:key}
+failed 401 Postproxy refused the API key. Put a new one in the settings
+failed * Postproxy did not answer. {refusal.message, refusal.error, refusal.errors.0}
+say Deleted
+
+[part do-creply]
+let po {value|word:1}
+let pr {value|word:2}
+let cm {value|word:3}
+fetch https://api.postproxy.dev/api/posts/{po}/comments?profile_id={pr}
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"text":"{answer.text}","parent_id":"{cm}"}
+failed 401 Postproxy refused the API key. Put a new one in the settings
+failed * Postproxy did not answer. {refusal.message, refusal.error, refusal.errors.0}
+say Reply sent
+
+[part do-cact]
+let how {value|word:1}
+let po {value|word:2}
+let pr {value|word:3}
+let cm {value|word:4}
+fetch https://api.postproxy.dev/api/posts/{po}/comments/{cm}/{how}?profile_id={pr}
+method POST
+header Authorization: Bearer {secret:key}
+failed 401 Postproxy refused the API key. Put a new one in the settings
+failed * Postproxy did not answer. {refusal.message, refusal.error, refusal.errors.0}
+say {how|map:hide=Hidden,unhide=Shown again,like=Liked,unlike=Like taken back,*=Done}
+
+[part do-cdelete]
+let po {value|word:1}
+let pr {value|word:2}
+let cm {value|word:3}
+fetch https://api.postproxy.dev/api/posts/{po}/comments/{cm}?profile_id={pr}
+method DELETE
+header Authorization: Bearer {secret:key}
+failed 401 Postproxy refused the API key. Put a new one in the settings
+failed * Postproxy did not answer. {refusal.message, refusal.error, refusal.errors.0}
+say Comment deleted
+
+[part do-send]
+fetch https://api.postproxy.dev/api/chats/{value}/messages
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"body":"{answer.text}"}
+failed 401 Postproxy refused the API key. Put a new one in the settings
+failed * Postproxy did not answer. {refusal.message, refusal.error, refusal.errors.0}
+say Sent
+
+[part do-react]
+fetch https://api.postproxy.dev/api/messages/{value}/react
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"reaction":"{answer.how}"}
+failed 401 Postproxy refused the API key. Put a new one in the settings
+failed * Postproxy did not answer. {refusal.message, refusal.error, refusal.errors.0}
+say Reacted
+
+[part do-unreact]
+fetch https://api.postproxy.dev/api/messages/{value}/unreact
+method DELETE
+header Authorization: Bearer {secret:key}
+failed 401 Postproxy refused the API key. Put a new one in the settings
+failed * Postproxy did not answer. {refusal.message, refusal.error, refusal.errors.0}
+say Reaction removed
+
+[part do-rreply]
+let pr {value|word:1}
+let rv {value|word:2}
+fetch https://api.postproxy.dev/api/profiles/{pr}/comments
+method POST
+header Authorization: Bearer {secret:key}
+header Content-Type: application/json
+body {"text":"{answer.text}","parent_id":"{rv}"}
+failed 401 Postproxy refused the API key. Put a new one in the settings
+failed * Postproxy did not answer. {refusal.message, refusal.error, refusal.errors.0}
+say Reply sent
+
+[part do-rdelete]
+let pr {value|word:1}
+let rv {value|word:2}
+fetch https://api.postproxy.dev/api/profiles/{pr}/comments/{rv}
+method DELETE
+header Authorization: Bearer {secret:key}
+failed 401 Postproxy refused the API key. Put a new one in the settings
+failed * Postproxy did not answer. {refusal.message, refusal.error, refusal.errors.0}
+say Reply deleted
+
+[part do-post]
+fetch https://api.postproxy.dev/api/profiles
+header Authorization: Bearer {secret:key}
+failed 401 Postproxy refused the API key. Put a new one in the settings
+failed * Postproxy did not answer. {refusal.message, refusal.error, refusal.errors.0}
+let all_ {data|json}
+when !all_
+  set all_ {.|json}
+end
+read accounts {all_|or:[]}
+let dest {value}
+let group
+when value has group:
+  set group {value|after:group:}
+end
+let ids
+let nets |
+let problem
+let placenet
+let pk
+let place {answer.place}
+when place = -
+  set place
+end
+let at
+when answer.at
+  set at {answer.at|unix}
+  when !at
+    set problem The time was not understood. Write it as 2027-01-05 18:30
+  end
+end
+let extra_
+when answer.params
+  set extra_ {answer.params|trim}
+end
+read extra {extra_|or:[]}
+let ok_
+each pairs extra
+  set ok_ yes
+end
+let len_ {extra_|length}
+when len_ > 2 && !ok_
+  set problem Platform Parameters are not JSON
+end
+each accounts
+  let pid {id}
+  let plat {platform|lower}
+  let person {name}
+  when pid = {dest} || group && profile_group_id = {group} || pid = {answer.also} || pid = {answer.also2}
+    set ids {ids}{ids|then:,}"{pid}"
+    let key_ {plat|map:facebook=page_id,linkedin=organization_id,pinterest=board_id,telegram=chat_id,google_business=location_id,*=}
+    when key_
+      let given
+      each pairs extra
+        when key = {plat}
+          each pairs is
+            when key = {key_}
+              set given yes
+            end
+          end
+        end
+      end
+      when pid = {dest} && place
+        set placenet {plat}
+        set pk {key_}
+      end
+      when plat != linkedin
+        when nets has |{plat}|
+          set problem One post has one place for each network. Post to two profiles of {plat} one after the other
+        end
+        when !given && pid != {dest} || !given && !place
+          set problem {person} needs a place: choose it alone, or write its {key_} into Platform Parameters
+        end
+      end
+      set nets {nets}{plat}|
+    end
+  end
+end
+when !ids
+  set problem That profile is no longer connected
+end
+let draft false
+when answer.draft = yes
+  set draft true
+end
+let o {
+let c }
+let plats
+let merged
+each pairs extra
+  let net {key}
+  let whole {is|json}
+  when net = {placenet}
+    let any
+    each pairs is
+      set any yes
+    end
+    let rest {whole|cut:1,100000}
+    when any
+      set whole {o}"{pk}":"{place}",{rest|raw}
+    else
+      set whole {o}"{pk}":"{place}"{c}
+    end
+    set merged yes
+  end
+  set plats {plats}{plats|then:,}"{net}":{whole|raw}
+end
+when placenet && !merged
+  set plats {plats}{plats|then:,}"{placenet}":{o}"{pk}":"{place}"{c}
+end
+let platforms
+when plats
+  set platforms ,"platforms":{o}{plats|raw}{c}
+end
+let sched
+when at
+  let when_ {at|iso}
+  set sched ,"scheduled_at":"{when_}"
+end
+let media
+when answer.media
+  let lines_ {answer.media|lines:trimmed|lines:full|replace:"=%22}
+  set media "{lines_|replace:\n=","}"
+end
+when problem
+  say {problem}
+else
+  fetch https://api.postproxy.dev/api/posts
+  method POST
+  header Authorization: Bearer {secret:key}
+  header Content-Type: application/json
+  body {"post":{"body":"{answer.body}"{sched|raw},"draft":{draft}},"profiles":[{ids|raw}],"media":[{media|raw}]{platforms|raw}}
+  failed 401 Postproxy refused the API key. Put a new one in the settings
+  failed * Postproxy did not answer. {refusal.message, refusal.error, refusal.errors.0}
+  when answer.draft = yes
+    say Draft saved
+  else
+    say Post {status|or:sent}
+  end
+end
+
+[part do-postfile]
+fetch https://api.postproxy.dev/api/profiles
+header Authorization: Bearer {secret:key}
+failed 401 Postproxy refused the API key. Put a new one in the settings
+failed * Postproxy did not answer. {refusal.message, refusal.error, refusal.errors.0}
+let all_ {data|json}
+when !all_
+  set all_ {.|json}
+end
+read accounts {all_|or:[]}
+let dest {value}
+let group
+let ids
+let nets |
+let problem
+let placenet
+let pk
+let place {answer.place}
+when place = -
+  set place
+end
+let at
+when answer.at
+  set at {answer.at|unix}
+  when !at
+    set problem The time was not understood. Write it as 2027-01-05 18:30
+  end
+end
+let extra_
+when answer.params
+  set extra_ {answer.params|trim}
+end
+read extra {extra_|or:[]}
+let ok_
+each pairs extra
+  set ok_ yes
+end
+let len_ {extra_|length}
+when len_ > 2 && !ok_
+  set problem Platform Parameters are not JSON
+end
+each accounts
+  let pid {id}
+  let plat {platform|lower}
+  let person {name}
+  when pid = {dest} || group && profile_group_id = {group} || pid = {answer.also} || pid = {answer.also2}
+    set ids {ids}{ids|then:,}"{pid}"
+    let key_ {plat|map:facebook=page_id,linkedin=organization_id,pinterest=board_id,telegram=chat_id,google_business=location_id,*=}
+    when key_
+      let given
+      each pairs extra
+        when key = {plat}
+          each pairs is
+            when key = {key_}
+              set given yes
+            end
+          end
+        end
+      end
+      when pid = {dest} && place
+        set placenet {plat}
+        set pk {key_}
+      end
+      when plat != linkedin
+        when nets has |{plat}|
+          set problem One post has one place for each network. Post to two profiles of {plat} one after the other
+        end
+        when !given && pid != {dest} || !given && !place
+          set problem {person} needs a place: choose it alone, or write its {key_} into Platform Parameters
+        end
+      end
+      set nets {nets}{plat}|
+    end
+  end
+end
+when !ids
+  set problem That profile is no longer connected
+end
+let draft false
+when answer.draft = yes
+  set draft true
+end
+when answer.params
+  set problem
+end
+let also
+when answer.also != -
+  set also {answer.also}
+end
+let also2
+when answer.also2 != -
+  set also2 {answer.also2}
+end
+let sched
+when at
+  set sched {at|iso}
+end
+when problem
+  say {problem}
+else
+  fetch https://api.postproxy.dev/api/posts
+  method POST
+  header Authorization: Bearer {secret:key}
+  part post[body] {answer.body}
+  part post[draft] {draft}
+  part post[scheduled_at] {sched}
+  part profiles[] {dest}
+  part profiles[] {also}
+  part profiles[] {also2}
+  part media[] {answer.media}
+  attach media[] {answer.file}
+  part platforms[{placenet}][{pk}] {place}
+  failed 401 Postproxy refused the API key. Put a new one in the settings
+  failed * Postproxy did not answer. {refusal.message, refusal.error, refusal.errors.0}
+  when answer.draft = yes
+    say Draft saved
+  else
+    say Post {status|or:sent}
+  end
+end
+
+[status]
+let win {filter|or:24h}
+fetch https://api.postproxy.dev/api/summary?window={win}
+header Authorization: Bearer {secret:key}
+failed 401 Postproxy refused the API key. Put a new one in the settings
+failed * Postproxy did not answer. {refusal.message, refusal.error, refusal.errors.0}
+let span {win|map:24h=last 24 hours,7d=last 7 days,30d=last 30 days,*=*}
+section Needs Attention
+row Comments awaiting reply
+beside {comments.awaiting_reply|thousands}
+icon message-circle
+go comments
+label Open Recent Comments
+when dms
+  row Chats awaiting reply
+  beside {dms.chats_awaiting_reply|thousands}
+  when dms.reply_window_closing > 0
+    note {dms.reply_window_closing} closing soon
+  end
+  icon mail
+  go chats
+  label Open Direct Messages
+end
+row Reviews awaiting reply
+beside {reviews.awaiting_reply|thousands}
+icon star
+go reviews
+label View Reviews
+section Publishing, {span}
+let diff
+when posts.published_previous || posts.published_previous = 0
+  let moved {=posts.published - posts.published_previous}
+  when moved > 0
+    set diff ▲ {moved}
+  end
+  when moved < 0
+    set diff ▼ {=abs(moved)}
+  end
+end
+row Published
+beside {posts.published|thousands}
+note {diff}
+icon check
+go posts published
+label View Published Posts
+row Failed
+beside {posts.failed|thousands}
+icon close
+go posts failed
+label View Failed Posts
+let next
+when posts.next_scheduled_at
+  set next Next: {posts.next_scheduled_at|date} {posts.next_scheduled_at|clock}
+end
+row Scheduled ahead
+beside {posts.scheduled_ahead|thousands}
+note {next}
+icon clock
+go posts scheduled
+label View Scheduled Posts
+each pairs posts.by_platform
+  row {key|map:twitter=X,x=X,google_business=Google Business,linkedin=LinkedIn,tiktok=TikTok,youtube=YouTube,instagram=Instagram,facebook=Facebook,threads=Threads,pinterest=Pinterest,bluesky=Bluesky,telegram=Telegram,*=*}
+  beside {is.published|thousands} published
+  when is.failed > 0
+    note {is.failed} failed
+  end
+  icon globe
+end
+when engagement
+  section Engagement, {engagement.posts_with_insights|thousands} posts with insights
+  each pairs engagement.total
+    row {key|replace:_= |capital:words}
+    beside {is|thousands}
+    icon bar-chart
+  end
+end
+section Activity, {span}
+row Comments received
+beside {comments.received|thousands}
+icon message-circle
+go comments
+label Open Recent Comments
+row Reviews received
+beside {reviews.received|thousands}
+icon star
+go reviews
+label View Reviews
+when dms
+  row Messages received
+  beside {dms.inbound|thousands}
+  icon download
+  go chats
+  label Open Direct Messages
+  row Messages sent
+  beside {dms.outbound|thousands}
+  icon upload
+  go chats
+  label Open Direct Messages
+end
+row API calls
+beside {api.calls|thousands}
+icon activity
+section
+row Open Dashboard on Postproxy
+icon globe
+open https://app.postproxy.dev
+
+[status posts]
+let st {value}
+let pid
+let range
+use postlist
+
+[status post]
+use postpage
+
+[status text]
+use textpage
+
+[status thread]
+use thread
+
+[status comments]
+use comments
+
+[status chats]
+use chats
+
+[status chat]
+use chat
+
+[status reviews]
+use reviewpick
+
+[status reviewsof]
+use reviews
+
+[status review]
+use review
+
+[do status publish]
+use do-publish
+
+[do status delete]
+use do-delete
+
+[do status creply]
+use do-creply
+
+[do status cact]
+use do-cact
+
+[do status cdelete]
+use do-cdelete
+
+[do status send]
+use do-send
+
+[do status react]
+use do-react
+
+[do status unreact]
+use do-unreact
+
+[do status rreply]
+use do-rreply
+
+[do status rdelete]
+use do-rdelete
+
+[profiles]
+let only {value}
+fetch https://api.postproxy.dev/api/profiles
+header Authorization: Bearer {secret:key}
+failed 401 Postproxy refused the API key. Put a new one in the settings
+failed * Postproxy did not answer. {refusal.message, refusal.error, refusal.errors.0}
+also https://api.postproxy.dev/api/profile_groups/
+header Authorization: Bearer {secret:key}
+failed * go on
+as groups
+let all_ {data|json}
+when !all_
+  set all_ {.|json}
+end
+read accounts {all_|or:[]}
+let teams_ {groups.data|json}
+when !teams_
+  set teams_ {groups|json}
+end
+read teams {teams_|or:[]}
+each teams
+  let gid {id}
+  let gname {name}
+  when gid && !only || gid && only = {gid}
+    each accounts
+      match {name} {platform} {gname}
+      when profile_group_id = {gid}
+        section {gname}
+        row {name}
+        beside {platform|map:twitter=X,x=X,google_business=Google Business,linkedin=LinkedIn,tiktok=TikTok,youtube=YouTube,instagram=Instagram,facebook=Facebook,threads=Threads,pinterest=Pinterest,bluesky=Bluesky,telegram=Telegram,*=*}
+        note {post_count|plural:post/posts}
+        icon user
+        go stats {id}
+        label Show Stats
+        go posts {id}
+        label View Posts
+        let plat {platform|lower}
+        when plat = google_business
+          go reviewsof {id}
+          label View Reviews
+        end
+        open https://app.postproxy.dev/profiles/{id}
+        label Open Profile on Postproxy
+        when !only
+          go profiles {gid}
+          label Filter to This Group
+        else
+          go profiles
+          label Show All Groups
+        end
+        copy {gid}
+        label Copy Group Id
+      end
+    end
+  end
+end
+let known |
+each teams
+  set known {known}{id}|
+end
+each accounts
+  match {name} {platform}
+  let gid {profile_group_id}
+  when id && !only && !gid || id && !only && !(known has |{gid}|)
+    section Ungrouped
+    row {name}
+    beside {platform|map:twitter=X,x=X,google_business=Google Business,linkedin=LinkedIn,tiktok=TikTok,youtube=YouTube,instagram=Instagram,facebook=Facebook,threads=Threads,pinterest=Pinterest,bluesky=Bluesky,telegram=Telegram,*=*}
+    note {post_count|plural:post/posts}
+    icon user
+    go stats {id}
+    label Show Stats
+    go posts {id}
+    label View Posts
+    let plat {platform|lower}
+    when plat = google_business
+      go reviewsof {id}
+      label View Reviews
+    end
+    open https://app.postproxy.dev/profiles/{id}
+    label Open Profile on Postproxy
+  end
+end
+when typed
+  nothing No profile matches
+else
+  nothing No connected profiles
+end
+
+[profiles posts]
+let st
+let pid {value}
+let range
+use postlist
+
+[profiles stats]
+use stats
+
+[profiles post]
+use postpage
+
+[profiles text]
+use textpage
+
+[profiles thread]
+use thread
+
+[profiles reviewsof]
+use reviews
+
+[profiles review]
+use review
+
+[do profiles publish]
+use do-publish
+
+[do profiles delete]
+use do-delete
+
+[do profiles creply]
+use do-creply
+
+[do profiles cact]
+use do-cact
+
+[do profiles cdelete]
+use do-cdelete
+
+[do profiles rreply]
+use do-rreply
+
+[do profiles rdelete]
+use do-rdelete
+
+[publish]
+use pick
+
+[publish to]
+use to
+
+[do publish post]
+use do-post
+
+[do publish postfile]
+use do-postfile
+
+[posts]
+let st
+let pid
+let range
+let f {filter|or:all}
+when f = draft || f = scheduled || f = published || f = failed
+  set st {f}
+end
+when f = today || f = 7 || f = 30 || f = 90
+  set range {f}
+end
+use postlist
+
+[posts post]
+use postpage
+
+[posts text]
+use textpage
+
+[posts thread]
+use thread
+
+[do posts publish]
+use do-publish
+
+[do posts delete]
+use do-delete
+
+[do posts creply]
+use do-creply
+
+[do posts cact]
+use do-cact
+
+[do posts cdelete]
+use do-cdelete
+
+[comments]
+use comments
+
+[comments comments]
+use comments
+
+[comments thread]
+use thread
+
+[comments post]
+use postpage
+
+[comments text]
+use textpage
+
+[do comments publish]
+use do-publish
+
+[do comments delete]
+use do-delete
+
+[do comments creply]
+use do-creply
+
+[do comments cact]
+use do-cact
+
+[do comments cdelete]
+use do-cdelete
+
+[dms]
+use chats
+
+[dms chats]
+use chats
+
+[dms chat]
+use chat
+
+[do dms send]
+use do-send
+
+[do dms react]
+use do-react
+
+[do dms unreact]
+use do-unreact

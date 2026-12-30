@@ -1,0 +1,267 @@
+[check]
+let name {typed|trim|lower|replace:https://=|before:/}
+when name has .
+  fetch https://spaceship.dev/api/v1/domains/{name}/available
+  header X-Api-Key: {secret:key}
+  header X-Api-Secret: {secret:secret}
+  failed 401 Spaceship did not take this API key and secret
+  failed * {data.0.details|or:{detail}}
+  row {domain}
+  beside {result|map:available=Available,taken=Taken,invalidDomainName=Not a valid name,tldNotSupported=Ending not supported,*=Could not be checked}
+  when result = available
+    icon dot #30a14e
+    open https://www.spaceship.com/domain-search/?query={domain}
+    label Register on Spaceship
+  else
+    icon dot #d73a49
+    open https://{domain}
+    label Visit
+  end
+  copy {domain}
+  label Copy Domain
+else
+  nothing Type a whole domain, such as example.com
+end
+
+[domains]
+fetch https://spaceship.dev/api/v1/domains?take=100&skip={more|or:0}
+header X-Api-Key: {secret:key}
+header X-Api-Secret: {secret:secret}
+failed 401 Spaceship did not take this API key and secret
+each items
+  match {name}
+  let left {=floor((({expirationDate|unix|or:0}) - {now}) / 86400)}
+  let locked
+  let statuses {eppStatuses|list}
+  when statuses has clientTransferProhibited
+    set locked yes
+  end
+  row {name}
+  let state
+  when lifecycleStatus = grace1
+    set state Expired, soon offline
+  end
+  when lifecycleStatus = grace2
+    set state Expired, soon removed
+  end
+  when lifecycleStatus = redemption
+    set state In redemption
+  end
+  when lifecycleStatus = registered && left <= 30
+    set state Expires in {left} days
+  end
+  beside {state}
+  note {privacyProtection.level|map:high=Private,*=Public} · {locked|then:Locked|or:Unlocked} · {expirationDate|date}
+  icon globe
+  when state
+    icon warning-triangle
+  end
+  go records {name}
+  label Manage DNS Records
+  go show {name}
+  label Show Details
+  open https://{name}
+  label Visit
+  go code {name}
+  label Get Auth Code
+  when locked
+    ask unlock {name}
+    label Unlock Domain
+  else
+    do lock {name}
+    label Lock Domain
+  end
+  do nameservers {name}
+  label Change Nameservers
+  question provider Nameservers
+  kind choice
+  when nameservers.provider
+    start {nameservers.provider}
+  end
+  choice basic Spaceship nameservers
+  choice custom Custom nameservers
+  question hosts Custom Nameservers
+  about Two to twelve, with commas between them. Not needed for Spaceship ones
+  copy {name}
+  label Copy Domain
+end
+when =items.99.name
+  more {={more|or:0} + 100}
+end
+nothing No domain was found
+
+[domains show]
+fetch https://spaceship.dev/api/v1/domains/{value}
+header X-Api-Key: {secret:key}
+header X-Api-Secret: {secret:secret}
+failed 401 Spaceship did not take this API key and secret
+page # {name}
+page - **Status:** {lifecycleStatus|capital}
+page - **Registered:** {registrationDate|date}
+page - **Expires:** {expirationDate|date}
+page - **Auto renew:** {autoRenew|map:true=Yes,*=No}
+page - **Privacy:** {privacyProtection.level|map:high=Private,*=Public}
+page - **Nameservers:** {nameservers.provider|map:basic=Spaceship,*=Custom}
+page
+each nameservers.hosts
+  page - {.}
+end
+copy {nameservers.hosts|list}
+label Copy Nameservers
+
+[domains code]
+fetch https://spaceship.dev/api/v1/domains/{value}/transfer/auth-code
+header X-Api-Key: {secret:key}
+header X-Api-Secret: {secret:secret}
+failed 401 Spaceship did not take this API key and secret
+failed * {data.0.details|or:{detail}}
+page # {value}
+page - **Auth code:** `{authCode}`
+page - **Expires:** {expires|date|or:never}
+copy {authCode}
+label Copy Auth Code
+
+[do domains lock]
+fetch https://spaceship.dev/api/v1/domains/{value}/transfer/lock
+method PUT
+header X-Api-Key: {secret:key}
+header X-Api-Secret: {secret:secret}
+failed 401 Spaceship did not take this API key and secret
+header Content-Type: application/json
+body {"isLocked":true}
+failed * {data.0.details|or:{detail}}
+say Locked
+
+[do domains unlock]
+fetch https://spaceship.dev/api/v1/domains/{value}/transfer/lock
+method PUT
+header X-Api-Key: {secret:key}
+header X-Api-Secret: {secret:secret}
+failed 401 Spaceship did not take this API key and secret
+header Content-Type: application/json
+body {"isLocked":false}
+failed * {data.0.details|or:{detail}}
+say Unlocked
+
+[do domains nameservers]
+let hosts {answer.hosts|replace: =|lower}
+when answer.provider = custom && !hosts has ,
+  say Give at least two nameservers, with a comma between them
+else
+  let body "provider":"basic"
+  when answer.provider = custom
+    set body "provider":"custom","hosts":["{hosts|replace:,=","}"]
+  end
+  fetch https://spaceship.dev/api/v1/domains/{value}/nameservers
+  method PUT
+  header X-Api-Key: {secret:key}
+  header X-Api-Secret: {secret:secret}
+  header Content-Type: application/json
+  body {{body|raw}}
+  failed * {data.0.details|or:{detail}}
+  say Nameservers changed
+end
+
+[domains records]
+fetch https://spaceship.dev/api/v1/dns/records/{value}?take=100&skip={more|or:0}
+header X-Api-Key: {secret:key}
+header X-Api-Secret: {secret:secret}
+failed 401 Spaceship did not take this API key and secret
+failed * {data.0.details|or:{detail}}
+# A record has a `value` of its own only when it is a TXT one, so the domain is kept under another name.
+let domain {value}
+each items
+  match {name} {type} {address} {cname} {exchange} {.value}
+  let data {address|or:{cname}}{exchange}
+  when type = TXT
+    set data {.value}
+  end
+  row {name}
+  beside {data}
+  note {type} · {=ttl / 60} min
+  icon box
+  copy {data}
+  label Copy Value
+  ask delete {domain}~~{type}~~{name}~~{preference}~~{data}
+  label Delete Record
+end
+when =items.99.name
+  more {={more|or:0} + 100}
+end
+when !typed
+  row Add Record
+  note To {value}
+  icon plus
+  do add {value}
+  label Add Record
+  question type Type
+  kind choice
+  start A
+  choice A A
+  choice AAAA AAAA
+  choice CNAME CNAME
+  choice MX MX
+  choice TXT TXT
+  question host Host
+  about @ for the domain itself, or a name such as blog
+  question data Value
+  about An address, a host name or a text
+  question ttl Time To Live
+  kind choice
+  start 1800
+  choice 3600 60 min
+  choice 1800 30 min
+  choice 1200 20 min
+  choice 300 5 min
+  choice 60 1 min
+  question preference Preference
+  about For MX only, 0 to 65535
+  question force Conflicts
+  kind choice
+  start false
+  choice false Check for conflicts
+  choice true Force the change
+end
+nothing No record was found
+
+[do domains add]
+let field {answer.type|map:CNAME=cname,MX=exchange,TXT=value,*=address}
+let pref
+when answer.type = MX
+  set pref ,"preference":{=max(0, {answer.preference|or:10})}
+end
+when !answer.host || !answer.data
+  say Give a host and a value
+else
+  fetch https://spaceship.dev/api/v1/dns/records/{value}
+  method PUT
+  header X-Api-Key: {secret:key}
+  header X-Api-Secret: {secret:secret}
+  header Content-Type: application/json
+  body {"force":{answer.force|or:false},"items":[{"type":"{answer.type}","name":{answer.host|json},"{field}":{answer.data|json},"ttl":{answer.ttl|or:1800}{pref|raw}}]}
+  failed * {data.0.details|or:{detail}}
+  say Record added
+end
+
+[do domains delete]
+let domain {value|before:~~}
+let r {value|after:~~}
+let type {r|before:~~}
+set r {r|after:~~}
+let name {r|before:~~}
+set r {r|after:~~}
+let pref {r|before:~~}
+let data {r|after:~~}
+let field {type|map:CNAME=cname,MX=exchange,TXT=value,*=address}
+let extra
+when pref
+  set extra ,"preference":{pref}
+end
+fetch https://spaceship.dev/api/v1/dns/records/{domain}
+method DELETE
+header X-Api-Key: {secret:key}
+header X-Api-Secret: {secret:secret}
+header Content-Type: application/json
+body [{"type":"{type}","name":{name|json},"{field}":{data|json}{extra|raw}}]
+failed * {data.0.details|or:{detail}}
+say Record deleted

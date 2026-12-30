@@ -1,0 +1,290 @@
+/// Classes and their CSS: what one means, also with a number, a color or a variant, and which one sets a given value.
+namespace tailwindcss
+
+pub struct Class {
+    pub name: str = ""
+    pub css: str = ""
+    /// The page of the documentation that has it.
+    pub page: str = ""
+}
+
+/// A color of the palette.
+pub struct Color {
+    pub name: str = ""
+    pub hex: str = ""
+    pub value: str = ""
+}
+
+// What the standard library fails at is nothing here.
+pub fn find(text: str, what: str) -> Option<u64> { find_from(text, what, 0u64) }
+pub fn find_from(text: str, what: str, from: u64) -> Option<u64> {
+    let at: Option<u64> = try std.text.find_from(text, what, from)
+    at
+}
+pub fn strip_prefix(text: str, start: str) -> Option<str> { if text.starts_with(start) { .Some(text[start.len()..].clone()) } else { .None } }
+pub fn strip_suffix(text: str, end: str) -> Option<str> { if text.ends_with(end) { .Some(text[0u64..text.len() - end.len()].clone()) } else { .None } }
+pub fn halves(text: str, by: str) -> Option<(str, str)> {
+    let .Some(at) = find(text, by) else { return .None }
+    .Some((text[0u64..at].clone(), text[at + by.len()..].clone()))
+}
+
+/// `<n>` and its like, as one reads them.
+pub fn readable(text: str) -> str {
+    text.replace("<n>", "<number>").replace("<f>", "<fraction>").replace("<p>", "<percentage>").replace("[]", "[<value>]").replace("<v>", "<value>")
+}
+
+priv fn setting_all(props: str, value: str) -> str {
+    let cut = std.text.find(value, " /* ") ?? value.len()
+    let said = value[cut..].clone()
+    let parts = ["$p: ${value[0u64..cut]};$said" for p in props.split(",")]
+    std.text.join(parts, " ")
+}
+
+/// Every class of the documentation, unfolded.
+pub fn classes() -> Vec<Class> {
+    let out: Vec<Class> = []
+    let page = ""
+    for line in CLASSES.lines() {
+        if line.len() == 0u64 { continue }
+        if line.starts_with("#") { page = line[1u64..].clone(); continue }
+        let f = line.split("\t")
+        if line.starts_with("!") {
+            out.push(Class { name: f[0u64][1u64..].clone(), css: f[1u64].clone(), page: page.clone() })
+            continue
+        }
+        for pair in f[0u64].split(" ") {
+            let (prefix, props) = halves(pair, ":") ?? ("", pair.clone())
+            let lead = if prefix.len() > 0u64 { "$prefix-" } else { "" }
+            for i in 1u64..f.len() {
+                if f[i] == "@widths" {
+                    for w in WIDTHS.split(" ") {
+                        let (name, rem) = halves(w, "=") ?? ("", "")
+                        let px = (std.num.parse_u64(rem) ?? 0u64) * 16u64
+                        out.push(Class { name: "$lead$name", css: setting_all(props, "var(--container-$name) /* ${rem}rem (${px}px) */"), page: page.clone() })
+                    }
+                    continue
+                }
+                let (end, value) = halves(f[i], "=") ?? (f[i].clone(), f[i].clone())
+                out.push(Class { name: "$lead$end", css: setting_all(props, value), page: page.clone() })
+            }
+        }
+    }
+    out
+}
+
+pub fn colors() -> Vec<Color> {
+    let out: Vec<Color> = []
+    for line in COLORS.lines() {
+        let f = line.split("\t")
+        if f.len() == 3u64 { out.push(Color { name: f[0u64].clone(), hex: f[1u64].clone(), value: f[2u64].clone() }) }
+    }
+    out
+}
+
+priv fn number(text: str) -> Option<f64> {
+    if text.len() == 0u64 || text.byte(0u64) < 48u8 || text.byte(0u64) > 57u8 { return .None }
+    let n: Option<f64> = try std.num.parse_f64(text)
+    n
+}
+priv fn is_number(text: str) -> bool { number(text) is .Some(_) }
+
+/// What stands between `start` and `end`, when `text` has both.
+priv fn between(text: str, start: str, end: str) -> Option<str> {
+    if text.len() <= start.len() + end.len() || !text.starts_with(start) || !text.ends_with(end) { return .None }
+    .Some(text[start.len()..text.len() - end.len()].clone())
+}
+
+/// What `name` puts in the place of the mark of `pattern`, and the mark.
+priv fn filled(pattern: str, name: str) -> Option<(str, str)> {
+    for mark in ["<n>", "<f>", "<p>", "[]"] {
+        let .Some(at) = find(pattern, mark) else { continue }
+        let .Some(got) = between(name, pattern[0u64..at], pattern[at + mark.len()..]) else { return .None }
+        match mark {
+            "<n>" => { if is_number(got) { return .Some((mark.clone(), got)) } }
+            "<p>" => { if got.ends_with("%") && is_number(got[0u64..got.len() - 1u64]) { return .Some((mark.clone(), got)) } }
+            "<f>" => {
+                let (a, b) = halves(got, "/") ?? ("", "")
+                if is_number(a) && is_number(b) { return .Some((mark.clone(), got)) }
+            }
+            _ => {
+                if between(got, "[", "]") is .Some(v) { return .Some(("<v>".clone(), v.replace("_", " "))) }
+                if between(got, "(", ")") is .Some(v) { return .Some(("<v>".clone(), "var($v)")) }
+            }
+        }
+        return .None
+    }
+    .None
+}
+
+priv fn is_color(value: str) -> bool {
+    value.starts_with("#") || ["rgb", "hsl", "oklch", "oklab", "hwb", "color"].any(|s| value.starts_with(s))
+}
+
+/// A class with a color of the palette, such as `bg-sky-500/50`. What it sets is known from the one with `current`.
+priv fn colored(all: Vec<Class>, name: str) -> Option<Class> {
+    let (bare, part) = halves(name, "/") ?? (name.clone(), "")
+    for c in colors() {
+        if !bare.ends_with("-${c.name}") { continue }
+        let like = "${bare[0u64..bare.len() - c.name.len()]}current"
+        let .Some(i) = all.find_index(|k| k.name == like) else { continue }
+        let value = "var(--color-${c.name})"
+        if part.len() > 0u64 { value = "color-mix(in oklab, $value $part%, transparent)" }
+        return .Some(Class { name: name.clone(), css: "${all[i].css.replace("currentColor", value)} /* ${c.hex} */", page: all[i].page.clone() })
+    }
+    .None
+}
+
+/// Says after a value of the spacing scale how much that is: `calc(var(--spacing) * 4)` is `1rem (16px)`.
+pub fn measured(css: str) -> str {
+    let mark = "calc(var(--spacing) * "
+    let .Some(at) = find(css, mark) else { return css.clone() }
+    let from = at + mark.len()
+    let end = std.text.find_from(css, ")", from) ?? css.len()
+    let .Some(n) = number(css[from..end]) else { return css.clone() }
+    "$css /* ${kit.decimal(n / 4.0, 4u64)}rem (${kit.decimal(n * 4.0, 2u64)}px) */"
+}
+
+/// A class without its variants.
+priv fn plain_class(all: Vec<Class>, name: str) -> Option<Class> {
+    if all.find_index(|k| k.name == name) is .Some(i) { return .Some(all[i].clone()) }
+    if between(name, "[", "]") is .Some(own) {
+        if own.contains(":") { return .Some(Class { name: name.clone(), css: "${own.replace("_", " ").replace(":", ": ")};", page: "adding-custom-styles".clone() }) }
+    }
+    if colored(all, name) is .Some(c) { return .Some(c) }
+    let second: Option<Class> = .None
+    for k in all {
+        let .Some((mark, value)) = filled(k.name, name) else { continue }
+        let one = Class { name: name.clone(), css: measured(k.css.replace(mark, value).replace("<v>", value)), page: k.page.clone() }
+        // `text-[…]` is a size or a color: what stands in it tells.
+        if mark != "<v>" || is_color(value) == k.page.contains("color") { return .Some(one) }
+        if second is .None { second = .Some(one) }
+    }
+    second
+}
+
+/// The CSS around a class for `hover`, `md` or `group-focus`.
+priv fn around(variant: str) -> str {
+    for line in VARIANTS.lines() {
+        let (name, css) = halves(line, "\t") ?? ("", "")
+        if name == variant { return css.clone() }
+        for dots in ["[...]", "[…]"] {
+            if find(name, dots) is .Some(at) {
+                if between(variant, "${name[0u64..at]}[", "]") is .Some(v) { return css.replace("...", v).replace("…", v) }
+            }
+        }
+    }
+    for who in ["group", "peer"] {
+        if strip_prefix(variant, "$who-") is .Some(state) {
+            let css = around(state)
+            if find(css, "&:") is .Some(at) {
+                let how = css[at + 1u64..].clone().replace(" }", "")
+                return if who == "group" { "&:is(:where(.group)$how *)" } else { "&:is(:where(.peer)$how ~ *)" }
+            }
+        }
+    }
+    ""
+}
+
+/// The variants of a class and the rest: `md:hover:p-4` is `md`, `hover` and `p-4`. A colon in brackets belongs to the class.
+pub fn split_variants(name: str) -> (Vec<str>, str) {
+    let out: Vec<str> = []
+    let deep = 0u64
+    let from = 0u64
+    for i in 0u64..name.len() {
+        match name.byte(i) {
+            91u8 | 40u8 => { deep += 1u64 }
+            93u8 | 41u8 => { if deep > 0u64 { deep -= 1u64 } }
+            58u8 => { if deep == 0u64 { out.push(name[from..i].clone()); from = i + 1u64 } }
+            _ => {}
+        }
+    }
+    (out, name[from..].clone())
+}
+
+/// What a class means, with its variants and its `!`.
+pub fn meaning(all: Vec<Class>, typed: str) -> Option<Class> {
+    let name = if typed.starts_with(".") { typed[1u64..].clone() } else { typed.clone() }
+    let (variants, bare) = split_variants(name)
+    let strong = bare.starts_with("!") || bare.ends_with("!")
+    bare = std.text.trim_matches(bare, "!").clone()
+    if bare.len() == 0u64 { return .None }
+    let .Some(found) = plain_class(all, bare) else { return .None }
+    let css = if strong { found.css.replace(";", " !important;") } else { found.css.clone() }
+    let i = variants.len()
+    while i > 0u64 {
+        i -= 1u64
+        let by = around(variants[i])
+        if by.len() == 0u64 { return .None }
+        css = if by.ends_with(" }") { "${by[0u64..by.len() - 2u64]} { $css } }" } else { "$by { $css }" }
+    }
+    .Some(Class { name: name, css: css, page: found.page.clone() })
+}
+
+/// CSS with a line for each thing it sets.
+pub fn pretty(css: str) -> str {
+    let out = ""
+    let deep = 0u64
+    let fresh = true
+    let i = 0u64
+    while i < css.len() {
+        let c = css.byte(i)
+        if fresh {
+            if c == 32u8 { i += 1u64; continue }
+            if c == 125u8 { if deep > 0u64 { deep -= 1u64 } }
+            // What a value measures stays on its line.
+            if css[i..].starts_with("/*") && out.ends_with("\n") { out = "${out[0u64..out.len() - 1u64]} " } else { for _ in 0u64..deep { out.push("  ") } }
+            fresh = false
+        }
+        let end = if css[i..].starts_with("/*") { (std.text.find_from(css, "*/", i) ?? css.len() - 2u64) + 2u64 } else { i + 1u64 }
+        out.push(css[i..end])
+        if end > i + 1u64 || c == 59u8 || c == 123u8 || c == 125u8 {
+            if c == 123u8 { deep += 1u64 }
+            out.push("\n")
+            fresh = true
+        }
+        i = end
+    }
+    out.trim().clone()
+}
+
+/// The classes that set `prop` to `value`, such as `padding` to `12px`.
+pub fn setting(all: Vec<Class>, prop: str, value: str) -> Vec<Class> {
+    let out: Vec<Class> = []
+    // With a value in brackets it always goes, so these come last.
+    let own: Vec<Class> = []
+    let px = 0.0 - 1.0
+    if strip_suffix(value, "px") is .Some(n) { px = std.num.parse_f64(n) ?? px }
+    if strip_suffix(value, "rem") is .Some(n) { px = (std.num.parse_f64(n) ?? px / 16.0) * 16.0 }
+    let measure = if px >= 0.0 { "(${kit.decimal(px, 2u64)}px)" } else { "" }
+    let steps = kit.decimal(px / 4.0, 4u64)
+    for k in all {
+        if !k.css.starts_with("$prop: ") { continue }
+        let rest = k.css[prop.len() + 2u64..].clone()
+        if rest == "calc(var(--spacing) * <n>);" {
+            // The scale goes in quarters.
+            if px >= 0.0 && std.f64.round(px) == px { out.push(Class { name: k.name.replace("<n>", steps), css: measured(k.css.replace("<n>", steps)), page: k.page.clone() }) }
+        } else if k.name.contains("[]") {
+            if value.len() > 0u64 && !k.name.contains("<") { own.push(Class { name: k.name.replace("[]", "[${value.replace(" ", "_")}]"), css: k.css.replace("<v>", value), page: k.page.clone() }) }
+        } else if rest.starts_with(value) || measure.len() > 0u64 && rest.contains(measure) {
+            out.push(k.clone())
+        }
+    }
+    for k in own { out.push(k.clone()) }
+    out
+}
+
+/// How well a class answers what is typed. 0 is not at all.
+priv fn fits(k: Class, words: Vec<str>) -> u64 {
+    if words.all(|w| k.name.contains(w)) { return if k.name == words[0u64] { 4u64 } else if k.name.starts_with(words[0u64]) { 3u64 } else { 2u64 } }
+    if words.all(|w| k.name.contains(w) || k.css.contains(w) || k.page.contains(w)) { 1u64 } else { 0u64 }
+}
+
+pub fn searched(all: Vec<Class>, typed: str) -> Vec<Class> {
+    let words = [w.clone() for w in typed.split(" ") if w.len() > 0u64]
+    let out: Vec<Class> = []
+    if words.len() == 0u64 { return out }
+    for level in [4u64, 3u64, 2u64, 1u64] {
+        for k in all { if out.len() < 60u64 && fits(k, words) == level { out.push(k.clone()) } }
+    }
+    out
+}

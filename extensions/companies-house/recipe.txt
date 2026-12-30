@@ -1,0 +1,509 @@
+[companies]
+when !typed
+  kept saved
+  each lines
+    section Favorites
+    row {2}
+    beside {1}
+    go company {1}
+    label View Company
+    open https://find-and-update.company-information.service.gov.uk/company/{1}
+    label Open on Companies House
+    do unsave {1}
+    label Remove from Favorites
+  end
+  nothing Type a company name or number
+else
+  fetch https://api.company-information.service.gov.uk/search/companies?q={typed}&items_per_page=50&start_index={more|or:0}
+  header Authorization: Basic {base64:{secret:key}:}
+  each items
+    when !filter || filter = all || company_status = {filter}
+      row {title}
+      beside {company_number}
+      note {company_status|replace:-= |capital} · {address_snippet}
+      go company {company_number}
+      label View Company
+      open https://find-and-update.company-information.service.gov.uk/company/{company_number}
+      label Open on Companies House
+      copy {company_number}
+      label Copy Company Number
+      do save {company_number}/{title}
+      label Add to Favorites
+    end
+  end
+  when total_results > {=start_index + 50}
+    more {=start_index + 50}
+  end
+  nothing No company matches that
+end
+
+[companies company]
+fetch https://api.company-information.service.gov.uk/company/{value}
+header Authorization: Basic {base64:{secret:key}:}
+failed 404 No company has this number
+section Company
+row {company_name}
+beside {company_status|replace:-= |capital}
+note {type|map:ltd=Private Limited Company,plc=Public Limited Company,llp=Limited Liability Partnership,*=|or:{type}|replace:-= |capital}
+open https://find-and-update.company-information.service.gov.uk/company/{value}
+label Open on Companies House
+do save {value}/{company_name}
+label Add to Favorites
+row Company Number
+beside {company_number}
+copy {company_number}
+label Copy Company Number
+when date_of_creation
+  row Incorporated
+  beside {date_of_creation|date}
+end
+when date_of_cessation
+  row Dissolved
+  beside {date_of_cessation|date}
+end
+row Registered Office
+let office {registered_office_address.address_line_1}
+when registered_office_address.address_line_2
+  set office {office}, {registered_office_address.address_line_2}
+end
+when registered_office_address.locality
+  set office {office}, {registered_office_address.locality}
+end
+when registered_office_address.postal_code
+  set office {office} {registered_office_address.postal_code}
+end
+beside {office}
+copy {office}
+label Copy Address
+each sic_codes
+  row SIC Code
+  beside {.}
+end
+when accounts.next_due
+  row Next Accounts Due
+  beside {accounts.next_due|date}
+  when accounts.overdue = true
+    note Overdue
+  end
+end
+when accounts.last_accounts.made_up_to
+  row Last Accounts
+  beside {accounts.last_accounts.made_up_to|date}
+end
+when confirmation_statement.next_due
+  row Confirmation Statement Due
+  beside {confirmation_statement.next_due|date}
+  when confirmation_statement.overdue = true
+    note Overdue
+  end
+end
+section More
+row Officers
+go officers-of {value}
+label View Officers
+row Filing History
+go filings {value}
+label View Filing History
+row Persons with Significant Control
+go control {value}
+label View Persons with Significant Control
+row Charges
+go charges {value}
+label View Charges
+row Insolvency
+go insolvency {value}
+label View Insolvency
+each previous_company_names
+  section Previous Names
+  row {name}
+  note until {ceased_on|date}
+  copy {name}
+  label Copy Name
+end
+
+[companies officers-of]
+fetch https://api.company-information.service.gov.uk/company/{value}/officers?items_per_page=100&order_by=appointed_on
+header Authorization: Basic {base64:{secret:key}:}
+each items
+  when resigned_on
+    section Resigned
+  else
+    section Serving
+  end
+  row {name}
+  beside {officer_role|replace:-= |capital}
+  when resigned_on
+    note {appointed_on|date} – {resigned_on|date}
+  else
+    note since {appointed_on|date} · {occupation}
+  end
+  go appointments {links.officer.appointments|after:/officers/|before:/}
+  label View Appointments
+  open https://find-and-update.company-information.service.gov.uk/company/{value}/officers
+  label Open on Companies House
+  copy {name}
+  label Copy Name
+end
+nothing No officers on record
+
+[companies filings]
+fetch https://api.company-information.service.gov.uk/company/{value}/filing-history?items_per_page=50&start_index={more|or:0}
+header Authorization: Basic {base64:{secret:key}:}
+each items
+  row {description|replace:-= |capital}
+  beside {date|date}
+  note {type}
+  open https://find-and-update.company-information.service.gov.uk/company/{value}/filing-history/{transaction_id}/document?format=pdf&download=0
+  label Open Document in Browser
+  open https://find-and-update.company-information.service.gov.uk/company/{value}/filing-history/{transaction_id}/document?format=pdf&download=1
+  label Download Document
+  open https://find-and-update.company-information.service.gov.uk/company/{value}/filing-history
+  label Open Filing History on Companies House
+  copy {description|replace:-= |capital}
+  label Copy Description
+end
+when total_count > {=start_index + 50}
+  more {=start_index + 50}
+end
+nothing No filings on record
+
+[companies control]
+fetch https://api.company-information.service.gov.uk/company/{value}/persons-with-significant-control?items_per_page=100
+header Authorization: Basic {base64:{secret:key}:}
+failed 404 go on
+each items
+  let control
+  each natures_of_control
+    let words {.|replace:-= |replace:percent=%}
+    when control
+      set control {control}; {words}
+    else
+      set control {words|capital}
+    end
+  end
+  row {name}
+  when ceased_on
+    beside Ceased
+  end
+  note {control}
+  open https://find-and-update.company-information.service.gov.uk/company/{value}/persons-with-significant-control
+  label Open on Companies House
+  copy {name}
+  label Copy Name
+  copy {name}: {control}
+  label Copy Statement
+end
+nothing No persons with significant control on record
+
+[companies charges]
+fetch https://api.company-information.service.gov.uk/company/{value}/charges?items_per_page=100
+header Authorization: Basic {base64:{secret:key}:}
+failed 404 go on
+each items
+  row {classification.description, particulars.description, charge_code}
+  beside {status|replace:-= |capital}
+  note {persons_entitled.0.name} · created {created_on|date}
+  open https://find-and-update.company-information.service.gov.uk/company/{value}/charges
+  label Open Charges on Companies House
+  copy {classification.description}: {persons_entitled.0.name}, created {created_on}
+  label Copy Statement
+end
+nothing No charges on record
+
+[companies insolvency]
+fetch https://api.company-information.service.gov.uk/company/{value}/insolvency
+header Authorization: Basic {base64:{secret:key}:}
+failed 404 go on
+each cases
+  section Case {number}
+  row {type|replace:-= |capital}
+  open https://find-and-update.company-information.service.gov.uk/company/{value}/insolvency
+  label Open Insolvency on Companies House
+  copy {number}
+  label Copy Case Number
+  each dates
+    row {type|replace:-= |capital}
+    beside {date|date}
+  end
+  each practitioners
+    row {name}
+    beside {role|replace:-= |capital}
+  end
+end
+nothing No insolvency cases on record
+
+[officers]
+when !typed
+  nothing Type a director’s or secretary’s name
+else
+  fetch https://api.company-information.service.gov.uk/search/officers?q={typed}&items_per_page=30
+  header Authorization: Basic {base64:{secret:key}:}
+  also https://api.company-information.service.gov.uk/search/disqualified-officers?q={typed}&items_per_page=10
+  header Authorization: Basic {base64:{secret:key}:}
+  as banned
+  failed * go on
+  each banned.items
+    section Disqualified
+    row {title}
+    note {date_of_birth|date} · {address_snippet}
+    go disqualified {links.self|after:/disqualified-officers/}
+    label View Disqualification
+    open https://find-and-update.company-information.service.gov.uk/search/disqualified-officers?q={typed}
+    label Search Disqualified Directors Register
+  end
+  each items
+    section Officers
+    row {title}
+    beside {appointment_count|plural:appointment/appointments}
+    note {address_snippet}
+    go appointments {links.self|after:/officers/|before:/}
+    label View Appointments
+    open https://find-and-update.company-information.service.gov.uk{links.self|raw}
+    label Open on Companies House
+    copy {title}
+    label Copy Name
+  end
+  nothing Nobody by that name
+end
+
+[* appointments]
+fetch https://api.company-information.service.gov.uk/officers/{value}/appointments?items_per_page=50
+header Authorization: Basic {base64:{secret:key}:}
+each items
+  row {appointed_to.company_name}
+  beside {officer_role|replace:-= |capital}
+  when resigned_on
+    note {appointed_on|date} – {resigned_on|date} · {appointed_to.company_status|capital}
+  else
+    note since {appointed_on|date} · {appointed_to.company_status|capital}
+  end
+  go company {appointed_to.company_number}
+  label View Company
+  open https://find-and-update.company-information.service.gov.uk/company/{appointed_to.company_number}
+  label Open on Companies House
+end
+nothing No appointments on record
+
+[officers company]
+fetch https://api.company-information.service.gov.uk/company/{value}
+header Authorization: Basic {base64:{secret:key}:}
+failed 404 No company has this number
+section Company
+row {company_name}
+beside {company_status|replace:-= |capital}
+note {type|replace:-= }
+open https://find-and-update.company-information.service.gov.uk/company/{value}
+label Open on Companies House
+do save {value}/{company_name}
+label Add to Favorites
+row Company Number
+beside {company_number}
+copy {company_number}
+label Copy Company Number
+when date_of_creation
+  row Incorporated
+  beside {date_of_creation|date}
+end
+when date_of_cessation
+  row Dissolved
+  beside {date_of_cessation|date}
+end
+row Registered Office
+let office {registered_office_address.address_line_1}
+when registered_office_address.address_line_2
+  set office {office}, {registered_office_address.address_line_2}
+end
+when registered_office_address.locality
+  set office {office}, {registered_office_address.locality}
+end
+when registered_office_address.postal_code
+  set office {office} {registered_office_address.postal_code}
+end
+beside {office}
+copy {office}
+label Copy Address
+each sic_codes
+  row SIC Code
+  beside {.}
+end
+when accounts.next_due
+  row Next Accounts Due
+  beside {accounts.next_due|date}
+  when accounts.overdue = true
+    note Overdue
+  end
+end
+when accounts.last_accounts.made_up_to
+  row Last Accounts
+  beside {accounts.last_accounts.made_up_to|date}
+end
+when confirmation_statement.next_due
+  row Confirmation Statement Due
+  beside {confirmation_statement.next_due|date}
+  when confirmation_statement.overdue = true
+    note Overdue
+  end
+end
+section More
+row Officers
+go officers-of {value}
+label View Officers
+row Filing History
+go filings {value}
+label View Filing History
+row Persons with Significant Control
+go control {value}
+label View Persons with Significant Control
+row Charges
+go charges {value}
+label View Charges
+row Insolvency
+go insolvency {value}
+label View Insolvency
+each previous_company_names
+  section Previous Names
+  row {name}
+  note until {ceased_on|date}
+  copy {name}
+  label Copy Name
+end
+
+[officers disqualified]
+fetch https://api.company-information.service.gov.uk/disqualified-officers/{value}
+header Authorization: Basic {base64:{secret:key}:}
+section Disqualified
+row {forename, name} {surname}
+open https://find-and-update.company-information.service.gov.uk/search/disqualified-officers
+label Search Disqualified Directors Register
+each disqualifications
+  row {reason.act|replace:-= |capital}
+  beside {disqualified_from|date} – {disqualified_until|date}
+  note section {reason.section} · {court_name}
+  each company_names
+    row {.}
+  end
+end
+
+[do * save]
+keep saved {value|before:/}\t{value|after:/}
+say Added to the favorites
+
+[do companies unsave]
+forget saved {value}
+say Removed from the favorites
+
+[officers officers-of]
+fetch https://api.company-information.service.gov.uk/company/{value}/officers?items_per_page=100&order_by=appointed_on
+header Authorization: Basic {base64:{secret:key}:}
+each items
+  when resigned_on
+    section Resigned
+  else
+    section Serving
+  end
+  row {name}
+  beside {officer_role|replace:-= |capital}
+  when resigned_on
+    note {appointed_on|date} – {resigned_on|date}
+  else
+    note since {appointed_on|date} · {occupation}
+  end
+  go appointments {links.officer.appointments|after:/officers/|before:/}
+  label View Appointments
+  open https://find-and-update.company-information.service.gov.uk/company/{value}/officers
+  label Open on Companies House
+  copy {name}
+  label Copy Name
+end
+nothing No officers on record
+
+
+[officers filings]
+fetch https://api.company-information.service.gov.uk/company/{value}/filing-history?items_per_page=50&start_index={more|or:0}
+header Authorization: Basic {base64:{secret:key}:}
+each items
+  row {description|replace:-= |capital}
+  beside {date|date}
+  note {type}
+  open https://find-and-update.company-information.service.gov.uk/company/{value}/filing-history/{transaction_id}/document?format=pdf&download=0
+  label Open Document in Browser
+  open https://find-and-update.company-information.service.gov.uk/company/{value}/filing-history/{transaction_id}/document?format=pdf&download=1
+  label Download Document
+  open https://find-and-update.company-information.service.gov.uk/company/{value}/filing-history
+  label Open Filing History on Companies House
+  copy {description|replace:-= |capital}
+  label Copy Description
+end
+when total_count > {=start_index + 50}
+  more {=start_index + 50}
+end
+nothing No filings on record
+
+
+[officers control]
+fetch https://api.company-information.service.gov.uk/company/{value}/persons-with-significant-control?items_per_page=100
+header Authorization: Basic {base64:{secret:key}:}
+failed 404 go on
+each items
+  let control
+  each natures_of_control
+    let words {.|replace:-= |replace:percent=%}
+    when control
+      set control {control}; {words}
+    else
+      set control {words|capital}
+    end
+  end
+  row {name}
+  when ceased_on
+    beside Ceased
+  end
+  note {control}
+  open https://find-and-update.company-information.service.gov.uk/company/{value}/persons-with-significant-control
+  label Open on Companies House
+  copy {name}
+  label Copy Name
+  copy {name}: {control}
+  label Copy Statement
+end
+nothing No persons with significant control on record
+
+
+[officers charges]
+fetch https://api.company-information.service.gov.uk/company/{value}/charges?items_per_page=100
+header Authorization: Basic {base64:{secret:key}:}
+failed 404 go on
+each items
+  row {classification.description, particulars.description, charge_code}
+  beside {status|replace:-= |capital}
+  note {persons_entitled.0.name} · created {created_on|date}
+  open https://find-and-update.company-information.service.gov.uk/company/{value}/charges
+  label Open Charges on Companies House
+  copy {classification.description}: {persons_entitled.0.name}, created {created_on}
+  label Copy Statement
+end
+nothing No charges on record
+
+
+[officers insolvency]
+fetch https://api.company-information.service.gov.uk/company/{value}/insolvency
+header Authorization: Basic {base64:{secret:key}:}
+failed 404 go on
+each cases
+  section Case {number}
+  row {type|replace:-= |capital}
+  open https://find-and-update.company-information.service.gov.uk/company/{value}/insolvency
+  label Open Insolvency on Companies House
+  copy {number}
+  label Copy Case Number
+  each dates
+    row {type|replace:-= |capital}
+    beside {date|date}
+  end
+  each practitioners
+    row {name}
+    beside {role|replace:-= |capital}
+  end
+end
+nothing No insolvency cases on record
+

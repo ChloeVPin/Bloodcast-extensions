@@ -1,0 +1,431 @@
+# Paper Desktop answers on this computer, as a server of the Model Context Protocol.
+[part session]
+fetch http://127.0.0.1:29979/mcp
+  method POST
+  header Accept: application/json, text/event-stream
+  header Content-Type: application/json
+  body {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"paper","version":"1.0"}}}
+  answer-header mcp-session-id
+  failed * Open Paper Desktop with a file loaded, then try again
+let sid {header.mcp-session-id}
+fetch http://127.0.0.1:29979/mcp
+  method POST
+  header Accept: application/json, text/event-stream
+  header Content-Type: application/json
+  header MCP-Protocol-Version: 2025-06-18
+  header MCP-Session-Id: {sid}
+  body {"jsonrpc":"2.0","method":"notifications/initialized"}
+  failed * go on
+  as noted
+
+[part result]
+let raw {res}
+let reply {res.result.content.0.text}
+let failed
+when res.error || res.result.isError = true
+  set failed yes
+end
+when !reply
+  let line {raw|after:data: }
+  read msg {line}
+  set reply {msg.result.content.0.text}
+  when msg.error || msg.result.isError = true
+    set failed yes
+  end
+end
+read out {reply}
+
+[recent]
+use session
+fetch http://127.0.0.1:29979/mcp
+  method POST
+  header Accept: application/json, text/event-stream
+  header Content-Type: application/json
+  header MCP-Protocol-Version: 2025-06-18
+  header MCP-Session-Id: {sid}
+  body {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_files","arguments":{"limit":100}}}
+  failed * Paper did not take that. Make sure a file is loaded
+  as res
+use result
+nothing No recent files. Open Paper Desktop with a file loaded
+section Open
+each out.files
+  match {name}
+  sort updatedAt down
+  when open = true || active = true
+    use file
+  end
+end
+section Recent
+each out.files
+  match {name}
+  sort updatedAt down
+  when open != true && active != true
+    use file
+  end
+end
+section Paper
+row Create a Paper File
+icon plus
+do create
+label Create
+question name Name
+
+
+[part file]
+row {name|line}
+let at {updatedAt}
+when at > 100000000000
+  set at {=floor(at / 1000)}
+end
+note {at|ago}
+icon M4 2H10L12 4V14H4ZM10 2V4H12
+when active = true
+  beside current
+end
+open paper://file/{id}
+label Open in Paper
+go tokens {id}
+label Show Design Tokens
+copy paper://file/{id}
+label Copy Paper Link
+
+[do recent create]
+use session
+fetch http://127.0.0.1:29979/mcp
+  method POST
+  header Accept: application/json, text/event-stream
+  header Content-Type: application/json
+  header MCP-Protocol-Version: 2025-06-18
+  header MCP-Session-Id: {sid}
+  body {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"create_file","arguments":{"name":"{answer.name|or:{value}}"}}}
+  failed * Paper did not take that. Make sure a file is loaded
+  as res
+use result
+let id {out.fileId|or:{out.id}}
+let plain {reply|replace:"=}
+when !id
+  set id {plain|trim}
+end
+open paper://file/{id}
+say Created and opened
+
+[create]
+let n {typed|trim}
+when !n
+  nothing Type a name for the new file
+else
+  row Create and Open “{n}”
+  icon plus
+  do create {n}
+  label Create
+end
+
+[do create create]
+use session
+fetch http://127.0.0.1:29979/mcp
+  method POST
+  header Accept: application/json, text/event-stream
+  header Content-Type: application/json
+  header MCP-Protocol-Version: 2025-06-18
+  header MCP-Session-Id: {sid}
+  body {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"create_file","arguments":{"name":"{answer.name|or:{value}}"}}}
+  failed * Paper did not take that. Make sure a file is loaded
+  as res
+use result
+let id {out.fileId|or:{out.id}}
+let plain {reply|replace:"=}
+when !id
+  set id {plain|trim}
+end
+open paper://file/{id}
+say Created and opened
+
+[tokens]
+use session
+fetch http://127.0.0.1:29979/mcp
+  method POST
+  header Accept: application/json, text/event-stream
+  header Content-Type: application/json
+  header MCP-Protocol-Version: 2025-06-18
+  header MCP-Session-Id: {sid}
+  body {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_files","arguments":{"limit":100}}}
+  failed * Paper did not take that. Make sure a file is loaded
+  as res
+use result
+nothing No Paper files. Open Paper Desktop with a file loaded
+section Choose a File
+each out.files
+  match {name}
+  sort updatedAt down
+  when active = true
+    use pick
+  end
+end
+each out.files
+  match {name}
+  sort updatedAt down
+  when active != true
+    use pick
+  end
+end
+
+[part pick]
+row {name|line}
+icon M4 2H10L12 4V14H4ZM10 2V4H12
+when active = true
+  beside current
+end
+go file {id}
+label Show Tokens
+open paper://file/{id}
+label Open in Paper
+
+[tokens file]
+use session
+fetch http://127.0.0.1:29979/mcp
+  method POST
+  header Accept: application/json, text/event-stream
+  header Content-Type: application/json
+  header MCP-Protocol-Version: 2025-06-18
+  header MCP-Session-Id: {sid}
+  body {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_tokens","arguments":{"fileId":"{value}","format":"json"}}}
+  failed * Paper did not take that. Make sure a file is loaded
+  as res
+use result
+nothing No design tokens in this file
+let file {value}
+section Colors
+each out.tokens
+  match {name} {.value} {description}
+  sort name
+  when type = color
+    row {name|line}
+    let v {.value}
+    beside {description|line}
+    note {v}
+    icon hash
+    when type = color
+      icon color
+      when v has #
+        icon {v}
+      end
+    end
+    copy var({name})
+    label Copy Reference
+    copy {v}
+    label Copy Value
+    copy {name}: {v};
+    label Copy Declaration
+    copy {name}
+    label Copy Name
+    do edit {file}\t{name}
+    label Edit Token
+    question value Value
+    about var(--another-token) makes it follow that token
+    start {v}
+
+    question name Name
+    start {name}
+
+    question description Description
+    start {description}
+    ask delete {file}\t{name}
+    label Delete Token
+  end
+end
+section Typography
+each out.tokens
+  match {name} {.value} {description}
+  sort name
+  when type = fontFamily || type = fontSize || type = fontWeight || type = letterSpacing || type = lineHeight
+    row {name|line}
+    let v {.value}
+    beside {description|line}
+    note {v}
+    icon hash
+    when type = color
+      icon color
+      when v has #
+        icon {v}
+      end
+    end
+    copy var({name})
+    label Copy Reference
+    copy {v}
+    label Copy Value
+    copy {name}: {v};
+    label Copy Declaration
+    copy {name}
+    label Copy Name
+    do edit {file}\t{name}
+    label Edit Token
+    question value Value
+    about var(--another-token) makes it follow that token
+    start {v}
+
+    question name Name
+    start {name}
+
+    question description Description
+    start {description}
+    ask delete {file}\t{name}
+    label Delete Token
+  end
+end
+section Layout
+each out.tokens
+  match {name} {.value} {description}
+  sort name
+  when type = breakpoint || type = container || type = radius || type = spacing
+    row {name|line}
+    let v {.value}
+    beside {description|line}
+    note {v}
+    icon hash
+    when type = color
+      icon color
+      when v has #
+        icon {v}
+      end
+    end
+    copy var({name})
+    label Copy Reference
+    copy {v}
+    label Copy Value
+    copy {name}: {v};
+    label Copy Declaration
+    copy {name}
+    label Copy Name
+    do edit {file}\t{name}
+    label Edit Token
+    question value Value
+    about var(--another-token) makes it follow that token
+    start {v}
+
+    question name Name
+    start {name}
+
+    question description Description
+    start {description}
+    ask delete {file}\t{name}
+    label Delete Token
+  end
+end
+section Add
+row Create Token
+icon plus
+do make {value}
+label Create
+question name Name
+about Such as --color-brand-primary
+
+question type Type
+kind choice
+choice color Color
+choice fontFamily Font Family
+choice fontSize Font Size
+choice fontWeight Font Weight
+choice letterSpacing Letter Spacing
+choice lineHeight Line Height
+choice spacing Spacing
+choice radius Radius
+choice breakpoint Breakpoint
+choice container Container
+question value Value
+about var(--another-token) makes it follow that token
+
+question description Description
+
+[do tokens edit]
+let file {value|before:\t}
+let old {value|after:\t}
+let new {answer.name|trim}
+let v {answer.value|trim}
+let bare {new|after:--}
+when new != --{bare} || !bare
+  say A token name starts with --
+else
+  let n {v|times:1}
+  let q "{v|replace:\=\\|replace:"=\"}"
+  when n = {v}
+    set q {n}
+  end
+  let d {answer.description|replace:\=\\|replace:"=\"}
+  let extra ,"value":{q},"description":"{d}"
+  when new != {old}
+    set extra {extra},"newName":"{new}"
+  end
+  use session
+  fetch http://127.0.0.1:29979/mcp
+    method POST
+    header Accept: application/json, text/event-stream
+    header Content-Type: application/json
+    header MCP-Protocol-Version: 2025-06-18
+    header MCP-Session-Id: {sid}
+    body {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"set_tokens","arguments":{"fileId":"{file}","tokens":[{"name":"{old}"{extra|raw}}]}}}
+    failed * Paper did not take that. Make sure a file is loaded
+    as res
+  use result
+  when out.0.result = error || out.results.0.result = error || failed
+    say Paper did not save the token
+  else
+    say Token saved
+  end
+end
+
+[do tokens make]
+let file {value}
+let new {answer.name|trim}
+let v {answer.value|trim}
+let bare {new|after:--}
+when new != --{bare} || !bare
+  say A token name starts with --
+else
+  let n {v|times:1}
+  let q "{v|replace:\=\\|replace:"=\"}"
+  when n = {v}
+    set q {n}
+  end
+  let extra
+  let d {answer.description|trim|replace:\=\\|replace:"=\"}
+  when d
+    set extra ,"description":"{d}"
+  end
+  use session
+  fetch http://127.0.0.1:29979/mcp
+    method POST
+    header Accept: application/json, text/event-stream
+    header Content-Type: application/json
+    header MCP-Protocol-Version: 2025-06-18
+    header MCP-Session-Id: {sid}
+    body {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"create_tokens","arguments":{"fileId":"{file}","tokens":[{"name":"{new}","type":"{answer.type}","value":{q|raw}{extra|raw}}]}}}
+    failed * Paper did not take that. Make sure a file is loaded
+    as res
+  use result
+  when out.0.result = error || out.results.0.result = error || failed
+    say Paper did not create the token
+  else
+    say Token created
+  end
+end
+
+[do tokens delete]
+let file {value|before:\t}
+let old {value|after:\t}
+use session
+fetch http://127.0.0.1:29979/mcp
+  method POST
+  header Accept: application/json, text/event-stream
+  header Content-Type: application/json
+  header MCP-Protocol-Version: 2025-06-18
+  header MCP-Session-Id: {sid}
+  body {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"set_tokens","arguments":{"fileId":"{file}","tokens":[{"name":"{old}","delete":true}]}}}
+  failed * Paper did not take that. Make sure a file is loaded
+  as res
+use result
+when out.0.result = error || out.results.0.result = error || failed
+  say Paper did not delete the token
+else
+  say Token deleted
+end

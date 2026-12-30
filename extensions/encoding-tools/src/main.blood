@@ -1,0 +1,98 @@
+namespace encoding_tools
+
+priv fn decoded(s: str) -> Option<str> {
+    let flat = s.replace("\n", "").replace("\r", "")
+    let bytes = std.enc.base64_decode_vec(flat, .Standard) ?? return .None
+    if std.enc.base64_str(bytes.view_of(), .Standard) != flat { return .None }
+    let t = std.text.from_utf8_slice(bytes.view_of()) ?? return .None
+    if t.contains("\0") || t.contains("\r") { return .None }
+    .Some(t)
+}
+
+priv fn from_file(a: kit.Ask, mut r: kit.Rows, path: str) -> str {
+    if !path.starts_with("/") || path.contains("\r") || path.contains("\n") || path.contains("\0") {
+        kit.nothing(mut r, "Choose a file with a single-line path")
+        return ""
+    }
+    let convert = a.command == "encode" || a.command == "decode"
+    if a.came.len() == 0u64 {
+        if convert { kit.run(mut r, "openssl", ["base64", "-A", "-in", path.clone()]) }
+        else { kit.run(mut r, "openssl", ["dgst", "-${a.command}", path.clone()]) }
+        return ""
+    }
+    let said = (kit.came(a, 0u64) ?? "").trim().clone()
+    if !convert {
+        let parts = said.split(" ")
+        let hex = parts[parts.len() - 1u64].clone()
+        let n: u64 = match a.command { "sha256" => 64, "sha512" => 128, "md5" => 32, _ => 40 }
+        if hex.len() == n && (try std.enc.hex_decode_vec(hex)) is .Ok(_) { return hex }
+    } else if said.len() > 0u64 {
+        if a.command == "encode" { return said }
+        return decoded(decoded(said) ?? "") ?? ""
+    }
+    kit.nothing(mut r, "Could not read that file. Check its size and permissions")
+    ""
+}
+
+priv fn bcrypt(a: kit.Ask) -> kit.Rows {
+    let r = kit.Rows {}
+    if !a.does {
+        kit.row(mut r, "Hash a Password")
+        kit.beside(mut r, "bcrypt · cost 10")
+        kit.do_it(mut r, "hash", "Enter Password")
+        kit.question(mut r, "text", "Password (up to 72 bytes)", "secret", "")
+        return r
+    }
+    let secret = kit.answered(a, "text")
+    if secret.len() == 0u64 { kit.say(mut r, "Enter a password"); return r }
+    if a.came.len() == 0u64 {
+        kit.run(mut r, "htpasswd", ["-niB", "-C", "10", "local"])
+        kit.input(mut r, "$secret\n")
+        return r
+    }
+    let hash = (std.text.strip_prefix((kit.came(a, 0u64) ?? "").trim(), "local:") ?? "").clone()
+    if hash.len() == 60u64 && hash.starts_with("$$2") && hash.contains("$$10$$") { kit.copy_secret(mut r, hash, "") }
+    else { kit.say(mut r, "Could not make a bcrypt hash. Check that htpasswd is installed") }
+    r
+}
+
+pub fn rows_for(a: kit.Ask) -> kit.Rows {
+    if a.command == "bcrypt" { return bcrypt(a) }
+    let r = kit.Rows {}
+    let label = match a.command {
+        "sha256" => "SHA-256"
+        "sha512" => "SHA-512"
+        "sha1" => "SHA-1"
+        "md5" => "MD5"
+        "encode" => "Base64"
+        "decode" => "Decoded text"
+        _ => return r
+    }
+    let files = kit.files(a)
+    let file = a.typed.len() == 0u64 && files.len() > 0u64
+    if file && files.len() != 1u64 { kit.nothing(mut r, "Select just one file"); return r }
+    let t = if a.typed.len() > 0u64 { a.typed.clone() } else { kit.fact(a, "clipboard") }
+    if !file && t.len() == 0u64 { kit.nothing(mut r, "Type or copy text, or select a file"); return r }
+    let out = if file { from_file(a, mut r, files[0u64]) } else {
+        match a.command {
+            "sha256" => std.enc.hex_str(std.crypto.sha256(t))
+            "sha512" => std.enc.hex_str(std.crypto.sha512(t))
+            "sha1" => std.enc.hex_str(std.crypto.sha1(t))
+            "md5" => std.enc.hex_str(std.crypto.md5(t))
+            "encode" => std.enc.base64_str(t, .Standard)
+            _ => decoded(t) ?? ""
+        }
+    }
+    if r.text.len() > 0u64 { return r }
+    if out.len() == 0u64 { kit.nothing(mut r, "Use Base64 that decodes to UTF-8 text"); return r }
+    if out.len() > 1000000u64 { kit.nothing(mut r, "The result is too long to copy. Try a smaller file"); return r }
+    let source = if file { std.path.file_name(files[0u64]) ?? "File" } else if a.typed.len() > 0u64 { "Typed text" } else { "Clipboard" }
+    kit.section(mut r, "$label · $source")
+    kit.row(mut r, if out.trim().len() == 0u64 { "Whitespace" } else { out.replace("\n", " ") })
+    kit.copy(mut r, out, "Copy")
+    kit.paste(mut r, out, "Paste")
+    if a.command != "encode" && a.command != "decode" { kit.copy(mut r, out.upper(), "Copy Uppercase") }
+    r
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } { kit.answer(rows_for(kit.asked())) }

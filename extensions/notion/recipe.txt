@@ -1,0 +1,1616 @@
+[part title]
+# The title stands in the one property that is of the kind `title`, whatever that is called.
+let named {title|join:plain_text}
+when object != data_source
+  each pairs properties
+    when is.type = title
+      set named {is.title|join:plain_text}
+    end
+  end
+end
+set named {named|trim|or:Untitled}
+
+[part face]
+use title
+let head {named}
+when icon.emoji
+  set head {icon.emoji} {named}
+end
+use link
+
+[part link]
+let link {url}
+when set.app = app
+  set link {url|replace:https://=notion://}
+end
+
+[part next]
+let next_ {none}
+when more
+  set next_ ,"start_cursor":"{more}"
+end
+
+[part days]
+# Today where the user is, as the seconds in which it began.
+let first 1970-01-02
+let zone {=86400 - {first|unix}}
+let today {=now + zone|iso|cut:0,10}
+let base {today|unix}
+
+[part page-first]
+when set.first = notion
+  open {link}
+  label Open in Notion
+  go page {id}
+  label Show Details
+else
+  go page {id}
+  label Show Details
+  open {link}
+  label Open in Notion
+end
+
+[part page-acts]
+do write {id}\t{named}\tend
+label Add Text to Its End
+question text What do you want to add?
+kind long
+do write {id}\t{named}\tstart
+label Add Text at Its Top
+question text What do you want to add?
+kind long
+do comment {id}
+label Add a Comment
+question text What do you want to say?
+kind long
+do rename {id}
+label Rename
+question name New title
+start {named}
+go move {id}\t{named}
+label Move to Another Place
+do text {id}
+label Copy What Is in It
+use copies
+ask trash {id}\t{named}
+label Move to the Trash
+
+[part copies]
+copy {url}
+label Copy the Link
+copy {named}
+label Copy the Title
+copy [{named}]({url})
+label Copy as a Markdown Link
+when id in pins
+  do unpin {id}
+  label Take Off the Top
+else
+  do pin {id}\t{kind}\t{head}\t{url}\t{named}
+  label Keep on Top
+end
+
+[part page]
+let kind page
+row {head}
+icon file-text
+note {last_edited_time|ago}
+use page-first
+use page-acts
+
+[part base]
+let kind data_source
+row {head}
+beside Database
+icon database
+note {last_edited_time|ago}
+use base-acts
+
+[part base-acts]
+go base {id}
+label Show Its Pages
+open {link}
+label Open in Notion
+do add data_source\t{id}\t{head}
+label New Page in It
+question title What is it called?
+go form {id}\t{head}
+label New Page, Filled In
+use copies
+
+[part any]
+use face
+when object = data_source
+  use base
+else
+  use page
+end
+
+[search]
+use next
+when filter = trash
+  fetch https://api.notion.com/v1/search?filter_properties=title
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Notion-Version: 2026-12-01
+    header Content-Type: application/json
+    body {"query":"{typed}","page_size":50,"filter":{"in_trash":true},"sort":{"timestamp":"last_edited_time","direction":"descending"}{next_|raw}}
+    as found
+    failed 404 Notion does not find it. The token has to be allowed to see it
+    failed * {refusal.message|then:{refusal.message}¦|replace:.¦=|replace:¦=}
+  each found.results
+    use face
+    row {head}
+    icon {object|map:data_source=database,*=file-text}
+    note {last_edited_time|ago}
+    when object = page
+      do restore {id}\t{named}
+      label Put It Back
+    end
+    open {link}
+    label Open in Notion
+    copy {named}
+    label Copy the Title
+  end
+  nothing The trash is empty
+else
+  # The end of an address that was pasted is the ID of what it leads to.
+  let ref {typed|before:?|last:/|last:-}
+  let size {ref|length}
+  let pasted {none}
+  when typed has notion.
+    when size = 32
+      set pasted yes
+    end
+  end
+  when pasted
+    fetch https://api.notion.com/v1/pages/{ref}
+      header Authorization: Bearer {secret:token}
+      header Notion-Version: 2026-12-01
+      as one
+      failed * go on
+    also https://api.notion.com/v1/databases/{ref}
+      header Authorization: Bearer {secret:token}
+      header Notion-Version: 2026-12-01
+      as many
+      failed * go on
+    each part one
+      section This One
+      use face
+      use page
+    end
+    each many.data_sources
+      section This One
+      row {name|or:Untitled}
+      beside Database
+      icon database
+      go base {id}
+      label Show Its Pages
+      open {typed}
+      label Open in Notion
+    end
+    nothing Notion does not find it. The token has to be allowed to see it
+  else
+    let what {none}
+    when filter = page
+      set what ,"filter":{"property":"object","value":"page"}
+    end
+    when filter = data_source
+      set what ,"filter":{"property":"object","value":"data_source"}
+    end
+    let order "timestamp":"last_edited_time","direction":"descending"
+    when typed
+      set order "property":"relevance"
+    end
+    fetch https://api.notion.com/v1/search?filter_properties=title
+      method POST
+      header Authorization: Bearer {secret:token}
+      header Notion-Version: 2026-12-01
+      header Content-Type: application/json
+      body {"query":"{typed}","page_size":50,"sort":{{order|raw}}{what|raw}{next_|raw}}
+      as found
+      failed 404 Notion does not find it. The token has to be allowed to see it
+      failed * {refusal.message|then:{refusal.message}¦|replace:.¦=|replace:¦=}
+    when !typed
+      when !more
+        kept pins
+        each lines
+          let id {1}
+          let kind {2}
+          let head {3}
+          let url {4}
+          let named {5}
+          use link
+          when !filter = {kind|map:page=data_source,*=page}
+            section On Top
+            row {head}
+            when kind = data_source
+              beside Database
+              icon database
+              use base-acts
+            else
+              icon file-text
+              use page-first
+              use page-acts
+            end
+          end
+        end
+      end
+    end
+    each found.results
+      let skip {none}
+      when !typed
+        when id in pins
+          set skip yes
+        end
+      end
+      when !skip
+        section {typed|then:Found|or:Edited Lately}
+        use any
+      end
+    end
+    nothing {typed|then:Nothing in Notion is called that|or:The token may not see any page yet}
+  end
+  when found.has_more = true
+    more {found.next_cursor}
+  end
+end
+when filter = trash
+  when found.has_more = true
+    more {found.next_cursor}
+  end
+end
+
+[databases]
+use next
+fetch https://api.notion.com/v1/search
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Notion-Version: 2026-12-01
+  header Content-Type: application/json
+  body {"page_size":100,"filter":{"property":"object","value":"data_source"},"sort":{"timestamp":"last_edited_time","direction":"descending"}{next_|raw}}
+  as found
+  failed 404 Notion does not find it. The token has to be allowed to see it
+  failed * {refusal.message|then:{refusal.message}¦|replace:.¦=|replace:¦=}
+each found.results
+  use face
+  let kind data_source
+  row {head}
+  beside {database_type|capital|replace:_= |replace:Github prs=Pull Requests}
+  icon database
+  note {last_edited_time|ago}
+  use base-acts
+end
+when found.has_more = true
+  more {found.next_cursor}
+end
+nothing The token may not see any database yet
+
+[part told]
+# What a property says, in words.
+let said {is.status.name, is.select.name, is.url, is.email, is.phone_number, is.number, is.formula.string, is.formula.number, is.rollup.number, is.created_by.name, is.last_edited_by.name}
+let from {is.date.start, is.formula.date.start, is.rollup.date.start, is.created_time, is.last_edited_time}
+when from
+  set said {from|date}
+  when from has T
+    set said {from|date}, {from|clock}
+  end
+end
+when is.date.end
+  set said {said} – {is.date.end|date}
+end
+when is.type = unique_id
+  set said {is.unique_id.prefix|then:{is.unique_id.prefix}-}{is.unique_id.number}
+end
+when is.type = checkbox
+  set said {is.checkbox|map:true=Yes,*=No}
+end
+when is.type = formula
+  when is.formula.type = boolean
+    set said {is.formula.boolean|map:true=Yes,*=No}
+  end
+end
+when is.type = multi_select
+  set said {is.multi_select|list:name}
+end
+when is.type = people
+  set said {is.people|list:name}
+end
+when is.type = files
+  set said {is.files|list:name}
+end
+when is.type = relation
+  set said {is.relation|count|plural:page/pages}
+end
+when is.type = rollup
+  when is.rollup.type = array
+    set said {is.rollup.array|count|plural:value/values}
+  end
+end
+when is.type = rich_text
+  set said {is.rich_text|join:plain_text}
+end
+
+[* base]
+use next
+fetch https://api.notion.com/v1/data_sources/{value.1}
+  header Authorization: Bearer {secret:token}
+  header Notion-Version: 2026-12-01
+  as base_
+  failed 404 Notion does not find it. The token has to be allowed to see it
+  failed * {refusal.message|then:{refusal.message}¦|replace:.¦=|replace:¦=}
+let state {none}
+let done {none}
+let people {none}
+let wanted {none}
+let columns {none}
+each pairs base_.properties
+  let mine_ {none}
+  when is.type = title
+    set mine_ yes
+  end
+  when is.type = status
+    set mine_ yes
+    when !state
+      set state {is.id}
+      set done {is.status.groups.2.name}
+      # First what is worked on, then what waits, then what is done.
+      each words 1 0 2
+        let nr_ {.}
+        each is.status.groups
+          when =nr - 1 == nr_
+            let ids {option_ids|list}
+            each is.status.options
+              when ids has {id}
+                set columns {columns}\n{name}\t{color}
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+  when is.type = people
+    set mine_ yes
+    when !people
+      set people {is.id}
+    end
+  end
+  when is.type = date
+    set mine_ yes
+  end
+  when is.type = select
+    set mine_ yes
+  end
+  when is.type = multi_select
+    set mine_ yes
+  end
+  when is.type = unique_id
+    set mine_ yes
+  end
+  when mine_
+    set wanted {wanted}&filter_properties={is.id}
+  end
+end
+let order "timestamp":"last_edited_time","direction":"descending"
+let ordered Last Edited
+kept sorts
+each lines
+  when 1 = {value.1}
+    set order "property":"{2}","direction":"{3}"
+    set ordered {4}
+  end
+end
+let rules {none}
+let sep {none}
+when people
+  when value.1 in only-mine
+    set rules {"property":"{people}","people":{"contains":"me"}}
+    set sep ,
+  end
+end
+when state
+  when value.1 in without-done
+    set rules {rules}{sep}{"property":"{state}","status":{"group_does_not_equal":"{done}"}}
+  end
+end
+let only {none}
+when rules
+  set only ,"filter":{"and":[{rules}]}
+end
+fetch https://api.notion.com/v1/data_sources/{value.1}/query?{wanted|cut:1,4000|raw}
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Notion-Version: 2026-12-01
+  header Content-Type: application/json
+  body {"page_size":100,"result_type":"page","sorts":[{{order|raw}}]{only|raw}{next_|raw}}
+  as found
+  failed 404 Notion does not find it. The token has to be allowed to see it
+  failed * {refusal.message|then:{refusal.message}¦|replace:.¦=|replace:¦=}
+each lines columns
+  let column {1}
+  let tint {2|map:gray=#8b8d98,brown=#a18072,orange=#f76b15,yellow=#ffc53d,green=#30a46c,blue=#3b82f6,purple=#8e4ec6,pink=#d6409f,red=#e5484d,*=#8b8d98}
+  each found.results
+    let mine_ {none}
+    each pairs properties
+      when is.id = {state}
+        set mine_ {is.status.name}
+      end
+    end
+    when mine_ = {column}
+      section {column}
+      use entry
+    end
+  end
+end
+when columns
+  each found.results
+    let mine_ {none}
+    each pairs properties
+      when is.id = {state}
+        set mine_ {is.status.name}
+      end
+    end
+    when !mine_
+      let tint {none}
+      section Without a Status
+      use entry
+    end
+  end
+else
+  each found.results
+    let tint {none}
+    section {base_.title|join:plain_text|or:Untitled}
+    use entry
+  end
+end
+when found.has_more = true
+  more {found.next_cursor}
+else
+  section This Database
+  row New Page
+  icon plus
+  do add data_source\t{value.1}\t{base_.title|join:plain_text|or:Untitled}
+  label Add
+  question title What is it called?
+  go form {value.1}\t{base_.title|join:plain_text|or:Untitled}
+  label Fill In and Add
+  row Sorted by {ordered}
+  icon sliders
+  go sort {value.1}
+  label Sort It Otherwise
+  when people
+    when value.1 in only-mine
+      row Only Yours Are Shown
+      icon user
+      do everybody {value.1}
+      label Show Everybody’s
+    else
+      row Everybody’s Are Shown
+      icon users
+      do only-mine {value.1}
+      label Show Only Yours
+    end
+  end
+  when state
+    when value.1 in without-done
+      row What Is Done Is Left Out
+      icon eye-off
+      do with-done {value.1}
+      label Show It
+    else
+      row What Is Done Is Shown Too
+      icon eye
+      do without-done {value.1}
+      label Leave It Out
+    end
+  end
+  row Open It in Notion
+  icon external-link
+  let url {base_.url}
+  use link
+  open {link}
+  label Open
+  copy {url}
+  label Copy the Link
+end
+
+[part entry]
+use face
+let kind page
+let tags {none}
+let day {none}
+let who {none}
+let number {none}
+each pairs properties
+  when is.type = select
+    set tags {tags}{is.select.name|then: · {is.select.name}}
+  end
+  when is.type = multi_select
+    let some {is.multi_select|list:name}
+    set tags {tags}{some|then: · {some}}
+  end
+  when is.type = people
+    set who {is.people|list:name}
+  end
+  when is.type = date
+    when !day
+      set day {is.date.start|date}
+    end
+  end
+  when is.unique_id.number
+    set number {is.unique_id.number}
+    when is.unique_id.prefix
+      set number {is.unique_id.prefix}-{is.unique_id.number}
+    end
+  end
+end
+row {head}
+beside {number}{tags}
+words {who} {day}
+note {day} · {who}
+when tint
+  icon dot {tint}
+else
+  icon file-text
+end
+use page-first
+when state
+  go option {id}\t{value.1}\t{state}\tstatus
+  label Change the Status
+end
+use page-acts
+
+[* sort]
+fetch https://api.notion.com/v1/data_sources/{value.1}
+  header Authorization: Bearer {secret:token}
+  header Notion-Version: 2026-12-01
+  failed 404 Notion does not find it. The token has to be allowed to see it
+  failed * {refusal.message|then:{refusal.message}¦|replace:.¦=|replace:¦=}
+section Sorted by
+row Last Edited
+icon clock
+do unsort {value.1}
+label Choose
+each pairs properties
+  when !is.type = relation
+    when !is.type = files
+      row {key}
+      icon {is.type|map:status=dot,select=tag,multi_select=tag,date=calendar,created_time=clock,last_edited_time=clock,people=user,created_by=user,last_edited_by=user,checkbox=check,url=link,email=mail,phone_number=phone,files=file-text,relation=link,number=hash,unique_id=hash,*=align-left}
+      do sort {value.1}\t{is.id}\tascending\t{key}
+      label Smallest or First at the Top
+      do sort {value.1}\t{is.id}\tdescending\t{key}
+      label Largest or Last at the Top
+    end
+  end
+end
+
+[* page]
+fetch https://api.notion.com/v1/pages/{value.1}
+  header Authorization: Bearer {secret:token}
+  header Notion-Version: 2026-12-01
+  as it
+  failed 404 Notion does not find it. The token has to be allowed to see it
+  failed * {refusal.message|then:{refusal.message}¦|replace:.¦=|replace:¦=}
+also https://api.notion.com/v1/pages/{value.1}/markdown
+  header Authorization: Bearer {secret:token}
+  header Notion-Version: 2026-12-01
+  as body_
+  failed * go on
+also https://api.notion.com/v1/comments?block_id={value.1}&page_size=100
+  header Authorization: Bearer {secret:token}
+  header Notion-Version: 2026-12-01
+  as talk_
+  failed * go on
+also https://api.notion.com/v1/blocks/{value.1}/children?page_size=100
+  header Authorization: Bearer {secret:token}
+  header Notion-Version: 2026-12-01
+  as in_
+  failed * go on
+let place {none}
+each part it
+  use face
+  let kind page
+  let talk {none}
+  each talk_.results
+    let words_ {rich_text|join:plain_text}
+    set talk {talk}\n\n**{display_name.resolved_name|or:Someone}** · {created_time|ago}\n\n{words_}
+  end
+  when talk
+    set talk \n\n## Comments{talk}
+  end
+  let text {body_.markdown|replace:<date start\="=|replace:" end\="= – |replace:" start-time\="=, |replace:<li>=\n- |replace:" />=|markdown}
+  when body_.truncated = true
+    set text {text}\n\nThere is more of it in Notion.
+  end
+  set place {parent.data_source_id}
+  row {head}
+  beside {is_locked|map:true=Locked,*=}
+  note {last_edited_time|ago}
+  icon file-text
+  page # {head}
+  page {text|or:Nothing is written in it.}{talk}
+  label Read
+  open {link}
+  label Open in Notion
+  use page-acts
+  let page_ {id}
+  each pairs properties
+    when !is.type = title
+      section About It
+      use told
+      let shape {is.type}
+      row {key}
+      note {said|line|or:–}
+      icon {shape|map:status=dot,select=tag,multi_select=tag,date=calendar,created_time=clock,last_edited_time=clock,people=user,created_by=user,last_edited_by=user,checkbox=check,url=link,email=mail,phone_number=phone,files=file-text,relation=link,number=hash,unique_id=hash,*=align-left}
+      when shape = status
+        go option {page_}\t{place}\t{is.id}\tstatus
+        label Change
+      end
+      when shape = select
+        go option {page_}\t{place}\t{is.id}\tselect
+        label Change
+      end
+      when shape = multi_select
+        go option {page_}\t{place}\t{is.id}\tmulti_select
+        label Change
+      end
+      when shape = date
+        go day {page_}\t{is.id}\t{key}
+        label Change
+      end
+      when shape = people
+        go person {page_}\t{is.id}\t{key}
+        label Change
+      end
+      when shape = checkbox
+        do set {page_}\t{is.id}\t{"checkbox":{is.checkbox|map:true=false,*=true}}
+        label {is.checkbox|map:true=Take the Check Off,*=Check It}
+      end
+      when shape = relation
+        when is.relation.0.id
+          go page {is.relation.0.id}
+          label Show the First One
+        end
+      end
+      when is.url
+        open {is.url}
+        label Open
+      end
+      when is.email
+        open mailto:{is.email}
+        label Write a Mail
+      end
+      let typed_ {shape|map:number=yes,rich_text=yes,url=yes,email=yes,phone_number=yes,*=}
+      when typed_
+        do type {page_}\t{is.id}\t{shape}
+        label Change
+        question text {key}
+        start {said}
+      end
+      when said
+        copy {said}
+        label Copy It
+      end
+    end
+  end
+end
+each in_.results
+  when type = child_page
+    section Pages in It
+    row {child_page.title|or:Untitled}
+    icon file-text
+    note {last_edited_time|ago}
+    go page {id}
+    label Show Details
+    let url https://www.notion.so/{id|replace:-=}
+    use link
+    open {link}
+    label Open in Notion
+  end
+  when type = child_database
+    section Pages in It
+    row {child_database.title|or:Untitled}
+    beside Database
+    icon database
+    go inside {id}
+    label Show Its Pages
+    let url https://www.notion.so/{id|replace:-=}
+    use link
+    open {link}
+    label Open in Notion
+  end
+end
+each talk_.results
+  section Comments
+  let words_ {rich_text|join:plain_text}
+  row {words_|line}
+  note {display_name.resolved_name} · {created_time|ago}
+  icon message-circle
+  page **{display_name.resolved_name|or:Someone}** · {created_time|ago}
+  page
+  page {words_}
+  label Read
+  copy {words_}
+  label Copy It
+  do reply {discussion_id}
+  label Answer
+  question text What do you want to say?
+  kind long
+end
+section New
+row Add a Comment
+icon plus
+do comment {value.1}
+label Comment
+question text What do you want to say?
+kind long
+row Add a Page in It
+icon plus
+do add page\t{value.1}\t{none}
+label Add
+question title What is it called?
+
+[* inside]
+fetch https://api.notion.com/v1/databases/{value.1}
+  header Authorization: Bearer {secret:token}
+  header Notion-Version: 2026-12-01
+  failed 404 Notion does not find it. The token has to be allowed to see it
+  failed * {refusal.message|then:{refusal.message}¦|replace:.¦=|replace:¦=}
+each data_sources
+  row {name|or:Untitled}
+  icon database
+  go base {id}
+  label Show Its Pages
+end
+nothing The token may not see what is in it
+
+[part option]
+let one {id}
+section {key}
+row {name}
+beside {description}
+let has_ {none}
+when now_ has |{id}|
+  set has_ yes
+end
+icon {has_|then:check|or:dot} {color|map:gray=#8b8d98,brown=#a18072,orange=#f76b15,yellow=#ffc53d,green=#30a46c,blue=#3b82f6,purple=#8e4ec6,pink=#d6409f,red=#e5484d,*=#8b8d98}
+when value.4 = multi_select
+  # All that it has, with this one or without it.
+  let all_ {none}
+  let sep {none}
+  each pairs it.properties
+    when is.id = {value.3}
+      each is.multi_select
+        when id != {one}
+          set all_ {all_}{sep}{"id":"{id}"}
+          set sep ,
+        end
+      end
+    end
+  end
+  when !has_
+    set all_ {all_}{sep}{"id":"{one}"}
+  end
+  do set {value.1}\t{value.3}\t{"multi_select":[{all_}]}
+  label {has_|then:Take It Off|or:Put It On}
+else
+  do set {value.1}\t{value.3}\t{"{value.4}":{"id":"{one}"}}
+  label Choose
+end
+
+[* option]
+fetch https://api.notion.com/v1/data_sources/{value.2}
+  header Authorization: Bearer {secret:token}
+  header Notion-Version: 2026-12-01
+  as base_
+  failed 404 Notion does not find it. The token has to be allowed to see it
+  failed * {refusal.message|then:{refusal.message}¦|replace:.¦=|replace:¦=}
+also https://api.notion.com/v1/pages/{value.1}
+  header Authorization: Bearer {secret:token}
+  header Notion-Version: 2026-12-01
+  as it
+  failed 404 Notion does not find it. The token has to be allowed to see it
+  failed * {refusal.message|then:{refusal.message}¦|replace:.¦=|replace:¦=}
+let now_ {none}
+each pairs it.properties
+  when is.id = {value.3}
+    set now_ |{is.status.id, is.select.id}|
+    each is.multi_select
+      set now_ {now_}{id}|
+    end
+  end
+end
+each pairs base_.properties
+  when is.id = {value.3}
+    when value.4 = status
+      each is.status.options
+        use option
+      end
+    end
+    when value.4 = select
+      each is.select.options
+        use option
+      end
+    end
+    when value.4 = multi_select
+      each is.multi_select.options
+        use option
+      end
+    end
+    when value.4 = select
+      row No {key}
+      icon close
+      do set {value.1}\t{value.3}\t{"select":null}
+      label Choose
+      row Another One
+      icon plus
+      do new-option {value.1}\t{value.3}
+      label Add
+      question name What is it called?
+    end
+  end
+end
+nothing There is nothing to choose from
+
+[* day]
+use days
+section {value.3}
+each words 0 1 2 7 14 30
+  let at {=base + {.} * 86400 + 43200}
+  row {.|map:0=Today,1=Tomorrow,2=In Two Days,7=In a Week,14=In Two Weeks,30=In a Month}
+  note {at|date}
+  icon calendar
+  do set {value.1}\t{value.2}\t{"date":{"start":"{at|iso|cut:0,10}"}}
+  label Choose
+end
+row Another Day
+icon note
+do day {value.1}\t{value.2}
+label Choose
+question day Which day?
+about As 2027-01-31, or 2027-01-31T15:00 with a time
+row No Day
+icon close
+do set {value.1}\t{value.2}\t{"date":null}
+label Choose
+
+[* person]
+fetch https://api.notion.com/v1/users/me
+  header Authorization: Bearer {secret:token}
+  header Notion-Version: 2026-12-01
+  as me_
+  failed 404 Notion does not find it. The token has to be allowed to see it
+  failed * {refusal.message|then:{refusal.message}¦|replace:.¦=|replace:¦=}
+also https://api.notion.com/v1/users?page_size=100
+  header Authorization: Bearer {secret:token}
+  header Notion-Version: 2026-12-01
+  as all_
+  failed * go on
+let me {me_.bot.owner.user.id}
+section {value.3}
+when me
+  row Me
+  icon user
+  do set {value.1}\t{value.2}\t{"people":[{"object":"user","id":"{me}"}]}
+  label Choose
+end
+row Nobody
+icon close
+do set {value.1}\t{value.2}\t{"people":[]}
+label Choose
+each all_.results
+  when type = person
+    when id != {me}
+      section The Others
+      row {name|or:Without a Name}
+      beside {person.email}
+      icon user
+      do set {value.1}\t{value.2}\t{"people":[{"object":"user","id":"{id}"}]}
+      label Choose
+    end
+  end
+end
+
+[* move]
+fetch https://api.notion.com/v1/search?filter_properties=title
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Notion-Version: 2026-12-01
+  header Content-Type: application/json
+  body {"page_size":100,"sort":{"timestamp":"last_edited_time","direction":"descending"}}
+  as found
+  failed 404 Notion does not find it. The token has to be allowed to see it
+  failed * {refusal.message|then:{refusal.message}¦|replace:.¦=|replace:¦=}
+each found.results
+  when id != {value.1}
+    use face
+    section Where Does “{value.2}” Go?
+    row {head}
+    beside {object|map:data_source=Database,*=}
+    icon {object|map:data_source=database,*=file-text}
+    do move {value.1}\t{object|map:data_source=data_source_id,*=page_id}\t{id}\t{head}
+    label Move It Here
+  end
+end
+nothing There is no other place that the token may see
+
+[part place]
+row Add to {place}
+beside {typed}
+icon {sort_|map:data_source=database,workspace=lock,*=file-text}
+do add {sort_}\t{home}\t{place}\t{typed}
+label Add
+do add {sort_}\t{home}\t{place}\t{typed}
+label Write Something in It, Too
+question text What is in it?
+kind long
+when sort_ = data_source
+  go form {home}\t{place}\t{typed}
+  label Fill In and Add
+end
+
+[add]
+when !typed
+  kept made
+  each lines
+    let id {1}
+    let named {2}
+    let head {2}
+    let url {4}
+    let kind page
+    use link
+    section Added Lately
+    row {2}
+    beside {5}
+    note {3|ago}
+    icon check #30a46c
+    use page-first
+    use page-acts
+  end
+  nothing Type what it is called, or paste an address to keep
+else
+  kept places
+  each lines
+    take 3
+    let sort_ {2}
+    let home {1}
+    let place {3}
+    section Used Last
+    use place
+  end
+  fetch https://api.notion.com/v1/search?filter_properties=title
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Notion-Version: 2026-12-01
+    header Content-Type: application/json
+    body {"page_size":100,"sort":{"timestamp":"last_edited_time","direction":"descending"}}
+    as found
+    failed 404 Notion does not find it. The token has to be allowed to see it
+    failed * {refusal.message|then:{refusal.message}¦|replace:.¦=|replace:¦=}
+  each words data_source page
+    let sort_ {.}
+    each found.results
+      when object = {sort_}
+        when !id in places
+          use face
+          let home {id}
+          let place {head}
+          section {sort_|map:data_source=Databases,*=Under a Page}
+          use place
+        end
+      end
+    end
+  end
+  when !workspace in places
+    let sort_ workspace
+    let home workspace
+    let place Your Private Pages
+    section On Its Own
+    use place
+  end
+end
+
+[* form]
+fetch https://api.notion.com/v1/data_sources/{value.1}
+  header Authorization: Bearer {secret:token}
+  header Notion-Version: 2026-12-01
+  as base_
+  failed 404 Notion does not find it. The token has to be allowed to see it
+  failed * {refusal.message|then:{refusal.message}¦|replace:.¦=|replace:¦=}
+let k_status {none}
+let k_select {none}
+let k_tag {none}
+let k_day {none}
+let k_link {none}
+let k_text {none}
+let k_who {none}
+each pairs base_.properties
+  when is.type = status
+    when !k_status
+      set k_status {is.id}
+    end
+  end
+  when is.type = select
+    when !k_select
+      set k_select {is.id}
+    end
+  end
+  when is.type = multi_select
+    when !k_tag
+      set k_tag {is.id}
+    end
+  end
+  when is.type = date
+    when !k_day
+      set k_day {is.id}
+    end
+  end
+  when is.type = url
+    when !k_link
+      set k_link {is.id}
+    end
+  end
+  when is.type = rich_text
+    when !k_text
+      set k_text {is.id}
+    end
+  end
+  when is.type = people
+    when !k_who
+      set k_who {is.id}
+    end
+  end
+end
+section {value.2}
+row New Page
+beside {value.3}
+icon plus
+do form {value.1}\t{value.2}\t{k_status}\t{k_select}\t{k_tag}\t{k_day}\t{k_link}\t{k_text}\t{k_who}
+label Fill In and Add
+question title Title
+start {value.3}
+each pairs base_.properties
+  when is.id = {k_status}
+    question status {key}
+    kind choice
+    choice none As Usual
+    each is.status.options
+      choice {id} {name}
+    end
+  end
+  when is.id = {k_select}
+    question select {key}
+    kind choice
+    choice none None
+    each is.select.options
+      choice {id} {name}
+    end
+  end
+  when is.id = {k_tag}
+    question tag {key}
+    kind choice
+    choice none None
+    each is.multi_select.options
+      choice {id} {name}
+    end
+  end
+  when is.id = {k_day}
+    question day {key}
+    about As 2027-01-31, or nothing
+  end
+  when is.id = {k_link}
+    question link {key}
+  end
+  when is.id = {k_text}
+    question text {key}
+  end
+  when is.id = {k_who}
+    question who {key}
+    kind choice
+    choice none Nobody
+    choice me Me
+  end
+end
+question body What is in it?
+kind long
+
+[note]
+use days
+let title_ {today|date}
+let journal {none}
+let journal-name {none}
+kept journal
+each lines
+  set journal {1}
+  set journal-name {2}
+end
+when journal
+  when typed
+    row Add to Today
+    beside {typed}
+    do note {typed}
+    label Add
+    note {journal-name}, {title_}
+  else
+    row Today
+    beside {journal-name}
+    note {title_}
+    do note
+    label Add a Note
+    question text What do you want to keep?
+    kind long
+    go today
+    label Show It
+  end
+  icon calendar
+  go journal
+  label Keep the Days in Another Page
+  do no-journal
+  label Keep No Days Any More
+else
+  row A Page for Each Day
+  beside {typed}
+  icon calendar
+  go journal {typed}
+  label Choose Where They Go
+end
+when typed
+  fetch https://api.notion.com/v1/search?filter_properties=title
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Notion-Version: 2026-12-01
+    header Content-Type: application/json
+    body {"page_size":50,"filter":{"property":"object","value":"page"},"sort":{"timestamp":"last_edited_time","direction":"descending"}}
+    as found
+    failed 404 Notion does not find it. The token has to be allowed to see it
+    failed * {refusal.message|then:{refusal.message}¦|replace:.¦=|replace:¦=}
+  kept pins
+  each lines
+    when 2 = page
+      section On Top
+      row {3}
+      icon file-text
+      do say {1}\t{5}\tend\t{typed}
+      label Add to Its End
+      do say {1}\t{5}\tstart\t{typed}
+      label Add at Its Top
+    end
+  end
+  each found.results
+    when !id in pins
+      use face
+      section Edited Lately
+      row {head}
+      icon file-text
+      note {last_edited_time|ago}
+      do say {id}\t{named}\tend\t{typed}
+      label Add to Its End
+      do say {id}\t{named}\tstart\t{typed}
+      label Add at Its Top
+    end
+  end
+end
+
+[* journal]
+fetch https://api.notion.com/v1/search?filter_properties=title
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Notion-Version: 2026-12-01
+  header Content-Type: application/json
+  body {"page_size":100,"filter":{"property":"object","value":"page"},"sort":{"timestamp":"last_edited_time","direction":"descending"}}
+  as found
+  failed 404 Notion does not find it. The token has to be allowed to see it
+  failed * {refusal.message|then:{refusal.message}¦|replace:.¦=|replace:¦=}
+each found.results
+  use face
+  section In Which Page Do the Days Go?
+  row {head}
+  icon file-text
+  do journal {id}\t{named}\t{value.1}
+  label Choose
+end
+nothing The token may not see any page yet
+
+[* today]
+use days
+let day_ {none}
+kept days
+each lines
+  when 1 = {today}
+    set day_ {2}
+  end
+end
+when day_
+  fetch https://api.notion.com/v1/pages/{day_}/markdown
+    header Authorization: Bearer {secret:token}
+    header Notion-Version: 2026-12-01
+    as body_
+    failed 404 Notion does not find it. The token has to be allowed to see it
+    failed * {refusal.message|then:{refusal.message}¦|replace:.¦=|replace:¦=}
+  row {today|date}
+  icon calendar
+  page # {today|date}
+  page {body_.markdown|markdown|or:Nothing is written in it.}
+  label Read
+  open https://www.notion.so/{day_|replace:-=}
+  label Open in Notion
+  go page {day_}
+  label Show Details
+else
+  nothing Nothing was kept today
+end
+
+[part styled]
+# How a note is written: as a point, as something to do, or as it is.
+let line {set.style|or:point|map:point=- ,task=- [ ] ,*=}{said_}
+
+[part noted]
+use days
+let journal {none}
+kept journal
+each lines
+  set journal {1}
+end
+let day_ {none}
+kept days
+each lines
+  when 1 = {today}
+    set day_ {2}
+  end
+end
+let there {none}
+when !day_
+  # Another computer may have made the page of today.
+  fetch https://api.notion.com/v1/search?filter_properties=title
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Notion-Version: 2026-12-01
+    header Content-Type: application/json
+    body {"query":"{today|date}","page_size":20,"filter":{"property":"object","value":"page"},"sort":{"timestamp":"last_edited_time","direction":"descending"}}
+    as found
+    failed * go on
+  each found.results
+    when parent.page_id = {journal}
+      use title
+      when named = {today|date}
+        set day_ {id}
+      end
+    end
+  end
+end
+when day_
+  fetch https://api.notion.com/v1/pages/{day_}/markdown
+    method PATCH
+    header Authorization: Bearer {secret:token}
+    header Notion-Version: 2026-12-01
+    header Content-Type: application/json
+    body {"type":"insert_content","insert_content":{"content":"{line}","position":{"type":"end"}},"markdown_version":"v2"}
+    as done_
+    failed * go on
+  set there {done_.id}
+end
+when !there
+  fetch https://api.notion.com/v1/pages
+    method POST
+    header Authorization: Bearer {secret:token}
+    header Notion-Version: 2026-12-01
+    header Content-Type: application/json
+    body {"parent":{"type":"page_id","page_id":"{journal}"},"properties":{"title":{"title":[{"type":"text","text":{"content":"{today|date}"}}]}},"markdown":"{line}","markdown_version":"v2"}
+    as new_
+    failed 404 Notion does not find it. The token has to be allowed to see it
+    failed * {refusal.message|then:{refusal.message}¦|replace:.¦=|replace:¦=}
+  set day_ {new_.id}
+end
+keep days {today}\t{day_}
+say Added to Today
+
+[do * note]
+let said_ {answer.text, value.1}
+use styled
+use noted
+
+[do * journal]
+# The days of another page stay where they are.
+forget days
+keep journal {value.1}\t{value.2}
+when value.3
+  let said_ {value.3}
+  use styled
+  use noted
+else
+  say The Days Go into {value.2}
+end
+
+[do * add]
+let title_ {answer.title, value.4}
+let words_ {title_|word:2}
+let link_ {none}
+when title_ has ://
+  when !words_
+    # An address alone is kept as a bookmark.
+    set link_ {title_}
+    set title_ {title_|after:://|before:?|replace:www.=}
+  end
+end
+let parent {"type":"page_id","page_id":"{value.2}"}
+when value.1 = data_source
+  set parent {"type":"data_source_id","data_source_id":"{value.2}"}
+end
+when value.1 = workspace
+  set parent {"type":"workspace","workspace":true}
+end
+let text {answer.text}
+when link_
+  set text <bookmark source="{link_}" />\n\n{answer.text}
+end
+fetch https://api.notion.com/v1/pages
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Notion-Version: 2026-12-01
+  header Content-Type: application/json
+  body {"parent":{parent|raw},"properties":{"title":{"title":[{"type":"text","text":{"content":"{title_}"}}]}},"markdown":"{text}","markdown_version":"v2"}
+  failed 404 Notion does not find it. The token has to be allowed to see it
+  failed * {refusal.message|then:{refusal.message}¦|replace:.¦=|replace:¦=}
+keep made {id}\t{title_}\t{now}\t{url}\t{value.3}
+when value.3
+  keep places {value.2}\t{value.1}\t{value.3}
+end
+say Added
+
+[do * form]
+let p_status {none}
+when value.3
+  let said_ {answer.status|or:none}
+  when said_ != none
+    set p_status ,"{value.3}":{"status":{"id":"{answer.status}"}}
+  end
+end
+let p_select {none}
+when value.4
+  let said_ {answer.select|or:none}
+  when said_ != none
+    set p_select ,"{value.4}":{"select":{"id":"{answer.select}"}}
+  end
+end
+let p_tag {none}
+when value.5
+  let said_ {answer.tag|or:none}
+  when said_ != none
+    set p_tag ,"{value.5}":{"multi_select":[{"id":"{answer.tag}"}]}
+  end
+end
+let p_day {none}
+when value.6
+  let said_ {answer.day|or:none}
+  when said_ != none
+    set p_day ,"{value.6}":{"date":{"start":"{answer.day}"}}
+  end
+end
+let p_link {none}
+when value.7
+  let said_ {answer.link|or:none}
+  when said_ != none
+    set p_link ,"{value.7}":{"url":{answer.link|json}}
+  end
+end
+let p_text {none}
+when value.8
+  let said_ {answer.text|or:none}
+  when said_ != none
+    set p_text ,"{value.8}":{"rich_text":[{"type":"text","text":{"content":{answer.text|json}}}]}
+  end
+end
+let p_who {none}
+when answer.who = me
+  fetch https://api.notion.com/v1/users/me
+    header Authorization: Bearer {secret:token}
+    header Notion-Version: 2026-12-01
+    as me_
+    failed 404 Notion does not find it. The token has to be allowed to see it
+    failed * {refusal.message|then:{refusal.message}¦|replace:.¦=|replace:¦=}
+  set p_who ,"{value.9}":{"people":[{"object":"user","id":"{me_.bot.owner.user.id}"}]}
+end
+fetch https://api.notion.com/v1/pages
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Notion-Version: 2026-12-01
+  header Content-Type: application/json
+  body {"parent":{"type":"data_source_id","data_source_id":"{value.1}"},"properties":{"title":{"title":[{"type":"text","text":{"content":"{answer.title}"}}]}{p_status|raw}{p_select|raw}{p_tag|raw}{p_day|raw}{p_link|raw}{p_text|raw}{p_who|raw}},"markdown":"{answer.body}","markdown_version":"v2"}
+  failed 404 Notion does not find it. The token has to be allowed to see it
+  failed * {refusal.message|then:{refusal.message}¦|replace:.¦=|replace:¦=}
+keep made {id}\t{answer.title}\t{now}\t{url}\t{value.2}
+keep places {value.1}\tdata_source\t{value.2}
+say Added to {value.2}
+
+[do * say]
+let said_ {value.4}
+use styled
+fetch https://api.notion.com/v1/pages/{value.1}/markdown
+  method PATCH
+  header Authorization: Bearer {secret:token}
+  header Notion-Version: 2026-12-01
+  header Content-Type: application/json
+  body {"type":"insert_content","insert_content":{"content":"{line}","position":{"type":"{value.3}"}},"markdown_version":"v2"}
+  failed 404 Notion does not find it. The token has to be allowed to see it
+  failed * {refusal.message|then:{refusal.message}¦|replace:.¦=|replace:¦=}
+say Added to {value.2}
+
+[do * write]
+fetch https://api.notion.com/v1/pages/{value.1}/markdown
+  method PATCH
+  header Authorization: Bearer {secret:token}
+  header Notion-Version: 2026-12-01
+  header Content-Type: application/json
+  body {"type":"insert_content","insert_content":{"content":"{answer.text}","position":{"type":"{value.3}"}},"markdown_version":"v2"}
+  failed 404 Notion does not find it. The token has to be allowed to see it
+  failed * {refusal.message|then:{refusal.message}¦|replace:.¦=|replace:¦=}
+say Added to {value.2}
+
+[do * comment]
+fetch https://api.notion.com/v1/comments
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Notion-Version: 2026-12-01
+  header Content-Type: application/json
+  body {"parent":{"page_id":"{value.1}"},"markdown":"{answer.text}"}
+  failed 404 Notion does not find it. The token has to be allowed to see it
+  failed * {refusal.message|then:{refusal.message}¦|replace:.¦=|replace:¦=}
+say Said
+
+[do * reply]
+fetch https://api.notion.com/v1/comments
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Notion-Version: 2026-12-01
+  header Content-Type: application/json
+  body {"discussion_id":"{value.1}","markdown":"{answer.text}"}
+  failed 404 Notion does not find it. The token has to be allowed to see it
+  failed * {refusal.message|then:{refusal.message}¦|replace:.¦=|replace:¦=}
+say Said
+
+[do * rename]
+fetch https://api.notion.com/v1/pages/{value.1}
+  method PATCH
+  header Authorization: Bearer {secret:token}
+  header Notion-Version: 2026-12-01
+  header Content-Type: application/json
+  body {"properties":{"title":{"title":[{"type":"text","text":{"content":"{answer.name}"}}]}}}
+  failed 404 Notion does not find it. The token has to be allowed to see it
+  failed * {refusal.message|then:{refusal.message}¦|replace:.¦=|replace:¦=}
+say Renamed
+
+[do * set]
+fetch https://api.notion.com/v1/pages/{value.1}
+  method PATCH
+  header Authorization: Bearer {secret:token}
+  header Notion-Version: 2026-12-01
+  header Content-Type: application/json
+  body {"properties":{"{value.2}":{value.3|raw}}}
+  failed 404 Notion does not find it. The token has to be allowed to see it
+  failed * {refusal.message|then:{refusal.message}¦|replace:.¦=|replace:¦=}
+say Changed
+
+[do * day]
+fetch https://api.notion.com/v1/pages/{value.1}
+  method PATCH
+  header Authorization: Bearer {secret:token}
+  header Notion-Version: 2026-12-01
+  header Content-Type: application/json
+  body {"properties":{"{value.2}":{"date":{"start":"{answer.day}"}}}}
+  failed 404 Notion does not find it. The token has to be allowed to see it
+  failed * {refusal.message|then:{refusal.message}¦|replace:.¦=|replace:¦=}
+say Changed
+
+[do * new-option]
+fetch https://api.notion.com/v1/pages/{value.1}
+  method PATCH
+  header Authorization: Bearer {secret:token}
+  header Notion-Version: 2026-12-01
+  header Content-Type: application/json
+  body {"properties":{"{value.2}":{"select":{"name":"{answer.name}"}}}}
+  failed 404 Notion does not find it. The token has to be allowed to see it
+  failed * {refusal.message|then:{refusal.message}¦|replace:.¦=|replace:¦=}
+say Changed
+
+[do * type]
+let to null
+when answer.text
+  set to {answer.text|json}
+end
+when value.3 = number
+  set to {answer.text|replace:,=.|or:null}
+end
+when value.3 = rich_text
+  set to [{"type":"text","text":{"content":{answer.text|json}}}]
+end
+fetch https://api.notion.com/v1/pages/{value.1}
+  method PATCH
+  header Authorization: Bearer {secret:token}
+  header Notion-Version: 2026-12-01
+  header Content-Type: application/json
+  body {"properties":{"{value.2}":{"{value.3}":{to|raw}}}}
+  failed 404 Notion does not find it. The token has to be allowed to see it
+  failed * {refusal.message|then:{refusal.message}¦|replace:.¦=|replace:¦=}
+say Changed
+
+[do * trash]
+fetch https://api.notion.com/v1/pages/{value.1}
+  method PATCH
+  header Authorization: Bearer {secret:token}
+  header Notion-Version: 2026-12-01
+  header Content-Type: application/json
+  body {"in_trash":true}
+  failed 404 Notion does not find it. The token has to be allowed to see it
+  failed * {refusal.message|then:{refusal.message}¦|replace:.¦=|replace:¦=}
+say Moved to the Trash
+forget pins {value.1}
+forget made {value.1}
+
+[do * restore]
+fetch https://api.notion.com/v1/pages/{value.1}
+  method PATCH
+  header Authorization: Bearer {secret:token}
+  header Notion-Version: 2026-12-01
+  header Content-Type: application/json
+  body {"in_trash":false}
+  failed 404 Notion does not find it. The token has to be allowed to see it
+  failed * {refusal.message|then:{refusal.message}¦|replace:.¦=|replace:¦=}
+say Put Back
+
+[do * move]
+fetch https://api.notion.com/v1/pages/{value.1}/move
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Notion-Version: 2026-12-01
+  header Content-Type: application/json
+  body {"parent":{"type":"{value.2}","{value.2}":"{value.3}"}}
+  failed 404 Notion does not find it. The token has to be allowed to see it
+  failed * {refusal.message|then:{refusal.message}¦|replace:.¦=|replace:¦=}
+say Moved to {value.4}
+
+[do * text]
+fetch https://api.notion.com/v1/pages/{value.1}/markdown
+  header Authorization: Bearer {secret:token}
+  header Notion-Version: 2026-12-01
+  failed 404 Notion does not find it. The token has to be allowed to see it
+  failed * {refusal.message|then:{refusal.message}¦|replace:.¦=|replace:¦=}
+copy {markdown}
+say Copied
+
+[do * pin]
+keep pins {value}
+say Kept on Top
+
+[do * unpin]
+forget pins {value.1}
+say Taken Off the Top
+
+[do * sort]
+keep sorts {value}
+say Sorted by {value.4}
+
+[do * unsort]
+forget sorts {value.1}
+say Sorted by Last Edited
+
+[do * only-mine]
+keep only-mine {value.1}
+say Only Yours Are Shown
+
+[do * everybody]
+forget only-mine {value.1}
+say Everybody’s Are Shown
+
+[do * without-done]
+keep without-done {value.1}
+say What Is Done Is Left Out
+
+[do * with-done]
+forget without-done {value.1}
+say What Is Done Is Shown Too
+
+[do * no-journal]
+forget journal
+forget days
+say No Days Are Kept Any More

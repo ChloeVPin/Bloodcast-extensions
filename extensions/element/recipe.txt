@@ -1,0 +1,131 @@
+[search]
+fetch https://pubchem.ncbi.nlm.nih.gov/rest/pug/periodictable/JSON
+each Table.Row
+  match {Cell.1} {Cell.2} {Cell.0}
+  row {Cell.2}
+  beside {Cell.1}
+  note {Cell.3} · {Cell.0}
+  copy {Cell.3}
+  label Copy Atomic Weight
+  copy {Cell.1}
+  label Copy Symbol
+  open https://pubchem.ncbi.nlm.nih.gov/element/{Cell.0}
+  label Open
+  page # {Cell.2} ({Cell.1})\n\nAtomic number: {Cell.0}\nAtomic weight: {Cell.3}\nGroup: {Cell.15}\nAt room temperature: {Cell.11}\nElectrons: {Cell.5}\nElectronegativity: {Cell.6}\nMelts at: {Cell.12} K\nBoils at: {Cell.13} K\nDensity: {Cell.14} g/cm³\nDiscovered: {Cell.16}
+  label Show Details
+end
+nothing No element is called that
+
+[mass]
+let out
+let group
+let sym
+let num
+let inside
+let after
+let times
+each letters {typed|replace: =}$
+  let c {.}
+  let kind {c|map:0=digit,1=digit,2=digit,3=digit,4=digit,5=digit,6=digit,7=digit,8=digit,9=digit,(=open,)=close,$=end,*=letter}
+  let low {c|lower}
+  when kind = letter
+    when c = {low}
+      set sym {sym}{c}
+    else
+      let kind upper
+    end
+  end
+  when kind != digit
+    when kind != letter
+      when sym
+        when inside
+          set group {group} {sym}:{num|or:1}
+        else
+          set out {out} {sym}:{num|or:1}
+        end
+        set sym
+        set num
+      end
+      when after
+        set after
+        each words {group}
+          let s {.|before::}
+          let k {.|after::}
+          set out {out} {s}:{=k * max(times * 1, 1)}
+        end
+        set group
+        set times
+      end
+    end
+  end
+  when kind = upper
+    set sym {c}
+  end
+  when kind = digit
+    when after
+      set times {times}{c}
+    else
+      set num {num}{c}
+    end
+  end
+  when kind = open
+    set inside yes
+  end
+  when kind = close
+    set inside
+    set after yes
+  end
+end
+when out
+  fetch https://pubchem.ncbi.nlm.nih.gov/rest/pug/periodictable/JSON
+  let total 0
+  let unknown
+  let places {set.places|or:3}
+  each words {out}
+    let s {.|before::}
+    let k {.|after::}
+    let found
+    each Table.Row
+      when Cell.1 = {s}
+        set found yes
+        set total {=total + Cell.3 * k}
+      end
+    end
+    when !found
+      set unknown {unknown} {s}
+    end
+  end
+  when unknown
+    nothing No element is written{unknown}
+  else
+    let mass {total|fixed:3}
+    when places = 2
+      let mass {total|fixed:2}
+    end
+    when places = 4
+      let mass {total|fixed:4}
+    end
+    row {mass} g/mol
+    beside {typed}
+    copy {mass}
+    label Copy
+    section Parts
+    each words {out}
+      let s {.|before::}
+      let k {.|after::}
+      each Table.Row
+        when Cell.1 = {s}
+          let part {=Cell.3 * k}
+          let share {=part / total * 100}
+          row {Cell.2} × {k}
+          beside {part|fixed:2} g/mol
+          note {share|decimal:1}%
+          copy {part|fixed:2}
+          label Copy
+        end
+      end
+    end
+  end
+else
+  nothing Type a formula such as H2SO4
+end

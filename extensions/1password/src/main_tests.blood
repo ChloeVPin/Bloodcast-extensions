@@ -1,0 +1,40 @@
+namespace onepassword
+
+priv const LIST: str = "[{\"id\":\"abc123\",\"title\":\"GitHub\",\"version\":1,\"vault\":{\"id\":\"v1\",\"name\":\"Private\"},\"category\":\"LOGIN\",\"updated_at\":\"2026-12-20T10:00:00Z\",\"additional_information\":\"chloe\",\"urls\":[{\"label\":\"website\",\"primary\":true,\"href\":\"https://github.com\"}],\"tags\":[\"work\"]},{\"id\":\"def456\",\"title\":\"Wi-Fi\",\"vault\":{\"id\":\"v1\",\"name\":\"Private\"},\"category\":\"PASSWORD\",\"updated_at\":\"2025-01-02T10:00:00Z\"}]"
+
+test "items are read with their vault, category and info" {
+    let items = read_items(kit.json(LIST))
+    assert items.len() == 2u64 && items[0u64].id == "abc123" && items[0u64].title == "GitHub" && items[0u64].vault == "v1" && items[0u64].vault_name == "Private" && items[0u64].category == "LOGIN" && items[0u64].info == "chloe" && items[0u64].urls == "https://github.com"
+    assert read_items(kit.json("[]")).len() == 0u64 && read_items(kit.json("{\"a\":1}")).len() == 0u64
+    assert category_name("LOGIN") == "Login" && category_name("API_CREDENTIAL") == "API Credential" && category_name("WHAT") == "Item"
+}
+
+test "a row copies its password, username or one-time password" {
+    let got = rows_for(kit.Ask { came: [.Text(LIST)], facts: [("now", "1798502400"), ("zone", "0")] }).text
+    assert got.starts_with("section 1Password\nrow GitHub\nbeside Login · Private\nnote 9 days ago\nwords Private LOGIN chloe https://github.com work\ndo password abc123 v1\nlabel Copy Password\ndo username abc123 v1\nlabel Copy Username\ndo otp abc123 v1\nlabel Copy One-Time Password\nopen https://github.com\nlabel Open in Browser\nrow Wi-Fi\nbeside Password · Private\n")
+    assert rows_for(kit.Ask { came: [.Text("[]")] }).text == "nothing No items in 1Password\n"
+    assert rows_for(kit.Ask { came: [.Failed(1)] }).text.contains("1Password did not answer")
+    assert rows_for(kit.Ask { came: [.Text("<html>")] }).text.contains("something odd")
+}
+
+test "copying asks op for one field, and never says the secret" {
+    assert rows_for(kit.Ask { does: true, value: "password abc123 v1" }).text == "run op\nwith item\nwith get\nwith abc123\nwith --vault\nwith v1\nwith --fields\nwith label=password\nwith --reveal\n"
+    assert rows_for(kit.Ask { does: true, value: "username abc123 v1" }).text.contains("with label=username\n")
+    assert rows_for(kit.Ask { does: true, value: "otp abc123 v1" }).text == "run op\nwith item\nwith get\nwith abc123\nwith --vault\nwith v1\nwith --otp\n"
+    assert rows_for(kit.Ask { does: true, value: "password abc123 v1", came: [.Text("s3cr3t\n")] }).text == "copy-secret s3cr3t\nsay Copied the password\n"
+    assert rows_for(kit.Ask { does: true, value: "username abc123 v1", came: [.Text("chloe")] }).text == "copy chloe\nsay Copied the username\n"
+    assert rows_for(kit.Ask { does: true, value: "otp abc123 v1", came: [.Text("123456")] }).text == "copy-secret 123456\nsay Copied the one-time password\n"
+    assert rows_for(kit.Ask { does: true, value: "password abc123 v1", came: [.Text("")] }).text == "say 1Password has no password for that item\n"
+    assert rows_for(kit.Ask { does: true, value: "password abc123 v1", came: [.Failed(1)] }).text.contains("1Password did not answer")
+    assert rows_for(kit.Ask { does: true, value: "" }).text == "say There is nothing to copy\n"
+}
+
+test "each kind of item gets its own actions, and the filter keeps one kind" {
+    let cards = "[{\"id\":\"c1\",\"title\":\"Visa\",\"vault\":{\"id\":\"v1\"},\"category\":\"CREDIT_CARD\"},{\"id\":\"n1\",\"title\":\"Door Code\",\"vault\":{\"id\":\"v1\"},\"category\":\"SECURE_NOTE\"}]"
+    let got = rows_for(kit.Ask { came: [.Text(cards.clone()), .Text("[{\"account_uuid\":\"AB\"}]")] }).text
+    assert got.contains("do number c1 v1\nlabel Copy Card Number\nopen onepassword://view-item/?a=AB&v=v1&i=c1\nlabel Open in 1Password\n") && got.contains("do note n1 v1\n")
+    let only = rows_for(kit.Ask { came: [.Text(cards)], facts: [("filter", "SECURE_NOTE")] }).text
+    assert only.contains("row Door Code") && !only.contains("row Visa")
+    assert rows_for(kit.Ask { came: [.Text(LIST)], facts: [("filter", "IDENTITY")] }).text.contains("No items of that kind")
+    assert rows_for(kit.Ask { does: true, value: "note n1 v1" }).text.contains("with label=notesPlain\n")
+}

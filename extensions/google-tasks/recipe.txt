@@ -1,0 +1,711 @@
+[part days]
+# Today where the user is, as the number of a day since 1970
+let first_ 1970-01-02
+let zone_ {=86400 - {first_|unix}}
+let today_ {=floor((now + zone_) / 86400)}
+
+[part task]
+let id_ {.id}
+let title_ {.title|or:No Title}
+let notes_ {notes}
+let day_ {due|cut:0,10}
+let done_ {none}
+when .status = completed
+  set done_ yes
+end
+row {title_}
+words {ln_} {notes_|line}
+let parent_ {parent}
+let under_ {none}
+when parent_
+  each mates_
+    when id = {parent_}
+      set under_ {.title}
+    end
+  end
+end
+let where_ {ln_}
+when inlist_
+  set where_ {none}
+end
+when where_ && under_
+  beside {where_} · {under_}
+else
+  beside {where_, under_}
+end
+icon M2.5 8a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0-11 0
+when done_
+  note {completed|ago}
+  icon check #30a46c
+end
+when day_ && !done_
+  let off_ {=floor({due|unix} / 86400) - today_}
+  note {day_|date}
+  when off_ = 0
+    note Today
+  end
+  when off_ = 1
+    note Tomorrow
+  end
+  when off_ < 0
+    note {=0 - off_|plural:day/days} late
+    icon M2.5 8a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0-11 0 #e5484d
+  end
+end
+when done_
+  do reopen {li_}\t{id_}
+  label Not Done Yet
+else
+  do complete {li_}\t{id_}\t{title_}
+  label Mark as Done
+end
+when undo_
+  do undo
+  label Take Back “{undo_}”
+end
+when notes_
+  page # {title_}
+  page {notes_}
+  label Read the Notes
+end
+when !done_
+  do edit {li_}\t{id_}
+  label Change
+    question title Title
+    start {title_}
+    question notes Notes
+    kind long
+    start {notes_}
+    question due Day
+    about Such as 2027-01-05. Empty for none
+    start {day_}
+  do due {li_}\t{id_}\t0
+  label Do It Today
+  do due {li_}\t{id_}\t1
+  label Do It Tomorrow
+  do due {li_}\t{id_}\t7
+  label Do It in a Week
+  when day_
+    do due {li_}\t{id_}\tnone
+    label Take the Day Away
+  end
+  when !parent_
+    do under {li_}\t{id_}
+    label Add a Step
+      question title What belongs to it?
+  end
+  do top {li_}\t{id_}\t{parent_}
+  label Move to the Top
+  go move {li_}\t{id_}\t{title_}
+  label Move to Another List
+end
+open {webViewLink}
+label Open in Google Tasks
+open {assignmentInfo.linkToTask}
+label Open Where It Was Assigned
+each links
+  take 3
+  open {link}
+  label {.type|or:generic|map:email=Open the Mail,chat_message=Open the Message,keep_note=Open the Note,*=Open the Link}
+end
+copy {title_}
+label Copy the Title
+copy {webViewLink}
+label Copy the Link
+ask delete {li_}\t{id_}
+label Delete This Task
+
+[search]
+use days
+let undo_ {none}
+kept done
+each lines
+  take 1
+  set undo_ {3|or:the Last One}
+end
+let how_ {filter|or:open}
+let kind_ &showCompleted=false
+when how_ = done
+  let month_ {=(today_ - 30) * 86400|iso}
+  set kind_ &showCompleted=true&showHidden=true&completedMin={month_}
+end
+fetch https://tasks.googleapis.com/tasks/v1/users/@me/lists?maxResults=100
+  header Authorization: Bearer {secret:account}
+  as lists_
+  failed 404 Google finds this no more
+  failed * Google says: {refusal.error.message, refusal}
+let nth_ 0
+let free_ {none}
+let packs_ {none}
+let dated_ {none}
+let undated_ {none}
+each lists_.items
+  let turn_ {=nth_ % 5}
+  set nth_ {=nth_ + 1}
+  when turn_ = 0
+    set free_ {none}
+    each words yes
+      set free_ yes
+    end
+  end
+  when free_
+    also https://tasks.googleapis.com/tasks/v1/lists/{.id}/tasks?maxResults=100&showAssigned=true{kind_|raw}&fields=nextPageToken,items(id,title,notes,due,status,completed,parent,position,webViewLink,links,assignmentInfo)
+      header Authorization: Bearer {secret:account}
+      as in_
+      failed 404 Google finds this no more
+      failed * Google says: {refusal.error.message, refusal}
+  end
+  let li_ {.id}
+  let ln_ {.title}
+  when in_.items.0.id
+    set packs_ {packs_}{packs_|then:,}{"li":{li_|json},"ln":{ln_|json},"next":"{in_.nextPageToken|then:yes}","mates_":{in_.items|json}}
+  end
+end
+read all_ [{packs_|raw}]
+when how_ = list
+  let inlist_ yes
+  each all_
+    let li_ {li}
+    let ln_ {ln}
+    use tree
+    when next = yes
+      row More in {ln_}
+      icon list
+      go list {li_}\t{ln_}
+      label Show Them All
+    end
+  end
+else
+  each all_
+    let li_ {li}
+    let ln_ {ln}
+    each mates_
+      when how_ = done && .status = completed
+        set dated_ {dated_}{dated_|then:,}{"at":"{completed}","li":{li_|json},"ln":{ln_|json},"task":[{.|json}]}
+      end
+      when how_ != done && due
+        set dated_ {dated_}{dated_|then:,}{"at":"{due}","li":{li_|json},"ln":{ln_|json},"task":[{.|json}]}
+      end
+    end
+  end
+  when dated_
+    read days_ [{dated_|raw}]
+    when how_ = done
+      each days_
+        sort at down
+        let li_ {li}
+        let ln_ {ln}
+        section Done in the Last 30 Days
+        each task
+          use task
+        end
+      end
+    end
+    when how_ = open || how_ = today
+      each days_
+        sort at
+        let li_ {li}
+        let ln_ {ln}
+        let off_ {=floor({at|unix} / 86400) - today_}
+        let head_ Later
+        when off_ < 8
+          set head_ In the Next 7 Days
+        end
+        when off_ = 1
+          set head_ Tomorrow
+        end
+        when off_ = 0
+          set head_ Today
+        end
+        when off_ < 0
+          set head_ Overdue
+        end
+        when how_ = open || off_ <= 0
+          section {head_}
+          use one
+        end
+      end
+    end
+  end
+  when how_ = open || how_ = nodate
+    each all_
+      let li_ {li}
+      let ln_ {ln}
+      each mates_
+        sort position
+        when !due
+          section Without a Day
+          use task
+        end
+      end
+    end
+  end
+end
+when how_ = open || how_ = list
+  section New
+  row New Task
+  icon plus
+  do form
+  label Add a Task
+    question title What is to be done?
+    question list List
+    kind choice
+    each lists_.items
+      choice {.id} {.title}
+    end
+    question due Day
+    about Such as 2027-01-05. Empty for none
+    question notes Notes
+    kind long
+end
+nothing {how_|map:today=Nothing is due today,done=Nothing was done in the last 30 days,*=Nothing to do}
+
+[part tree]
+# A step stands under its task, or alone when that one is done already
+let with_ ,
+each mates_
+  when parent
+    set with_ {with_}{parent},
+  end
+end
+each mates_
+  sort position
+  let up_ {none}
+  when parent
+    let over_ {parent}
+    each mates_
+      when id = {over_}
+        set up_ yes
+      end
+    end
+  end
+  when !up_
+    let top_ {.id}
+    section {ln_}
+    use task
+    when with_ has ,{top_},
+      each mates_
+        sort position
+        when parent = {top_}
+          section {ln_}
+          use task
+        end
+      end
+    end
+  end
+end
+
+[part one]
+each task
+  use task
+end
+
+[* list]
+use days
+let undo_ {none}
+kept done
+each lines
+  take 1
+  set undo_ {3|or:the Last One}
+end
+let li_ {value.1}
+let ln_ {value.2}
+let inlist_ yes
+fetch https://tasks.googleapis.com/tasks/v1/lists/{value.1}/tasks?maxResults=100&showAssigned=true&showCompleted=false{more|then:&pageToken={more}}&fields=nextPageToken,items(id,title,notes,due,status,completed,parent,position,webViewLink,links,assignmentInfo)
+  header Authorization: Bearer {secret:account}
+  as in_
+  failed 404 Google finds this no more
+  failed * Google says: {refusal.error.message, refusal}
+read mates_ {in_.items|json|or:[]}
+use tree
+when in_.nextPageToken
+  more {in_.nextPageToken}
+end
+nothing Nothing to do in {value.2}
+
+[lists]
+fetch https://tasks.googleapis.com/tasks/v1/users/@me/lists?maxResults=100
+  header Authorization: Bearer {secret:account}
+  as lists_
+  failed 404 Google finds this no more
+  failed * Google says: {refusal.error.message, refusal}
+each lists_.items
+  section Your Lists
+  row {.title}
+  icon list
+  note {updated|ago}
+  go list {.id}\t{.title}
+  label Show Its Tasks
+  do add {.id}\t{.title}
+  label Add a Task
+    question title What is to be done?
+  do rename {.id}
+  label Rename
+    question title What should it be called?
+    start {.title}
+  copy {.title}
+  label Copy the Name
+  ask clear {.id}
+  label Clear What Is Done
+  ask unlist {.id}\t{.title}
+  label Delete This List and Its Tasks
+end
+section New
+row New List
+icon plus
+do newlist
+label Make a List
+  question title What is it called?
+
+[* move]
+fetch https://tasks.googleapis.com/tasks/v1/users/@me/lists?maxResults=100
+  header Authorization: Bearer {secret:account}
+  as lists_
+  failed 404 Google finds this no more
+  failed * Google says: {refusal.error.message, refusal}
+let from_ {value.1}
+each lists_.items
+  when id != {from_}
+    section Where To
+    row {.title}
+    icon list
+    do move {value.1}\t{value.2}\t{.id}\t{.title}
+    label Move It There
+  end
+end
+nothing There is no other list
+
+[new]
+let any_ {none}
+let usual_ {none}
+let called_ {none}
+when typed
+  kept lists
+  each lines
+    take 1
+    set any_ yes
+    set usual_ {1}
+    set called_ {2}
+  end
+  when !any_
+    fetch https://tasks.googleapis.com/tasks/v1/users/@me/lists?maxResults=100
+      header Authorization: Bearer {secret:account}
+      as lists_
+      failed 404 Google finds this no more
+      failed * Google says: {refusal.error.message, refusal}
+    set usual_ {lists_.items.0.id}
+    set called_ {lists_.items.0.title}
+  end
+  when usual_
+    section {called_}
+    row Add “{typed}”
+    icon plus
+    do add {usual_}\t{called_}\t{typed}
+    label Add
+    row For Today
+    icon calendar
+    do add {usual_}\t{called_}\t{typed}\t0
+    label Add It for Today
+    row For Tomorrow
+    icon calendar
+    do add {usual_}\t{called_}\t{typed}\t1
+    label Add It for Tomorrow
+    row In a Week
+    icon calendar
+    do add {usual_}\t{called_}\t{typed}\t7
+    label Add It for Next Week
+    row With a Day and Notes
+    icon calendar
+    do add {usual_}\t{called_}\t{typed}
+    label Choose
+      question due Day
+      about Such as 2027-01-05
+      question notes Notes
+      kind long
+  end
+  when any_
+    kept lists
+    each lines
+      when nr > 1
+        section Into Another List
+        row {2}
+        icon list
+        do add {1}\t{2}\t{typed}
+        label Add It There
+      end
+    end
+  else
+    each lists_.items
+      when nr > 1
+        section Into Another List
+        row {.title}
+        icon list
+        do add {.id}\t{.title}\t{typed}
+        label Add It There
+      end
+    end
+  end
+else
+  nothing Type what is to be done
+end
+
+[do * add]
+use days
+let when_ {none}
+when answer.due
+  let said_ {answer.due|unix}
+  when said_
+    set when_ {=said_ + zone_|iso|cut:0,10}T00:00:00.000Z
+  else
+    set when_ bad
+  end
+end
+when value.4
+  set when_ {=(today_ + {value.4}) * 86400|iso|cut:0,10}T00:00:00.000Z
+end
+let name_ {value.3, answer.title}
+let more_ {none}
+when when_ = bad
+  say Say the day as in 2027-01-05
+else
+  when !name_
+    say It needs a title
+  else
+    when when_
+      set more_ ,"due":"{when_}"
+    end
+    fetch https://tasks.googleapis.com/tasks/v1/lists/{value.1}/tasks
+      method POST
+      header Authorization: Bearer {secret:account}
+      header Content-Type: application/json
+      body {"title":"{name_}","notes":"{answer.notes}"{more_|raw}}
+      as new_
+      failed 404 Google finds this no more
+      failed * Google says: {refusal.error.message, refusal}
+    also https://tasks.googleapis.com/tasks/v1/users/@me/lists?maxResults=100
+      header Authorization: Bearer {secret:account}
+      as lists_
+      failed * go on
+    when lists_.items.0.id
+      forget lists
+      each lists_.items
+        reverse
+        keep lists {.id}\t{.title}
+      end
+    end
+    keep lists {value.1}\t{value.2}
+    say Added to {value.2}
+  end
+end
+
+[do * form]
+use days
+let when_ {none}
+when answer.due
+  let said_ {answer.due|unix}
+  when said_
+    set when_ {=said_ + zone_|iso|cut:0,10}T00:00:00.000Z
+  else
+    set when_ bad
+  end
+end
+let more_ {none}
+when when_ = bad
+  say Say the day as in 2027-01-05
+else
+  when !answer.title
+    say It needs a title
+  else
+    when when_
+      set more_ ,"due":"{when_}"
+    end
+    fetch https://tasks.googleapis.com/tasks/v1/lists/{answer.list|or:@default}/tasks
+      method POST
+      header Authorization: Bearer {secret:account}
+      header Content-Type: application/json
+      body {"title":"{answer.title}","notes":"{answer.notes}"{more_|raw}}
+      as new_
+      failed 404 Google finds this no more
+      failed * Google says: {refusal.error.message, refusal}
+    say Added
+  end
+end
+
+[do * edit]
+use days
+let when_ {none}
+when answer.due
+  let said_ {answer.due|unix}
+  when said_
+    set when_ {=said_ + zone_|iso|cut:0,10}T00:00:00.000Z
+  else
+    set when_ bad
+  end
+end
+when when_ = bad
+  say Say the day as in 2027-01-05
+else
+  let due_ null
+  when when_
+    set due_ "{when_}"
+  end
+  fetch https://tasks.googleapis.com/tasks/v1/lists/{value.1}/tasks/{value.2}
+    method PATCH
+    header Authorization: Bearer {secret:account}
+    header Content-Type: application/json
+    body {"title":"{answer.title}","notes":"{answer.notes}","due":{due_|raw}}
+    failed 404 Google finds this no more
+    failed * Google says: {refusal.error.message, refusal}
+  say Changed
+end
+
+[do * due]
+use days
+let off_ {value.3}
+let due_ null
+when off_ != none
+  set due_ "{=(today_ + off_) * 86400|iso|cut:0,10}T00:00:00.000Z"
+end
+fetch https://tasks.googleapis.com/tasks/v1/lists/{value.1}/tasks/{value.2}
+  method PATCH
+  header Authorization: Bearer {secret:account}
+  header Content-Type: application/json
+  body {"due":{due_|raw}}
+  failed 404 Google finds this no more
+  failed * Google says: {refusal.error.message, refusal}
+say {off_|map:0=It is for today,1=It is for tomorrow,7=It is for in a week,*=It has no day any more}
+
+[do * complete]
+fetch https://tasks.googleapis.com/tasks/v1/lists/{value.1}/tasks/{value.2}
+  method PATCH
+  header Authorization: Bearer {secret:account}
+  header Content-Type: application/json
+  body {"status":"completed"}
+  failed 404 Google finds this no more
+  failed * Google says: {refusal.error.message, refusal}
+keep done {value.1}/{value.2}\t{value.1}\t{value.3}\t{value.2}
+say Done
+
+[do * reopen]
+fetch https://tasks.googleapis.com/tasks/v1/lists/{value.1}/tasks/{value.2}
+  method PATCH
+  header Authorization: Bearer {secret:account}
+  header Content-Type: application/json
+  body {"status":"needsAction","completed":null}
+  failed 404 Google finds this no more
+  failed * Google says: {refusal.error.message, refusal}
+forget done {value.1}/{value.2}
+say It is to do again
+
+[do * undo]
+let key_ {none}
+let list_ {none}
+let task_ {none}
+kept done
+each lines
+  take 1
+  set key_ {1}
+  set list_ {2}
+  set task_ {4}
+end
+when key_
+  fetch https://tasks.googleapis.com/tasks/v1/lists/{list_}/tasks/{task_}
+    method PATCH
+    header Authorization: Bearer {secret:account}
+    header Content-Type: application/json
+    body {"status":"needsAction","completed":null}
+    failed 404 Google finds this no more
+    failed * Google says: {refusal.error.message, refusal}
+  forget done {key_}
+  say It is to do again
+else
+  say Nothing to take back
+end
+
+[do * under]
+when answer.title
+  fetch https://tasks.googleapis.com/tasks/v1/lists/{value.1}/tasks?parent={value.2}
+    method POST
+    header Authorization: Bearer {secret:account}
+    header Content-Type: application/json
+    body {"title":"{answer.title}"}
+    failed 404 Google finds this no more
+    failed * Google says: {refusal.error.message, refusal}
+  say Added below it
+else
+  say It needs a title
+end
+
+[do * top]
+let parent_ {value.3}
+when parent_
+  fetch https://tasks.googleapis.com/tasks/v1/lists/{value.1}/tasks/{value.2}/move?parent={parent_}
+    method POST
+    header Authorization: Bearer {secret:account}
+    failed 404 Google finds this no more
+    failed * Google says: {refusal.error.message, refusal}
+else
+  fetch https://tasks.googleapis.com/tasks/v1/lists/{value.1}/tasks/{value.2}/move
+    method POST
+    header Authorization: Bearer {secret:account}
+    failed 404 Google finds this no more
+    failed * Google says: {refusal.error.message, refusal}
+end
+say It stands on top now
+
+[do * move]
+fetch https://tasks.googleapis.com/tasks/v1/lists/{value.1}/tasks/{value.2}/move?destinationTasklist={value.3}
+  method POST
+  header Authorization: Bearer {secret:account}
+  failed 404 Google finds this no more
+  failed * Google says: {refusal.error.message, refusal}
+say Moved to {value.4}
+
+[do * delete]
+fetch https://tasks.googleapis.com/tasks/v1/lists/{value.1}/tasks/{value.2}
+  method DELETE
+  header Authorization: Bearer {secret:account}
+  failed 404 Google finds this no more
+  failed * Google says: {refusal.error.message, refusal}
+forget done {value.1}/{value.2}
+say Deleted
+
+[do * newlist]
+fetch https://tasks.googleapis.com/tasks/v1/users/@me/lists
+  method POST
+  header Authorization: Bearer {secret:account}
+  header Content-Type: application/json
+  body {"title":"{answer.title}"}
+  as new_
+  failed 404 Google finds this no more
+  failed * Google says: {refusal.error.message, refusal}
+keep lists {new_.id}\t{new_.title}
+say {answer.title} is made
+
+[do * rename]
+fetch https://tasks.googleapis.com/tasks/v1/users/@me/lists/{value}
+  method PATCH
+  header Authorization: Bearer {secret:account}
+  header Content-Type: application/json
+  body {"title":"{answer.title}"}
+  failed 404 Google finds this no more
+  failed * Google says: {refusal.error.message, refusal}
+keep lists {value}\t{answer.title}
+say Renamed
+
+[do * clear]
+fetch https://tasks.googleapis.com/tasks/v1/lists/{value}/clear
+  method POST
+  header Authorization: Bearer {secret:account}
+  failed 404 Google finds this no more
+  failed * Google says: {refusal.error.message, refusal}
+say What was done is out of the way
+
+[do * unlist]
+fetch https://tasks.googleapis.com/tasks/v1/users/@me/lists/{value.1}
+  method DELETE
+  header Authorization: Bearer {secret:account}
+  failed 404 Google finds this no more
+  failed * Google says: {refusal.error.message, refusal}
+forget lists {value.1}
+say {value.2} is deleted

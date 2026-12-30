@@ -1,0 +1,195 @@
+[part login]
+let base {set.url|site}
+fetch {base}/api/collections/users/auth-with-password
+method POST
+header Content-Type: application/json
+body {"identity":{set.user|json},"password":"{secret:password}"}
+failed 400 Beszel did not take the email and password
+failed * {message|or:Beszel did not answer}
+as login
+
+[systems]
+use login
+fetch {base}/api/collections/systems/records?perPage=500&sort=name
+header Authorization: {login.token}
+failed * {message|or:Beszel did not answer}
+as all
+section Up
+each all.items
+  when status = up
+    let host {info.h|or:{host}}
+    let cpu {info.cpu|fixed:0}
+    let mem {info.mp|fixed:0}
+    let disk {info.dp|fixed:0}
+    row {name}
+    icon dot #30a46c
+    beside {host}
+    note CPU {cpu}% · Memory {mem}% · Disk {disk}%
+    open {base}/system/{name}
+    label Open in Browser
+    go system {id}
+    label Show Details
+    copy {host}
+    label Copy Hostname
+    do pause {id}
+    label Pause
+    do again now
+    label Refresh
+  end
+end
+section Down
+each all.items
+  when status = down
+    let host {info.h|or:{host}}
+    let cpu {info.cpu|fixed:0}
+    let mem {info.mp|fixed:0}
+    let disk {info.dp|fixed:0}
+    row {name}
+    icon dot #e5484d
+    beside {host}
+    note CPU {cpu}% · Memory {mem}% · Disk {disk}%
+    open {base}/system/{name}
+    label Open in Browser
+    go system {id}
+    label Show Details
+    copy {host}
+    label Copy Hostname
+    do pause {id}
+    label Pause
+    do again now
+    label Refresh
+  end
+end
+section Pending
+each all.items
+  when status = pending
+    let host {info.h|or:{host}}
+    let cpu {info.cpu|fixed:0}
+    let mem {info.mp|fixed:0}
+    let disk {info.dp|fixed:0}
+    row {name}
+    icon dot #0091ff
+    beside {host}
+    note CPU {cpu}% · Memory {mem}% · Disk {disk}%
+    open {base}/system/{name}
+    label Open in Browser
+    go system {id}
+    label Show Details
+    copy {host}
+    label Copy Hostname
+    do pause {id}
+    label Pause
+    do again now
+    label Refresh
+  end
+end
+section Paused
+each all.items
+  when status = paused
+    let host {info.h|or:{host}}
+    let cpu {info.cpu|fixed:0}
+    let mem {info.mp|fixed:0}
+    let disk {info.dp|fixed:0}
+    row {name}
+    icon dot #8e8e93
+    beside {host}
+    note CPU {cpu}% · Memory {mem}% · Disk {disk}%
+    open {base}/system/{name}
+    label Open in Browser
+    go system {id}
+    label Show Details
+    copy {host}
+    label Copy Hostname
+    do resume {id}
+    label Resume
+    do again now
+    label Refresh
+  end
+end
+nothing Beszel watches no servers
+
+[systems system]
+use login
+fetch {base}/api/collections/systems/records/{value}
+header Authorization: {login.token}
+failed * {message|or:Beszel did not answer}
+as s
+let up {s.info.u|or:0}
+let days {=floor(up / 86400)}
+let hours {=floor(up % 86400 / 3600)}
+let mins {=floor(up % 3600 / 60)}
+let net {s.info.bb|size}
+when !net && s.info.b
+  set net {=s.info.b * 1048576|size}
+end
+page # {s.name}
+page
+page - **State:** {s.status|capital}
+let x {s.info.cpu|fixed:2}
+page - **CPU:** {x}%
+when s.info.g
+  let g {s.info.g|fixed:2}
+  page - **GPU:** {g}%
+end
+let m {s.info.mp|fixed:2}
+page - **Memory:** {m}%
+let d {s.info.dp|fixed:2}
+page - **Disk:** {d}%
+each pairs s.info.efs
+  page - **Disk ({key}):** {is|fixed:2}%
+end
+when net
+  page - **Network:** {net}/s
+end
+when s.info.la
+  page - **Load Average:** {s.info.la.0}  {s.info.la.1}  {s.info.la.2}
+end
+when s.info.dt
+  page - **Temperature:** {s.info.dt|fixed:1}°C
+end
+when s.info.bat
+  page - **Battery:** {s.info.bat.0}%
+end
+when up != 0
+  page - **Uptime:** {days}d {hours}h {mins}m
+end
+when s.info.m
+  page - **Chip:** {s.info.m}
+end
+when s.info.c
+  page - **Cores:** {s.info.c}
+end
+when s.info.t
+  page - **Threads:** {s.info.t}
+end
+page - **Kernel:** {s.info.k}
+page - **Hostname:** {s.info.h|or:{s.host}}
+page - **Agent Version:** {s.info.v}
+page - **Last Updated:** {s.updated|ago}
+open {base}/system/{s.name}
+label Open in Browser
+copy {s.info.h|or:{s.host}}
+label Copy Hostname
+
+[do systems again]
+say Refreshed
+
+[do systems pause]
+use login
+fetch {base}/api/collections/systems/records/{value}
+method PATCH
+header Authorization: {login.token}
+header Content-Type: application/json
+body {"status":"paused"}
+failed * {message|or:Beszel did not pause it}
+say Paused
+
+[do systems resume]
+use login
+fetch {base}/api/collections/systems/records/{value}
+method PATCH
+header Authorization: {login.token}
+header Content-Type: application/json
+body {"status":"pending"}
+failed * {message|or:Beszel did not resume it}
+say Resumed

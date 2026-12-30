@@ -1,0 +1,71 @@
+[search]
+let q {typed|trim}
+when !q
+  nothing Type to search your pages
+else
+  let seen |
+  kept visited
+  each lines
+    set seen {seen}{1}|
+  end
+  fetch https://www.notion.so/api/v3/search
+  method POST
+  header Content-Type: application/json
+  header notion-client-version: 23.9.0.33
+  header cookie: {secret:cookie}
+  body {"type":"BlocksInSpace","query":"{q}","spaceId":"{set.space}","limit":20,"filters":{"isDeletedOnly":false,"excludeTemplates":false,"isNavigableOnly":true,"requireEditPermissions":false,"ancestors":[],"createdBy":[],"editedBy":[],"lastEditedTime":{},"createdTime":{}},"sort":{"field":"relevance"},"source":"quick_find"}
+  failed 401 Notion does not accept this cookie any more
+  failed * Notion said: {refusal.message}
+  let count {results|count}
+  each results
+    let pid {id}
+    let said {highlight.text|replace:<gzkNfoUU>=|replace:</gzkNfoUU>=}
+    let crumbs {highlight.pathText|replace:<gzkNfoUU>=|replace:</gzkNfoUU>=|trim}
+    let head
+    let sign
+    each pairs recordMap.block
+      when key = {pid}
+        set head {is.value.properties.title.0.0,is.value.value.properties.title.0.0}
+        set sign {is.value.format.page_icon,is.value.value.format.page_icon}
+      end
+    end
+    when !head
+      set head {said|or:{crumbs}}
+    end
+    when sign has / || sign has .
+      set sign
+    end
+    let file {pid|replace:-=}
+    let state
+    when seen has |{file}|
+      set state Visited
+    end
+    section Search Results · {count}
+    row {sign} {head}
+    beside {crumbs}
+    note {state}
+    icon file-text
+    when set.open = app
+      do app {file}
+      label Open in Notion
+      do web {file}
+      label Open in Browser
+    else
+      do web {file}
+      label Open in Browser
+      do app {file}
+      label Open in Notion
+    end
+    copy https://www.notion.so/{file}
+    label Copy URL
+  end
+  nothing No page found
+end
+
+[do search app]
+keep visited {value}
+open notion://file/{value}
+
+[do search web]
+keep visited {value}
+open https://www.notion.so/{value}

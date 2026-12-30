@@ -1,0 +1,185 @@
+[search]
+let base {set.server|or:sourcegraph.com|site}
+let pattern {filter|or:keyword}
+let query {typed}
+when set.context
+  let query context:{set.context} {typed}
+end
+when typed
+  row {typed}
+  beside search in the browser
+  icon search
+  open {base}/search?q={query}&patternType={pattern}
+  label Open
+  do save {query}
+  label Save the Search
+  when set.token
+    fetch {base}/.api/graphql
+    method POST
+    header Authorization: token {secret:token}
+    header Content-Type: application/json
+    body {"query":"query($q:String!,$p:SearchPatternType){ search(query:$q,patternType:$p){ results{ results{ ... on FileMatch{ file{ path url } repository{ name } lineMatches{ preview lineNumber } } } } } }","variables":{"q":"{query} count:30","p":"{pattern}"}}
+    each data.search.results.results
+      row {file.path}
+      beside {lineMatches.0.preview|trim}
+      note {repository.name}
+      open {base}{file.url|raw}
+      label Open
+      copy {base}{file.url|raw}
+      label Copy Link
+      page # {file.path}\n\n{lineMatches.0.preview}
+      label Read
+    end
+  else
+    row Add a token to see results here
+    icon key
+    settings token
+  end
+else
+  kept saved
+  each lines
+    section Saved Searches
+    row {.}
+    icon history
+    open {base}/search?q={.}&patternType={pattern}
+    label Open
+    do forget {.}
+    label Forget It
+  end
+  nothing Type a query, such as repo:golang/go context.Context
+end
+
+[do search save]
+keep saved {value}
+say Saved
+
+[do search forget]
+forget saved {value}
+say Forgotten
+
+[public]
+let base https://sourcegraph.com
+let pattern {filter|or:keyword}
+when typed
+  row {typed}
+  beside search in the browser
+  icon search
+  open {base}/search?q={typed}&patternType={pattern}
+  label Open
+  fetch {base}/.api/graphql
+  method POST
+  header Content-Type: application/json
+  body {"query":"query($q:String!,$p:SearchPatternType){ search(query:$q,patternType:$p){ results{ results{ ... on FileMatch{ file{ path url } repository{ name } lineMatches{ preview lineNumber } } } } } }","variables":{"q":"{typed} count:30","p":"{pattern}"}}
+  each data.search.results.results
+    row {file.path}
+    beside {lineMatches.0.preview|trim}
+    note {repository.name}
+    open {base}{file.url|raw}
+    label Open
+    copy {base}{file.url|raw}
+    label Copy Link
+    page # {file.path}\n\n{lineMatches.0.preview}
+    label Read
+  end
+else
+  nothing Search public code on sourcegraph.com
+end
+
+[deep]
+let base {set.server|or:sourcegraph.com|site}
+when typed
+  row Ask Deep Search
+  beside copies the question and opens it
+  icon sparkles
+  do ask {typed}
+  label Copy the Question
+  open {base}/deepsearch
+  label Open Deep Search
+end
+row Past Conversations
+beside in the browser
+icon history
+open {base}/deepsearch
+label Open
+
+[do deep ask]
+copy {value}
+
+[notifications]
+let base {set.server|or:sourcegraph.com|site}
+when filter != admin
+  fetch {base}/.api/graphql
+  method POST
+  header Authorization: token {secret:token}
+  header Content-Type: application/json
+  body {"query":"{ currentUser{ notifications(includeDismissed:false,first:50){ nodes{ id severity title message href lastOccurredAt } } } }","variables":{}}
+  as mine
+  each mine.data.currentUser.notifications.nodes
+    section Yours
+    row {title}
+    beside {message|plain}
+    note {lastOccurredAt|ago}
+    open {base}{href|raw}
+    label Open
+    do dismiss {id}
+    label Dismiss
+  end
+end
+when filter != personal
+  fetch {base}/.api/graphql
+  method POST
+  header Authorization: token {secret:token}
+  header Content-Type: application/json
+  body {"query":"{ site{ notifications(includeDismissed:false,first:50){ nodes{ id severity title message href lastOccurredAt } } } }","variables":{}}
+  as site
+  failed * go on
+  each site.data.site.notifications.nodes
+    section For Administrators
+    row {title}
+    beside {message|plain}
+    note {lastOccurredAt|ago}
+    open {base}{href|raw}
+    label Open
+    do dismiss {id}
+    label Dismiss
+  end
+end
+nothing No notifications
+
+[do notifications dismiss]
+let base {set.server|or:sourcegraph.com|site}
+fetch {base}/.api/graphql
+method POST
+header Authorization: token {secret:token}
+header Content-Type: application/json
+body {"query":"mutation($id:ID!){ dismissNotification(id:$id){ id } }","variables":{"id":"{value}"}}
+when errors.0.message
+  say {errors.0.message}
+else
+  when data.dismissNotification.id
+    say Dismissed
+  else
+    say {data.dismissNotification.error|or:The change was not confirmed}
+  end
+end
+
+[batches]
+let base {set.server|or:sourcegraph.com|site}
+fetch {base}/.api/graphql
+method POST
+header Authorization: token {secret:token}
+header Content-Type: application/json
+body {"query":"{ batchChanges(first:250){ nodes{ url name description state updatedAt creator{ username } namespace{ namespaceName } changesetsStats{ total merged open closed failed } } } }","variables":{}}
+each data.batchChanges.nodes
+  match {name} {namespace.namespaceName} {state}
+  row {name}
+  beside {namespace.namespaceName} · {state|lower|capital}
+  note {changesetsStats.merged}/{changesetsStats.total} merged
+  open {base}{url|raw}
+  label Open
+  copy {base}{url|raw}
+  label Copy Link
+  page # {name}\n\n{description}\n\nOpen: {changesetsStats.open}\nMerged: {changesetsStats.merged}\nClosed: {changesetsStats.closed}\nFailed: {changesetsStats.failed}
+  label Read
+end
+nothing No batch changes

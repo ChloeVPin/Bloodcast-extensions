@@ -1,0 +1,223 @@
+[part tree1]
+let j {.|json}
+when j has {
+  each pairs .
+    when key = and
+      page - All of:
+      each is
+        use tree2
+      end
+    end
+    when key = or
+      page - One of:
+      each is
+        use tree2
+      end
+    end
+    when key = nOf
+      page - At least {is.0} of:
+      each is.1
+        use tree2
+      end
+    end
+  end
+else
+  page - {.|replace::= at least }
+end
+
+[part tree2]
+let j {.|json}
+when j has {
+  each pairs .
+    when key = and
+      page - – All of:
+      each is
+        use tree3
+      end
+    end
+    when key = or
+      page - – One of:
+      each is
+        use tree3
+      end
+    end
+    when key = nOf
+      page - – At least {is.0} of:
+      each is.1
+        use tree3
+      end
+    end
+  end
+else
+  page - – {.|replace::= at least }
+end
+
+[part tree3]
+let j {.|json}
+when j has {
+  each pairs .
+    when key = and
+      page - – – All of:
+      each is
+        page - – – – {moduleCode, .}
+      end
+    end
+    when key = or
+      page - – – One of:
+      each is
+        page - – – – {moduleCode, .}
+      end
+    end
+    when key = nOf
+      page - – – At least {is.0} of:
+      each is.1
+        page - – – – {moduleCode, .}
+      end
+    end
+  end
+else
+  page - – – {.|replace::= at least }
+end
+
+[part year]
+let stamp {now|iso}
+let y {stamp|cut:0,4}
+let m {stamp|cut:5,2}
+when =m < 7
+  let y {=y - 1}
+end
+let next {=y + 1}
+let ay {y}-{next}
+
+[search]
+use year
+fetch https://api.nusmods.com/v2/{ay}/moduleList.json
+failed 404 go on
+when !.
+  let next {y}
+  let y {=y - 1}
+  let ay {y}-{next}
+  fetch https://api.nusmods.com/v2/{ay}/moduleList.json
+end
+each .
+  match {moduleCode} {title}
+  take 100
+  row {moduleCode}
+  beside {title}
+  note {semesters|list|replace:1=Sem 1|replace:2=Sem 2|replace:3=Special I|replace:4=Special II}
+  go show {moduleCode} {ay}
+  label Show Details
+  open https://nusmods.com/courses/{moduleCode}
+  label Open in NUSMods
+  copy {moduleCode}
+  label Copy Module Code
+  go reviews {moduleCode}
+  label View Reviews & Comments
+end
+nothing No course has that code or title
+
+[search show]
+let code {value|word:1}
+let ay {value|word:2}
+fetch https://api.nusmods.com/v2/{ay}/modules/{code}.json
+page # {moduleCode}: {title}
+page {department} · {faculty} · {moduleCredit} MCs · {acadYear}
+page
+page {gradingBasisDescription|then:Grading: }{gradingBasisDescription}
+page
+let fulfils {fulfillRequirements|list}
+page {fulfils|then:Fulfils the requirements of }{fulfils}
+page
+page ## Description
+page {description}
+when additionalInformation
+  page ## Additional Information
+  page {additionalInformation}
+end
+when workload.4
+  page ## Weekly Workload
+  page - Lecture: {workload.0} hours
+  page - Tutorial: {workload.1} hours
+  page - Lab: {workload.2} hours
+  page - Project: {workload.3} hours
+  page - Preparation: {workload.4} hours
+end
+each semesterData
+  page ## Semester {semester|replace:3=Special I|replace:4=Special II}
+  when examDate
+    page - Exam: {examDate|date} {examDate|clock}
+  end
+  when examDuration
+    page - Exam duration: {examDuration} minutes
+  end
+  let kind
+  each timetable
+    sort lessonType
+    when lessonType != {kind}
+      set kind {lessonType}
+      page ### {lessonType}
+    end
+    page - Group {classNo}: {day} {startTime}–{endTime}{venue|then:, }{venue}{size|then:, size }{size}
+  end
+end
+when preclusion
+  page ## Preclusion
+  page {preclusion}
+end
+when corequisite
+  page ## Corequisite
+  page {corequisite}
+end
+when prerequisite
+  page ## Prerequisites
+  page {prerequisite}
+end
+let tree {prereqTree|json}
+when tree
+  page ### Prerequisite Tree
+  read nodes [{tree|raw}]
+  each nodes
+    use tree1
+  end
+end
+open https://nusmods.com/courses/{code}
+label Open in NUSMods
+copy {code}
+label Copy Module Code
+go reviews {code}
+label View Reviews & Comments
+
+[search reviews]
+when set.disqus = yes
+  fetch https://disqus.com/api/3.0/threads/details.json?api_key={secret:disqus}&forum=nusmods-prod&thread%3Aident={value}
+  failed 400 go on
+  let thread {response.id}
+  when thread
+    fetch https://disqus.com/api/3.0/posts/list.json?api_key={secret:disqus}&forum=nusmods-prod&thread={thread}&limit=100
+    each response
+      sort points down
+      row {author.name, author.username|or:Anonymous}
+      beside {message|plain|line}
+      note ▲ {likes} ▼ {dislikes} · {createdAt|ago}
+      icon dot
+      page # {author.name, author.username|or:Anonymous}\n\n{createdAt|date}{isEdited|map:yes= · edited,*=}\n\n{message|plain}
+      label Read Comment
+      open https://nusmods.com/courses/{value}
+      label Open Course in NUSMods
+      copy {message|plain}
+      label Copy Comment
+      open {author.profileUrl}
+      label View Author Profile
+    end
+  end
+  nothing No comments on {value} yet
+else
+  row Set a Disqus API Key to Read Reviews
+  beside free from Disqus
+  icon key
+  settings disqus
+  open https://disqus.com/api/applications/register
+  label Get Disqus API Key
+  open https://nusmods.com/courses/{value}
+  label Open Course in NUSMods
+end

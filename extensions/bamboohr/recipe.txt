@@ -1,0 +1,79 @@
+[people]
+fetch https://api.bamboohr.com/api/gateway.php/{set.company}/v1/employees/directory
+header Authorization: Basic {base64:{secret:key}:x}
+header Accept: application/json
+each employees
+  sort displayName
+  row {displayName}
+  beside {jobTitle} · {department}
+  note {location}
+  words {workEmail}
+  copy {workEmail}
+  label Copy Email
+  open mailto:{workEmail|raw}
+  label Write an Email
+  copy {workPhone, mobilePhone}
+  label Copy Phone
+  open https://{set.company}.bamboohr.com/employees/employee.php?id={id}
+  label Open in BambooHR
+end
+nothing The directory is empty
+
+[out]
+fetch https://api.bamboohr.com/api/gateway.php/{set.company}/v1/time_off/whos_out/?end={now|iso|cut:0,10}
+header Authorization: Basic {base64:{secret:key}:x}
+header Accept: application/json
+each .
+  row {name}
+  when start = {end}
+    note {start|date}
+  else
+    note {start|date} to {end|date}
+  end
+  open https://{set.company}.bamboohr.com/calendar
+end
+nothing Everybody is in
+
+[pto]
+when set.user
+  let today {now|iso|cut:0,10}
+  let year {today|cut:0,4}
+  fetch https://api.bamboohr.com/api/gateway.php/{set.company}/v1/employees/{set.user}/time_off/calculator
+  header Authorization: Basic {base64:{secret:key}:x}
+  header Accept: application/json
+  each .
+    row {name}
+    beside {balance} {units} left
+    note {usedYearToDate} {units} used
+    open https://{set.company}.bamboohr.com/app/time_off/requests/create
+    label Request Time Off
+  end
+  nothing There is no time off to count
+else
+  nothing Set your employee ID in Settings
+end
+
+[upcoming]
+let today {now|iso|cut:0,10}
+let year {today|cut:0,4}
+fetch https://api.bamboohr.com/api/gateway.php/{set.company}/v1/time_off/requests/?start={today}&end={year}-12-31
+header Authorization: Basic {base64:{secret:key}:x}
+header Accept: application/json
+each .
+  row {name}
+  when amount.amount = 1
+    beside {type.name} · 1 {amount.unit|replace:days=day|replace:hours=hour}
+  else
+    beside {type.name} · {amount.amount} {amount.unit}
+  end
+  when start = {end}
+    note {start|date}
+  else
+    note {start|date} to {end|date}
+  end
+  icon dot {status.status|map:approved=#30a46c,denied=#e5484d,canceled=#3b82f6,*=#f5a524}
+  words {status.status}
+  open https://{set.company}.bamboohr.com/app/time_off
+  label Open in BambooHR
+end
+nothing No time off is asked for

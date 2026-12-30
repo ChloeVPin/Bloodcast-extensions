@@ -1,0 +1,100 @@
+/// The matches of Counter-Strike 2, from the page of Liquipedia that lists them.
+namespace liquipedia_matches
+
+priv const SITE: str = "https://liquipedia.net"
+
+pub struct Team { pub name: str, pub path: str, pub score: str, pub won: bool }
+pub struct Match { pub at: i64, pub finished: bool, pub stage: str, pub teams: Vec<Team>, pub tournament: str, pub path: str, pub picture: str, pub streams: Vec<str> }
+
+/// The pieces of `text` that begin with `mark`, each up to the next one.
+priv fn pieces(text: str, mark: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let at = std.text.find_from(text, mark, 0u64) ?? text.len()
+    while at < text.len() { let next = std.text.find_from(text, mark, at + mark.len()) ?? text.len(); out.push(text[at..next].clone()); at = next }
+    out
+}
+
+/// What is between `from` and `to`, or `""`.
+priv fn between(text: str, from: str, to: str) -> str {
+    let at = std.text.find_from(text, from, 0u64) ?? return ""
+    let begin = at + from.len()
+    let end = std.text.find_from(text, to, begin) ?? return ""
+    text[begin..end].clone()
+}
+
+priv fn page_in(text: str) -> str { let p = kit.unescaped(between(text, "href=\"", "\"")); if p.starts_with("/") && !p.contains("redlink=1") { p } else { "" } }
+
+pub fn matches_in(html: str) -> Vec<Match> {
+    let out: Vec<Match> = []
+    // The site writes two underscores as `&#95;&#95;`.
+    for card in pieces(html.replace("&#95;", "_"), "class=\"match-ticker-card\"") {
+        let teams: Vec<Team> = []
+        for t in pieces(card, "class=\"match-ticker-card__opponent") {
+            if t.starts_with("class=\"match-ticker-card__opponents") || t.starts_with("class=\"match-ticker-card__opponent-score") { continue }
+            let long = between(t, "class=\"team-name\">", "<")
+            let name = if long.len() > 0u64 { long } else { between(t, "title=\"", "\"") }
+            if name.len() == 0u64 { continue }
+            teams.push(Team { name: kit.unescaped(name), path: page_in(t), score: "", won: t.starts_with("class=\"match-ticker-card__opponent winner") })
+        }
+        let scores = [kit.plain(between(s, ">", "<")).trim().clone() for s in pieces(card, "class=\"match-ticker-card__opponent-score\"")]
+        for i in 0u64..std.num.min(teams.len(), scores.len()) { teams[i].score = scores[i].clone() }
+        let where_ = between(card, "class=\"match-ticker-card-tournament-name\">", "</span>")
+        let streams: Vec<str> = []
+        for l in pieces(between(card, "class=\"match-info-links\">", "class=\"carousel-item\""), "href=\"") { let link = kit.unescaped(between(l, "href=\"", "\"")); if link.contains("Special:Stream") { streams.push(if link.starts_with("/") { "$SITE$link" } else { link }) } }
+        let stamp = std.num.parse_i64(between(card, "data-timestamp=\"", "\"")) ?? 0
+        if teams.len() < 2u64 { continue }
+        let one = Match { at: stamp, finished: card.contains("data-finished=\"finished\""), stage: kit.plain(between(card, "class=\"match-ticker-card__header-info\">", "</div>")).trim().clone(), teams, tournament: kit.plain(where_).trim().clone(), path: page_in(where_), picture: kit.unescaped(between(between(card, "<img ", ">"), "src=\"", "\"")), streams }
+        if [m.clone() for m in out if m.at == one.at && m.teams[0].name == one.teams[0].name && m.teams[1].name == one.teams[1].name].len() == 0u64 { out.push(one) }
+    }
+    out
+}
+
+/// `Today 18:30`, `Tomorrow 09:00` or `3 Jan 2027 09:00`.
+priv fn when(a: kit.Ask, at: i64) -> str {
+    if at == 0 { return "Not set yet" }
+    let (zone, here) = (kit.zone(a), kit.now(a))
+    let days = (at + zone) / 86400 - (here + zone) / 86400
+    "${match days { 0 => "Today", 1 => "Tomorrow", -1 => "Yesterday", _ => kit.date(at, zone) }} ${kit.clock(at, zone)}"
+}
+
+/// The page, kept for a minute: Liquipedia wants no more than one such question in half a minute.
+priv fn page(mut r: kit.Rows, a: kit.Ask) -> str needs { std.sys.Fs } {
+    let had = std.text.from_utf8_lossy((std.sys.Fs.read("matches.txt") catch { _ => [] }).view_of())
+    if kit.halves(had, "\n") is .Some((at, text)) { let age = kit.now(a) - (std.num.parse_i64(at) ?? 0); if age >= 0 && age < 60 { return text.clone() } }
+    let .Some(answer) = kit.get_json(mut r, a, "$SITE/counterstrike/api.php?action=parse&page=Liquipedia:Matches&format=json", "Liquipedia") else { return "" }
+    let html = answer.pairs("parse.text")
+    if html.len() == 0u64 { kit.nothing(mut r, "Liquipedia has changed its page, and the matches can’t be read"); return "" }
+    let text = html[0].1.text()
+    let _ = try std.sys.Fs.write_atomic("matches.txt", std.bytes.of_str("${kit.now(a)}\n$text"))
+    text
+}
+
+pub fn rows_for(a: kit.Ask) -> kit.Rows needs { std.sys.Fs } {
+    let r = kit.Rows {}
+    let html = page(mut r, a)
+    if html.len() == 0u64 { return r }
+    let past = kit.fact(a, "filter") == "past"
+    let (n, live, later) = (0u64, false, false)
+    let all = [m.clone() for m in matches_in(html) if m.finished == past]
+    all.sort_by { x, y => let (p, q) = (if x.at == 0 { 9000000000 } else { x.at }, if y.at == 0 { 9000000000 } else { y.at }); if p == q { .Equal } else if (p < q) != past { .Less } else { .Greater } }
+    for m in all {
+        let runs = !past && m.at > 0 && m.at <= kit.now(a)
+        if runs && !live { kit.section(mut r, "Live"); live = true }
+        if !runs && !later { kit.section(mut r, if past { "Finished" } else { "Next" }); later = true }
+        n += 1u64
+        kit.row(mut r, "${m.teams[0].name} – ${m.teams[1].name}")
+        kit.beside(mut r, "${m.tournament}${if m.stage.len() > 0u64 { ", ${m.stage}" } else { "" }}")
+        let score = if m.teams[0].score.len() > 0u64 && m.teams[1].score.len() > 0u64 { "${m.teams[0].score} : ${m.teams[1].score}" } else { "" }
+        kit.note(mut r, if past && score.len() > 0u64 { "$score, ${when(a, m.at)}" } else if runs { if score.len() > 0u64 { score } else { "Live" } } else { when(a, m.at) })
+        if m.picture.len() > 0u64 { kit.picture(mut r, "$SITE${m.picture}") } else { kit.icon(mut r, "gamepad") }
+        for s in m.streams { kit.open(mut r, s, "Watch ${if kit.last_halves(s, "/") is .Some((_, name)) { name.clone() } else { "Stream" }}") }
+        if m.path.len() > 0u64 { kit.open(mut r, "$SITE${m.path}", "Open Tournament") }
+        for t in m.teams { if t.path.len() > 0u64 { kit.open(mut r, "$SITE${t.path}", "Open ${t.name}") } }
+        if m.streams.len() == 0u64 && m.path.len() == 0u64 { kit.open(mut r, "$SITE/counterstrike/Liquipedia:Matches", "Open All Matches") }
+        if !past && m.at > kit.now(a) { kit.remind(mut r, m.at, "${m.teams[0].name} – ${m.teams[1].name}", "Remind Me When It Begins") }
+    }
+    if n == 0u64 { kit.nothing(mut r, if past { "Liquipedia lists no finished match" } else { "No match is announced right now" }) }
+    r
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } { kit.answer(rows_for(kit.asked())) }

@@ -1,0 +1,377 @@
+[part title]
+let name {title.english|or:{title.romaji}}
+
+[part check]
+let sites {externalLinks|list:site|lower}
+let ok
+when !filter || filter = all
+  set ok yes
+end
+when filter = prime-video && sites has amazon || filter = prime-video && sites has prime video
+  set ok yes
+end
+when filter && filter != prime-video && sites has {filter}
+  set ok yes
+end
+
+[part progress]
+let aired {episodes}
+when nextAiringEpisode.episode
+  set aired {=nextAiringEpisode.episode - 1}
+end
+let progress
+when aired && episodes
+  set progress {aired}/{episodes} {episodes|map:1=episode,*=episodes}
+else
+  when aired
+    set progress {aired|plural:episode/episodes} aired
+  end
+end
+
+[part acts]
+go a {id}
+label View Details
+open {siteUrl}
+label Open in AniList
+each externalLinks
+  let low {site|lower}
+  when url && low has crunchyroll || url && low has netflix || url && low has disney || url && low has hulu || url && low has hidive || url && low has amazon || url && low has prime video
+    open {url|raw}
+    label Watch on {site}
+  end
+end
+let tsite {trailer.site|lower}
+when tsite = youtube
+  open https://www.youtube.com/watch?v={trailer.id}
+  label Open Trailer
+end
+when tsite = dailymotion
+  open https://www.dailymotion.com/video/{trailer.id}
+  label Open Trailer
+end
+when id in watch
+  do forget {id}
+  label Remove from Watchlist
+else
+  do save {id}\t{name|replace:\t= }
+  label Save to Watchlist
+end
+
+[part card]
+use title
+use progress
+row {name|line}
+picture {coverImage.large}
+let fmt {format|replace:_= }
+let score
+when averageScore
+  set score {averageScore}%
+end
+beside {fmt} · {score}
+note {progress}
+use acts
+
+[part view]
+when set.view = gallery
+  tiles
+end
+
+[part detail]
+fetch https://graphql.anilist.co
+  method POST
+  header Content-Type: application/json
+  header Accept: application/json
+  body {"query":"query($i: Int) { Media(id: $i, type: ANIME) { id title { romaji english native} coverImage { large extraLarge} episodes format genres averageScore status description(asHtml: false) startDate { year month day} siteUrl nextAiringEpisode { airingAt episode} studios(isMain: true) { nodes { name}} trailer { id site} externalLinks { site url}}}","variables":{"i":{value}}}
+  as d
+nothing No such anime
+use one
+
+[part one]
+let id {d.data.Media.id}
+let name {d.data.Media.title.english|or:{d.data.Media.title.romaji}}
+section {name}
+row {name}
+picture {d.data.Media.coverImage.extraLarge}
+beside {d.data.Media.title.native}
+open {d.data.Media.siteUrl}
+label Open in AniList
+when id in watch
+  do forget {id}
+  label Remove from Watchlist
+else
+  do save {id}\t{name|replace:\t= }
+  label Save to Watchlist
+end
+copy {name}
+label Copy Title
+row Status
+beside {d.data.Media.status|replace:_= |lower|capital}
+icon info
+copy {d.data.Media.status}
+row Format
+beside {d.data.Media.format|replace:_= }
+icon film
+copy {d.data.Media.format}
+let mon {d.data.Media.startDate.month|map:1=Jan,2=Feb,3=Mar,4=Apr,5=May,6=Jun,7=Jul,8=Aug,9=Sep,10=Oct,11=Nov,12=Dec}
+row Premiere
+beside {d.data.Media.startDate.day} {mon} {d.data.Media.startDate.year}
+icon calendar
+copy {d.data.Media.startDate.year}
+let next {d.data.Media.nextAiringEpisode.episode}
+let aired {d.data.Media.episodes}
+when next
+  set aired {=next - 1}
+end
+row Episodes
+beside {aired} of {d.data.Media.episodes|or:?}
+icon tv
+copy {aired}
+when next
+  row Next Episode
+  beside Episode {next} · {d.data.Media.nextAiringEpisode.airingAt|date} {d.data.Media.nextAiringEpisode.airingAt|clock}
+  icon clock
+  copy {next}
+end
+when d.data.Media.averageScore
+  row Score
+  beside {d.data.Media.averageScore}%
+  icon star
+  copy {d.data.Media.averageScore}
+end
+row Studio
+beside {d.data.Media.studios.nodes|list:name}
+icon building
+copy {d.data.Media.studios.nodes|list:name}
+row Genres
+beside {d.data.Media.genres|list}
+icon tag
+copy {d.data.Media.genres|list}
+let text {d.data.Media.description|plain|replace:\n= }
+row Synopsis
+beside {text|line}
+icon book
+copy {text}
+large {text}
+label Read It
+section Watch and Trailer
+each d.data.Media.externalLinks
+  let low {site|lower}
+  when url && low has crunchyroll || url && low has netflix || url && low has disney || url && low has hulu || url && low has hidive || url && low has amazon || url && low has prime video
+    row Watch on {site}
+    icon play
+    open {url|raw}
+    copy {url}
+  end
+end
+let tsite {d.data.Media.trailer.site|lower}
+when tsite = youtube
+  row Trailer
+  icon video
+  open https://www.youtube.com/watch?v={d.data.Media.trailer.id}
+  label Open Trailer
+end
+when tsite = dailymotion
+  row Trailer
+  icon video
+  open https://www.dailymotion.com/video/{d.data.Media.trailer.id}
+  label Open Trailer
+end
+
+[search]
+let q {typed|trim}
+when !q
+  nothing Type the name of an anime
+else
+  fetch https://graphql.anilist.co
+    method POST
+    header Content-Type: application/json
+    header Accept: application/json
+    body {"query":"query($s: String) { Page(page: 1, perPage: 20) { media(search: $s, type: ANIME, sort: POPULARITY_DESC) { id title { romaji english native} coverImage { large extraLarge} episodes format genres averageScore status description(asHtml: false) startDate { year month day} siteUrl nextAiringEpisode { airingAt episode} studios(isMain: true) { nodes { name}} trailer { id site} externalLinks { site url}}}}","variables":{"s":"{q}"}}
+    as r
+  nothing No anime found
+  use view
+  section Anime
+  each r.data.Page.media
+    use check
+    when ok
+      use card
+    end
+  end
+end
+
+[season]
+let t {now|iso}
+let year {t|before:-}
+let month {t|after:-|before:-|times:1}
+let q {=floor((month - 1) / 3)}
+let season {q|map:0=WINTER,1=SPRING,2=SUMMER,3=FALL}
+let from {more|or:1}
+fetch https://graphql.anilist.co
+  method POST
+  header Content-Type: application/json
+  header Accept: application/json
+  body {"query":"query($s: MediaSeason, $y: Int, $p: Int) { Page(page: $p, perPage: 50) { pageInfo { hasNextPage} media(type: ANIME, season: $s, seasonYear: $y, status: RELEASING, sort: POPULARITY_DESC) { id title { romaji english native} coverImage { large extraLarge} episodes format genres averageScore status description(asHtml: false) startDate { year month day} siteUrl nextAiringEpisode { airingAt episode} studios(isMain: true) { nodes { name}} trailer { id site} externalLinks { site url}}}}","variables":{"s":"{season}","y":{year},"p":{from}}}
+  as r
+nothing Nothing airs this season on that platform
+use view
+section {season|lower|capital} {year}
+each r.data.Page.media
+  match {title.english} {title.romaji} {genres|list}
+  use check
+  when ok
+    use card
+  end
+end
+when r.data.Page.pageInfo.hasNextPage = true
+  more {=from + 1}
+end
+
+[today]
+let mid 00:00
+let start {mid|unix}
+let stop {=start + 86400}
+let from {more|or:1}
+fetch https://graphql.anilist.co
+  method POST
+  header Content-Type: application/json
+  header Accept: application/json
+  body {"query":"query($a: Int, $b: Int, $p: Int) { Page(page: $p, perPage: 50) { pageInfo { hasNextPage} airingSchedules(airingAt_greater: $a, airingAt_lesser: $b, sort: TIME) { id airingAt episode media { id title { romaji english native} coverImage { large extraLarge} episodes format genres averageScore status description(asHtml: false) startDate { year month day} siteUrl nextAiringEpisode { airingAt episode} studios(isMain: true) { nodes { name}} trailer { id site} externalLinks { site url}}}}}","variables":{"a":{start},"b":{stop},"p":{from}}}
+  as r
+nothing No episodes on that platform
+use view
+each r.data.Page.airingSchedules
+  match {media.title.english} {media.title.romaji}
+  let at {airingAt}
+  let ep {episode}
+  section Airing Today
+  read one [{media|json}]
+  each one
+    use check
+    when ok
+      use title
+      row {name|line}
+      picture {coverImage.large}
+      beside Episode {ep}
+      note {at|clock}
+      use acts
+    end
+  end
+end
+when r.data.Page.pageInfo.hasNextPage = true
+  more {=from + 1}
+end
+
+[week]
+let stop {=floor(now)}
+let start {=stop - 604800}
+let from {more|or:1}
+fetch https://graphql.anilist.co
+  method POST
+  header Content-Type: application/json
+  header Accept: application/json
+  body {"query":"query($a: Int, $b: Int, $p: Int) { Page(page: $p, perPage: 50) { pageInfo { hasNextPage} airingSchedules(airingAt_greater: $a, airingAt_lesser: $b, sort: TIME_DESC) { id airingAt episode media { id title { romaji english native} coverImage { large extraLarge} episodes format genres averageScore status description(asHtml: false) startDate { year month day} siteUrl nextAiringEpisode { airingAt episode} studios(isMain: true) { nodes { name}} trailer { id site} externalLinks { site url}}}}}","variables":{"a":{start},"b":{stop},"p":{from}}}
+  as r
+nothing No episodes on that platform
+use view
+each r.data.Page.airingSchedules
+  match {media.title.english} {media.title.romaji}
+  let at {airingAt}
+  let ep {episode}
+  section {at|date}
+  read one [{media|json}]
+  each one
+    use check
+    when ok
+      use title
+      row {name|line}
+      picture {coverImage.large}
+      beside Episode {ep}
+      note {at|clock}
+      use acts
+    end
+  end
+end
+when r.data.Page.pageInfo.hasNextPage = true
+  more {=from + 1}
+end
+
+[watchlist]
+kept watch
+let ids
+each lines
+  set ids {ids}{ids|then:,}{1}
+end
+when !ids
+  nothing Your watchlist is empty. Save anime from Search or Current Season
+else
+  fetch https://graphql.anilist.co
+    method POST
+    header Content-Type: application/json
+    header Accept: application/json
+    body {"query":"query($ids: [Int]) { Page(page: 1, perPage: 50) { media(id_in: $ids, type: ANIME) { id title { romaji english native} coverImage { large extraLarge} episodes format genres averageScore status description(asHtml: false) startDate { year month day} siteUrl nextAiringEpisode { airingAt episode} studios(isMain: true) { nodes { name}} trailer { id site} externalLinks { site url}}}}","variables":{"ids":[{ids}]}}
+    as r
+  use view
+  section Watchlist
+  each r.data.Page.media
+    match {title.english} {title.romaji}
+    use check
+    when ok
+      use card
+    end
+  end
+end
+
+[search a]
+use detail
+
+[do search save]
+keep watch {value}
+say Saved to your watchlist
+
+[do search forget]
+forget watch {value|word:1}
+say Removed from your watchlist
+
+[season a]
+use detail
+
+[do season save]
+keep watch {value}
+say Saved to your watchlist
+
+[do season forget]
+forget watch {value|word:1}
+say Removed from your watchlist
+
+[today a]
+use detail
+
+[do today save]
+keep watch {value}
+say Saved to your watchlist
+
+[do today forget]
+forget watch {value|word:1}
+say Removed from your watchlist
+
+[week a]
+use detail
+
+[do week save]
+keep watch {value}
+say Saved to your watchlist
+
+[do week forget]
+forget watch {value|word:1}
+say Removed from your watchlist
+
+[watchlist a]
+use detail
+
+[do watchlist save]
+keep watch {value}
+say Saved to your watchlist
+
+[do watchlist forget]
+forget watch {value|word:1}
+say Removed from your watchlist

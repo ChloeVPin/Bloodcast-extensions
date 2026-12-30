@@ -1,0 +1,195 @@
+[news]
+when !set.key
+  nothing Add your Perigon API key
+  settings
+else
+  when !typed
+    nothing Type a topic, company or keyword
+  else
+    fetch https://api.perigon.io/v1/articles/all?q={typed|encode}&size=20&sortBy=date
+      header Authorization: Bearer {secret:key}
+    each articles
+      let t {title|or:Untitled}
+      row {t}
+      beside {source.domain}
+      note {pubDate|ago}
+      icon newspaper
+      open {url|raw}
+      label Open in Browser
+      go article {articleId}
+      label Read Preview
+      copy {url}
+      label Copy Link
+      copy {title}
+      label Copy Title
+      when description
+        copy {description}
+        label Copy Summary
+      end
+    end
+    nothing No articles matched
+  end
+end
+
+[news article]
+fetch https://api.perigon.io/v1/articles/all?articleId={value|encode}
+  header Authorization: Bearer {secret:key}
+each articles
+  page # {title|markdown}
+  page
+  page {description, summary|markdown}
+  page
+  page {source.domain} · {pubDate|date}
+  open {url|raw}
+  label Open in Browser
+  copy {url}
+  label Copy Link
+  copy {title}
+  label Copy Title
+end
+nothing This article is gone
+
+[stories]
+when !set.key
+  nothing Add your Perigon API key
+  settings
+else
+  when !typed
+    nothing Type a topic or headline
+  else
+    fetch https://api.perigon.io/v1/stories/all?q={typed|encode}&size=20&sortBy=createdAt&showStoryPageInfo=true
+      header Authorization: Bearer {secret:key}
+      failed 403 Searching stories needs a Perigon plan with clusters
+    each results
+      let t {name, id}
+      row {t}
+      beside {shortSummary}
+      note {uniqueSourcesCount|plural:source/sources} · {updatedAt|ago}
+      icon book
+      open https://perigon.io/discover/stories/{id|encode}
+      label Open Story on Perigon
+      go story {id}
+      label Read Summary
+      copy {summary, shortSummary}
+      label Copy Summary
+      copy {id}
+      label Copy Story ID
+      copy {t}
+      label Copy Title
+    end
+    nothing No stories found
+  end
+end
+
+[stories story]
+fetch https://api.perigon.io/v1/stories/all?clusterId={value|encode}&showStoryPageInfo=true
+  header Authorization: Bearer {secret:key}
+each results
+  page # {name|markdown}
+  page
+  page {summary|markdown}
+  page
+  page {uniqueSourcesCount} sources · {totalCount} articles · updated {updatedAt|date}
+  when uniqueSources.0
+    page
+    page **Sources**: {uniqueSources|list|markdown}
+  end
+  open https://perigon.io/discover/stories/{id|encode}
+  label Open Story on Perigon
+  copy {summary, shortSummary}
+  label Copy Summary
+  copy {id}
+  label Copy Story ID
+end
+nothing This story is gone
+
+[monitors]
+when !set.key
+  nothing Add your Perigon API key
+  settings
+else
+  fetch https://api.perigon.io/v1/api/monitors?page=0&size=100&sortBy=createdAt&sortOrder=desc
+    header Authorization: Bearer {secret:key}
+    failed 401 Perigon does not take this key for monitors
+    failed 403 Your account does not have monitors
+  each data
+    match {name} {classificationType}
+    when !filter || filter = all || status = {filter}
+      row {name}
+      beside {classificationType|replace:_= |lower|capital}
+      note {status|lower|capital}
+      icon dot #8b8d98
+      when status = ACTIVE
+        icon dot #30a46c
+      end
+      when status = PAUSED
+        icon dot #f5a524
+      end
+      go events {uuid}
+      label Show Events
+      go briefings {uuid}
+      label Show Briefings
+      copy {name}
+      label Copy Name
+    end
+  end
+  nothing No monitors here. Make them on perigon.io
+end
+
+[monitors events]
+fetch https://api.perigon.io/v1/api/monitors/{value|encode}/events?page=0&size=25&sortBy=eventDate&sortOrder=desc
+  header Authorization: Bearer {secret:key}
+each data
+  match {summary} {eventType} {articles|json}
+  let title
+  let url
+  each pairs articles
+    when !title
+      set title {is.title}
+      set url {is.url}
+    end
+  end
+  let t {title, summary, eventType|or:Event}
+  row {t}
+  beside {eventType|replace:_= |lower|capital}
+  note {eventDate, createdAt|ago}
+  icon bell
+  when url
+    open {url|raw}
+    label Open Article
+  end
+  copy {summary, articleTitle}
+  label Copy Summary
+  go briefings {value}
+  label Show Briefings
+end
+nothing This monitor has no events yet
+
+[monitors briefings]
+fetch https://api.perigon.io/v1/api/monitors/{value|encode}/newsletters?page=0&size=25&sortBy=createdAt&sortOrder=desc
+  header Authorization: Bearer {secret:key}
+each data
+  match {title} {content}
+  row {title|or:Briefing}
+  note {createdAt|date}
+  icon file-text
+  go briefing {value} {uuid}
+  label View Briefing
+  copy {content}
+  label Copy Markdown
+end
+nothing This monitor has no briefings yet
+
+[monitors briefing]
+fetch https://api.perigon.io/v1/api/monitors/{value.1|encode}/newsletters?page=0&size=25&sortBy=createdAt&sortOrder=desc
+  header Authorization: Bearer {secret:key}
+each data
+  when uuid = {value.2}
+    page {content}
+    page
+    page Created {createdAt|date}
+    copy {content}
+    label Copy Markdown
+  end
+end
+nothing This briefing is gone

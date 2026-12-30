@@ -1,0 +1,292 @@
+[part dates]
+let p {filter|or:30}
+let day {=now}
+let today {day|iso|cut:0,10}
+let y {today|cut:0,4}
+let m {today|cut:5,2}
+let from
+let to
+when p = today
+  set from {today}
+end
+when p = yesterday
+  let d {=now - 86400}
+  set from {d|iso|cut:0,10}
+  set to {from} 23:59:59
+end
+when p = 7
+  let d {=now - 7 * 86400}
+  set from {d|iso|cut:0,10}
+end
+when p = 30
+  let d {=now - 30 * 86400}
+  set from {d|iso|cut:0,10}
+end
+when p = 365
+  let d {=now - 365 * 86400}
+  set from {d|iso|cut:0,10}
+end
+when p = month
+  set from {y}-{m}-01
+end
+when p = lastmonth
+  let lm {=m - 1}
+  let ly {y}
+  when =lm == 0
+    set lm 12
+    set ly {=y - 1}
+  end
+  let lm {lm|pad:2}
+  set from {ly}-{lm}-01
+  set to {y}-{m}-01
+end
+when p = year
+  set from {y}-01-01
+end
+when p = lastyear
+  let ly {=y - 1}
+  set from {ly}-01-01
+  set to {y}-01-01
+end
+
+[pageviews]
+use dates
+fetch https://api.usefathom.com/v1/aggregations?entity=pageview&entity_id={set.site}&aggregates=pageviews&field_grouping=pathname&sort_by=pageviews:desc&date_from={from}&date_to={to}
+header Authorization: Bearer {secret:token}
+failed 429 Fathom allows 10 requests a minute. Wait a moment
+let total {.|sum:pageviews}
+each .
+  match {pathname}
+  let share {=round(pageviews / total * 100, 1)}
+  row {pathname}
+  beside {share}%
+  note {pageviews|thousands} views
+  icon bar-chart
+  open https://app.usefathom.com?range=today&site={set.site}
+  label Open in Fathom
+  copy {pathname}
+  label Copy Path
+  copy {pageviews}
+  label Copy Views
+end
+nothing No visits in this time
+
+[referrers]
+use dates
+fetch https://api.usefathom.com/v1/aggregations?entity=pageview&entity_id={set.site}&aggregates=pageviews&field_grouping=referrer_hostname&sort_by=pageviews:desc&date_from={from}&date_to={to}
+header Authorization: Bearer {secret:token}
+failed 429 Fathom allows 10 requests a minute. Wait a moment
+let total {.|sum:pageviews}
+each .
+  match {referrer_hostname}
+  let name {referrer_hostname|replace:https://=|replace:www.=|or:Direct}
+  let share {=round(pageviews / total * 100, 1)}
+  row {name}
+  beside {share}%
+  note {pageviews|thousands} views
+  icon bar-chart
+  when referrer_hostname
+    open {referrer_hostname}
+    label Open Referrer
+  end
+  copy {pageviews}
+  label Copy Views
+end
+nothing No visits in this time
+
+[devices]
+use dates
+fetch https://api.usefathom.com/v1/aggregations?entity=pageview&entity_id={set.site}&aggregates=pageviews&field_grouping=device_type&sort_by=pageviews:desc&date_from={from}&date_to={to}
+header Authorization: Bearer {secret:token}
+failed 429 Fathom allows 10 requests a minute. Wait a moment
+let total {.|sum:pageviews}
+each .
+  match {device_type}
+  let share {=round(pageviews / total * 100, 1)}
+  row {device_type|or:Unknown}
+  beside {share}%
+  note {pageviews|thousands} views
+  icon bar-chart
+  copy {pageviews}
+  label Copy Views
+end
+nothing No visits in this time
+
+[browsers]
+use dates
+fetch https://api.usefathom.com/v1/aggregations?entity=pageview&entity_id={set.site}&aggregates=pageviews&field_grouping=browser&sort_by=pageviews:desc&date_from={from}&date_to={to}
+header Authorization: Bearer {secret:token}
+failed 429 Fathom allows 10 requests a minute. Wait a moment
+let total {.|sum:pageviews}
+each .
+  match {browser}
+  let share {=round(pageviews / total * 100, 1)}
+  row {browser|or:Unknown}
+  beside {share}%
+  note {pageviews|thousands} views
+  icon bar-chart
+  copy {pageviews}
+  label Copy Views
+end
+nothing No visits in this time
+
+[countries]
+use dates
+fetch https://api.usefathom.com/v1/aggregations?entity=pageview&entity_id={set.site}&aggregates=pageviews&field_grouping=country_code&sort_by=pageviews:desc&date_from={from}&date_to={to}
+header Authorization: Bearer {secret:token}
+failed 429 Fathom allows 10 requests a minute. Wait a moment
+let total {.|sum:pageviews}
+each .
+  match {land} {country_code}
+  let land {country_code|look:countries|or:{country_code|or:Unknown}}
+  let share {=round(pageviews / total * 100, 1)}
+  row {land}
+  beside {share}%
+  note {pageviews|thousands} views
+  icon bar-chart
+  copy {pageviews}
+  label Copy Views
+end
+nothing No visits in this time
+
+[visitors]
+again 60
+fetch https://api.usefathom.com/v1/current_visitors?site_id={set.site}&detailed=true
+header Authorization: Bearer {secret:token}
+failed 429 Fathom allows 10 requests a minute. Wait a moment
+section Now
+row {total|thousands} on the site
+icon users
+open https://app.usefathom.com?range=today&site={set.site}
+label Open in Fathom
+copy {total}
+label Copy Number
+each content
+  section Pages
+  row {pathname}
+  note {total}
+  icon file-text
+  copy {pathname}
+  label Copy Path
+end
+each referrers
+  section Referrers
+  row {referrer_hostname|replace:https://=|replace:www.=}
+  note {total}
+  icon link
+  open {referrer_hostname}
+  label Open Referrer
+end
+
+[dashboard]
+row Open Dashboard
+icon bar-chart
+open https://app.usefathom.com?range=today&site={set.site}
+label Open
+
+[settings]
+row Open Site Settings
+icon sliders
+open https://app.usefathom.com/sites/{set.site}
+label Open
+
+[data countries]
+AE	🇦🇪 United Arab Emirates
+AR	🇦🇷 Argentina
+AT	🇦🇹 Austria
+AU	🇦🇺 Australia
+BD	🇧🇩 Bangladesh
+BE	🇧🇪 Belgium
+BG	🇧🇬 Bulgaria
+BR	🇧🇷 Brazil
+BY	🇧🇾 Belarus
+CA	🇨🇦 Canada
+CH	🇨🇭 Switzerland
+CL	🇨🇱 Chile
+CN	🇨🇳 China
+CO	🇨🇴 Colombia
+CR	🇨🇷 Costa Rica
+CY	🇨🇾 Cyprus
+CZ	🇨🇿 Czechia
+DE	🇩🇪 Germany
+DK	🇩🇰 Denmark
+DO	🇩🇴 Dominican Republic
+DZ	🇩🇿 Algeria
+EC	🇪🇨 Ecuador
+EE	🇪🇪 Estonia
+EG	🇪🇬 Egypt
+ES	🇪🇸 Spain
+ET	🇪🇹 Ethiopia
+FI	🇫🇮 Finland
+FR	🇫🇷 France
+GB	🇬🇧 United Kingdom
+GE	🇬🇪 Georgia
+GH	🇬🇭 Ghana
+GR	🇬🇷 Greece
+GT	🇬🇹 Guatemala
+HK	🇭🇰 Hong Kong
+HR	🇭🇷 Croatia
+HU	🇭🇺 Hungary
+ID	🇮🇩 Indonesia
+IE	🇮🇪 Ireland
+IL	🇮🇱 Israel
+IN	🇮🇳 India
+IQ	🇮🇶 Iraq
+IR	🇮🇷 Iran
+IS	🇮🇸 Iceland
+IT	🇮🇹 Italy
+JM	🇯🇲 Jamaica
+JO	🇯🇴 Jordan
+JP	🇯🇵 Japan
+KE	🇰🇪 Kenya
+KR	🇰🇷 South Korea
+KW	🇰🇼 Kuwait
+KZ	🇰🇿 Kazakhstan
+LB	🇱🇧 Lebanon
+LK	🇱🇰 Sri Lanka
+LT	🇱🇹 Lithuania
+LU	🇱🇺 Luxembourg
+LV	🇱🇻 Latvia
+MA	🇲🇦 Morocco
+MD	🇲🇩 Moldova
+MK	🇲🇰 North Macedonia
+MM	🇲🇲 Myanmar
+MT	🇲🇹 Malta
+MX	🇲🇽 Mexico
+MY	🇲🇾 Malaysia
+NG	🇳🇬 Nigeria
+NL	🇳🇱 Netherlands
+NO	🇳🇴 Norway
+NP	🇳🇵 Nepal
+NZ	🇳🇿 New Zealand
+OM	🇴🇲 Oman
+PA	🇵🇦 Panama
+PE	🇵🇪 Peru
+PH	🇵🇭 Philippines
+PK	🇵🇰 Pakistan
+PL	🇵🇱 Poland
+PR	🇵🇷 Puerto Rico
+PT	🇵🇹 Portugal
+PY	🇵🇾 Paraguay
+QA	🇶🇦 Qatar
+RO	🇷🇴 Romania
+RS	🇷🇸 Serbia
+RU	🇷🇺 Russia
+SA	🇸🇦 Saudi Arabia
+SE	🇸🇪 Sweden
+SG	🇸🇬 Singapore
+SI	🇸🇮 Slovenia
+SK	🇸🇰 Slovakia
+SV	🇸🇻 El Salvador
+TH	🇹🇭 Thailand
+TN	🇹🇳 Tunisia
+TR	🇹🇷 Türkiye
+TW	🇹🇼 Taiwan
+UA	🇺🇦 Ukraine
+UG	🇺🇬 Uganda
+US	🇺🇸 United States
+UY	🇺🇾 Uruguay
+UZ	🇺🇿 Uzbekistan
+VE	🇻🇪 Venezuela
+VN	🇻🇳 Vietnam
+ZA	🇿🇦 South Africa

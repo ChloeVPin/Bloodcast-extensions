@@ -1,0 +1,745 @@
+[part coll]
+fetch https://api.bgm.tv/v0/me
+header User-Agent: Bloodcast
+header Authorization: Bearer {secret:token}
+failed 401 Bangumi does not accept this access token
+failed * {refusal.description, refusal.title|or:Bangumi did not answer}
+let user {username}
+let kind {filter|or:all}
+let off {more|or:0}
+let path /v0/users/{user}/collections?limit=20&offset={off}
+when only
+  set path {path|raw}&type={only}
+end
+when kind != all
+  set path {path|raw}&subject_type={kind}
+end
+fetch https://api.bgm.tv{path|raw}
+header User-Agent: Bloodcast
+header Authorization: Bearer {secret:token}
+failed 401 Bangumi does not accept this access token
+failed * {refusal.description, refusal.title|or:Bangumi did not answer}
+each data
+  match {subject.name} {subject.name_cn}
+  let sid {subject_id}
+  let st {type}
+  let sk {subject_type}
+  let hidden
+  when sk = 1 && set.book = no
+    set hidden yes
+  end
+  when sk = 2 && set.anime = no
+    set hidden yes
+  end
+  when sk = 3 && set.music = no
+    set hidden yes
+  end
+  when sk = 4 && set.game = no
+    set hidden yes
+  end
+  when sk = 6 && set.real = no
+    set hidden yes
+  end
+  when !hidden
+    let vwish Wishlist
+    let vdone Watched
+    let vdoing Watching
+    when sk = 1
+      set vdone Read
+      set vdoing Reading
+    end
+    when sk = 3
+      set vdone Listened
+      set vdoing Listening
+    end
+    when sk = 4
+      set vdone Played
+      set vdoing Playing
+    end
+    let status
+    when st = 1
+      set status {vwish}
+    end
+    when st = 2
+      set status {vdone}
+    end
+    when st = 3
+      set status {vdoing}
+    end
+    when st = 4
+      set status On Hold
+    end
+    when st = 5
+      set status Dropped
+    end
+    let name {subject.name, subject.name_cn|or:Subject {sid}}
+    let cn {subject.name_cn}
+    when cn = {name}
+      set cn
+    end
+      row {name}
+    beside {cn}
+    note {status}
+    when st = 1
+      icon dot #0a84ff
+    else
+      when st = 2
+        icon check
+      else
+        when st = 3
+          icon dot #30a46c
+        else
+          when st = 4
+            icon dot #8e9dae
+          else
+            icon close
+          end
+        end
+      end
+    end
+    go subject {sid}
+    label Show Details
+    when sk = 2
+      go progress {sid}
+      label View Progress
+    end
+    open https://bgm.tv/subject/{sid}
+    label Open in Browser
+    when st != 1
+      do status {sid} 1
+      label Mark as {vwish}
+    end
+    when st != 3
+      do status {sid} 3
+      label Mark as {vdoing}
+    end
+    when st != 2
+      do status {sid} 2
+      label Mark as {vdone}
+    end
+    when st != 4
+      do status {sid} 4
+      label Mark as On Hold
+    end
+    when st != 5
+      do status {sid} 5
+      label Mark as Dropped
+    end
+  end
+end
+let next {=off + 20}
+when next < {total}
+  more {next}
+end
+nothing Nothing in this collection
+
+[collections]
+let only
+use coll
+
+[current]
+let only 3
+use coll
+
+[calendar]
+let f {filter|or:all}
+let day {now|iso|before:T}
+let start {day} 00:00
+let midnight {start|unix}
+let utc {=floor(now / 86400) * 86400}
+let offset {=utc - midnight}
+let today {=(floor((now + offset) / 86400) + 3) % 7 + 1}
+let want {f}
+when f = today
+  set want {today}
+end
+fetch https://api.bgm.tv/calendar
+header User-Agent: Bloodcast
+header Authorization: Bearer {secret:token}
+failed 401 Bangumi does not accept this access token
+failed * {refusal.description, refusal.title|or:Bangumi did not answer}
+each .
+  let wd {weekday.id}
+  let head {weekday.en}
+  when wd = {today}
+    set head {head} (Today)
+  end
+  when want = all || wd = {want}
+    each items
+      match {name} {name_cn}
+      section {head}
+      row {name, name_cn}
+      beside {name_cn}
+      note {rating.score|then:★ }{rating.score|fixed:1}
+      icon tv
+      go subject {id}
+      label Show Details
+      open https://bgm.tv/subject/{id}
+      label Open in Browser
+    end
+  end
+end
+nothing Nothing on this day
+
+[subjects]
+let q {typed|trim}
+let kind {filter|or:2}
+let off {more|or:0}
+when !q
+  nothing Type something to search Bangumi
+else
+  fetch https://api.bgm.tv/v0/search/subjects?limit=20&offset={off}
+  header User-Agent: Bloodcast
+  header Authorization: Bearer {secret:token}
+  method POST
+  header Content-Type: application/json
+  body {"keyword":{q|json},"filter":{"type":[{kind}]}}
+  failed 401 Bangumi does not accept this access token
+  failed * {refusal.description, refusal.title|or:Bangumi did not answer}
+  each data
+    row {name, name_cn|or:Unknown}
+    beside {name_cn}
+    let score {rating.score|map:0=}
+    note {date|date} · ★{score|or:N/A}
+    icon search
+    go subject {id}
+    label Show Details
+    open https://bgm.tv/subject/{id}
+    label Open in Browser
+  end
+  let next {=off + 20}
+  when next < {total}
+    more {next}
+  end
+  nothing Nothing found
+end
+
+[characters]
+let q {typed|trim}
+let off {more|or:0}
+when !q
+  nothing Type something to search Characters
+else
+  fetch https://api.bgm.tv/v0/search/characters?limit=20&offset={off}
+  header User-Agent: Bloodcast
+  header Authorization: Bearer {secret:token}
+  method POST
+  header Content-Type: application/json
+  body {"keyword":{q|json}}
+  failed 401 Bangumi does not accept this access token
+  failed * {refusal.description, refusal.title|or:Bangumi did not answer}
+  each data
+    row {name|or:Unknown}
+    beside {summary|line}
+    icon user
+    go character {id}
+    label Show Details
+    open https://bgm.tv/character/{id}
+    label Open in Browser
+  end
+  let next {=off + 20}
+  when next < {total}
+    more {next}
+  end
+  nothing Nothing found
+end
+
+[part subject]
+fetch https://api.bgm.tv/v0/me
+header User-Agent: Bloodcast
+header Authorization: Bearer {secret:token}
+failed 401 Bangumi does not accept this access token
+failed * {refusal.description, refusal.title|or:Bangumi did not answer}
+let user {username}
+fetch https://api.bgm.tv/v0/subjects/{value}
+header User-Agent: Bloodcast
+header Authorization: Bearer {secret:token}
+failed 401 Bangumi does not accept this access token
+failed * {refusal.description, refusal.title|or:Bangumi did not answer}
+as s
+also https://api.bgm.tv/v0/users/{user}/collections/{value}
+header User-Agent: Bloodcast
+header Authorization: Bearer {secret:token}
+as c
+failed 404 go on
+let sk {s.type}
+let vwish Wishlist
+let vdone Watched
+let vdoing Watching
+when sk = 1
+  set vdone Read
+  set vdoing Reading
+end
+when sk = 3
+  set vdone Listened
+  set vdoing Listening
+end
+when sk = 4
+  set vdone Played
+  set vdoing Playing
+end
+let status
+when c.type = 1
+  set status {vwish}
+end
+when c.type = 2
+  set status {vdone}
+end
+when c.type = 3
+  set status {vdoing}
+end
+when c.type = 4
+  set status On Hold
+end
+when c.type = 5
+  set status Dropped
+end
+let score {s.rating.score|map:0=}
+let rank {s.rating.rank|map:0=}
+let eps {s.eps|map:0=}
+let tags
+each s.tags
+  take 5
+  let tag {name}
+  when !tags
+    set tags {tag}
+  else
+    set tags {tags}, {tag}
+  end
+end
+page # {s.name, s.name_cn}
+page
+page {s.name_cn}
+page
+page {s.summary|or:No summary available.}
+page
+page - **Rating** {score|then:{score} / 10|or:N/A}
+page - **Rank** {rank|then:#{rank}}
+page - **Air Date** {s.date}
+page - **Episodes** {eps, s.total_episodes|or:N/A}
+page - **Tags** {tags}
+page - **My Status** {status|or:Uncollected}
+page - **Doing** {s.collection.doing}
+page - **Wishlist** {s.collection.wish}
+page - **Collected** {s.collection.collect}
+go related {value}
+label Show Related Subjects
+go cast {value}
+label Show Characters & Voice Actors
+open https://bgm.tv/subject/{value}
+label Open in Browser
+when sk = 2
+  go progress {value}
+  label View Progress
+end
+let mine {c.type}
+when mine != 1
+  do status {value} 1
+  label Mark as {vwish}
+end
+when mine != 3
+  do status {value} 3
+  label Mark as {vdoing}
+end
+when mine != 2
+  do status {value} 2
+  label Mark as {vdone}
+end
+when mine != 4
+  do status {value} 4
+  label Mark as On Hold
+end
+when mine != 5
+  do status {value} 5
+  label Mark as Dropped
+end
+copy {s.name, s.name_cn}
+label Copy Title
+
+[part related]
+fetch https://api.bgm.tv/v0/subjects/{value}/subjects
+header User-Agent: Bloodcast
+header Authorization: Bearer {secret:token}
+failed 401 Bangumi does not accept this access token
+failed * {refusal.description, refusal.title|or:Bangumi did not answer}
+each .
+  match {name} {name_cn}
+  row {name, name_cn}
+  beside {name_cn}
+  let sk {type|map:1=Book,2=Anime,3=Music,4=Game,6=Real}
+  note {relation|map:主角=Main Character,配角=Supporting,客串=Guest,前传=Prequel,续集=Sequel,主线故事=Main Story,番外篇=Side Story,相同世界观=Same Setting,衍生=Spin-off,不同演绎=Alternative Version,主题曲=Theme Song,原声集=Soundtrack,其他=Other,脚本=Screenwriter,原作=Original Work,导演=Director,作画监督=Animation Director,音乐=Music,系列构成=Series Composition,人物设定=Character Design,机械设定=Mechanical Design,美术监督=Art Director,色彩设计=Color Design,摄影监督=Director of Photography,音响监督=Sound Director,剪辑=Editor,制作进行=Production Assistant,企画=Planning,制作管理=Production Management,制作协力=Production Cooperation,制作=Producer,动画制作=Animation Production,发行=Distribution} · {sk}
+  icon link
+  go subject {id}
+  label Show Details
+  open https://bgm.tv/subject/{id}
+  label Open in Browser
+end
+nothing No related subjects
+
+[part cast]
+fetch https://api.bgm.tv/v0/subjects/{value}/characters
+header User-Agent: Bloodcast
+header Authorization: Bearer {secret:token}
+failed 401 Bangumi does not accept this access token
+failed * {refusal.description, refusal.title|or:Bangumi did not answer}
+each .
+  match {name} {actors.0.name}
+  let cid {id}
+  let cvs
+  each actors
+    let actor {name}
+    when !cvs
+      set cvs {actor}
+    else
+      set cvs {cvs}, {actor}
+    end
+  end
+  row {name}
+  beside {cvs|then:CV: {cvs}}
+  note {relation|map:主角=Main Character,配角=Supporting,客串=Guest,前传=Prequel,续集=Sequel,主线故事=Main Story,番外篇=Side Story,相同世界观=Same Setting,衍生=Spin-off,不同演绎=Alternative Version,主题曲=Theme Song,原声集=Soundtrack,其他=Other,脚本=Screenwriter,原作=Original Work,导演=Director,作画监督=Animation Director,音乐=Music,系列构成=Series Composition,人物设定=Character Design,机械设定=Mechanical Design,美术监督=Art Director,色彩设计=Color Design,摄影监督=Director of Photography,音响监督=Sound Director,剪辑=Editor,制作进行=Production Assistant,企画=Planning,制作管理=Production Management,制作协力=Production Cooperation,制作=Producer,动画制作=Animation Production,发行=Distribution}
+  icon user
+  go character {cid}
+  label Show Character Details
+  open https://bgm.tv/character/{cid}
+  label Open in Browser
+  copy {name}
+  label Copy Name
+end
+nothing No characters listed
+
+[part character]
+fetch https://api.bgm.tv/v0/characters/{value}
+header User-Agent: Bloodcast
+header Authorization: Bearer {secret:token}
+failed 401 Bangumi does not accept this access token
+failed * {refusal.description, refusal.title|or:Bangumi did not answer}
+page # {name|or:Unknown}
+page
+page {summary|or:No summary available.}
+page
+each infobox
+  let k {key|map:简体中文名=Chinese Name,别名=Aliases,性别=Gender,生日=Birthday,血型=Blood Type,身高=Height,体重=Weight,引用来源=References,英文名=English Name,第二中文名=Alternative Chinese Name,日文名=Japanese Name,纯假名=Kana,昵称=Nickname,罗马字=Romaji}
+  let said {.value}
+  when .value.0.v
+    set said
+    each .value
+      let sub {.k}
+      let val {.v}
+      when sub
+        set val {sub}: {val}
+      end
+      when !said
+        set said {val}
+      else
+        set said {said}, {val}
+      end
+    end
+  end
+  page - **{k}** {said}
+end
+page - **Collects** {stat.collects}
+page - **Comments** {stat.comments}
+go works {value}
+label Show Related Works
+open https://bgm.tv/character/{value}
+label Open in Browser
+copy {name}
+label Copy Name
+
+[part works]
+fetch https://api.bgm.tv/v0/characters/{value}/subjects
+header User-Agent: Bloodcast
+header Authorization: Bearer {secret:token}
+failed 401 Bangumi does not accept this access token
+failed * {refusal.description, refusal.title|or:Bangumi did not answer}
+each .
+  match {name} {name_cn}
+  row {name, name_cn}
+  beside {name_cn}
+  let sk {type|map:1=Book,2=Anime,3=Music,4=Game,6=Real}
+  note {staff|map:主角=Main Character,配角=Supporting,客串=Guest,前传=Prequel,续集=Sequel,主线故事=Main Story,番外篇=Side Story,相同世界观=Same Setting,衍生=Spin-off,不同演绎=Alternative Version,主题曲=Theme Song,原声集=Soundtrack,其他=Other,脚本=Screenwriter,原作=Original Work,导演=Director,作画监督=Animation Director,音乐=Music,系列构成=Series Composition,人物设定=Character Design,机械设定=Mechanical Design,美术监督=Art Director,色彩设计=Color Design,摄影监督=Director of Photography,音响监督=Sound Director,剪辑=Editor,制作进行=Production Assistant,企画=Planning,制作管理=Production Management,制作协力=Production Cooperation,制作=Producer,动画制作=Animation Production,发行=Distribution} · {sk}
+  icon link
+  go subject {id}
+  label Show Details
+  open https://bgm.tv/subject/{id}
+  label Open in Browser
+end
+nothing No related works
+
+[part progress]
+let off {more|or:0}
+let today {now|iso|before:T|replace:-=}
+fetch https://api.bgm.tv/v0/users/-/collections/{value}/episodes?limit=100&offset={off}
+header User-Agent: Bloodcast
+header Authorization: Bearer {secret:token}
+failed 401 Bangumi does not accept this access token
+failed * {refusal.description, refusal.title|or:Bangumi did not answer}
+let watched 0
+each data
+  when episode.type = 0 && type = 2
+    set watched {=watched + 1}
+  end
+end
+let total {total}
+each data
+  let eid {episode.id}
+  let t {episode.type}
+  let sort {episode.sort}
+  let st {type}
+  let pre {t|map:0=EP,1=SP,2=OP,3=ED,4=PV,5=MAD,6=Other}
+  let aired {episode.airdate|replace:-=}
+  let title {episode.name, episode.name_cn|or:Episode {sort}}
+  section {pre} · {watched} of the main episodes watched
+  row {pre}.{sort} {title}
+  let state {st|map:0=Unwatched,1=Wishlist,2=Watched,3=Dropped}
+  beside {state}
+  note {episode.airdate|date}
+  when st = 2
+    icon check
+  else
+    when st = 1
+      icon star
+    else
+      when st = 3
+        icon close
+      else
+        when aired && aired > {today}
+          icon clock
+        else
+          icon dot #2684ff
+        end
+      end
+    end
+  end
+  page # {title}
+  page
+  page {episode.desc|or:No description provided.}
+  page
+  page - **Episode** {sort}
+  page - **Airdate** {episode.airdate}
+  page - **Duration** {episode.duration}
+  page - **Comments** {episode.comment}
+  when st != 2
+    do ep {value} {eid} 2
+    label Mark as Watched
+    ask upto {value} {t} {sort}
+    label Mark up to Here as Watched
+  end
+  when st != 1 && st != 2
+    do ep {value} {eid} 1
+    label Mark as Wishlist
+  end
+  when st != 3 && st != 2
+    do ep {value} {eid} 3
+    label Mark as Dropped
+  end
+  when st != 0
+    do ep {value} {eid} 0
+    label Reset to Unwatched
+  end
+  open https://bgm.tv/ep/{eid}
+  label Open in Browser
+end
+let next {=off + 100}
+when next < {total}
+  more {next}
+end
+nothing No episodes
+
+[part status]
+let sid {value|word:1}
+let st {value|word:2}
+fetch https://api.bgm.tv/v0/users/-/collections/{sid}
+header User-Agent: Bloodcast
+header Authorization: Bearer {secret:token}
+method POST
+header Content-Type: application/json
+body {"type":{st}}
+failed 401 Bangumi does not accept this access token
+failed * {refusal.description, refusal.title|or:Bangumi did not answer}
+say Updated the collection
+
+[part ep]
+let eid {value|word:2}
+let st {value|word:3}
+fetch https://api.bgm.tv/v0/users/-/collections/-/episodes/{eid}
+header User-Agent: Bloodcast
+header Authorization: Bearer {secret:token}
+method PUT
+header Content-Type: application/json
+body {"type":{st}}
+failed 401 Bangumi does not accept this access token
+failed * {refusal.description, refusal.title|or:Bangumi did not answer}
+say Updated the episode
+
+[part upto]
+let sid {value|word:1}
+let t {value|word:2}
+let sort {value|word:3}
+fetch https://api.bgm.tv/v0/users/-/collections/{sid}/episodes?limit=1000
+header User-Agent: Bloodcast
+header Authorization: Bearer {secret:token}
+failed 401 Bangumi does not accept this access token
+failed * {refusal.description, refusal.title|or:Bangumi did not answer}
+let ids
+let n 0
+each data
+  let eid {episode.id}
+  when episode.type = {t} && type != 2 && episode.sort <= {sort}
+    set n {=n + 1}
+    when !ids
+      set ids {eid}
+    else
+      set ids {ids},{eid}
+    end
+  end
+end
+when !ids
+  say Already marked as watched
+else
+  fetch https://api.bgm.tv/v0/users/-/collections/{sid}/episodes
+  header User-Agent: Bloodcast
+  header Authorization: Bearer {secret:token}
+  method PATCH
+  header Content-Type: application/json
+  body {"episode_id":[{ids|raw}],"type":2}
+  failed 401 Bangumi does not accept this access token
+  failed * {refusal.description, refusal.title|or:Bangumi did not answer}
+  say Marked {n|plural:episode} as watched
+end
+
+[collections subject]
+use subject
+
+[collections related]
+use related
+
+[collections cast]
+use cast
+
+[collections character]
+use character
+
+[collections works]
+use works
+
+[collections progress]
+use progress
+
+[do collections status]
+use status
+
+[do collections ep]
+use ep
+
+[do collections upto]
+use upto
+
+[current subject]
+use subject
+
+[current related]
+use related
+
+[current cast]
+use cast
+
+[current character]
+use character
+
+[current works]
+use works
+
+[current progress]
+use progress
+
+[do current status]
+use status
+
+[do current ep]
+use ep
+
+[do current upto]
+use upto
+
+[calendar subject]
+use subject
+
+[calendar related]
+use related
+
+[calendar cast]
+use cast
+
+[calendar character]
+use character
+
+[calendar works]
+use works
+
+[calendar progress]
+use progress
+
+[do calendar status]
+use status
+
+[do calendar ep]
+use ep
+
+[do calendar upto]
+use upto
+
+[subjects subject]
+use subject
+
+[subjects related]
+use related
+
+[subjects cast]
+use cast
+
+[subjects character]
+use character
+
+[subjects works]
+use works
+
+[subjects progress]
+use progress
+
+[do subjects status]
+use status
+
+[do subjects ep]
+use ep
+
+[do subjects upto]
+use upto
+
+[characters subject]
+use subject
+
+[characters related]
+use related
+
+[characters cast]
+use cast
+
+[characters character]
+use character
+
+[characters works]
+use works
+
+[characters progress]
+use progress
+
+[do characters status]
+use status
+
+[do characters ep]
+use ep
+
+[do characters upto]
+use upto
+

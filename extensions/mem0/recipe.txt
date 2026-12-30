@@ -1,0 +1,98 @@
+[search]
+when typed
+  fetch https://api.mem0.ai/v1/memories/search/
+    method POST
+    header Authorization: Token {secret:key}
+    header Content-Type: application/json
+    body {"query":"{typed}","user_id":"{set.user}","output_format":"v1.1"}
+  let all
+  each results
+    set all {all}{memory}\n\n
+    row {memory}
+    beside {score|then:Score }{score|fixed:2}
+    note {created_at|ago}
+    icon idea
+    copy {memory}
+    label Copy Memory
+    page {memory}
+  end
+  when all
+    row Copy All Results
+    icon copy
+    copy {all|trim}
+    label Copy
+  end
+  nothing Nothing remembered about that
+else
+  nothing Type what to look for
+end
+
+[add]
+when typed
+  row Save to Mem0: {typed}
+  icon plus
+  do save {typed}
+  label Add to Mem0
+end
+row Edit the Clipboard Text and Save
+icon paste
+do draft
+label Edit and Add
+question text Memory Text
+kind long
+when clipboard
+  start {clipboard}
+end
+
+[part store]
+fetch https://api.mem0.ai/v1/memories/
+  method POST
+  header Authorization: Token {secret:key}
+  header Content-Type: application/json
+  body {"messages":[{"role":"user","content":{text|json}}],"user_id":{set.user|json},"output_format":"v1.1"}
+  failed * Mem0 did not take it: {refusal}
+let stored
+let pending
+each results
+  when status = PENDING
+    set pending yes
+  end
+  when memory
+    set stored {stored}{stored|then:; }{memory}
+  end
+end
+when pending
+  say Sent, Mem0 is still working it into a memory
+else
+  when stored
+    say Stored: {stored}
+  else
+    say Mem0 found nothing new to remember
+  end
+end
+
+[all]
+let page {more|or:1}
+fetch https://api.mem0.ai/v1/memories/?user_id={set.user}&page={page}&page_size=50&output_format=v1.1
+  header Authorization: Token {secret:key}
+each results
+  match {memory}
+  row {memory}
+  note {created_at|ago}
+  icon idea
+  copy {memory}
+  label Copy Memory
+  page {memory}
+end
+when next
+  more {=page + 1}
+end
+nothing Nothing is remembered yet
+
+[do add save]
+let text {value}
+use store
+
+[do add draft]
+let text {answer.text}
+use store

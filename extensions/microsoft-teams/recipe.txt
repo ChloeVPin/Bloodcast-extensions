@@ -1,0 +1,692 @@
+# Microsoft Graph, with the account of the user. What it answers is described at learn.microsoft.com/graph/api.
+[chats]
+fetch https://graph.microsoft.com/v1.0/me?$select=id
+  header Authorization: Bearer {secret:account}
+  as me
+also https://graph.microsoft.com/v1.0/me/chats?$expand=members,lastMessagePreview&$orderby=lastMessagePreview/createdDateTime%20desc&$top=50{more|then:&$skiptoken=}{more}
+  header Authorization: Bearer {secret:account}
+  as found
+let where_ {set.open|map:app=msteams:,*=https://teams.microsoft.com|or:https://teams.microsoft.com}
+each found.value
+  let topic_ {topic}
+  let others_ 
+  let many_ 0
+  let mail_ 
+  let person_ 
+  each members
+    when userId != {me.id}
+      set many_ {=many_ + 1}
+      when many_ < 5
+        set others_ {others_}{others_|then:, }{displayName|before: (}
+      end
+      set mail_ {email}
+      set person_ {userId}
+    end
+  end
+  let name_ {topic_|or:{others_}|or:Only You}
+  let link_ {webUrl}
+  let last_ {lastMessagePreview.createdDateTime|unix|or:0}
+  let read_ {viewpoint.lastMessageReadDateTime|unix|or:0}
+  let from_ {lastMessagePreview.from.user.id}
+  let new_ 
+  when last_ > {read_} && from_ != {me.id}
+    let new_ yes
+  end
+  let said_ {lastMessagePreview.body.content|replace:&nbsp;= |plain|line}
+  let who_ {lastMessagePreview.from.user.displayName, lastMessagePreview.from.application.displayName|word:1}
+  when chatType = oneOnOne
+    let who_ 
+  end
+  when from_ = {me.id}
+    let who_ You
+  end
+  when lastMessagePreview.messageType = systemEventMessage
+    let said_ 
+  end
+  when lastMessagePreview.isDeleted
+    let said_ 
+  end
+  let ok_ yes
+  when filter = new && !new_
+    let ok_ 
+  end
+  when filter = oneOnOne && chatType != oneOnOne
+    let ok_ 
+  end
+  when filter = group && chatType != group
+    let ok_ 
+  end
+  when filter = meeting && chatType != meeting
+    let ok_ 
+  end
+  when viewpoint.isHidden
+    let ok_ 
+  end
+  when ok_
+    section {new_|then:Unread|or:Chats}
+    row {name_}
+    when said_
+      beside {who_}{who_|then:: }{said_}
+    end
+    words {others_} {mail_}
+    note {last_|ago}
+    icon {chatType|map:oneOnOne=user,group=users,meeting=video,*=message-circle}
+    when new_
+      icon dot #7b83eb
+    end
+    when set.first = teams
+      open {where_|raw}{link_|after:https://teams.microsoft.com|raw}
+      label Open in Teams
+      go room {id}\t{name_}
+      label Read
+    else
+      go room {id}\t{name_}
+      label Read
+      open {where_|raw}{link_|after:https://teams.microsoft.com|raw}
+      label Open in Teams
+    end
+    do write {id}
+    label Write
+    question text What do you want to say?
+    kind long
+    when chatType = oneOnOne
+      open {where_|raw}/l/call/0/0?users={mail_|raw}
+      label Call
+      open {where_|raw}/l/call/0/0?users={mail_|raw}&withVideo=true
+      label Call with Video
+      copy {mail_}
+      label Copy the Address
+    end
+    when chatType = meeting && onlineMeetingInfo.joinWebUrl
+      open {onlineMeetingInfo.joinWebUrl|raw}
+      label Join the Meeting
+      copy {onlineMeetingInfo.joinWebUrl}
+      label Copy the Link of the Meeting
+    end
+    when new_
+      do seen {id}\t{me.id}
+      label Mark as Read
+    end
+    copy {link_}
+    label Copy the Link
+    copy {name_}
+    label Copy the Name
+  end
+end
+let next_ {found.@odata.nextLink|after:skiptoken=|before:&}
+when next_
+  more {next_}
+end
+nothing {filter|map:new=You have read everything,oneOnOne=There is no chat with one person,group=There is no group,meeting=There is no chat of a meeting,*=There is no chat yet|or:There is no chat yet}
+
+[* room]
+let chat_ {value.1}
+let room_ {value.2}
+fetch https://graph.microsoft.com/v1.0/me?$select=id
+  header Authorization: Bearer {secret:account}
+  as me
+also https://graph.microsoft.com/v1.0/chats/{chat_}/messages?$top=30{more|then:&$skiptoken=}{more}
+  header Authorization: Bearer {secret:account}
+  as found
+when !more
+  section {room_}
+  row Write Something
+  icon plus
+  do write {chat_}
+  label Write
+  question text What do you want to say?
+  kind long
+  do seen {chat_}\t{me.id}
+  label Mark as Read
+end
+each found.value
+  let who_ {from.user.displayName, from.application.displayName|or:Somebody}
+  let text_ {body.content|replace:&nbsp;= |plain}
+  when body.contentType = text
+    let text_ {body.content}
+  end
+  let files_ 
+  let file_ 
+  each attachments
+    when name
+      set files_ {files_}{files_|then:, }{name}
+      set file_ {contentUrl}
+    end
+  end
+  let hearts_ 
+  each reactions
+    set hearts_ {hearts_}{reactionType|map:like=👍,heart=❤️,laugh=😆,surprised=😮,sad=🙁,angry=😡}
+  end
+  when messageType = message && !deletedDateTime
+    when from.user.id = {me.id}
+      let who_ You
+    end
+    section {room_}
+    row {text_|line|or:{files_}|or:A Picture}
+    beside {who_}
+    words {files_} {who_}
+    note {hearts_} · {createdDateTime|ago}
+    icon message-circle
+    page # {who_}
+    page {createdDateTime|date}, {createdDateTime|clock}{lastEditedDateTime|then: · changed since}
+    page  
+    when body.contentType = html
+      page {body.content|markdown|or:{files_}}
+    else
+      page
+      page {body.content}
+    end
+    page  
+    page {files_|then:Files: }{files_}
+    page
+    page {hearts_}
+    label Read
+    do write {chat_}
+    label Write
+    question text What do you want to say?
+    kind long
+    copy {text_}
+    label Copy the Text
+    when file_
+      open {file_|raw}
+      label Open the File
+    end
+    when body.content has href="https://
+      open https://{body.content|after:href="https://|before:"|unescape|raw}
+      label Open the First Link in It
+    end
+    do react {chat_}\t{.id}\t👍
+    label React with 👍
+    do react {chat_}\t{.id}\t❤️
+    label React with ❤️
+    do react {chat_}\t{.id}\t😆
+    label React with 😆
+    do react {chat_}\t{.id}
+    label React with Another Emoji
+    question emoji Which one?
+  end
+end
+let next_ {found.@odata.nextLink|after:skiptoken=|before:&}
+when next_
+  more {next_}
+end
+nothing Nobody has said anything yet
+
+[part people]
+let ids_ 
+each found.value
+  let pid_ {id}
+  set ids_ {ids_}{ids_|then:,}"{pid_}"
+end
+when ids_
+  fetch https://graph.microsoft.com/v1.0/communications/getPresencesByUserId
+    header Authorization: Bearer {secret:account}
+    method POST
+    header Content-Type: application/json
+    body {"ids":[{ids_|raw}]}
+    failed * go on
+    as seen
+end
+let where_ {set.open|map:app=msteams:,*=https://teams.microsoft.com|or:https://teams.microsoft.com}
+each found.value
+  let pid_ {id}
+  let mail_ {mail, scoredEmailAddresses.0.address, userPrincipalName}
+  let full_ {displayName}
+  let state_ 
+  let about_ 
+  each seen.value
+    when id = {pid_}
+      set state_ {availability}
+      set about_ {statusMessage.message.content|plain|line}
+    end
+  end
+  section {under_}
+  row {full_}
+  beside {jobTitle}{department|then: · }{department}
+  words {mail_} {officeLocation}
+  note {about_} · {state_|map:DoNotDisturb=Do Not Disturb,BeRightBack=Back Soon,InACall=In a Call,InAMeeting=In a Meeting,PresenceUnknown=}
+  icon dot {state_|map:Available=#30a46c,Busy=#e5484d,DoNotDisturb=#e5484d,Focusing=#e5484d,InACall=#e5484d,InAMeeting=#e5484d,Presenting=#e5484d,Away=#f5a524,BeRightBack=#f5a524,*=#8b8d98|or:#8b8d98}
+  open {where_|raw}/l/chat/0/0?users={mail_|raw}
+  label Open the Chat
+  do message {pid_}
+  label Write
+  question text What do you want to say?
+  kind long
+  open {where_|raw}/l/call/0/0?users={mail_|raw}
+  label Call
+  open {where_|raw}/l/call/0/0?users={mail_|raw}&withVideo=true
+  label Call with Video
+  when mobilePhone
+    open tel:{mobilePhone|replace: =|raw}
+    label Call the Phone
+    copy {mobilePhone}
+    label Copy the Phone Number
+  end
+  open mailto:{mail_|raw}
+  label Write a Mail
+  copy {mail_}
+  label Copy the Address
+  copy {full_}
+  label Copy the Name
+  when pid_ in people
+    do let-go {pid_}
+    label Keep on Top No More
+  else
+    do hold {pid_}
+    label Keep on Top
+  end
+end
+
+[people]
+let len_ {typed|length|or:0}
+when len_ > 1
+  fetch https://graph.microsoft.com/v1.0/users?$search=%22displayName:{typed}%22%20OR%20%22mail:{typed}%22&$top=20&$select=id,displayName,mail,userPrincipalName,jobTitle,department,officeLocation,mobilePhone
+    header Authorization: Bearer {secret:account}
+    header ConsistencyLevel: eventual
+    as found
+  let under_ Found
+  use people
+  nothing Nobody is called that
+else
+  let kept_ 
+  kept people
+  each lines
+    take 15
+    when 1
+      set kept_ {kept_}{kept_|then:,}'{1}'
+    end
+  end
+  when kept_
+    fetch https://graph.microsoft.com/v1.0/users?$filter=id%20in%20({kept_|raw})&$select=id,displayName,mail,userPrincipalName,jobTitle,department,officeLocation,mobilePhone
+      header Authorization: Bearer {secret:account}
+      as found
+    let under_ Kept
+    use people
+  end
+  fetch https://graph.microsoft.com/v1.0/me/people?$top=20&$filter=personType/class%20eq%20'Person'%20and%20personType/subclass%20eq%20'OrganizationUser'
+    header Authorization: Bearer {secret:account}
+    failed * go on
+    as found
+  let under_ You Work With
+  use people
+  nothing Type a name
+end
+
+[channels]
+fetch https://graph.microsoft.com/v1.0/me/joinedTeams?$select=id,displayName,description
+  header Authorization: Bearer {secret:account}
+  as teams
+let where_ {set.open|map:app=msteams:,*=https://teams.microsoft.com|or:https://teams.microsoft.com}
+each teams.value
+  sort displayName
+  take 40
+  let team_ {displayName}
+  fetch https://graph.microsoft.com/v1.0/teams/{id}/channels?$select=id,displayName,description,webUrl,membershipType,email
+    header Authorization: Bearer {secret:account}
+    failed * go on
+    as found
+  each found.value
+    let link_ {webUrl}
+    section {team_}
+    row {displayName}
+    beside {.description|line}
+    words {team_}
+    note {membershipType|map:private=Private,shared=Shared,*=}
+    icon {membershipType|map:private=lock,shared=users,*=message-circle}
+    open {where_|raw}{link_|after:https://teams.microsoft.com|raw}
+    label Open
+    copy {webUrl}
+    label Copy the Link
+    when email
+      open mailto:{email|raw}
+      label Write a Mail to It
+      copy {email}
+      label Copy Its Mail Address
+    end
+  end
+end
+nothing You are in no team
+
+[part midnight]
+let zero_ 2000-01-01
+let zero_ {zero_|unix}
+let off_ {=946684800 - zero_}
+let today_ {=floor((now + off_) / 86400)}
+let start_ {=today_ * 86400 - off_}
+
+[meetings]
+use midnight
+let from_ {now}
+let until_ {=start_ + 2 * 86400}
+fetch https://graph.microsoft.com/v1.0/me/calendarView?startDateTime={from_|iso}&endDateTime={until_|iso}&$orderby=start/dateTime&$top=50&$select=subject,start,end,isAllDay,isCancelled,onlineMeeting,location,organizer,webLink,responseStatus
+  header Authorization: Bearer {secret:account}
+  as found
+each found.value
+  let at_ {start.dateTime|before:.}Z
+  let end_ {end.dateTime|before:.}Z
+  let at_ {at_|unix}
+  let end_ {end_|unix}
+  let day_ {=floor((at_ + off_) / 86400) - today_}
+  let near_ {=at_ - now}
+  let join_ {onlineMeeting.joinUrl}
+  when !isCancelled && !isAllDay
+    section {day_|map:0=Today,1=Tomorrow,*=Today}
+    row {subject|or:Meeting}
+    beside {at_|clock}–{end_|clock}{location.displayName|then: · }{location.displayName}
+    words {organizer.emailAddress.name}
+    when near_ <= 0
+      note until {end_|clock}
+    else
+      when near_ < 5400
+        note in {=ceil(near_ / 60)|plural:minute/minutes}
+      else
+        note {organizer.emailAddress.name}
+      end
+    end
+    icon calendar
+    when join_
+      icon video #7b83eb
+      open {join_|raw}
+      label Join
+    end
+    open {webLink|raw}
+    label Open in Outlook
+    copy {join_}
+    label Copy the Link
+    when near_ > 600
+      remind {=at_ - 300} {subject|or:Meeting}
+      label Remind Me 5 Minutes Before
+    end
+  end
+end
+nothing Nothing more today or tomorrow
+
+[do join]
+let from_ {now}
+let until_ {=now + 43200}
+fetch https://graph.microsoft.com/v1.0/me/calendarView?startDateTime={from_|iso}&endDateTime={until_|iso}&$orderby=start/dateTime&$top=50&$select=subject,start,end,isAllDay,isCancelled,onlineMeeting,location,organizer,webLink,responseStatus
+  header Authorization: Bearer {secret:account}
+  as found
+let done_ 
+let title_ 
+each found.value
+  when !done_ && !isCancelled && onlineMeeting.joinUrl
+    when responseStatus.response != declined
+      set done_ {onlineMeeting.joinUrl}
+      set title_ {subject|or:Meeting}
+    end
+  end
+end
+when done_
+  open {done_|raw}
+  say {title_}
+else
+  say No online meeting in the next 12 hours
+end
+
+[presence]
+fetch https://graph.microsoft.com/v1.0/me/presence
+  header Authorization: Bearer {secret:account}
+  as now_
+data states
+each lines
+  section Set To
+  row {2}
+  when 1 = {now_.availability}
+    icon check {4}
+    note Now{now_.activity|map:DoNotDisturb=Do Not Disturb,BeRightBack=Back Soon,InACall=In a Call,InAMeeting=In a Meeting,PresenceUnknown=|then: · }{now_.activity|map:DoNotDisturb=Do Not Disturb,BeRightBack=Back Soon,InACall=In a Call,InAMeeting=In a Meeting,PresenceUnknown=}
+  else
+    icon dot {4}
+  end
+  do set {1}\t{3}\t{2}
+  label Set
+  do set-for {1}\t{3}\t{2}
+  label Set for a While
+  question time How long?
+  kind choice
+  start PT1H
+  choice PT30M 30 Minutes
+  choice PT1H 1 Hour
+  choice PT2H 2 Hours
+  choice PT4H 4 Hours
+  choice PT8H 8 Hours
+end
+section Automatic
+row Let Teams Decide
+icon refresh
+do clear
+label Reset
+
+[status]
+fetch https://graph.microsoft.com/v1.0/me/presence
+  header Authorization: Bearer {secret:account}
+  as now_
+let text_ {now_.statusMessage.message.content|plain|replace: = }
+when typed
+  section Set To
+  row {typed}
+  icon message-circle
+  do say {typed}
+  label Set
+  question hours When does it go away?
+  kind choice
+  start never
+  choice never Never
+  choice 1 In 1 Hour
+  choice 4 In 4 Hours
+  choice today At the End of the Day
+  choice week In 7 Days
+end
+when text_
+  section Now
+  row {text_}
+  icon check
+  ask wipe
+  label Take It Away
+  copy {text_}
+  label Copy
+end
+kept states
+each lines
+  match {.}
+  when . != {text_}
+    section Used Before
+    row {.}
+    icon clock
+    do say {.}
+    label Set
+    question hours When does it go away?
+    kind choice
+    start never
+    choice never Never
+    choice 1 In 1 Hour
+    choice 4 In 4 Hours
+    choice today At the End of the Day
+    choice week In 7 Days
+    do drop {.}
+    label Forget It
+  end
+end
+data ideas
+each lines
+  match {.}
+  when !. in states && . != {text_}
+    section Ideas
+    row {.}
+    icon sparkles
+    do say {.}
+    label Set
+    question hours When does it go away?
+    kind choice
+    start never
+    choice never Never
+    choice 1 In 1 Hour
+    choice 4 In 4 Hours
+    choice today At the End of the Day
+    choice week In 7 Days
+  end
+end
+
+[do * write]
+when answer.text
+  fetch https://graph.microsoft.com/v1.0/chats/{value}/messages
+    header Authorization: Bearer {secret:account}
+    method POST
+    header Content-Type: application/json
+    body {"body":{"contentType":"text","content":"{answer.text}"}}
+  say Sent
+else
+  say There is nothing to send
+end
+
+[do * message]
+when answer.text
+  fetch https://graph.microsoft.com/v1.0/me?$select=id
+    header Authorization: Bearer {secret:account}
+    as me
+  fetch https://graph.microsoft.com/v1.0/chats
+    header Authorization: Bearer {secret:account}
+    method POST
+    header Content-Type: application/json
+    body {"chatType":"oneOnOne","members":[{"@odata.type":"#microsoft.graph.aadUserConversationMember","roles":["owner"],"user@odata.bind":"https://graph.microsoft.com/v1.0/users('{me.id}')"},{"@odata.type":"#microsoft.graph.aadUserConversationMember","roles":["owner"],"user@odata.bind":"https://graph.microsoft.com/v1.0/users('{value}')"}]}
+    as chat
+  fetch https://graph.microsoft.com/v1.0/chats/{chat.id}/messages
+    header Authorization: Bearer {secret:account}
+    method POST
+    header Content-Type: application/json
+    body {"body":{"contentType":"text","content":"{answer.text}"}}
+  say Sent
+else
+  say There is nothing to send
+end
+
+[do * seen]
+fetch https://graph.microsoft.com/v1.0/chats/{value.1}/markChatReadForUser
+  header Authorization: Bearer {secret:account}
+  method POST
+  header Content-Type: application/json
+  body {"user":{"id":"{value.2}"}}
+say Marked as read
+
+[do * react]
+let emoji_ {value.3, answer.emoji|trim}
+when emoji_
+  fetch https://graph.microsoft.com/v1.0/chats/{value.1}/messages/{value.2}/setReaction
+    header Authorization: Bearer {secret:account}
+    method POST
+    header Content-Type: application/json
+    body {"reactionType":"{emoji_}"}
+  say {emoji_}
+else
+  say Which emoji?
+end
+
+[do * set]
+fetch https://graph.microsoft.com/v1.0/me/presence/setUserPreferredPresence
+  header Authorization: Bearer {secret:account}
+  method POST
+  header Content-Type: application/json
+  body {"availability":"{value.1}","activity":"{value.2}"}
+say You are shown as {value.3}
+
+[do * set-for]
+fetch https://graph.microsoft.com/v1.0/me/presence/setUserPreferredPresence
+  header Authorization: Bearer {secret:account}
+  method POST
+  header Content-Type: application/json
+  body {"availability":"{value.1}","activity":"{value.2}","expirationDuration":"{answer.time|or:PT1H}"}
+say You are shown as {value.3} for {answer.time|map:PT30M=30 minutes,PT2H=2 hours,PT4H=4 hours,PT8H=8 hours,*=1 hour|or:1 hour}
+
+[do * clear]
+fetch https://graph.microsoft.com/v1.0/me/presence/clearUserPreferredPresence
+  header Authorization: Bearer {secret:account}
+  method POST
+  header Content-Type: application/json
+  body {}
+say Teams decides again
+
+[do * say]
+use midnight
+let until_ {answer.hours|map:1=1,4=4,week=168,*=}
+when until_
+  let until_ {=now + until_ * 3600}
+end
+when answer.hours = today
+  let until_ {=start_ + 86399}
+end
+let end_ 
+when until_
+  let end_ ,"expiryDateTime":{"dateTime":"{until_|iso|before:Z}","timeZone":"UTC"}
+end
+fetch https://graph.microsoft.com/v1.0/me/presence/setStatusMessage
+  header Authorization: Bearer {secret:account}
+  method POST
+  header Content-Type: application/json
+  body {"statusMessage":{"message":{"content":"{value}","contentType":"text"}{end_|raw}}}
+keep states {value}
+say Your status is set
+
+[do * wipe]
+fetch https://graph.microsoft.com/v1.0/me/presence/setStatusMessage
+  header Authorization: Bearer {secret:account}
+  method POST
+  header Content-Type: application/json
+  body {"statusMessage":{"message":{"content":"","contentType":"text"}}}
+say Your status is gone
+
+[do * drop]
+forget states {value}
+say Forgotten
+
+[do * hold]
+keep people {value}
+say It stands on top now
+
+[do * let-go]
+forget people {value}
+say It is not kept any more
+
+[do chats]
+# By itself: says who wrote since it said something last.
+fetch https://graph.microsoft.com/v1.0/me?$select=id
+  header Authorization: Bearer {secret:account}
+  as me
+also https://graph.microsoft.com/v1.0/me/chats?$expand=members,lastMessagePreview&$orderby=lastMessagePreview/createdDateTime%20desc&$top=10
+  header Authorization: Bearer {secret:account}
+  as found
+let n_ 0
+let top_ 
+each found.value
+  let last_ {lastMessagePreview.createdDateTime|unix|or:0}
+  let read_ {viewpoint.lastMessageReadDateTime|unix|or:0}
+  let from_ {lastMessagePreview.from.user.id}
+  let key_ {lastMessagePreview.id}
+  when last_ > {read_} && from_ != {me.id} && lastMessagePreview.messageType = message && !key_ in told
+    set n_ {=n_ + 1}
+    when !top_
+      set top_ {lastMessagePreview.from.user.displayName|or:Somebody}: {lastMessagePreview.body.content|plain|clip:80|or:A Picture}
+    end
+    keep told {key_}
+  end
+end
+when n_ = 1
+  say {top_}
+end
+when n_ > 1
+  say {top_}, and {=n_ - 1} more
+end
+
+[data states]
+Available	Available	Available	#30a46c
+Busy	Busy	Busy	#e5484d
+DoNotDisturb	Do Not Disturb	DoNotDisturb	#e5484d
+BeRightBack	Be Right Back	BeRightBack	#f5a524
+Away	Appear Away	Away	#f5a524
+Offline	Appear Offline	OffWork	#8b8d98
+
+[data ideas]
+Out for lunch
+In the office today
+Working from home
+Only by mail today
+On vacation

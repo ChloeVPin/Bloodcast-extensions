@@ -1,0 +1,183 @@
+[search]
+fetch https://api.monzo.com/accounts
+  header Authorization: Bearer {secret:account}
+each accounts
+  when closed != true
+    let account {id}
+    let kind {type|map:uk_retail=Current Account,uk_retail_joint=Joint Account,uk_monzo_flex=Flex,uk_business=Business}
+    fetch https://api.monzo.com/balance?account_id={id}
+      header Authorization: Bearer {secret:account}
+      as b
+    section Accounts
+    row {kind}
+    beside {description}
+    note {=b.balance / 100|fixed:2} {b.currency}
+    icon credit-card
+    go transactions {id}
+    label View Transactions
+    copy {=b.balance / 100|fixed:2}
+    label Copy Balance
+    when type != uk_monzo_flex
+      fetch https://api.monzo.com/pots?current_account_id={id}
+        header Authorization: Bearer {secret:account}
+        as p
+      each p.pots
+        when deleted != true
+          section Pots
+          row {name}
+          note {=balance / 100|fixed:2} {currency}
+          icon gift
+          copy {=balance / 100|fixed:2}
+          label Copy Balance
+        end
+      end
+    end
+  end
+end
+nothing No account
+
+[search transactions]
+let since {=now - 7776000|iso}
+fetch https://api.monzo.com/transactions?account_id={value}&expand%5B%5D=merchant&since={since}&limit=100
+  header Authorization: Bearer {secret:account}
+each transactions
+  reverse
+  match {merchant.name} {description} {category}
+  row {merchant.name, counterparty.name, description}
+  beside {category}
+  note {=amount / 100|fixed:2} {currency} · {created|date}
+  icon dollar
+  copy {=amount / 100|fixed:2}
+  label Copy Amount
+end
+nothing No transaction in 90 days
+
+[part accounts]
+# Every open account with its pots. Flex has no pots, and money only moves between a pot and an account.
+fetch https://api.monzo.com/accounts
+  header Authorization: Bearer {secret:account}
+
+[part pots-of]
+fetch https://api.monzo.com/pots?current_account_id={acc}
+  header Authorization: Bearer {secret:account}
+  failed * go on
+  as p
+
+[transfer]
+use accounts
+each accounts
+  when closed != true && type != uk_monzo_flex
+    let acc {id}
+    let kind {type|map:uk_retail=Current Account,uk_retail_joint=Joint Account,uk_business=Business,*=Account}
+    fetch https://api.monzo.com/balance?account_id={id}
+      header Authorization: Bearer {secret:account}
+      as b
+    section Move Money From
+    row {kind}
+    note {=b.balance / 100|fixed:2} {b.currency}
+    icon credit-card
+    go to account~{acc}~-~{b.balance}~{kind}
+    label Choose Where To
+    use pots-of
+    each p.pots
+      when deleted != true
+        section Move Money From
+        row {name}
+        beside {kind}
+        note {=balance / 100|fixed:2} {currency}
+        icon gift
+        go to pot~{acc}~{id}~{balance}~{name}
+        label Choose Where To
+      end
+    end
+  end
+end
+nothing No account
+
+[search to]
+let way {value|before:~}
+let r1 {value|after:~}
+let acc {r1|before:~}
+let r2 {r1|after:~}
+let pot {r2|before:~}
+let r3 {r2|after:~}
+let have {r3|before:~}
+let from {r3|after:~}
+when way = account
+  use pots-of
+  each p.pots
+    when deleted != true
+      section From {from}
+      row To {name}
+      note {=balance / 100|fixed:2} {currency}
+      icon gift
+      go amount deposit~{acc}~{id}~{have}~{from}~{name}
+      label Type the Amount
+    end
+  end
+else
+  use accounts
+  each accounts
+    when closed != true && type != uk_monzo_flex
+      let kind {type|map:uk_retail=Current Account,uk_retail_joint=Joint Account,uk_business=Business,*=Account}
+      section From {from}
+      row To {kind}
+      beside {description}
+      icon credit-card
+      go amount withdraw~{id}~{pot}~{have}~{from}~{kind}
+      label Type the Amount
+    end
+  end
+end
+nothing There is no pot or account to move it to
+
+[search amount]
+let way {value|before:~}
+let r1 {value|after:~}
+let acc {r1|before:~}
+let r2 {r1|after:~}
+let pot {r2|before:~}
+let r3 {r2|after:~}
+let have {r3|before:~}
+let r4 {r3|after:~}
+let from {r4|before:~}
+let to {r4|after:~}
+let pounds {typed|replace:£=|replace:,=|trim}
+let pence {=round(pounds * 100)}
+when !pounds
+  nothing Type the amount in pounds, then press Return
+else
+  when pence > 0 && =pence <= have
+    row Transfer £{=pence / 100|fixed:2} from {from} to {to}
+    icon next
+    ask move {way}~{acc}~{pot}~{pence}~{new.uuid}
+    label Transfer £{=pence / 100|fixed:2} to {to}
+  else
+    when =pence > have
+      nothing {from} only holds £{=have / 100|fixed:2}
+    else
+      nothing Type an amount above zero, such as 12.50
+    end
+  end
+end
+
+[do * move]
+let way {value|before:~}
+let r1 {value|after:~}
+let acc {r1|before:~}
+let r2 {r1|after:~}
+let pot {r2|before:~}
+let r3 {r2|after:~}
+let pence {r3|before:~}
+let once_ {r3|after:~}
+let side source_account_id
+when way = withdraw
+  set side destination_account_id
+end
+fetch https://api.monzo.com/pots/{pot}/{way}
+  method PUT
+  header Authorization: Bearer {secret:account}
+  header Content-Type: application/x-www-form-urlencoded
+  body {side}={acc}&amount={pence}&dedupe_id={once_}
+  failed * Monzo did not move it: {refusal.message}
+say Money moved

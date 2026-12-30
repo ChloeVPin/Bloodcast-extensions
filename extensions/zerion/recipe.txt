@@ -1,0 +1,447 @@
+# Zerion's API, with ensdata.net for the address behind an ENS name.
+
+[part no-key]
+row Add Your Zerion API Key
+beside Free from the dashboard
+icon key
+settings key
+label Fill In
+open https://dashboard.zerion.io
+label Get a Key
+
+[search]
+when !set.key
+  use no-key
+else
+when !typed
+  row Type an Address, an ENS Name or a Token
+  beside Such as vitalik.eth or PEPE
+  icon search
+  go mine x
+  label Show My Wallets
+else
+let ask {typed|trim}
+let start {ask|lower|cut:0,2}
+let size {ask|length}
+let kind token
+when start = 0x && size = 42
+  let kind address
+end
+when !ask has { } && size >= 32 && size <= 44
+  let kind address
+end
+when ask has . && !ask has { } && kind != address
+  let kind name
+end
+when kind = address
+  section Wallet
+  row {ask}
+  beside Wallet address
+  icon user
+  go wallet {ask}
+  label Show Wallet
+  do save {ask}\t{ask|cut:0,10}…
+  label Save Wallet
+  open https://app.zerion.io/{ask}/overview
+  label Open in Zerion
+  copy {ask}
+  label Copy Address
+end
+when kind = name
+  fetch https://api.ensdata.net/{ask|lower}
+    failed * go on
+  when address
+    section Wallet
+    row {ens|or:ask}
+    beside {address|cut:0,10}…
+    icon user
+    go wallet {address}
+    label Show Wallet
+    do save {address}\t{ens}
+    label Save Wallet
+    open https://app.zerion.io/{address}/overview
+    label Open in Zerion
+    copy {address}
+    label Copy Address
+  end
+end
+when kind != address
+  fetch https://api.zerion.io/v1/fungibles/?currency=usd&filter[search_query]={ask}&sort=-market_data.market_cap&page[size]=6
+    header Authorization: Basic {base64:{secret:key}:}
+    header Accept: application/json
+    failed 401 Zerion refused the key
+    failed 429 Zerion says the key has no requests left
+  section Tokens
+  each data
+    let price {attributes.market_data.price|fixed:2}
+    when attributes.market_data.price < 1
+      let price {attributes.market_data.price}
+    end
+    row {attributes.name}
+    beside {attributes.symbol}
+    note ${price} · {attributes.market_data.changes.percent_1d|fixed:2}% · cap ${attributes.market_data.market_cap|short}
+    picture {attributes.icon.url}
+    icon dollar
+    go token {id}
+    label Show Token
+    open https://app.zerion.io/tokens/{id}
+    label Open in Zerion
+    copy {attributes.market_data.price}
+    label Copy Price
+  end
+end
+when kind = token
+  section NFTs
+  row Open the Collection {ask}
+  beside In the Zerion web app
+  icon image
+  open https://app.zerion.io/collections/{ask|slug}
+end
+end
+end
+
+[search mine]
+use saved
+
+[search wallet]
+use wallet
+
+[search history]
+use history
+
+[search chart]
+use chart
+
+[search token]
+use token
+
+[do search save]
+use save
+
+[do search forget]
+forget wallets {value}
+say Wallet removed
+
+[wallets]
+when !set.key
+  use no-key
+else
+use saved
+end
+
+[wallets wallet]
+use wallet
+
+[wallets history]
+use history
+
+[wallets chart]
+use chart
+
+[wallets token]
+use token
+
+[do wallets save]
+use save
+
+[do wallets forget]
+forget wallets {value}
+say Wallet removed
+
+[part save]
+keep wallets {value.1}\t{value.2}
+say Wallet saved in Zerion Wallets
+
+[part saved]
+let none 1
+section Saved Wallets
+kept wallets
+each lines
+  let none
+  row {2}
+  beside {1|cut:0,10}…
+  icon user
+  go wallet {1}
+  label Show Wallet
+  open https://app.zerion.io/{1}/overview
+  label Open in Zerion
+  copy {1}
+  label Copy Address
+  do forget {1}
+  label Remove Wallet
+end
+when none
+  nothing No saved wallets yet: find one with Zerion Search and choose Save Wallet
+end
+
+[part wallet]
+let who {value}
+fetch https://api.zerion.io/v1/wallets/{who}/portfolio?currency=usd&filter[positions]=no_filter
+  header Authorization: Basic {base64:{secret:key}:}
+  header Accept: application/json
+  failed 401 Zerion refused the key
+  failed 429 Zerion says the key has no requests left
+  failed 400 Not a wallet that Zerion knows
+section Total
+row ${data.attributes.total.positions|fixed:2}
+beside {data.attributes.changes.percent_1d|fixed:2}% in 24 hours
+note +${data.attributes.changes.absolute_1d|fixed:2}
+when data.attributes.changes.absolute_1d < 0
+  note −${=abs(data.attributes.changes.absolute_1d)|fixed:2}
+end
+icon dollar
+go chart {who}\tday
+label Show Performance
+open https://app.zerion.io/{who}/overview
+label Open in Zerion
+copy ${data.attributes.total.positions|fixed:2}
+label Copy Total Value
+do save {who}\t{who|cut:0,10}…
+label Save Wallet
+copy {who}
+label Copy Address
+let chain
+when filter != all
+  let chain &filter[chain_ids]={filter}
+end
+let only &filter[positions]=no_filter
+let begin {who|cut:0,2}
+when begin != 0x
+  let only
+end
+fetch https://api.zerion.io/v1/wallets/{who}/positions/?currency=usd{only|raw}&sort=-value{chain|raw}
+  header Authorization: Basic {base64:{secret:key}:}
+  header Accept: application/json
+  failed 429 Zerion says the key has no requests left
+section Holdings
+each data
+  take 60
+  row {attributes.fungible_info.name}
+  beside ${attributes.value|fixed:2}
+  note {attributes.quantity.float|decimal:4} {attributes.fungible_info.symbol} · {relationships.chain.data.id|capital} · {attributes.protocol}
+  picture {attributes.fungible_info.icon.url}
+  icon dollar
+  go token {relationships.fungible.data.id}\t{who}\t{attributes.quantity.float}\t{attributes.value}
+  label Show Token
+  open https://app.zerion.io/tokens/{relationships.fungible.data.id}
+  label Open in Zerion
+  copy {attributes.quantity.float}
+  label Copy Amount
+end
+fetch https://api.zerion.io/v1/wallets/{who}/transactions/?currency=usd&filter[trash]=only_non_trash&page[size]=2{chain|raw}
+  header Authorization: Basic {base64:{secret:key}:}
+  header Accept: application/json
+  failed * go on
+section Recent Activity
+each data
+  use move
+end
+row View Full History
+icon history
+go history {who}
+
+[part move]
+row {attributes.operation_type|capital}
+when attributes.transfers.0.direction = out
+  beside −{attributes.transfers.0.quantity.float|decimal:4} {attributes.transfers.0.fungible_info.symbol, attributes.transfers.0.nft_info.name}
+end
+when attributes.transfers.0.direction = in
+  beside +{attributes.transfers.0.quantity.float|decimal:4} {attributes.transfers.0.fungible_info.symbol, attributes.transfers.0.nft_info.name}
+end
+note {relationships.chain.data.id|capital} · {attributes.status} · {attributes.mined_at|ago}
+icon activity
+copy {attributes.hash}
+label Copy Transaction Hash
+let other {attributes.sent_to}
+when attributes.transfers.0.direction = in
+  let other {attributes.sent_from}
+end
+when other
+  copy {other}
+  label Copy Counterparty Address
+  go wallet {other}
+  label Open Counterparty Wallet
+end
+open https://app.zerion.io/{who}/history
+label Open in Zerion
+
+[part history]
+let who {value}
+let url https://api.zerion.io/v1/wallets/{who}/transactions/?currency=usd&filter[trash]=only_non_trash&page[size]=20
+when filter != all
+  let url {url}&filter[chain_ids]={filter}
+end
+when more
+  let url {more}
+end
+fetch {url|raw}
+  header Authorization: Basic {base64:{secret:key}:}
+  header Accept: application/json
+  failed 429 Zerion says the key has no requests left
+nothing No transactions
+section History
+each data
+  use move
+end
+when links.next
+  more {links.next}
+end
+
+[part chart]
+let who {value.1}
+let span {value.2}
+fetch https://api.zerion.io/v1/wallets/{who}/charts/{span}?currency=usd
+  header Authorization: Basic {base64:{secret:key}:}
+  header Accept: application/json
+  failed 429 Zerion says the key has no requests left
+nothing No history for this wallet
+let first {data.attributes.points.0.1}
+let last
+let low
+let high
+each data.attributes.points
+  set last {.1}
+  when !low || =last < low
+    set low {last}
+  end
+  when !high || =last > high
+    set high {last}
+  end
+end
+section Past {span|map:hour=Hour,day=24 Hours,week=Week,month=Month,year=Year,max=and All}
+row ${last|fixed:2}
+beside {=(last - first) / first * 100|fixed:2}%
+note +${=last - first|fixed:2}
+when =last < first
+  note −${=first - last|fixed:2}
+end
+icon activity
+open https://app.zerion.io/{who}/overview
+label Open in Zerion
+copy ${last|fixed:2}
+label Copy Total Value
+row Low and High
+beside ${low|fixed:2} to ${high|fixed:2}
+icon sliders
+section Period
+each words hour day week month year max
+  when . != {span}
+    row {.|map:hour=1 Hour,day=1 Day,week=1 Week,month=1 Month,year=1 Year,max=All Time}
+    icon clock
+    go chart {who}\t{.}
+    label Show Period
+  end
+end
+
+[part token]
+let id {value.1}
+let who {value.2}
+let amount {value.3}
+let worth {value.4}
+fetch https://api.zerion.io/v1/fungibles/{id}?currency=usd
+  header Authorization: Basic {base64:{secret:key}:}
+  header Accept: application/json
+  failed 429 Zerion says the key has no requests left
+section {data.attributes.name} {data.attributes.symbol}
+let price {data.attributes.market_data.price|fixed:2}
+when data.attributes.market_data.price < 1
+  let price {data.attributes.market_data.price}
+end
+row ${price}
+beside {data.attributes.market_data.changes.percent_1d|fixed:2}% in 24 hours
+icon dollar
+open https://app.zerion.io/tokens/{id}
+label Open in Zerion
+copy {data.attributes.market_data.price}
+label Copy Price
+when data.attributes.market_data.changes.percent_30d
+  row Price Change
+  beside 30D {data.attributes.market_data.changes.percent_30d|fixed:1}%  ·  90D {data.attributes.market_data.changes.percent_90d|fixed:1}%  ·  1Y {data.attributes.market_data.changes.percent_365d|fixed:1}%
+  icon activity
+end
+when amount
+  row Balance
+  beside {amount|decimal:4} {data.attributes.symbol}  ${worth|fixed:2}
+  icon user
+  copy {amount}
+end
+row Market Cap
+beside ${data.attributes.market_data.market_cap|short}
+icon globe
+row Fully Diluted Valuation
+beside ${data.attributes.market_data.fully_diluted_valuation|short}
+icon globe
+row Circulating Supply
+beside {data.attributes.market_data.circulating_supply|short}
+icon database
+row Total Supply
+beside {data.attributes.market_data.total_supply|short}
+icon database
+section Links
+each data.attributes.external_links
+  row {name, type}
+  beside {url}
+  icon link
+  open {url}
+  copy {url}
+end
+section Contracts
+each data.attributes.implementations
+  row {chain_id}
+  beside {address}
+  icon code
+  copy {address}
+  label Copy Address
+end
+when who
+  fetch https://api.zerion.io/v1/wallets/{who}/pnl?currency=usd&filter[fungible_ids]={id}
+    header Authorization: Basic {base64:{secret:key}:}
+    header Accept: application/json
+    failed * go on
+  when data.attributes.total_invested
+    section Profit and Loss
+    row Total Gain
+    beside ${data.attributes.total_gain|fixed:2}
+    when data.attributes.total_gain < 0
+      beside −${=abs(data.attributes.total_gain)|fixed:2}
+    end
+    note {data.attributes.relative_total_gain_percentage|fixed:2}%
+    icon activity
+    row Realized
+    beside ${data.attributes.realized_gain|fixed:2}
+    when data.attributes.realized_gain < 0
+      beside −${=abs(data.attributes.realized_gain)|fixed:2}
+    end
+    icon check
+    row Unrealized
+    beside ${data.attributes.unrealized_gain|fixed:2}
+    when data.attributes.unrealized_gain < 0
+      beside −${=abs(data.attributes.unrealized_gain)|fixed:2}
+    end
+    icon clock
+    row Invested
+    beside ${data.attributes.total_invested|fixed:2}
+    note net ${data.attributes.net_invested|fixed:2}
+    icon dollar
+  end
+end
+
+[markets]
+section Markets
+data markets
+each lines
+  row {1}
+  beside {2}
+  icon {3}
+  open https://app.zerion.io/{4|raw}
+end
+
+[data markets]
+Top Gainers	Best of the day	activity	explore/top_movers?sort=top_gainers_1d
+Top Losers	Worst of the day	activity	explore/top_movers?sort=top_losers_1d
+Top Movers	The day's gainers and losers	activity	explore/top_movers
+Trending Tokens	What is looked at right now	sparkles	trending
+Market	The largest tokens	globe	explore/top_tokens
+Stocks	Tokenized stocks	building	stocks
+Perps	Perpetual futures	activity	perps
+Favorites	The assets you marked in Zerion	star	favorites

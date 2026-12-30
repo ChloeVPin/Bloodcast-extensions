@@ -1,0 +1,405 @@
+[part account]
+fetch https://api.fastmail.com/jmap/session
+header Authorization: Bearer {secret:token}
+let account {primaryAccounts.urn:ietf:params:jmap:mail}
+
+[part boxes]
+fetch https://api.fastmail.com/jmap/api/
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"using":["urn:ietf:params:jmap:core","urn:ietf:params:jmap:mail"],"methodCalls":[["Mailbox/get",{"accountId":"{account}","properties":["name","role","sortOrder"]},"m"]]}
+let inbox
+let junk
+let trash
+let archive
+each methodResponses.0.1.list
+  when role = inbox
+    set inbox {id}
+  end
+  when role = junk
+    set junk {id}
+  end
+  when role = trash
+    set trash {id}
+  end
+  when role = archive
+    set archive {id}
+  end
+end
+
+[search]
+use account
+use boxes
+when filter = folders
+  each methodResponses.0.1.list
+    match {name}
+    sort sortOrder
+    row {name}
+    icon folder
+    go folder {id}
+    label Show Its Mail
+  end
+  nothing No folder is called that
+else
+  when filter = all
+    when typed
+      fetch https://api.fastmail.com/jmap/api/
+      as found
+      method POST
+      header Authorization: Bearer {secret:token}
+      header Content-Type: application/json
+      body {"using":["urn:ietf:params:jmap:core","urn:ietf:params:jmap:mail"],"methodCalls":[["Email/query",{"accountId":"{account}","filter":{"operator":"AND","conditions":[{"inMailboxOtherThan":["{junk}","{trash}"]},{"text":"{typed}"}]},"sort":[{"property":"receivedAt","isAscending":false}],"limit":30},"q"],["Email/get",{"accountId":"{account}","#ids":{"resultOf":"q","name":"Email/query","path":"/ids"},"properties":["threadId","subject","from","to","receivedAt","preview","keywords","attachments"]},"g"]]}
+    else
+      fetch https://api.fastmail.com/jmap/api/
+      as found
+      method POST
+      header Authorization: Bearer {secret:token}
+      header Content-Type: application/json
+      body {"using":["urn:ietf:params:jmap:core","urn:ietf:params:jmap:mail"],"methodCalls":[["Email/query",{"accountId":"{account}","filter":{"inMailboxOtherThan":["{junk}","{trash}"]},"sort":[{"property":"receivedAt","isAscending":false}],"limit":30},"q"],["Email/get",{"accountId":"{account}","#ids":{"resultOf":"q","name":"Email/query","path":"/ids"},"properties":["threadId","subject","from","to","receivedAt","preview","keywords","attachments"]},"g"]]}
+    end
+  else
+    when typed
+      fetch https://api.fastmail.com/jmap/api/
+      as found
+      method POST
+      header Authorization: Bearer {secret:token}
+      header Content-Type: application/json
+      body {"using":["urn:ietf:params:jmap:core","urn:ietf:params:jmap:mail"],"methodCalls":[["Email/query",{"accountId":"{account}","filter":{"operator":"AND","conditions":[{"inMailbox":"{inbox}"},{"text":"{typed}"}]},"sort":[{"property":"receivedAt","isAscending":false}],"limit":30},"q"],["Email/get",{"accountId":"{account}","#ids":{"resultOf":"q","name":"Email/query","path":"/ids"},"properties":["threadId","subject","from","to","receivedAt","preview","keywords","attachments"]},"g"]]}
+    else
+      fetch https://api.fastmail.com/jmap/api/
+      as found
+      method POST
+      header Authorization: Bearer {secret:token}
+      header Content-Type: application/json
+      body {"using":["urn:ietf:params:jmap:core","urn:ietf:params:jmap:mail"],"methodCalls":[["Email/query",{"accountId":"{account}","filter":{"inMailbox":"{inbox}"},"sort":[{"property":"receivedAt","isAscending":false}],"limit":30},"q"],["Email/get",{"accountId":"{account}","#ids":{"resultOf":"q","name":"Email/query","path":"/ids"},"properties":["threadId","subject","from","to","receivedAt","preview","keywords","attachments"]},"g"]]}
+    end
+  end
+  each found.methodResponses.1.1.list
+    let new {keywords.$seen|then:no}
+    row {subject|or:(No subject)}
+    beside {from.0.name, from.0.email}
+    note {receivedAt|ago}
+    icon mail
+    when !new
+      icon dot #3b82f6
+    end
+    go email {id}
+    label Show Email
+    open https://app.fastmail.com/mail/Inbox/{threadId}.{id}?u={account|replace:u=}
+    label Open in Fastmail
+    do archive {id}
+    label Archive
+    do spam {id}
+    label Report Spam
+    ask trash {id}
+    label Move to Trash
+    copy {from.0.email}
+    label Copy Sender Address
+  end
+  nothing No email matches that
+end
+
+[* folder]
+use account
+when typed
+  fetch https://api.fastmail.com/jmap/api/
+  as found
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"using":["urn:ietf:params:jmap:core","urn:ietf:params:jmap:mail"],"methodCalls":[["Email/query",{"accountId":"{account}","filter":{"operator":"AND","conditions":[{"inMailbox":"{value}"},{"text":"{typed}"}]},"sort":[{"property":"receivedAt","isAscending":false}],"limit":30},"q"],["Email/get",{"accountId":"{account}","#ids":{"resultOf":"q","name":"Email/query","path":"/ids"},"properties":["threadId","subject","from","to","receivedAt","preview","keywords","attachments"]},"g"]]}
+else
+  fetch https://api.fastmail.com/jmap/api/
+  as found
+  method POST
+  header Authorization: Bearer {secret:token}
+  header Content-Type: application/json
+  body {"using":["urn:ietf:params:jmap:core","urn:ietf:params:jmap:mail"],"methodCalls":[["Email/query",{"accountId":"{account}","filter":{"inMailbox":"{value}"},"sort":[{"property":"receivedAt","isAscending":false}],"limit":30},"q"],["Email/get",{"accountId":"{account}","#ids":{"resultOf":"q","name":"Email/query","path":"/ids"},"properties":["threadId","subject","from","to","receivedAt","preview","keywords","attachments"]},"g"]]}
+end
+each found.methodResponses.1.1.list
+  let new {keywords.$seen|then:no}
+  row {subject|or:(No subject)}
+  beside {from.0.name, from.0.email}
+  note {receivedAt|ago}
+  icon mail
+  when !new
+    icon dot #3b82f6
+  end
+  go email {id}
+  label Show Email
+  open https://app.fastmail.com/mail/Inbox/{threadId}.{id}?u={account|replace:u=}
+  label Open in Fastmail
+  do archive {id}
+  label Archive
+  do spam {id}
+  label Report Spam
+  ask trash {id}
+  label Move to Trash
+  copy {from.0.email}
+  label Copy Sender Address
+end
+nothing No email matches that
+
+[* email]
+use account
+fetch https://api.fastmail.com/jmap/api/
+as mail
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"using":["urn:ietf:params:jmap:core","urn:ietf:params:jmap:mail"],"methodCalls":[["Email/get",{"accountId":"{account}","ids":["{value}"],"properties":["threadId","subject","from","to","receivedAt","textBody","htmlBody","bodyValues","attachments"],"fetchTextBodyValues":true,"fetchHTMLBodyValues":true},"g"]]}
+let one {mail.methodResponses.0.1.list.0.id}
+each mail.methodResponses.0.1.list
+  let part {textBody.0.partId}
+  let text
+  each pairs bodyValues
+    when key = {part}
+      set text {is.value}
+    end
+  end
+  page # {subject|or:(No subject)}
+  page
+  page - From: {from.0.name} {from.0.email}
+  page - To: {to.0.name, to.0.email}
+  page - Received: {receivedAt|date} {receivedAt|clock}
+  each attachments
+    page - Attachment: {name|or:Unnamed} ({size|size})
+  end
+  page
+  page {text|plain}
+  let link
+  each words {text}
+    when . has http
+      when . has login
+        set link {.}
+      end
+      when . has verif
+        set link {.}
+      end
+      when . has magic
+        set link {.}
+      end
+      when . has confirm
+        set link {.}
+      end
+    end
+  end
+  when link
+    open {link}
+    label Open Login Link
+  end
+  copy {text|plain}
+  label Copy Body
+  copy {from.0.email}
+  label Copy Sender Address
+  open https://app.fastmail.com/mail/Inbox/{threadId}.{one}?u={account|replace:u=}
+  label Open in Fastmail
+  each attachments
+    do attach {blobId} {name|or:attachment}
+    label Open Attachment {name}
+  end
+  do archive {one}
+  label Archive
+  do spam {one}
+  label Report Spam
+  ask trash {one}
+  label Move to Trash
+end
+
+[do * attach]
+use account
+let blob {value|word:1}
+let file {value|after: }
+fetch https://www.fastmailusercontent.com/jmap/download/{account}/{blob}/{file}?type=application%2Foctet-stream
+header Authorization: Bearer {secret:token}
+save {file}
+open kept/{file}
+
+[part move]
+use account
+use boxes
+
+[do * archive]
+use move
+fetch https://api.fastmail.com/jmap/api/
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"using":["urn:ietf:params:jmap:core","urn:ietf:params:jmap:mail"],"methodCalls":[["Email/set",{"accountId":"{account}","update":{"{value}":{"mailboxIds":{"{archive}":true}}}},"s"]]}
+say Archived
+
+[do * spam]
+use move
+fetch https://api.fastmail.com/jmap/api/
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"using":["urn:ietf:params:jmap:core","urn:ietf:params:jmap:mail"],"methodCalls":[["Email/set",{"accountId":"{account}","update":{"{value}":{"mailboxIds":{"{junk}":true}}}},"s"]]}
+say Reported as spam
+
+[do * trash]
+use move
+fetch https://api.fastmail.com/jmap/api/
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"using":["urn:ietf:params:jmap:core","urn:ietf:params:jmap:mail"],"methodCalls":[["Email/set",{"accountId":"{account}","update":{"{value}":{"mailboxIds":{"{trash}":true}}}},"s"]]}
+say Moved to Trash
+
+[part code]
+let code
+let near
+let login
+let link
+let all {subject} {text|plain}
+each words {all|lower}
+  let w {.|replace:.=|replace::=|replace:!=|replace:,=}
+  when w has code
+    set near yes
+    set login yes
+  end
+  when w has verif
+    set login yes
+  end
+  when w has sign
+    set login yes
+  end
+  when w has login
+    set login yes
+  end
+  when near
+    when !code
+      let size {w|length}
+      when =size >= 4 && size <= 8
+        let rest {w|replace:0=|replace:1=|replace:2=|replace:3=|replace:4=|replace:5=|replace:6=|replace:7=|replace:8=|replace:9=}
+        when !rest
+          set code {w}
+        end
+      end
+    end
+  end
+end
+when login
+  each words {text}
+    when . has http
+      when . has login
+        set link {.}
+      end
+      when . has verif
+        set link {.}
+      end
+      when . has magic
+        set link {.}
+      end
+      when . has confirm
+        set link {.}
+      end
+    end
+  end
+end
+
+[codes]
+again 60
+use account
+let since {=now - 86400}
+let since {since|iso}
+fetch https://api.fastmail.com/jmap/api/
+as found
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"using":["urn:ietf:params:jmap:core","urn:ietf:params:jmap:mail"],"methodCalls":[["Email/query",{"accountId":"{account}","filter":{"after":"{since}"},"sort":[{"property":"receivedAt","isAscending":false}],"limit":25},"q"],["Email/get",{"accountId":"{account}","#ids":{"resultOf":"q","name":"Email/query","path":"/ids"},"properties":["subject","from","receivedAt","preview","textBody","bodyValues"],"fetchTextBodyValues":true},"g"]]}
+each found.methodResponses.1.1.list
+  let part {textBody.0.partId}
+  let text
+  each pairs bodyValues
+    when key = {part}
+      set text {is.value}
+    end
+  end
+  use code
+  when code
+    row {code}
+    beside {from.0.name, from.0.email}
+    note {receivedAt|ago}
+    words {subject}
+    icon key
+    copy {code}
+    label Copy Code {code}
+    paste {code}
+    label Paste Code
+    when link
+      open {link}
+      label Open Login Link
+    end
+    go email {id}
+    label Show Email
+  else
+    when link
+      row Sign-in link from {from.0.name, from.0.email}
+      beside {subject}
+      note {receivedAt|ago}
+      icon link
+      open {link}
+      label Open Login Link
+      copy {link}
+      label Copy Link
+      go email {id}
+      label Show Email
+    end
+  end
+end
+nothing No sign-in code arrived in the last day
+
+[latest]
+use account
+let since {=now - 86400}
+let since {since|iso}
+fetch https://api.fastmail.com/jmap/api/
+as found
+method POST
+header Authorization: Bearer {secret:token}
+header Content-Type: application/json
+body {"using":["urn:ietf:params:jmap:core","urn:ietf:params:jmap:mail"],"methodCalls":[["Email/query",{"accountId":"{account}","filter":{"after":"{since}"},"sort":[{"property":"receivedAt","isAscending":false}],"limit":25},"q"],["Email/get",{"accountId":"{account}","#ids":{"resultOf":"q","name":"Email/query","path":"/ids"},"properties":["subject","from","receivedAt","preview","textBody","bodyValues"],"fetchTextBodyValues":true},"g"]]}
+each found.methodResponses.1.1.list
+  let part {textBody.0.partId}
+  let text
+  each pairs bodyValues
+    when key = {part}
+      set text {is.value}
+    end
+  end
+  use code
+  when code
+    row {code}
+    beside {from.0.name, from.0.email}
+    note {receivedAt|ago}
+    words {subject}
+    icon key
+    copy {code}
+    label Copy Code {code}
+    paste {code}
+    label Paste Code
+    when link
+      open {link}
+      label Open Login Link
+    end
+    go email {id}
+    label Show Email
+  else
+    when link
+      row Sign-in link from {from.0.name, from.0.email}
+      beside {subject}
+      note {receivedAt|ago}
+      icon link
+      open {link}
+      label Open Login Link
+      copy {link}
+      label Copy Link
+      go email {id}
+      label Show Email
+    end
+  end
+end
+nothing No sign-in code arrived in the last day

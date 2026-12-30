@@ -1,0 +1,59 @@
+/// Loans, houses and the years until it is enough.
+namespace portfolio_tracker
+
+/// The month and day of a day, counted from 1970.
+priv fn month_of(day: i64) -> i64 { let (y, m, _) = kit.civil(day * 86400); y * 12 + m - 1 }
+priv fn day_in(day: i64) -> i64 { kit.civil(day * 86400).2 }
+priv fn last_day(month: i64) -> i64 { let next = month + 1; kit.civil(kit.day_start(next / 12, next % 12 + 1, 1) - 43200).2 }
+
+priv fn payments_before(at: i64, day: i64) -> i64 { month_of(at) + (if day_in(at) >= std.num.min(day, last_day(month_of(at))) { 1 } else { 0 }) }
+
+/// How many payments on this day of the month lie behind `from`, up to today.
+pub fn payments(from: i64, day: i64, today: i64) -> i64 {
+    if today <= from { return 0 }
+    std.num.max(payments_before(today, day) - payments_before(from, day), 0)
+}
+
+/// What is still owed after `n` payments.
+pub fn left(owed: f64, rate: f64, monthly: f64, n: i64) -> f64 {
+    let at = owed
+    if monthly <= 0.0 { return at }
+    for _ in 0..std.num.min(n, 1200) { at = at * (1.0 + rate / 1200.0) - monthly; if at <= 0.005 { return 0.0 } }
+    at
+}
+
+/// How many payments until nothing is owed, or nothing when it never ends.
+pub fn until_free(owed: f64, rate: f64, monthly: f64) -> Option<i64> {
+    if owed <= 0.0 { return .Some(0) }
+    if monthly <= owed * rate / 1200.0 { return .None }
+    let (at, n) = (owed, 0i64)
+    while at > 0.005 && n < 1200 { at = at * (1.0 + rate / 1200.0) - monthly; n += 1 }
+    .Some(n)
+}
+
+/// A house after some days, when it grows by so many percent in a year.
+pub fn grown(value: f64, growth: f64, days: i64) -> f64 { value * std.f64.pow(1.0 + growth / 100.0, days.to_f64() / 365.25) }
+
+pub struct Year { pub year: i64, pub age: i64, pub value: f64, pub there: bool }
+
+/// What is needed: a sum of one's own, or what a year costs divided by what may be taken out of it.
+pub fn needed(f: Fire) -> f64 { if f.target > 0.0 { f.target } else if f.spending > 0.0 && f.take > 0.0 { f.spending * 12.0 * 100.0 / f.take } else { 0.0 } }
+
+/// Year by year in the money of today: it grows by what is left of the growth after inflation, savings grow half a year in their first.
+pub fn years(f: Fire, now: f64, this: i64, most: i64) -> Vec<Year> {
+    let real = (f.growth - f.inflation) / 100.0
+    let saved = 0.0
+    for s in f.savings { saved += s.monthly * 12.0 }
+    let out: Vec<Year> = []
+    let (value, there, more) = (now, false, 5i64)
+    for n in 0..most + 1 {
+        if n > 0 { value = value * (1.0 + real) + (if there { 0.0 } else { saved * (1.0 + real / 2.0) }) }
+        there = there || value >= needed(f)
+        out.push(Year { year: this + n, age: if f.born > 0 { this + n - f.born } else { 0 }, value, there })
+        if there { more -= 1; if more < 0 { break } }
+    }
+    out
+}
+
+/// Days to work until the first of January of that year, without weekends and holidays.
+pub fn working_days(days: i64, free: f64) -> i64 { std.num.max(std.f64.round(days.to_f64() * 5.0 / 7.0 - free * days.to_f64() / 365.25).to_i64(), 0) }

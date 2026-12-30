@@ -1,0 +1,251 @@
+[search]
+let site {filter}
+when filter = mine
+  set site {set.usual}
+end
+when site = all
+  set site
+end
+fetch https://api.envato.com/v1/discovery/search/search/item?term={typed}&site={site}&page_size=40
+header Authorization: Bearer {secret:token}
+each matches
+  section {site}
+  row {name}
+  beside {author_username}
+  note ${=price_cents / 100|fixed:2} · {number_of_sales|then:sold }{number_of_sales|thousands} · {rating.rating, rating|then:rated }{rating.rating, rating|decimal:1}
+  icon {previews.icon_with_square_preview.icon_url, previews.icon_with_landscape_preview.icon_url, previews.icon_preview.icon_url}
+  open {url}
+  label Open on Envato
+  go item {id}
+  label Details
+  copy {url}
+  label Copy Link
+end
+nothing Nothing on the market matches that
+
+[* item]
+fetch https://api.envato.com/v3/market/catalog/item?id={value}
+header Authorization: Bearer {secret:token}
+page # {name}
+page by {author_username} · {site} · ID {id}
+page
+page **${=price_cents / 100|fixed:2}** · {number_of_sales|then:sold }{number_of_sales|thousands} · {rating.rating, rating|then:rated }{rating.rating, rating|decimal:1}
+page
+page {classification}
+page
+page {tags|list|then:Tags: }{tags|list}
+page
+each attributes
+  let title {label, name}
+  each pairs .
+    when key = value
+      when is.0
+        page - {title}: {is|list}
+      else
+        page - {title}: {is}
+      end
+    end
+  end
+end
+page
+page {description_html, description|plain}
+open {url}
+label Open on Envato
+copy {url}
+label Copy Link
+go download {id}
+label Download, if You Bought It
+
+[* download]
+fetch https://api.envato.com/v3/market/buyer/download?item_id={value}
+header Authorization: Bearer {secret:token}
+failed 404 You have not bought this item
+page # Your download is ready
+page The link works for a short while.
+open {download_url}
+label Download
+
+[portfolio]
+use mine
+
+[* portfolio]
+use mine
+
+[part mine]
+fetch https://api.envato.com/v1/market/private/user/username.json
+header Authorization: Bearer {secret:token}
+let me {username}
+fetch https://api.envato.com/v1/discovery/search/search/item?username={me}&page_size=100
+header Authorization: Bearer {secret:token}
+each matches
+  match {name} {author_username}
+  row {name}
+  beside {author_username}
+  note ${=price_cents / 100|fixed:2} · {number_of_sales|then:sold }{number_of_sales|thousands} · {rating.rating, rating|then:rated }{rating.rating, rating|decimal:1}
+  icon {previews.icon_with_square_preview.icon_url, previews.icon_with_landscape_preview.icon_url, previews.icon_preview.icon_url}
+  open {url}
+  label Open on Envato
+  go item {id}
+  label Details
+  copy {url}
+  label Copy Link
+end
+nothing You have no items for sale
+
+[sales]
+fetch https://api.envato.com/v1/market/private/user/username.json
+header Authorization: Bearer {secret:token}
+let me {username}
+fetch https://api.envato.com/v1/market/private/user/account.json
+header Authorization: Bearer {secret:token}
+let firstname {account.firstname}
+let surname {account.surname}
+let balance {account.available_earnings, account.balance}
+fetch https://api.envato.com/v1/market/user:{me}.json
+header Authorization: Bearer {secret:token}
+section Account
+row {me}
+beside {firstname} {surname}
+note {user.sales|then:sold }{user.sales|thousands} · {balance|then:balance $}{balance|fixed:2}
+icon {user.image|or:user}
+open https://themeforest.net/user/{me}
+label Open Profile
+go portfolio
+label Portfolio
+fetch https://api.envato.com/v1/market/user-badges:{me}.json
+header Authorization: Bearer {secret:token}
+failed * go on
+each user-badges
+  section Badges
+  row {label}
+  icon {image}
+  copy {label}
+  label Copy Name
+end
+let today {now|date}
+fetch https://api.envato.com/v3/market/author/sales
+header Authorization: Bearer {secret:token}
+each .
+  match {item.name}
+  take 100
+  section Sales
+  let day {sold_at|date}
+  row {item.name}
+  beside {day}
+  when day = {today}
+    beside today
+  end
+  note ${amount|fixed:2}
+  when support_amount > 0
+    note ${amount|fixed:2} · support ${support_amount}
+  end
+  icon {item.previews.icon_with_landscape_preview.icon_url, item.previews.icon_with_square_preview.icon_url}
+  go sale {sold_at}
+  label Details
+  open {item.url}
+  label Open Item
+end
+fetch https://api.envato.com/v3/market/user/statement
+header Authorization: Bearer {secret:token}
+failed * go on
+each results
+  match {detail}
+  when type = Payout
+    section Payouts
+    row {detail}
+    beside {date|date}
+    when amount < 0
+      note -${=-amount}
+    else
+      note ${amount}
+    end
+    icon globe
+    copy {amount}
+    label Copy Amount
+  end
+end
+
+[* sale]
+fetch https://api.envato.com/v3/market/author/sales
+header Authorization: Bearer {secret:token}
+each .
+  when sold_at = {value}
+    page # {item.name}
+    page Sold {sold_at|date} for **${amount|fixed:2}**
+    page
+    page - License: {license}
+    page {support_amount|then:- Support paid: $}{support_amount}
+    page {supported_until|then:- Supported until: }{supported_until|date}
+    page {buyer|then:- Buyer: }{buyer}
+    page {purchase_count|then:- Purchases by this buyer: }{purchase_count}
+    page
+    page [{item.name}]({item.url}) by {item.author_username}
+    open {item.url}
+    label Open Item
+    copy {amount}
+    label Copy Amount
+  end
+end
+
+[purchases]
+fetch https://api.envato.com/v3/market/buyer/list-purchases?include_all_item_details=true
+header Authorization: Bearer {secret:token}
+let have {results|count}
+each results
+  match {item.name} {license}
+  row {item.name}
+  beside {license}
+  note {sold_at|date}{supported_until|then: · supported until }{supported_until|date}
+  icon {item.previews.icon_preview.icon_url, item.previews.icon_with_square_preview.icon_url, item.previews.icon_with_landscape_preview.icon_url}
+  open {item.url}
+  label Open on Envato
+  go download {item.id}
+  label Download
+  go item {item.id}
+  label Details
+  copy {code}
+  label Copy Purchase Code
+end
+when have = 0
+  row Most popular items
+  note You have not bought anything yet
+  icon star
+  open https://themeforest.net/page/top_sellers
+  row Hottest new items
+  icon terminal
+  open https://themeforest.net/category/all
+end
+nothing None of your purchases matches that
+
+[verify]
+when typed
+  fetch https://api.envato.com/v3/market/author/sale?code={typed|trim}
+  header Authorization: Bearer {secret:token}
+  failed 404 That code belongs to none of your sales
+  section Valid purchase
+  row {item.name}
+  note {license}
+  icon copy
+  open {item.url}
+  label Open Item
+  copy {item.name}
+  label Copy Name
+  row {buyer}
+  note Buyer
+  copy {buyer}
+  label Copy
+  row {sold_at|date}
+  note Sold for ${amount|fixed:2}
+  copy {sold_at}
+  label Copy
+  row {supported_until|date}
+  note Supported until
+  copy {supported_until}
+  label Copy
+  row {purchase_count}
+  note Purchases by this buyer
+  copy {purchase_count}
+  label Copy
+else
+  nothing Paste a purchase code, such as 86781236-23d0-4b3c-7dfa-c1c147e0dece
+end

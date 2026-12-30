@@ -1,0 +1,1224 @@
+# Google's own interface for Gmail, with the account of the user. What it answers is described at developers.google.com/workspace/gmail/api.
+[part rest]
+do answer {id_}
+label Answer
+question text What do you want to say?
+kind long
+do answer-all {id_}
+label Answer All
+question text What do you want to say to all of them?
+kind long
+do answer-draft {id_}
+label Answer, but Keep It as a Draft
+question text What do you want to say?
+kind long
+when labels_ has UNREAD
+  do seen {tid_}
+  label Mark as Read
+else
+  do unseen {tid_}
+  label Mark as Unread
+end
+when labels_ has STARRED
+  do unstar {tid_}
+  label Take the Star Away
+else
+  do star {id_}
+  label Star
+end
+when labels_ has INBOX
+  do archive {tid_}
+  label Archive
+else
+  do inbox {tid_}
+  label Move to the Inbox
+end
+go tag {id_}\t{tid_}
+label Labels
+when labels_ has SPAM
+  do no-spam {tid_}
+  label It Is Not Spam
+else
+  ask spam {tid_}
+  label Report as Spam
+end
+when labels_ has TRASH
+  do restore {tid_}
+  label Take It out of the Trash
+else
+  ask trash {tid_}
+  label Move to the Trash
+end
+remind {=now + 3600} {title_}
+label Remind Me in 1 Hour
+remind {=now + 86400} {title_}
+label Remind Me Tomorrow at This Time
+go from {address_}
+label Show All from {name_}
+copy https://mail.google.com/mail/u/{set.number|or:0}/#all/{tid_}
+label Copy the Link
+copy {address_}
+label Copy the Address
+copy {title_}
+label Copy the Subject
+
+[part mails]
+fetch https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=18&q={q_}{box_|then:&labelIds=}{box_}&includeSpamTrash={all_|or:false}{more|then:&pageToken=}{more}
+  header Authorization: Bearer {secret:account}
+  as found
+let today_ {now|date}
+let before_ {=now - 86400}
+let yesterday_ {before_|date}
+each found.messages
+  once {threadId}
+  let id_ {id}
+  let tid_ {threadId}
+  fetch https://gmail.googleapis.com/gmail/v1/users/me/messages/{id}?format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Subject
+    header Authorization: Bearer {secret:account}
+    as m
+  let from_ 
+  let to_ 
+  let title_ 
+  each m.payload.headers
+    let head_ {name|lower}
+    when head_ = from
+      set from_ {.value}
+    end
+    when head_ = to
+      set to_ {.value}
+    end
+    when head_ = subject
+      set title_ {.value}
+    end
+  end
+  let title_ {title_|or:No Subject}
+  let labels_ {m.labelIds|list}
+  let mine_ 
+  when labels_ has SENT
+    let mine_ To 
+    let from_ {to_|or:{from_}}
+  end
+  let address_ {from_|after:<|before:>|or:{from_|trim}}
+  let name_ {from_|before:<|replace:"=|trim|or:{address_}}
+  let day_ {m.internalDate|date}
+  let when_ Earlier
+  when day_ = {today_}
+    let when_ Today
+  end
+  when day_ = {yesterday_}
+    let when_ Yesterday
+  end
+  section {under_|or:{when_}}
+  row {title_}
+  when mine_
+    beside To {name_}
+  else
+    beside {name_}
+  end
+  words {address_} {m.snippet|unescape}
+  note {m.payload.mimeType|map:multipart/mixed=With Files,*=} · {m.internalDate|ago}
+  icon mail
+  when labels_ has STARRED
+    icon star #f5a623
+  end
+  when labels_ has UNREAD
+    icon dot #3b82f6
+  end
+  when set.first = gmail
+    open https://mail.google.com/mail/u/{set.number|or:0}/#all/{tid_}
+    label Open in Gmail
+    go read {tid_}
+    label Read
+  else
+    go read {tid_}
+    label Read
+    open https://mail.google.com/mail/u/{set.number|or:0}/#all/{tid_}
+    label Open in Gmail
+  end
+  use rest
+end
+when found.nextPageToken
+  more {found.nextPageToken}
+end
+
+[inbox]
+let q_ {filter|map:unread=in:inbox is:unread,starred=is:starred,important=is:important,sent=in:sent,archive=-in:inbox -in:sent -in:drafts -in:chats,spam=in:spam,trash=in:trash,*=in:inbox|or:in:inbox}
+let all_ {filter|map:spam=true,trash=true,*=false}
+use mails
+nothing {filter|map:unread=You have read everything,starred=Nothing has a star,important=Nothing is important,sent=You sent nothing yet,archive=Nothing is in the archive,spam=There is no spam,trash=The trash is empty,*=The inbox is empty|or:The inbox is empty}
+
+[unread]
+let q_ is:unread {filter|map:inbox=in:inbox,*=}
+use mails
+nothing You have read everything
+
+[search]
+let len_ {typed|length|or:0}
+when len_ > 2
+  let q_ {typed} {filter|map:files=has:attachment,mine=from:me,me=to:me,unread=is:unread,*=}
+  let all_ {filter|map:all=true,*=false}
+  let under_ Found
+  use mails
+  let n_ {found.messages|count}
+  when !more && n_ > 0
+    section Search
+    row Keep This Search on Top
+    beside {typed}
+    icon pin
+    do keep {typed}
+    label Keep
+    open https://mail.google.com/mail/u/{set.number|or:0}/#search/{typed}
+    label Search in Gmail
+  end
+  nothing No mail is like that
+else
+  kept searches
+  each lines
+    section Kept
+    row {1}
+    icon pin
+    go find {1}
+    label Search
+    open https://mail.google.com/mail/u/{set.number|or:0}/#search/{1}
+    label Search in Gmail
+    do forget {1}
+    label Keep No More
+  end
+  data tips
+  each lines
+    section Try
+    row {1}
+    beside {2}
+    icon search
+    go find {2}
+    label Search
+    do keep {2}
+    label Keep on Top
+  end
+end
+
+[* find]
+let q_ {value}
+let under_ {value}
+use mails
+nothing No mail is like that
+
+[* from]
+let q_ from:{value}
+let under_ {value}
+use mails
+nothing No mail came from there
+
+[* under]
+let box_ {value.1}
+let all_ true
+let under_ {value.2}
+use mails
+nothing There is no mail in it
+
+[part thread]
+fetch https://gmail.googleapis.com/gmail/v1/users/me/threads/{value}?format=full
+  header Authorization: Bearer {secret:account}
+  as t
+let tid_ {value}
+let last_ 
+let topic_ 
+let unread_ 
+let cut_ 
+let leave_ 
+let labels_ 
+each t.messages
+  let marks_ {labelIds|list}
+  set labels_ {labels_} {marks_}
+  when marks_ has UNREAD
+    set unread_ yes
+  end
+end
+when unread_ && set.seen != no
+  fetch https://gmail.googleapis.com/gmail/v1/users/me/threads/{value}/modify
+    header Authorization: Bearer {secret:account}
+    method POST
+    header Content-Type: application/json
+    body {"removeLabelIds":["UNREAD"]}
+    as seen_
+    failed * go on
+  let labels_ {labels_|replace:UNREAD=}
+end
+each t.messages
+  reverse
+  let from_ 
+  let to_ 
+  let cc_ 
+  let title_ 
+  let out_ 
+  each payload.headers
+    let head_ {name|lower}
+    when head_ = from
+      set from_ {.value}
+    end
+    when head_ = to
+      set to_ {.value}
+    end
+    when head_ = cc
+      set cc_ {.value}
+    end
+    when head_ = subject
+      set title_ {.value}
+    end
+    when head_ = list-unsubscribe
+      set out_ {.value}
+    end
+  end
+  let address_ {from_|after:<|before:>|or:{from_|trim}}
+  let name_ {from_|before:<|replace:"=|trim|or:{address_}}
+  when !last_
+    set last_ {id}
+    set topic_ {title_|or:No Subject}
+    set leave_ {out_|after:<https://|before:>}
+    set who_ {name_}
+    set where_ {address_}
+    page # {topic_}
+  end
+  let html_ 
+  let text_ 
+  let files_ 
+  let kind_ {payload.mimeType}
+  when kind_ = text/html
+    let html_ {payload.body.data|unbase64}
+  end
+  when kind_ = text/plain
+    let text_ {payload.body.data|unbase64}
+  end
+  each payload.parts
+    let kind_ {.mimeType}
+    let file_ {.filename}
+    when file_
+      when !files_ has {file_}
+        set files_ {files_}{files_|then:, }{file_}
+      end
+    else
+      when kind_ = text/html
+        when !html_
+          set html_ {.body.data|unbase64}
+        end
+      end
+      when kind_ = text/plain
+        when !text_
+          set text_ {.body.data|unbase64}
+        end
+      end
+    end
+    each .parts
+      let kind_ {.mimeType}
+      let file_ {.filename}
+      when file_
+        when !files_ has {file_}
+          set files_ {files_}{files_|then:, }{file_}
+        end
+      else
+        when kind_ = text/html
+          when !html_
+            set html_ {.body.data|unbase64}
+          end
+        end
+        when kind_ = text/plain
+          when !text_
+            set text_ {.body.data|unbase64}
+          end
+        end
+      end
+      each .parts
+        let kind_ {.mimeType}
+        let file_ {.filename}
+        when file_
+          when !files_ has {file_}
+            set files_ {files_}{files_|then:, }{file_}
+          end
+        else
+          when kind_ = text/html
+            when !html_
+              set html_ {.body.data|unbase64}
+            end
+          end
+          when kind_ = text/plain
+            when !text_
+              set text_ {.body.data|unbase64}
+            end
+          end
+        end
+        each .parts
+          let kind_ {.mimeType}
+          let file_ {.filename}
+          when file_
+            when !files_ has {file_}
+              set files_ {files_}{files_|then:, }{file_}
+            end
+          else
+            when kind_ = text/html
+              when !html_
+                set html_ {.body.data|unbase64}
+              end
+            end
+            when kind_ = text/plain
+              when !text_
+                set text_ {.body.data|unbase64}
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+  when !whole_ && !html_ has Forwarded message
+    let short_ {html_|before:<div class="gmail_quote|before:<blockquote type="cite"|before:<div id="appendonsend"|before:<div id="divRplyFwdMsg"|before:<div class="yahoo_quoted"|before:<div class="moz-cite-prefix"}
+    let clean_ {short_|without:<div style="display:none…</div>|without:<div style="display: none…</div>|without:<span style="display:none…</span>|without:<style…</style>|without:<title…</title>|without:<!--…-->|without:<img…>|replace:<table=<div|replace:</table=</div|replace:<tr=<div|replace:<br=<div |replace:&zwnj;=|replace:&#8204;=|replace:&shy;=|replace:&#173;=|replace:&#847;=|replace:&#8199;=|replace:&#65279;=|replace:‌=|replace:͏=|replace:­=|replace: = |markdown|trim}
+    when clean_ && short_ != {html_}
+      let html_ {short_}
+      set cut_ yes
+    end
+  end
+  let body_ {html_|without:<div style="display:none…</div>|without:<div style="display: none…</div>|without:<span style="display:none…</span>|without:<style…</style>|without:<title…</title>|without:<!--…-->|without:<img…>|replace:<table=<div|replace:</table=</div|replace:<tr=<div|replace:<br=<div |replace:&zwnj;=|replace:&#8204;=|replace:&shy;=|replace:&#173;=|replace:&#847;=|replace:&#8199;=|replace:&#65279;=|replace:‌=|replace:͏=|replace:­=|replace: = |markdown|trim}
+  when !body_
+    let lines_ {text_|replace:\r=}
+    when !whole_ && lines_ has \n>
+      let short_ {lines_|before:\n>|trim}
+      when short_
+        let lines_ {short_}
+        set cut_ yes
+      end
+    end
+    let goes_on_ 
+    each lines lines_
+      when goes_on_
+        set body_ {body_} {.}
+      else
+        set body_ {body_}\n\n{.}
+      end
+      let long_ {.|length|or:0}
+      set goes_on_ 
+      when long_ > 59 && long_ < 81
+        set goes_on_ yes
+      end
+    end
+  end
+  page ## {name_}
+  page {internalDate|date}, {internalDate|clock}{to_|then: · To }{to_|replace:"=|replace:<=(|replace:>=)}
+  page  
+  page {cc_|then:Copy to }{cc_|replace:"=|replace:<=(|replace:>=)}
+  page  
+  page {files_|then:Files: }{files_}
+  page  
+  page {body_|or:{snippet|unescape}|or:This mail has no text.}
+  page  
+end
+let id_ {last_}
+let title_ {topic_}
+let name_ {who_}
+let address_ {where_}
+open https://mail.google.com/mail/u/{set.number|or:0}/#all/{tid_}
+label Open in Gmail
+use rest
+when cut_
+  go whole {value}
+  label Show What They Quoted Too
+end
+when leave_
+  open https://{leave_|raw}
+  label Unsubscribe
+end
+
+[* read]
+let who_ 
+let where_ 
+let whole_ 
+use thread
+
+[* whole]
+let who_ 
+let where_ 
+let whole_ yes
+use thread
+
+[drafts]
+fetch https://gmail.googleapis.com/gmail/v1/users/me/drafts?maxResults=18{more|then:&pageToken=}{more}
+  header Authorization: Bearer {secret:account}
+  as found
+each found.drafts
+  let draft_ {id}
+  fetch https://gmail.googleapis.com/gmail/v1/users/me/messages/{message.id}?format=metadata&metadataHeaders=To&metadataHeaders=Subject
+    header Authorization: Bearer {secret:account}
+    as m
+  let to_ 
+  let title_ 
+  each m.payload.headers
+    let head_ {name|lower}
+    when head_ = to
+      set to_ {.value}
+    end
+    when head_ = subject
+      set title_ {.value}
+    end
+  end
+  let address_ {to_|after:<|before:>|or:{to_|trim}}
+  let name_ {to_|before:<|replace:"=|trim|or:{address_}}
+  section Drafts
+  row {title_|or:No Subject}
+  when to_
+    beside To {name_}
+  end
+  words {address_} {m.snippet|unescape}
+  note {m.internalDate|ago}
+  icon note
+  open https://mail.google.com/mail/u/{set.number|or:0}/#drafts?compose={message.id}
+  label Go On Writing in Gmail
+  page # {title_|or:No Subject}
+  page {to_|then:To }{to_|replace:<=(|replace:>=)}
+  page  
+  page {m.snippet|unescape|or:Nothing is in it yet.}
+  label Look at It
+  when to_
+    ask send-draft {draft_}
+    label Send It Now
+  end
+  ask drop-draft {draft_}
+  label Delete It
+  copy {m.snippet|unescape}
+  label Copy Its Beginning
+end
+when found.nextPageToken
+  more {found.nextPageToken}
+end
+nothing There is no draft
+
+[write]
+let len_ {typed|length|or:0}
+let has_ {typed|after:@}
+kept people
+each lines
+  match {1} {2}
+  let address_ {1}
+  section Kept
+  row {2, 1}
+  beside {1}
+  icon user
+  do send {1}
+  label Write
+  question subject What is it about?
+  question text What do you want to say?
+  kind long
+  do draft {1}
+  label Write, but Keep It as a Draft
+  question subject What is it about?
+  question text What do you want to say?
+  kind long
+  open https://mail.google.com/mail/u/{set.number|or:0}/?view=cm&fs=1&to={address_}
+  label Write in Gmail
+  do let-go {1}
+  label Keep on Top No More
+end
+when has_
+  let address_ {typed}
+  section New
+  row {typed}
+  icon mail
+  do send {typed}
+  label Write
+  question subject What is it about?
+  question text What do you want to say?
+  kind long
+  do draft {typed}
+  label Write, but Keep It as a Draft
+  question subject What is it about?
+  question text What do you want to say?
+  kind long
+  open https://mail.google.com/mail/u/{set.number|or:0}/?view=cm&fs=1&to={address_}
+  label Write in Gmail
+  do hold {typed}\t{typed}
+  label Keep on Top
+else
+  fetch https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=12&q=in:sent {typed|then:to:}{typed}
+    header Authorization: Bearer {secret:account}
+    as found
+  let there_ 
+  each found.messages
+    fetch https://gmail.googleapis.com/gmail/v1/users/me/messages/{id}?format=metadata&metadataHeaders=To
+      header Authorization: Bearer {secret:account}
+      as m
+    let to_ 
+    each m.payload.headers
+      let head_ {name|lower}
+      when head_ = to
+        set to_ {.value}
+      end
+    end
+    let address_ {to_|after:<|before:>|or:{to_|trim}}
+    let name_ {to_|before:<|replace:"=|trim|or:{address_}}
+    when address_ && !address_ in people && !there_ has <{address_}>
+      set there_ {there_}<{address_}>
+      section You Wrote To
+      row {name_}
+      when name_ != {address_}
+        beside {address_}
+      end
+      note {m.internalDate|ago}
+      icon user
+      do send {address_}
+      label Write
+      question subject What is it about?
+      question text What do you want to say?
+      kind long
+      do draft {address_}
+      label Write, but Keep It as a Draft
+      question subject What is it about?
+      question text What do you want to say?
+      kind long
+      open https://mail.google.com/mail/u/{set.number|or:0}/?view=cm&fs=1&to={address_}
+      label Write in Gmail
+      do hold {address_}\t{name_}
+      label Keep on Top
+      go from {address_}
+      label Show What Came from There
+      copy {address_}
+      label Copy the Address
+    end
+  end
+end
+nothing Type a whole address, such as ann@example.org
+
+[labels]
+fetch https://gmail.googleapis.com/gmail/v1/users/me/labels
+  header Authorization: Bearer {secret:account}
+  as all
+data places
+each lines
+  let n_ 
+  when 4 = count
+    also https://gmail.googleapis.com/gmail/v1/users/me/labels/{1}
+      header Authorization: Bearer {secret:account}
+      as one
+    let n_ {one.threadsUnread}
+    when 1 = DRAFT
+      let n_ {one.threadsTotal}
+    end
+  end
+  section Gmail
+  row {2}
+  when n_ > 0
+    note {n_}{1|map:DRAFT=,*= unread}
+  end
+  icon {3}
+  when 1 = DRAFT
+    go kept-drafts
+  else
+    go under {1}\t{2}
+  end
+  label Show
+  open https://mail.google.com/mail/u/{set.number|or:0}/#{5}
+  label Open in Gmail
+  when n_ > 0 && 1 != DRAFT
+    ask all-seen {1}
+    label Mark All as Read
+  end
+end
+let row_ 0
+each all.labels
+  sort name
+  when type = user
+    set row_ {=row_ + 1}
+    let name_ {name}
+    let lid_ {id}
+    let color_ {color.backgroundColor}
+    let n_ 
+    when row_ < 25
+      also https://gmail.googleapis.com/gmail/v1/users/me/labels/{id}
+        header Authorization: Bearer {secret:account}
+        as one
+      let n_ {one.threadsUnread}
+    end
+    section Labels
+    row {name_}
+    when n_ > 0
+      note {n_} unread
+    end
+    icon tag
+    when color_
+      icon tag {color_}
+    end
+    go under {lid_}\t{name_}
+    label Show
+    open https://mail.google.com/mail/u/{set.number|or:0}/#label/{name_}
+    label Open in Gmail
+    when n_ > 0
+      ask all-seen {lid_}
+      label Mark All as Read
+    end
+    do rename {lid_}
+    label Rename
+    question name What is it called?
+    start {name_}
+    ask drop-label {lid_}
+    label Delete This Label
+  end
+end
+section New
+row New Label
+icon plus
+do new-label
+label Make a Label
+question name What is it called?
+
+[* kept-drafts]
+fetch https://gmail.googleapis.com/gmail/v1/users/me/drafts?maxResults=18{more|then:&pageToken=}{more}
+  header Authorization: Bearer {secret:account}
+  as found
+each found.drafts
+  let draft_ {id}
+  fetch https://gmail.googleapis.com/gmail/v1/users/me/messages/{message.id}?format=metadata&metadataHeaders=To&metadataHeaders=Subject
+    header Authorization: Bearer {secret:account}
+    as m
+  let to_ 
+  let title_ 
+  each m.payload.headers
+    let head_ {name|lower}
+    when head_ = to
+      set to_ {.value}
+    end
+    when head_ = subject
+      set title_ {.value}
+    end
+  end
+  let address_ {to_|after:<|before:>|or:{to_|trim}}
+  let name_ {to_|before:<|replace:"=|trim|or:{address_}}
+  section Drafts
+  row {title_|or:No Subject}
+  when to_
+    beside To {name_}
+  end
+  words {address_} {m.snippet|unescape}
+  note {m.internalDate|ago}
+  icon note
+  open https://mail.google.com/mail/u/{set.number|or:0}/#drafts?compose={message.id}
+  label Go On Writing in Gmail
+  page # {title_|or:No Subject}
+  page {to_|then:To }{to_|replace:<=(|replace:>=)}
+  page  
+  page {m.snippet|unescape|or:Nothing is in it yet.}
+  label Look at It
+  when to_
+    ask send-draft {draft_}
+    label Send It Now
+  end
+  ask drop-draft {draft_}
+  label Delete It
+  copy {m.snippet|unescape}
+  label Copy Its Beginning
+end
+when found.nextPageToken
+  more {found.nextPageToken}
+end
+nothing There is no draft
+
+[* tag]
+let id_ {value.1}
+let tid_ {value.2}
+fetch https://gmail.googleapis.com/gmail/v1/users/me/messages/{value.1}?format=minimal
+  header Authorization: Bearer {secret:account}
+  as m
+also https://gmail.googleapis.com/gmail/v1/users/me/labels
+  header Authorization: Bearer {secret:account}
+  as all
+let on_ ,{m.labelIds|list|replace: =},
+each all.labels
+  sort name
+  when type = user
+    let color_ {color.backgroundColor}
+    when on_ has ,{id},
+      section On It
+      row {name}
+      icon check
+      when color_
+        icon check {color_}
+      end
+      do untag {tid_}\t{id}
+      label Take It Off
+    else
+      section Labels
+      row {name}
+      icon tag
+      when color_
+        icon tag {color_}
+      end
+      do tag {tid_}\t{id}
+      label Put It On
+      do move {tid_}\t{id}
+      label Move There, out of the Inbox
+    end
+  end
+end
+section New
+row New Label
+icon plus
+do new-label {tid_}
+label Make a Label and Put It On
+question name What is it called?
+
+[do * seen]
+fetch https://gmail.googleapis.com/gmail/v1/users/me/threads/{value.1}/modify
+  header Authorization: Bearer {secret:account}
+  method POST
+  header Content-Type: application/json
+  body {"removeLabelIds":["UNREAD"]}
+say Marked as read
+
+[do * unseen]
+fetch https://gmail.googleapis.com/gmail/v1/users/me/threads/{value.1}/modify
+  header Authorization: Bearer {secret:account}
+  method POST
+  header Content-Type: application/json
+  body {"addLabelIds":["UNREAD"]}
+say Marked as unread
+
+[do * star]
+fetch https://gmail.googleapis.com/gmail/v1/users/me/messages/{value.1}/modify
+  header Authorization: Bearer {secret:account}
+  method POST
+  header Content-Type: application/json
+  body {"addLabelIds":["STARRED"]}
+say It has a star now
+
+[do * unstar]
+fetch https://gmail.googleapis.com/gmail/v1/users/me/threads/{value.1}/modify
+  header Authorization: Bearer {secret:account}
+  method POST
+  header Content-Type: application/json
+  body {"removeLabelIds":["STARRED"]}
+say The star is gone
+
+[do * archive]
+fetch https://gmail.googleapis.com/gmail/v1/users/me/threads/{value.1}/modify
+  header Authorization: Bearer {secret:account}
+  method POST
+  header Content-Type: application/json
+  body {"removeLabelIds":["INBOX"]}
+say It is in the archive now
+
+[do * inbox]
+fetch https://gmail.googleapis.com/gmail/v1/users/me/threads/{value.1}/modify
+  header Authorization: Bearer {secret:account}
+  method POST
+  header Content-Type: application/json
+  body {"addLabelIds":["INBOX"]}
+say It is in the inbox again
+
+[do * spam]
+fetch https://gmail.googleapis.com/gmail/v1/users/me/threads/{value.1}/modify
+  header Authorization: Bearer {secret:account}
+  method POST
+  header Content-Type: application/json
+  body {"addLabelIds":["SPAM"],"removeLabelIds":["INBOX"]}
+say Reported as spam
+
+[do * no-spam]
+fetch https://gmail.googleapis.com/gmail/v1/users/me/threads/{value.1}/modify
+  header Authorization: Bearer {secret:account}
+  method POST
+  header Content-Type: application/json
+  body {"addLabelIds":["INBOX"],"removeLabelIds":["SPAM"]}
+say It is in the inbox again
+
+[do * tag]
+fetch https://gmail.googleapis.com/gmail/v1/users/me/threads/{value.1}/modify
+  header Authorization: Bearer {secret:account}
+  method POST
+  header Content-Type: application/json
+  body {"addLabelIds":["{value.2}"]}
+say The label is on it
+
+[do * untag]
+fetch https://gmail.googleapis.com/gmail/v1/users/me/threads/{value.1}/modify
+  header Authorization: Bearer {secret:account}
+  method POST
+  header Content-Type: application/json
+  body {"removeLabelIds":["{value.2}"]}
+say The label is off
+
+[do * move]
+fetch https://gmail.googleapis.com/gmail/v1/users/me/threads/{value.1}/modify
+  header Authorization: Bearer {secret:account}
+  method POST
+  header Content-Type: application/json
+  body {"addLabelIds":["{value.2}"],"removeLabelIds":["INBOX"]}
+say It is there now, and out of the inbox
+
+[do * trash]
+fetch https://gmail.googleapis.com/gmail/v1/users/me/threads/{value}/trash
+  header Authorization: Bearer {secret:account}
+  method POST
+say It is in the trash for 30 days
+
+[do * restore]
+fetch https://gmail.googleapis.com/gmail/v1/users/me/threads/{value}/untrash
+  header Authorization: Bearer {secret:account}
+  method POST
+say It is out of the trash
+
+[do * all-seen]
+fetch https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=500&labelIds={value}&labelIds=UNREAD&includeSpamTrash=true
+  header Authorization: Bearer {secret:account}
+  as found
+let ids_ {found.messages|list:id|replace:, =","}
+when ids_
+  fetch https://gmail.googleapis.com/gmail/v1/users/me/messages/batchModify
+    header Authorization: Bearer {secret:account}
+    method POST
+    header Content-Type: application/json
+    body {"ids":["{ids_|raw}"],"removeLabelIds":["UNREAD"]}
+  when found.nextPageToken
+    say 500 are read now. Do it again for the rest
+  else
+    say All of it is read
+  end
+else
+  say Nothing in it is unread
+end
+
+[do * send]
+when answer.text
+  let raw_ To: {value}\nSubject: =?UTF-8?B?{answer.subject|base64}?=\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n\n{answer.text}
+  fetch https://gmail.googleapis.com/gmail/v1/users/me/messages/send
+    header Authorization: Bearer {secret:account}
+    method POST
+    header Content-Type: application/json
+    body {"raw":"{raw_|base64:url}"}
+  say Sent
+else
+  say There is nothing to send
+end
+
+[do * draft]
+when answer.text
+  let raw_ To: {value}\nSubject: =?UTF-8?B?{answer.subject|base64}?=\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n\n{answer.text}
+  fetch https://gmail.googleapis.com/gmail/v1/users/me/drafts
+    header Authorization: Bearer {secret:account}
+    method POST
+    header Content-Type: application/json
+    body {"message":{"raw":"{raw_|base64:url}"}}
+  say It is among your drafts
+else
+  say There is nothing to send
+end
+
+[do * answer]
+when answer.text
+  fetch https://gmail.googleapis.com/gmail/v1/users/me/messages/{value}?format=metadata&metadataHeaders=From&metadataHeaders=Reply-To&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Subject&metadataHeaders=Message-ID&metadataHeaders=References
+    header Authorization: Bearer {secret:account}
+    as m
+  let from_ 
+  let reply_ 
+  let to_ 
+  let cc_ 
+  let title_ 
+  let mid_ 
+  let refs_ 
+  each m.payload.headers
+    let head_ {name|lower}
+    when head_ = from
+      set from_ {.value}
+    end
+    when head_ = reply-to
+      set reply_ {.value}
+    end
+    when head_ = to
+      set to_ {.value}
+    end
+    when head_ = cc
+      set cc_ {.value}
+    end
+    when head_ = subject
+      set title_ {.value}
+    end
+    when head_ = message-id
+      set mid_ {.value}
+    end
+    when head_ = references
+      set refs_ {.value}
+    end
+  end
+  let labels_ {m.labelIds|list}
+  let for_ {reply_|or:{from_}}
+  when labels_ has SENT
+    let for_ {to_}
+  end
+  let start_ {title_|lower|cut:0,3}
+  when start_ != re:
+    let title_ Re: {title_}
+  end
+  let raw_ To: {for_}\nSubject: =?UTF-8?B?{title_|base64}?=\nIn-Reply-To: {mid_}\nReferences: {refs_} {mid_}\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n\n{answer.text}
+  fetch https://gmail.googleapis.com/gmail/v1/users/me/messages/send
+    header Authorization: Bearer {secret:account}
+    method POST
+    header Content-Type: application/json
+    body {"threadId":"{m.threadId}","raw":"{raw_|base64:url}"}
+  say Answered
+else
+  say There is nothing to send
+end
+
+[do * answer-all]
+when answer.text
+  fetch https://gmail.googleapis.com/gmail/v1/users/me/messages/{value}?format=metadata&metadataHeaders=From&metadataHeaders=Reply-To&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Subject&metadataHeaders=Message-ID&metadataHeaders=References
+    header Authorization: Bearer {secret:account}
+    as m
+  fetch https://gmail.googleapis.com/gmail/v1/users/me/profile
+    header Authorization: Bearer {secret:account}
+    as me_
+  let from_ 
+  let reply_ 
+  let to_ 
+  let cc_ 
+  let title_ 
+  let mid_ 
+  let refs_ 
+  each m.payload.headers
+    let head_ {name|lower}
+    when head_ = from
+      set from_ {.value}
+    end
+    when head_ = reply-to
+      set reply_ {.value}
+    end
+    when head_ = to
+      set to_ {.value}
+    end
+    when head_ = cc
+      set cc_ {.value}
+    end
+    when head_ = subject
+      set title_ {.value}
+    end
+    when head_ = message-id
+      set mid_ {.value}
+    end
+    when head_ = references
+      set refs_ {.value}
+    end
+  end
+  let labels_ {m.labelIds|list}
+  let for_ {reply_|or:{from_}}
+  when labels_ has SENT
+    let for_ {to_}
+  end
+  let start_ {title_|lower|cut:0,3}
+  when start_ != re:
+    let title_ Re: {title_}
+  end
+  let people_ {to_},{cc_}
+  let people_ {people_|replace:,=\n}
+  let copies_ 
+  each lines people_
+    let one_ {.|after:<|before:>|or:{.|trim}}
+    when one_ has @ && !for_ has {one_} && one_ != {me_.emailAddress}
+      set copies_ {copies_}{copies_|then:, }{one_}
+    end
+  end
+  let copy_ 
+  when copies_
+    let copy_ \nCc: {copies_}
+  end
+  let raw_ To: {for_}{copy_}\nSubject: =?UTF-8?B?{title_|base64}?=\nIn-Reply-To: {mid_}\nReferences: {refs_} {mid_}\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n\n{answer.text}
+  fetch https://gmail.googleapis.com/gmail/v1/users/me/messages/send
+    header Authorization: Bearer {secret:account}
+    method POST
+    header Content-Type: application/json
+    body {"threadId":"{m.threadId}","raw":"{raw_|base64:url}"}
+  say Answered to all
+else
+  say There is nothing to send
+end
+
+[do * answer-draft]
+when answer.text
+  fetch https://gmail.googleapis.com/gmail/v1/users/me/messages/{value}?format=metadata&metadataHeaders=From&metadataHeaders=Reply-To&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Subject&metadataHeaders=Message-ID&metadataHeaders=References
+    header Authorization: Bearer {secret:account}
+    as m
+  let from_ 
+  let reply_ 
+  let to_ 
+  let cc_ 
+  let title_ 
+  let mid_ 
+  let refs_ 
+  each m.payload.headers
+    let head_ {name|lower}
+    when head_ = from
+      set from_ {.value}
+    end
+    when head_ = reply-to
+      set reply_ {.value}
+    end
+    when head_ = to
+      set to_ {.value}
+    end
+    when head_ = cc
+      set cc_ {.value}
+    end
+    when head_ = subject
+      set title_ {.value}
+    end
+    when head_ = message-id
+      set mid_ {.value}
+    end
+    when head_ = references
+      set refs_ {.value}
+    end
+  end
+  let labels_ {m.labelIds|list}
+  let for_ {reply_|or:{from_}}
+  when labels_ has SENT
+    let for_ {to_}
+  end
+  let start_ {title_|lower|cut:0,3}
+  when start_ != re:
+    let title_ Re: {title_}
+  end
+  let raw_ To: {for_}\nSubject: =?UTF-8?B?{title_|base64}?=\nIn-Reply-To: {mid_}\nReferences: {refs_} {mid_}\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n\n{answer.text}
+  fetch https://gmail.googleapis.com/gmail/v1/users/me/drafts
+    header Authorization: Bearer {secret:account}
+    method POST
+    header Content-Type: application/json
+    body {"message":{"threadId":"{m.threadId}","raw":"{raw_|base64:url}"}}
+  say The answer is among your drafts
+else
+  say There is nothing to send
+end
+
+[do * send-draft]
+fetch https://gmail.googleapis.com/gmail/v1/users/me/drafts/send
+  header Authorization: Bearer {secret:account}
+  method POST
+  header Content-Type: application/json
+  body {"id":"{value}"}
+say Sent
+
+[do * drop-draft]
+fetch https://gmail.googleapis.com/gmail/v1/users/me/drafts/{value}
+  header Authorization: Bearer {secret:account}
+  method DELETE
+say The draft is gone
+
+[do * new-label]
+when answer.name
+  fetch https://gmail.googleapis.com/gmail/v1/users/me/labels
+    header Authorization: Bearer {secret:account}
+    method POST
+    header Content-Type: application/json
+    body {"name":"{answer.name}"}
+    as new_
+  when value
+    fetch https://gmail.googleapis.com/gmail/v1/users/me/threads/{value}/modify
+      header Authorization: Bearer {secret:account}
+      method POST
+      header Content-Type: application/json
+      body {"addLabelIds":["{new_.id}"]}
+  end
+  say The label {answer.name} is there
+else
+  say A label needs a name
+end
+
+[do * rename]
+when answer.name
+  fetch https://gmail.googleapis.com/gmail/v1/users/me/labels/{value}
+    header Authorization: Bearer {secret:account}
+    method PATCH
+    header Content-Type: application/json
+    body {"name":"{answer.name}"}
+  say It is called {answer.name} now
+else
+  say A label needs a name
+end
+
+[do * drop-label]
+fetch https://gmail.googleapis.com/gmail/v1/users/me/labels/{value}
+  header Authorization: Bearer {secret:account}
+  method DELETE
+say The label is gone, its mails are still there
+
+[do * keep]
+keep searches {value}
+say It stands on top now
+
+[do * forget]
+forget searches {value}
+say It is not kept any more
+
+[do * hold]
+keep people {value}
+say It stands on top now
+
+[do * let-go]
+forget people {value}
+say It is not kept any more
+
+[do web]
+open https://mail.google.com/mail/u/{set.number|or:0}/
+
+[do unread]
+# By itself: says what came since it said something last.
+fetch https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=6&q=in:inbox is:unread newer_than:1d
+  header Authorization: Bearer {secret:account}
+  as found
+let n_ 0
+let top_ 
+each found.messages
+  when !id in told
+    fetch https://gmail.googleapis.com/gmail/v1/users/me/messages/{id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject
+      header Authorization: Bearer {secret:account}
+      as m
+    let from_ 
+    let title_ 
+    each m.payload.headers
+      let head_ {name|lower}
+      when head_ = from
+        set from_ {.value}
+      end
+      when head_ = subject
+        set title_ {.value}
+      end
+    end
+    let address_ {from_|after:<|before:>|or:{from_|trim}}
+    let name_ {from_|before:<|replace:"=|trim|or:{address_}}
+    set n_ {=n_ + 1}
+    when !top_
+      set top_ {name_}: {title_|or:No Subject}
+    end
+    keep told {id}
+  end
+end
+when n_ = 1
+  say {top_}
+end
+when n_ > 1
+  say {top_}, and {=n_ - 1} more
+end
+
+[data places]
+INBOX	Inbox	mail	count	inbox
+STARRED	Starred	star	no	starred
+IMPORTANT	Important	flag	count	imp
+SENT	Sent	play	no	sent
+DRAFT	Drafts	note	count	drafts
+CATEGORY_PROMOTIONS	Promotions	tag	count	category/promotions
+CATEGORY_SOCIAL	Social	users	count	category/social
+CATEGORY_UPDATES	Updates	bell	count	category/updates
+CATEGORY_FORUMS	Forums	message-circle	no	category/forums
+SPAM	Spam	warning-triangle	no	spam
+TRASH	Trash	trash	no	trash
+
+[data tips]
+With Files	has:attachment
+Large Mails	larger:10M
+From the Last Week	newer_than:7d
+PDF Files	filename:pdf
+Newsletters	unsubscribe newer_than:30d
+Unread for a Month	is:unread older_than:30d

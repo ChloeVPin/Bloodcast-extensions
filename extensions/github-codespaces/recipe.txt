@@ -1,0 +1,177 @@
+[part each]
+  let scheme vscode
+  when set.insiders = on
+    set scheme vscode-insiders
+  end
+  row {display_name, name}
+  beside {repository.full_name}
+  note {state} · {machine.display_name} · {last_used_at|ago}
+  icon code
+  when state = Available
+    icon dot #30a46c
+  end
+  when set.editor = web
+    open {web_url}
+    label Open
+  else
+    when set.editor = ssh
+      copy gh codespace ssh -c {name}
+      label Copy SSH Command
+    else
+      open {scheme}://github.codespaces/connect?name={name}&windowId=_blank
+      label Open
+    end
+  end
+  open {web_url}
+  label Open in the Browser
+  open {scheme}://github.codespaces/connect?name={name}&windowId=_blank
+  label Open in VS Code
+  copy gh codespace ssh -c {name}
+  label Copy SSH Command
+  when state = Available
+    do stop {name}
+    label Stop
+  else
+    do start {name}
+    label Start
+  end
+  go rename {name}
+  label Rename
+  go compute {name}
+  label Change Compute
+  ask delete {name}
+  label Delete
+  when git_status.behind > 0
+    open {web_url}
+    label Update
+  end
+
+[open]
+fetch https://api.github.com/user/codespaces?per_page=100
+header Authorization: Bearer {secret:token}
+header Accept: application/vnd.github+json
+failed 401 GitHub does not accept this token
+failed 403 GitHub says no: check what the token may do, or wait a moment
+let by {filter|or:recent}
+when by = recent
+  each codespaces
+    match {display_name} {name} {repository.full_name}
+    sort last_used_at down
+    use each
+  end
+end
+when by = repository
+  each codespaces
+    match {display_name} {name} {repository.full_name}
+    sort repository.full_name
+    section {repository.full_name}
+    use each
+  end
+end
+when by = owner
+  each codespaces
+    match {display_name} {name} {repository.full_name}
+    sort owner.login
+    section {owner.login}
+    use each
+  end
+end
+when by = machine.cpus
+  each codespaces
+    match {display_name} {name} {repository.full_name}
+    sort machine.cpus down
+    section {machine.cpus} cores
+    use each
+  end
+end
+nothing No codespace is called that
+
+[active]
+again 60
+fetch https://api.github.com/user/codespaces?per_page=100
+header Authorization: Bearer {secret:token}
+header Accept: application/vnd.github+json
+failed 401 GitHub does not accept this token
+failed 403 GitHub says no: check what the token may do, or wait a moment
+each codespaces
+  when state = Available
+    use each
+  end
+end
+nothing No codespace is running
+
+[* rename]
+when typed
+  row Rename to {typed}
+  icon note
+  do name {value} {typed}
+  label Rename
+else
+  nothing Type the new name
+end
+
+[* compute]
+fetch https://api.github.com/user/codespaces/{value}/machines
+header Authorization: Bearer {secret:token}
+header Accept: application/vnd.github+json
+failed 401 GitHub does not accept this token
+failed 403 GitHub says no: check what the token may do, or wait a moment
+each machines
+  row {display_name}
+  note {cpus} cores
+  icon cpu
+  do resize {value} {name}
+  label Change Compute
+end
+nothing There is no other machine for this one
+
+[do * start]
+fetch https://api.github.com/user/codespaces/{value}/start
+method POST
+header Authorization: Bearer {secret:token}
+header Accept: application/vnd.github+json
+failed 401 GitHub does not accept this token
+failed 403 GitHub says no: check what the token may do, or wait a moment
+say Starting
+
+[do * stop]
+fetch https://api.github.com/user/codespaces/{value}/stop
+method POST
+header Authorization: Bearer {secret:token}
+header Accept: application/vnd.github+json
+failed 401 GitHub does not accept this token
+failed 403 GitHub says no: check what the token may do, or wait a moment
+say Stopping
+
+[do * delete]
+fetch https://api.github.com/user/codespaces/{value}
+method DELETE
+header Authorization: Bearer {secret:token}
+header Accept: application/vnd.github+json
+failed 401 GitHub does not accept this token
+failed 403 GitHub says no: check what the token may do, or wait a moment
+say Deleted
+
+[do * name]
+let cs {value|word:1}
+let title {value|after: }
+fetch https://api.github.com/user/codespaces/{cs}
+method PATCH
+body {"display_name":"{title}"}
+header Authorization: Bearer {secret:token}
+header Accept: application/vnd.github+json
+failed 401 GitHub does not accept this token
+failed 403 GitHub says no: check what the token may do, or wait a moment
+say Renamed
+
+[do * resize]
+let cs {value|word:1}
+let size {value|word:2}
+fetch https://api.github.com/user/codespaces/{cs}
+method PATCH
+body {"machine":"{size}"}
+header Authorization: Bearer {secret:token}
+header Accept: application/vnd.github+json
+failed 401 GitHub does not accept this token
+failed 403 GitHub says no: check what the token may do, or wait a moment
+say Machine changed, from the next start

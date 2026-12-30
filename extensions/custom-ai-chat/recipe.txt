@@ -1,0 +1,559 @@
+[part model]
+# The model picked under AI Models, else the one in Settings.
+kept model
+let picked
+let at
+each lines
+  take 1
+  set picked {2}
+  set at {1}
+end
+let model {set.model|or:{picked}}
+let nr {set.model|then:1|or:{at|or:1}}
+when !model
+  nothing Choose a model under AI Models, or type one in Settings
+end
+
+# The servers differ only in their address and key, and a secret has to be named as it is.
+[part post]
+when model
+  when nr = 1
+    when set.key
+      fetch {set.server|site}/chat/completions
+      method POST
+      header Authorization: Bearer {secret:key}
+      header Content-Type: application/json
+      body {"model":"{model}","messages":[{msgs|raw}]}
+      failed 401 The server refused the key. Check it in Settings
+      failed 404 The server does not know the model or the address. Check both
+      failed * {refusal.error.message|then:{refusal.error.message}|or:The server does not answer. Check Settings}
+    else
+      fetch {set.server|site}/chat/completions
+      method POST
+      header Content-Type: application/json
+      body {"model":"{model}","messages":[{msgs|raw}]}
+      failed 401 The server refused the key. Check it in Settings
+      failed 404 The server does not know the model or the address. Check both
+      failed * {refusal.error.message|then:{refusal.error.message}|or:The server does not answer. Check Settings}
+    end
+  end
+  when nr = 2
+    when set.key2
+      fetch {set.server2|site}/chat/completions
+      method POST
+      header Authorization: Bearer {secret:key2}
+      header Content-Type: application/json
+      body {"model":"{model}","messages":[{msgs|raw}]}
+      failed 401 The server refused the key. Check it in Settings
+      failed 404 The server does not know the model or the address. Check both
+      failed * {refusal.error.message|then:{refusal.error.message}|or:The server does not answer. Check Settings}
+    else
+      fetch {set.server2|site}/chat/completions
+      method POST
+      header Content-Type: application/json
+      body {"model":"{model}","messages":[{msgs|raw}]}
+      failed 401 The server refused the key. Check it in Settings
+      failed 404 The server does not know the model or the address. Check both
+      failed * {refusal.error.message|then:{refusal.error.message}|or:The server does not answer. Check Settings}
+    end
+  end
+  when nr = 3
+    when set.key3
+      fetch {set.server3|site}/chat/completions
+      method POST
+      header Authorization: Bearer {secret:key3}
+      header Content-Type: application/json
+      body {"model":"{model}","messages":[{msgs|raw}]}
+      failed 401 The server refused the key. Check it in Settings
+      failed 404 The server does not know the model or the address. Check both
+      failed * {refusal.error.message|then:{refusal.error.message}|or:The server does not answer. Check Settings}
+    else
+      fetch {set.server3|site}/chat/completions
+      method POST
+      header Content-Type: application/json
+      body {"model":"{model}","messages":[{msgs|raw}]}
+      failed 401 The server refused the key. Check it in Settings
+      failed 404 The server does not know the model or the address. Check both
+      failed * {refusal.error.message|then:{refusal.error.message}|or:The server does not answer. Check Settings}
+    end
+  end
+  let answer {choices.0.message.content|trim}
+  when answer has </think>
+    set answer {answer|after:</think>|trim}
+  end
+end
+
+[part shown]
+# An answer as a page, with what can be done with it.
+when answer
+  page {answer}
+  paste {answer}
+  label Replace Selected Text
+  copy {answer}
+  label Copy Answer
+  do again 1
+  label Ask Again
+end
+
+[part work]
+# A prompt over the selected text.
+use model
+let msgs {"role":"system","content":{system|json}},{"role":"user","content":{selection|json}}
+when selection
+  when model
+    use post
+    use shown
+    nothing No answer came back
+  end
+else
+  nothing Select some text first
+end
+
+[part tongue]
+let system Translate the following text. Reply with the translation only.
+when to
+  set system {system} Translate the text into {to}.
+else
+  when set.second
+    set system {system} Translate text in {set.first|or:English} into {set.second}, and text in {set.second} into {set.first|or:English}. For any other language, translate into {set.first|or:English}.
+  else
+    set system {system} Translate all text into {set.first|or:English}.
+  end
+end
+when set.translate-extra
+  set system {system} {set.translate-extra}
+end
+
+[summarize]
+let system {set.summarize-prompt|or:Summarize the following text concisely.}
+use work
+
+[do summarize again]
+say Asked again
+
+[explain]
+let system {set.explain-prompt|or:Explain the following text in simple terms.}
+use work
+
+[do explain again]
+say Asked again
+
+[rewrite]
+let system {set.rewrite-prompt|or:Rewrite the following text so that it is clear and reads well. Reply with the text only.}
+use work
+
+[do rewrite again]
+say Asked again
+
+[fix]
+let system {set.fix-prompt|or:Fix the spelling and grammar of the following text. Reply with the text only.}
+use work
+
+[do fix again]
+say Asked again
+
+[translate]
+when typed
+  row Translate into {typed}
+  beside {selection|line}
+  icon globe
+  go into {typed}
+  label Translate
+else
+  let to
+  use tongue
+  use work
+end
+
+[translate into]
+let to {value}
+use tongue
+use work
+
+[do translate again]
+say Asked again
+
+[part replace]
+use model
+let msgs {"role":"system","content":{system|json}},{"role":"user","content":{selection|json}}
+when selection
+  when model
+    use post
+    when answer
+      paste {answer}
+    else
+      say No answer came back
+    end
+  end
+else
+  say Select some text first
+end
+
+[do translate-now]
+let to
+use tongue
+use replace
+
+[do rewrite-now]
+let system {set.rewrite-prompt|or:Rewrite the following text so that it is clear and reads well. Reply with the text only.}
+use replace
+
+[do fix-now]
+let system {set.fix-prompt|or:Fix the spelling and grammar of the following text. Reply with the text only.}
+use replace
+
+[part latest]
+# A kept line: ID, chat, who, text. The newest is on top.
+kept chat
+let chat
+let lastq
+let lasta
+each lines
+  take 1
+  set chat {2}
+end
+each lines
+  let c {2}
+  let who {3}
+  when c = {chat} && who = user && !lastq
+    set lastq {4|replace:⏎=\n}
+  end
+  when c = {chat} && who = assistant && !lasta
+    set lasta {4|replace:⏎=\n}
+  end
+end
+
+[part asks]
+row {typed}
+beside new chat
+icon message-circle
+do send new {typed}
+label Ask
+when chat
+  row {typed}
+  beside {lastq|line}
+  icon next
+  do send {chat} {typed}
+  label Reply in This Chat
+end
+when selection
+  row {typed}
+  beside about the selected text
+  icon file-text
+  do about {typed}
+  label Ask
+end
+
+[ask]
+use latest
+let same
+when typed && lastq = {typed}
+  set same yes
+end
+when typed && lastq has About:
+  when lastq has {typed}
+    set same yes
+  end
+end
+when same
+  page {lasta}
+  paste {lasta}
+  label Paste Answer
+  copy {lasta}
+  label Copy Answer
+  go chat {chat}
+  label Show the Whole Chat
+  do regen {chat}
+  label Answer Again
+else
+  when typed
+    use asks
+  else
+    kept chat
+    each lines
+      once {2}
+      section Chats
+      row {5}
+      beside {4|replace:⏎= }
+      icon message-circle
+      go chat {2}
+      label Open Chat
+      do reply {2}
+      label Reply
+      question prompt Your Reply
+      kind long
+      ask drop {2}
+      label Delete Chat
+    end
+  end
+end
+nothing Type a question
+
+[ask chat]
+let conv {value}
+let talk
+kept chat
+each lines
+  reverse
+  let c {2}
+  when c = {conv}
+    let who {3|map:user=You,*=AI}
+    set talk {talk}**{who}**\n\n{4|replace:⏎=\n}\n\n
+  end
+end
+use latest
+when talk
+  page {talk}
+  do reply {conv}
+  label Reply
+  question prompt Your Reply
+  kind long
+  copy {talk}
+  label Copy the Chat
+  do regen {conv}
+  label Answer Again
+  ask drop {conv}
+  label Delete Chat
+end
+nothing This chat is gone
+
+[part history]
+# The messages of one chat, oldest first, as the server wants them.
+let msgs {"role":"system","content":{set.system|or:You are a helpful assistant.|json}}
+kept chat
+each lines
+  reverse
+  let c {2}
+  when c = {conv}
+    set msgs {msgs},{"role":"{3}","content":{4|replace:⏎=\n|json}}
+  end
+end
+
+[part talk]
+use model
+use history
+set msgs {msgs},{"role":"user","content":{prompt|json}}
+when model
+  use post
+  when answer
+    # A chat is called by its first question.
+    let title
+    kept chat
+    each lines
+      let c {2}
+      when c = {conv}
+        set title {5}
+      end
+    end
+    keep chat {now}-q{new.uuid}\t{conv}\tuser\t{prompt|replace:\t= |replace:\n=⏎}\t{title|or:{prompt|line}}
+    keep chat {now}-a{new.uuid}\t{conv}\tassistant\t{answer|replace:\t= |replace:\n=⏎}\t{title|or:{prompt|line}}
+    say Answered
+  else
+    say No answer came back
+  end
+end
+
+[do ask send]
+let conv {value|word:1}
+let prompt {value|after: }
+when conv = new
+  set conv {now}
+end
+use talk
+
+[do ask about]
+let conv {now}
+let prompt About: {value}\n\n{selection}
+use talk
+
+[do ask reply]
+let conv {value}
+let prompt {answer.prompt}
+when prompt
+  use talk
+end
+
+[do ask regen]
+let conv {value}
+use model
+let prompt
+let old
+kept chat
+each lines
+  let c {2}
+  let who {3}
+  when c = {conv} && who = user && !prompt
+    set prompt {4|replace:⏎=\n}
+    set old {1}
+  end
+end
+kept chat
+let reply
+each lines
+  let c {2}
+  let who {3}
+  when c = {conv} && who = assistant && !reply
+    set reply {1}
+  end
+end
+when prompt
+  forget chat {reply}
+  forget chat {old}
+  use talk
+end
+
+[do ask drop]
+let conv {value}
+kept chat
+each lines
+  let c {2}
+  when c = {conv}
+    forget chat {1}
+  end
+end
+say Chat deleted
+
+[own]
+kept own
+let name {typed|before::|trim}
+let text {typed|after::|trim}
+when typed has :
+  row Add {name}
+  beside {text|line}
+  icon plus
+  do add {typed}
+  label Add Command
+end
+each lines
+  match {1} {2}
+  row {1}
+  beside {2|line}
+  icon sparkles
+  go run {1}
+  label Run on Selected Text
+  copy {2}
+  label Copy Prompt
+  ask drop {1}
+  label Delete
+end
+nothing Type a name, a colon and the prompt, such as Shorter: make this half as long
+
+[own run]
+let system
+kept own
+each lines
+  let n {1}
+  when n = {value}
+    set system {2|replace:⏎=\n}
+  end
+end
+use work
+
+[do own add]
+let t {value}
+keep own {t|before::|trim}\t{t|after::|trim|replace:\t= |replace:\n=⏎}
+say Added
+
+[do own drop]
+forget own {value}
+say Deleted
+
+[do own again]
+say Asked again
+
+[part listed]
+# One server's models. `data`, `picked` and `at` are set.
+each data
+  match {id}
+  row {id}
+  note {owned_by}
+  let mine
+  when id = {picked} && at = {n}
+    set mine yes
+  end
+  icon {mine|then:check|or:sparkles}
+  do use {n}\t{id}
+  label Use This Model
+  copy {id}
+  label Copy Model ID
+end
+
+[part server]
+section {label}
+when data.0.id
+  use listed
+else
+  use broken
+end
+
+[part broken]
+row Server {n} does not answer
+beside Check its address and key
+icon warning-triangle
+settings server{n|map:1=}
+label Open Settings
+
+[models]
+kept model
+let picked
+let at
+each lines
+  take 1
+  set picked {2}
+  set at {1}
+end
+when set.server
+  let n 1
+  let label {set.server|site|replace:https://=|replace:http://=|before:/}
+  when set.key
+    fetch {set.server|site}/models
+    header Authorization: Bearer {secret:key}
+    failed * go on
+    use server
+  else
+    fetch {set.server|site}/models
+    failed * go on
+    use server
+  end
+end
+when set.server2
+  let n 2
+  let label {set.server2|site|replace:https://=|replace:http://=|before:/}
+  when set.key2
+    fetch {set.server2|site}/models
+    header Authorization: Bearer {secret:key2}
+    failed * go on
+    use server
+  else
+    fetch {set.server2|site}/models
+    failed * go on
+    use server
+  end
+end
+when set.server3
+  let n 3
+  let label {set.server3|site|replace:https://=|replace:http://=|before:/}
+  when set.key3
+    fetch {set.server3|site}/models
+    header Authorization: Bearer {secret:key3}
+    failed * go on
+    use server
+  else
+    fetch {set.server3|site}/models
+    failed * go on
+    use server
+  end
+end
+when typed
+  section Not Listed
+  row {typed}
+  beside use this model ID on the first server
+  icon plus
+  do use 1\t{typed}
+  label Use This Model
+end
+
+[do models use]
+forget model
+keep model {value}
+say Used from now on

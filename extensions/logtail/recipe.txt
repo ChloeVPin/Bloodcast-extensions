@@ -1,0 +1,321 @@
+[logs]
+let chosen
+let chosenname
+kept source
+each lines
+  set chosen {1}
+  set chosenname {2}
+end
+when chosen
+  let table {chosen}
+  let name {chosenname}
+  let term {typed}
+  use query
+else
+  use sources
+  nothing No source is called that
+end
+
+[logs source]
+let chosen
+kept source
+each lines
+  set chosen {1}
+end
+let table {value|word:1}
+let name {value|after: }
+let term {typed}
+use query
+
+[logs find]
+let chosen
+let chosenname
+kept source
+each lines
+  set chosen {1}
+  set chosenname {2}
+end
+let table {chosen}
+let name {chosenname}
+let term {value}
+use query
+
+[logs sources]
+let chosen
+kept source
+each lines
+  set chosen {1}
+end
+use sources
+nothing No source is called that
+
+[part sources]
+fetch https://telemetry.betterstack.com/api/v1/sources?per_page=50
+  header Authorization: Bearer {secret:token}
+  failed 401 Better Stack did not take that Team API token
+section Sources
+each data
+  match {attributes.name}
+  let table t{attributes.team_id}_{attributes.table_name}
+  row {attributes.name}
+  beside {attributes.platform}
+  when table = {chosen}
+    note Default
+  end
+  go source {table} {attributes.name}
+  label Query This Source
+  when table = {chosen}
+    do undefault
+    label Remove as Default
+  else
+    do default {table} {attributes.name}
+    label Set as Default
+  end
+end
+
+[part query]
+let keys
+kept tags
+each lines
+  set keys {keys} {1}¦{2|replace: =¦}
+end
+let safe {term|replace:\\= |replace:'=''}
+let where
+when safe
+  set where WHERE raw ILIKE '%{safe}%'
+end
+let older
+when safe
+  set older AND raw ILIKE '%{safe}%'
+end
+fetch {set.host|site}
+  method POST
+  header Authorization: Basic {base64:{set.user}:{secret:password}}
+  header Content-Type: text/plain
+  body SELECT dt, raw FROM (SELECT dt, raw FROM remote({table}_logs) {where} UNION ALL SELECT dt, raw FROM s3Cluster(primary, {table}_s3) WHERE _row_type = 1 {older}) ORDER BY dt DESC LIMIT 50 FORMAT JSON
+  failed 401 Better Stack did not take that user name and password
+  failed 403 Better Stack did not take that user name and password
+  failed * Better Stack did not run that query
+section {name}
+each data
+  read log {raw}
+  let message {log.message|or:{raw}}
+  let level {log.level|or:{log.severity}}
+  let host {log.host|or:{log.context.system.hostname}}
+  row {message|line}
+  beside {host}
+  note {level|then:{level} · }{dt|ago}
+  icon dot {level|lower|map:error=#e5484d,fatal=#e5484d,warn=#f5a623,warning=#f5a623,debug=#3b82f6,trace=#8b5cf6,*=#888888}
+  page ```
+  page {message}
+  page ```
+  page {level|then:- Level: {level}}
+  page {host|then:- Host: {host}}
+  page - Time: {dt}
+  each words {keys}
+    let key {.|before:¦}
+    let said {log.{key}}
+    when said
+      page - {.|after:¦|replace:¦= }: {said}
+    end
+  end
+  copy {message}
+  label Copy Message
+  copy {host}
+  label Copy Host
+  copy {raw}
+  label Copy Raw Log
+  go find {message|line|clip:80}
+  label Query for This Message
+  when term
+    do save {term}
+    label Save Query
+  end
+  go sources
+  label View Sources
+end
+when !data.0.raw
+  row No logs found
+  beside {term}
+  go sources
+  label Select Another Source
+end
+
+[saved]
+kept queries
+each lines
+  match {1}
+  row {1}
+  go saved {1}
+  label Query
+  ask unsave {1}
+  label Remove Query
+end
+nothing No saved query. Save one from the results of Query Logs
+
+[saved saved]
+let chosen
+let chosenname
+kept source
+each lines
+  set chosen {1}
+  set chosenname {2}
+end
+let table {chosen}
+let name {chosenname}
+let term {value}
+when chosen
+  use query
+else
+  nothing Set a default source in Query Logs first
+end
+
+[add]
+row Add a Metadata Tag
+words metadata key label
+do tag
+label Write the Tag
+question key Metadata key, such as fly.app.name
+question label Label (empty to use the key)
+question color Color
+kind choice
+choice #888888 Gray
+choice #e5484d Red
+choice #f5a623 Orange
+choice #e5c000 Yellow
+choice #30a46c Green
+choice #3b82f6 Blue
+choice #8b5cf6 Purple
+start #888888
+open https://betterstack.com/docs/logs/api/getting-started/
+label Open the API Docs
+
+[tags]
+kept tags
+each lines
+  match {1} {2}
+  row {2}
+  beside {1}
+  icon dot {3}
+  do edit {1}
+  label Edit Metadata Tag
+  question label Label
+  when 2
+    start {2}
+  end
+  question color Color
+  kind choice
+  choice #888888 Gray
+  choice #e5484d Red
+  choice #f5a623 Orange
+  choice #e5c000 Yellow
+  choice #30a46c Green
+  choice #3b82f6 Blue
+  choice #8b5cf6 Purple
+  start {3}
+  ask untag {1}
+  label Remove Metadata Tag
+  do tag
+  label Add Metadata Tag
+  question key Metadata key, such as fly.app.name
+  question label Label (empty to use the key)
+  question color Color
+  kind choice
+  choice #888888 Gray
+  choice #e5484d Red
+  choice #f5a623 Orange
+  choice #e5c000 Yellow
+  choice #30a46c Green
+  choice #3b82f6 Blue
+  choice #8b5cf6 Purple
+  start #888888
+end
+row Add Metadata Tag
+do tag
+label Write the Tag
+question key Metadata key, such as fly.app.name
+question label Label (empty to use the key)
+question color Color
+kind choice
+choice #888888 Gray
+choice #e5484d Red
+choice #f5a623 Orange
+choice #e5c000 Yellow
+choice #30a46c Green
+choice #3b82f6 Blue
+choice #8b5cf6 Purple
+start #888888
+
+[* source]
+let chosen
+kept source
+each lines
+  set chosen {1}
+end
+let table {value|word:1}
+let name {value|after: }
+let term {typed}
+use query
+
+[* find]
+let chosen
+let chosenname
+kept source
+each lines
+  set chosen {1}
+  set chosenname {2}
+end
+let table {chosen}
+let name {chosenname}
+let term {value}
+use query
+
+[* sources]
+let chosen
+kept source
+each lines
+  set chosen {1}
+end
+use sources
+
+[do * default]
+keep source {value|word:1}\t{value|after: }
+say {value|after: } is the default source
+
+[do * undefault]
+forget source
+say No default source now
+
+[do * save]
+keep queries {value}
+say Saved the query
+
+[do * unsave]
+forget queries {value}
+say Removed the query
+
+[do * tag]
+when answer.key
+  keep tags {answer.key|replace: =}\t{answer.label|or:{answer.key}}\t{answer.color|or:#888888}
+  say Saved the tag
+end
+
+[do * edit]
+let key {value}
+kept tags
+let oldlabel
+let oldcolor
+each lines
+  when 1 = {key}
+    set oldlabel {2}
+    set oldcolor {3}
+  end
+end
+when answer.label
+  keep tags {key}\t{answer.label}\t{answer.color|or:{oldcolor}}
+  say Saved the tag
+end
+
+[do * untag]
+forget tags {value}
+say Removed the tag

@@ -1,0 +1,1364 @@
+[part days]
+# Today where the user is, as the seconds in which it began.
+let first 1970-01-02
+let zone {=86400 - {first|unix}}
+let today {=now + zone|iso|cut:0,10}
+let base {today|unix}
+
+[part face]
+# `where_` says where the card is, when that is not clear.
+let end_ {none}
+when due
+  let gap_ {=floor(({due|unix} - base) / 86400)}
+  set end_ {due|date}
+  when gap_ = 1
+    set end_ Tomorrow, {due|clock}
+  end
+  when gap_ = 0
+    set end_ Today, {due|clock}
+  end
+  when gap_ < 0
+    set end_ {=0 - gap_|plural:day/days} late
+  end
+end
+when dueComplete = true
+  set end_ Done
+end
+when closed = true
+  set end_ Archived
+end
+let tags_ {none}
+each labels
+  when .name
+    set tags_ {tags_}{tags_|then:, }{.name}
+  end
+end
+let who_ {none}
+let mine_ {all_}
+each members
+  when id = {me.id}
+    set mine_ yes
+  else
+    set who_ {who_}{who_|then:, }{fullName|word:1}
+  end
+end
+let ticks_ {none}
+when badges.checkItems > 0
+  set ticks_ {badges.checkItemsChecked}/{badges.checkItems}
+end
+row {name}
+beside {where_}
+words {tags_} {who_}
+note {tags_} · {ticks_} · {end_} · {who_}
+when dueComplete = true
+  icon check #30a46c
+else
+  icon M4.500 2.500h7a1.500 1.500 0 0 1 1.500 1.500v8a1.500 1.500 0 0 1-1.500 1.500h-7a1.500 1.500 0 0 1-1.500-1.500v-8a1.500 1.500 0 0 1 1.500-1.500M5.500 5.500h5M5.500 8h3 {labels.0.color|or:none|replace:_dark=|replace:_light=|map:pink=#e93d82,red=#e5484d,orange=#f76b15,yellow=#ffb224,lime=#99d52a,green=#30a46c,sky=#05a2c2,blue=#0090ff,purple=#8e4ec6,*=#8b8d98}
+end
+
+[part acts]
+go card {id}
+label Show Details
+
+open {url}
+label Open in Trello
+open {url|replace:https://=trello://}
+label Open in the App
+when dueComplete = true
+  do undone {id}
+  label Not Done Yet
+else
+  do done {id}
+  label Mark as Done
+end
+go move {id}\t{idBoard}\t{idList}
+label Move to Another List
+do day {id}\t0
+label Due Today
+do day {id}\t1
+label Due Tomorrow
+do day {id}\t7
+label Due in a Week
+do due {id}
+label Choose the Due Date
+question day When?
+about As 2027-01-31 or 2027-01-31 15:00, or nothing for no date
+start
+when mine_
+  do leave {id}
+  label Take Me off It
+else
+  do join {id}
+  label Put Me on It
+end
+go people {id}\t{idBoard}
+label Choose Who Is on It
+go labels {id}\t{idBoard}
+label Change Its Labels
+do comment {id}
+label Add a Comment
+question text What do you want to say?
+kind long
+when badges.checkItems > 0
+  go checks {id}
+  label Tick Off Its Checklist
+end
+do list {id}
+label Add a Checklist
+question name Its Name
+start Checklist
+question items What is on it?
+about Each on a line of its own, at most five
+kind long
+do link {id}
+label Attach a Link
+question url The Address
+do rename {id}
+label Rename
+question name New Name
+start {name}
+do twin {id}\t{idList}
+label Make a Copy of It
+question name Its Name
+start {name}
+copy {shortUrl}
+label Copy the Link
+copy {name}
+label Copy the Name
+copy [{name}]({shortUrl})
+label Copy as a Markdown Link
+copy {id}
+label Copy the ID
+when closed = true
+  do back {id}
+  label Bring It Back
+else
+  do archive {id}
+  label Archive
+end
+ask delete {id}
+label Delete for Good
+
+[part task]
+use face
+use acts
+
+[part place]
+# The names of the board and of the list that a card is in.
+let b_ {idBoard}
+let l_ {idList}
+let board_ {none}
+let list_ {none}
+each boards_
+  when id = {b_}
+    set board_ {name}
+    each lists
+      when id = {l_}
+        set list_ {name}
+      end
+    end
+  end
+end
+
+[mine]
+use days
+let all_ yes
+let how_ {filter|or:due}
+fetch https://api.trello.com/1/members/me/cards?filter={how_|map:done=complete,*=visible}&fields=name,closed,due,dueComplete,url,shortUrl,idBoard,idList,idMembers,labels,badges,dateLastActivity&members=true&member_fields=fullName,username
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  as cards_
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+also https://api.trello.com/1/members/me/boards?filter=open&fields=name,url,starred,dateLastActivity&lists=open
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  as boards_
+  failed * go on
+also https://api.trello.com/1/members/me?fields=username
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  as me
+  failed * go on
+
+when how_ = done
+  each cards_
+    sort dateLastActivity down
+    take 100
+    use place
+    let where_ {board_}{list_|then: · }{list_}
+    section Done
+    use task
+  end
+end
+when how_ = board
+  each cards_
+    sort idBoard
+    when dueComplete != true
+      use place
+      let where_ {list_}
+      section {board_|or:Other Boards}
+      use task
+    end
+  end
+end
+when how_ = due
+  each cards_
+    sort due
+    when dueComplete != true
+      let part_ No Date
+      when due
+        let days_ {=floor(({due|unix} - base) / 86400)}
+        set part_ Later
+        when days_ < 7
+          set part_ The Next Days
+        end
+        when days_ = 0
+          set part_ Today
+        end
+        when days_ < 0
+          set part_ Late
+        end
+      end
+      use place
+      let where_ {board_}{list_|then: · }{list_}
+      section {part_}
+      use task
+    end
+  end
+end
+nothing {how_|map:done=No card of yours is done yet,*=You are on no card}
+
+[search]
+use days
+let page_ {more|or:0}
+let one_ {none}
+when typed has trello.com/c/
+  set one_ {typed|after:trello.com/c/|before:/|before:?|trim}
+end
+when one_
+  fetch https://api.trello.com/1/cards/{one_}?fields=name,closed,due,dueComplete,url,shortUrl,idBoard,idList,idMembers,labels,badges,dateLastActivity&members=true&member_fields=fullName,username&board=true&board_fields=name&list=true
+    header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+    as it_
+    failed 404 This card is gone, or you may not see it
+    failed * Trello says: {refusal.message, refusal}
+  also https://api.trello.com/1/members/me?fields=username
+    header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+    as me
+    failed * go on
+  read hits_ [{it_|json}]
+  each hits_
+    let where_ {board.name}{list.name|then: · }{list.name}
+    section This One
+    use task
+  end
+else
+  let ask_ {typed}
+  when !typed
+    set ask_ edited:month sort:edited
+  end
+  let what_ {ask_}
+  when filter != all
+    set what_ {ask_} is:open
+  end
+  fetch https://api.trello.com/1/search?query={what_}&modelTypes=cards,boards&partial=true&boards_limit=5&board_fields=name,url,starred,dateLastActivity,closed&cards_limit=50&cards_page={page_}&card_fields=name,closed,due,dueComplete,url,shortUrl,idBoard,idList,idMembers,labels,badges,dateLastActivity&card_board=true&card_list=true&card_members=true&member_fields=fullName,username
+    header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+    as found
+    failed 404 Trello finds nothing here, or you may not see it
+    failed * Trello says: {refusal.message, refusal}
+  also https://api.trello.com/1/members/me?fields=username
+    header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+    as me
+    failed * go on
+  let count_ {found.cards|count}
+  when !typed
+    each found.cards
+      let where_ {board.name}{list.name|then: · }{list.name}
+      section Changed Lately
+      use task
+    end
+  else
+    when page_ = 0
+      each found.boards
+        section Boards
+        use board
+      end
+    end
+    each found.cards
+      let where_ {board.name}{list.name|then: · }{list.name}
+      section Cards
+      use task
+    end
+  end
+  when count_ = 50
+    more {=page_ + 1}
+  end
+end
+nothing {typed|then:No card and no board says that|or:Nothing has changed for a month}
+
+[* card]
+use days
+fetch https://api.trello.com/1/cards/{value}?fields=name,closed,due,dueComplete,url,shortUrl,idBoard,idList,idMembers,labels,badges,dateLastActivity,desc,start&members=true&member_fields=fullName,username&board=true&board_fields=name&list=true&checklists=all&checklist_fields=name&attachments=true&attachment_fields=name,url&actions=commentCard
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  as it
+  failed 404 This card is gone, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+also https://api.trello.com/1/members/me?fields=username
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  as me
+  failed * go on
+
+read hits_ [{it|json}]
+each hits_
+  let text # {name}
+  let state_ {none}
+  when dueComplete = true
+    set state_ **Done**
+  end
+  when closed = true
+    set state_ {state_}{state_|then: · }**Archived**
+  end
+  when due
+    set state_ {state_}{state_|then: · }Due {due|date}, {due|clock}{start|then:, begins }{start|date}
+  end
+  when state_
+    set text {text}\n\n{state_}
+  end
+  set text {text}\n\nIn {board.name}{list.name|then: / }{list.name}
+  let mine_ {none}
+  each members
+    when id = {me.id}
+      set mine_ yes
+    end
+  end
+  let who_ {members|list:fullName}
+  when who_
+    set text {text}\n\nOn it: {who_}
+  end
+  let tags_ {none}
+  each labels
+    set tags_ {tags_}{tags_|then:, }{.name, .color}
+  end
+  when tags_
+    set text {text}\n\nLabels: {tags_}
+  end
+  let about_ {desc|trim}
+  when about_
+    set text {text}\n\n{about_}
+  end
+  each checklists
+    set text {text}\n\n## {.name}\n
+    each checkItems
+      set text {text}\n- {.state|map:complete=✓,*=○} {.name}
+    end
+  end
+  let part_ {none}
+  each attachments
+    set part_ {part_}\n- [{.name}]({.url})
+  end
+  when part_
+    set text {text}\n\n## Files\n{part_}
+  end
+  set part_ {none}
+  each actions
+    set part_ {part_}\n\n**{.memberCreator.fullName}**, {.date|ago}\n\n{.data.text|trim}
+  end
+  when part_
+    set text {text}\n\n## Comments{part_}
+  end
+  set text {text}\n\nChanged {dateLastActivity|ago}
+  page {text}
+  open {url}
+  label Open in Trello
+  open {url|replace:https://=trello://}
+  label Open in the App
+  when dueComplete = true
+    do undone {id}
+    label Not Done Yet
+  else
+    do done {id}
+    label Mark as Done
+  end
+  go move {id}\t{idBoard}\t{idList}
+  label Move to Another List
+  do day {id}\t0
+  label Due Today
+  do day {id}\t1
+  label Due Tomorrow
+  do day {id}\t7
+  label Due in a Week
+  do due {id}
+  label Choose the Due Date
+  question day When?
+  about As 2027-01-31 or 2027-01-31 15:00, or nothing for no date
+  start
+  when mine_
+    do leave {id}
+    label Take Me off It
+  else
+    do join {id}
+    label Put Me on It
+  end
+  go people {id}\t{idBoard}
+  label Choose Who Is on It
+  go labels {id}\t{idBoard}
+  label Change Its Labels
+  do comment {id}
+  label Add a Comment
+  question text What do you want to say?
+  kind long
+  when badges.checkItems > 0
+    go checks {id}
+    label Tick Off Its Checklist
+  end
+  do list {id}
+  label Add a Checklist
+  question name Its Name
+  start Checklist
+  question items What is on it?
+  about Each on a line of its own, at most five
+  kind long
+  do link {id}
+  label Attach a Link
+  question url The Address
+  do rename {id}
+  label Rename
+  question name New Name
+  start {name}
+  do twin {id}\t{idList}
+  label Make a Copy of It
+  question name Its Name
+  start {name}
+  copy {shortUrl}
+  label Copy the Link
+  copy {name}
+  label Copy the Name
+  copy [{name}]({shortUrl})
+  label Copy as a Markdown Link
+  copy {id}
+  label Copy the ID
+  when closed = true
+    do back {id}
+    label Bring It Back
+  else
+    do archive {id}
+    label Archive
+  end
+  ask delete {id}
+  label Delete for Good
+  do describe {id}
+  label Change the Description
+  question text Description
+  about Markdown works
+  kind long
+  start {desc}
+end
+
+[* move]
+fetch https://api.trello.com/1/members/me/boards?filter=open&fields=name,url,starred,dateLastActivity&lists=open
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+let here_ {value.2}
+let now_ {value.3}
+each .
+  sort name
+  when id = {here_}
+    let board_ {name}
+    let of_ {id}
+    each lists
+      section {board_}
+      row {name}
+      when id = {now_}
+        note Now
+        icon check #30a46c
+      else
+        icon list
+        do move {value.1}\t{id}\t{of_}\t{name}
+        label Move It Here
+        do move {value.1}\t{id}\t{of_}\t{name}\ttop
+        label Move It to the Top
+      end
+    end
+  end
+end
+each .
+  sort name
+  when id != {here_}
+    let board_ {name}
+    let of_ {id}
+    each lists
+      section {board_}
+      row {name}
+      when id = {now_}
+        note Now
+        icon check #30a46c
+      else
+        icon list
+        do move {value.1}\t{id}\t{of_}\t{name}
+        label Move It Here
+        do move {value.1}\t{id}\t{of_}\t{name}\ttop
+        label Move It to the Top
+      end
+    end
+  end
+end
+nothing You are on no board
+
+[* people]
+fetch https://api.trello.com/1/boards/{value.2}/members
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+also https://api.trello.com/1/cards/{value.1}?fields=idMembers
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  as it
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+let has_ {it.idMembers|list}
+each .
+  section People on the Board
+  row {fullName}
+  beside {username}
+  when has_ has {id}
+    icon check #30a46c
+    note On it
+    do off {value.1}\t{id}\t{fullName}
+    label Take Them off It
+  else
+    icon user
+    do on {value.1}\t{id}\t{fullName}
+    label Put Them on It
+  end
+end
+nothing Nobody is on this board
+
+[* labels]
+fetch https://api.trello.com/1/boards/{value.2}/labels?limit=200
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+also https://api.trello.com/1/cards/{value.1}?fields=idLabels
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  as it
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+let has_ {it.idLabels|list}
+each .
+  section Labels of the Board
+  row {name|or:Without a Name}
+  beside {color|replace:_= }
+  when has_ has {id}
+    note On it
+    icon check {color|or:none|replace:_dark=|replace:_light=|map:pink=#e93d82,red=#e5484d,orange=#f76b15,yellow=#ffb224,lime=#99d52a,green=#30a46c,sky=#05a2c2,blue=#0090ff,purple=#8e4ec6,*=#8b8d98}
+    do untag {value.1}\t{id}
+    label Take It Off
+  else
+    icon tag {color|or:none|replace:_dark=|replace:_light=|map:pink=#e93d82,red=#e5484d,orange=#f76b15,yellow=#ffb224,lime=#99d52a,green=#30a46c,sky=#05a2c2,blue=#0090ff,purple=#8e4ec6,*=#8b8d98}
+    do tag {value.1}\t{id}
+    label Put It On
+  end
+end
+nothing This board has no labels
+
+[* checks]
+fetch https://api.trello.com/1/cards/{value}?fields=name&checklists=all&checklist_fields=name
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  as it
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+each it.checklists
+  let of_ {name}
+  let list_ {id}
+  each checkItems
+    section {of_}
+    row {.name}
+    when .state = complete
+      icon check #30a46c
+      do untick {value}\t{.id}
+      label Not Done Yet
+    else
+      icon M8 2.5a5.5 5.5 0 1 1 0 11a5.5 5.5 0 1 1 0-11
+      do tick {value}\t{.id}
+      label Tick Off
+    end
+    do item {list_}
+    label Add Another One
+    question name What is it?
+    copy {.name}
+  end
+end
+nothing It has no checklist
+
+[part board]
+row {name}
+beside {of_}
+note {dateLastActivity|ago}
+picture {prefs.backgroundImageScaled.0.url}
+icon M3 2.500h10v11H3zM5 5h2v6H5zM9 5h2v3.500H9z {prefs.backgroundColor|lower|or:#8b8d98}
+go board {id}\t{name}
+label Show Its Cards
+open {url}
+label Open in Trello
+open {url|replace:https://=trello://}
+label Open in the App
+when closed = true
+  do reopen {id}
+  label Open It Again
+else
+  go lists {id}\t{name}
+  label Show Its Lists
+  when starred = true
+    do unstar {id}
+    label Take Its Star Away
+  else
+    do star {id}
+    label Give It a Star
+  end
+end
+do board-name {id}
+label Rename
+question name New Name
+start {name}
+copy {url}
+label Copy the Link
+copy {id}
+label Copy the ID
+when closed != true
+  ask close {id}
+  label Close This Board
+end
+
+[boards]
+fetch https://api.trello.com/1/members/me/boards?filter={filter|or:open}&fields=name,url,starred,closed,dateLastActivity,prefs&organization=true&organization_fields=displayName
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+each .
+  sort dateLastActivity down
+  when starred = true && closed != true
+    let of_ {organization.displayName}
+    section Starred
+    use board
+  end
+end
+each .
+  sort dateLastActivity down
+  when starred != true || closed = true
+    let of_ {organization.displayName}
+    section {filter|or:open|map:closed=Closed,*=Boards}
+    use board
+  end
+end
+when filter != closed
+  section New
+  row Create a Board
+  icon plus
+  do new-board
+  label Create It
+  question name Its Name
+end
+nothing No board is closed
+
+[* board]
+use days
+fetch https://api.trello.com/1/boards/{value.1}?fields=name,url&lists=open&list_fields=name&cards=visible&card_fields=name,closed,due,dueComplete,url,shortUrl,idBoard,idList,idMembers,labels,badges,dateLastActivity&card_members=true&card_member_fields=fullName,username
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  as it
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+also https://api.trello.com/1/members/me?fields=username
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  as me
+  failed * go on
+let some_ {none}
+each it.lists
+  let here_ {id}
+  let title_ {name}
+  each it.cards
+    when idList = {here_}
+      set some_ yes
+      section {title_}
+      use task
+      do new {here_}\t{title_}\t{it.name}
+      label Add a Card to This List
+      question name What is it about?
+    end
+  end
+end
+when !some_
+  each it.lists
+    section Nothing is on this board yet
+    row Add a Card to {name}
+    icon plus
+    do new {id}\t{name}\t{it.name}
+    label Add It
+    question name What is it about?
+  end
+end
+nothing This board has no lists
+
+[* lists]
+fetch https://api.trello.com/1/boards/{value.1}/lists?filter=open&cards=open&card_fields=name
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+each .
+  section {value.2}
+  row {name}
+  note {cards|count|plural:card/cards}
+  icon list
+  do new {id}\t{name}\t{value.2}
+  label Add a Card
+  question name What is it about?
+  do home {id}\t{name}\t{value.2}
+  label Put New Cards Here
+  do list-name {id}
+  label Rename
+  question name New Name
+  start {name}
+  do new-list {value.1}
+  label Add Another List
+  question name Its Name
+  copy {id}
+  label Copy the ID
+  ask empty {id}
+  label Archive All Its Cards
+  ask list-close {id}
+  label Archive This List
+end
+when !0.id
+  section This board has no lists yet
+  row Add a List
+  icon plus
+  do new-list {value.1}
+  label Add It
+  question name Its Name
+end
+
+[add]
+let to_ {none}
+let in_ {none}
+let on_ {none}
+kept places
+each lines
+  take 1
+  set to_ {1}
+  set in_ {2}
+  set on_ {3}
+end
+when typed && to_
+  section Into {in_} on {on_}
+  row {typed}
+  beside 
+  icon plus
+  do add {to_}\t{in_}\t{on_}\t{typed}\t\t
+  label Add
+  row {typed}
+  beside due today
+  icon calendar
+  do add {to_}\t{in_}\t{on_}\t{typed}\t0\t
+  label Add
+  row {typed}
+  beside due tomorrow
+  icon calendar
+  do add {to_}\t{in_}\t{on_}\t{typed}\t1\t
+  label Add
+  row {typed}
+  beside with you on it
+  icon user
+  do add {to_}\t{in_}\t{on_}\t{typed}\t\tme
+  label Add
+  row {typed}
+  beside with a text and a date
+  icon file-text
+  do form {to_}\t{in_}\t{on_}\t{typed}
+  label Fill In
+  question text Description
+  about Markdown works
+  kind long
+  start
+  question day Due
+  about As 2027-01-31 or 2027-01-31 15:00, or nothing for no date
+  start
+  question who Who is on it?
+  kind choice
+  choice no Nobody yet
+  choice me Me
+  question pos Where in the list?
+  kind choice
+  choice bottom At the bottom
+  choice top At the top
+end
+when typed
+  kept places
+  each lines
+    take 9
+    when 1 != {to_}
+      section Into Another List
+      row {2}
+      beside {3}
+      icon list
+      do add {1}\t{2}\t{3}\t{typed}
+      label Add It There
+    end
+  end
+  section {to_|then:Into Another List|or:Where to}
+  row {to_|then:Another List|or:Choose the List}
+  beside New cards go there from then on
+  icon search
+  go pick {typed}
+  label Choose
+else
+  kept made
+  each lines
+    take 20
+    section Added Lately
+    row {2}
+    beside {3}
+    note {4|ago}
+    icon check #30a46c
+    go card {1}
+    label Show Details
+    open https://trello.com/c/{1}
+    label Open in Trello
+    copy https://trello.com/c/{1}
+    label Copy the Link
+  end
+end
+nothing Type what it is about
+
+[* pick]
+fetch https://api.trello.com/1/members/me/boards?filter=open&fields=name,url,starred,dateLastActivity&lists=open
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+each .
+  sort dateLastActivity down
+  when starred = true
+    let board_ {name}
+    each lists
+      section {board_}
+      row {name}
+      icon list
+      do add {id}\t{name}\t{board_}\t{value}
+      label Add It Here
+    end
+  end
+end
+each .
+  sort dateLastActivity down
+  when starred != true
+    let board_ {name}
+    each lists
+      section {board_}
+      row {name}
+      icon list
+      do add {id}\t{name}\t{board_}\t{value}
+      label Add It Here
+    end
+  end
+end
+nothing You are on no board
+
+[part moment]
+# What the user typed as a time. A day alone is due at noon.
+let at_ {none}
+when answer.day
+  let size_ {answer.day|trim|length}
+  set at_ {answer.day|unix}
+  when size_ < 11
+    set at_ {=at_ + 43200}
+  end
+  set at_ {at_|iso}
+end
+
+[do * add]
+use days
+let off_ {value.5}
+let at_ {none}
+when off_
+  # Today until midnight, any other day at noon.
+  set at_ {=base + off_ * 86400 + 43200}
+  when off_ = 0
+    set at_ {=base + 86340}
+  end
+  set at_ {at_|iso}
+end
+let title_ {value.4}
+let who_ {value.6}
+let more_ {none}
+when at_
+  set more_ ,"due":"{at_}"
+end
+when who_ = me
+  fetch https://api.trello.com/1/members/me?fields=username
+    header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+    as me
+    failed 404 Trello finds nothing here, or you may not see it
+    failed * Trello says: {refusal.message, refusal}
+  set more_ {more_},"idMembers":["{me.id}"]
+end
+fetch https://api.trello.com/1/cards
+  method POST
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  header Content-Type: application/json
+  body {"idList":"{value.1}","name":"{title_}"{more_|raw}}
+  as new_
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+keep places {value.1}\t{value.2}\t{value.3}
+keep made {new_.shortLink, new_.id}\t{new_.name}\t{value.2}\t{now}
+say Added to {value.2}
+
+[do * form]
+use moment
+let title_ {value.4}
+let who_ {answer.who}
+let more_ {none}
+when at_
+  set more_ ,"due":"{at_}"
+end
+when who_ = me
+  fetch https://api.trello.com/1/members/me?fields=username
+    header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+    as me
+    failed 404 Trello finds nothing here, or you may not see it
+    failed * Trello says: {refusal.message, refusal}
+  set more_ {more_},"idMembers":["{me.id}"]
+end
+fetch https://api.trello.com/1/cards
+  method POST
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  header Content-Type: application/json
+  body {"idList":"{value.1}","name":"{title_}","desc":"{answer.text}","pos":"{answer.pos|or:bottom}"{more_|raw}}
+  as new_
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+keep places {value.1}\t{value.2}\t{value.3}
+keep made {new_.shortLink, new_.id}\t{new_.name}\t{value.2}\t{now}
+say Added to {value.2}
+
+[do * new]
+let title_ {answer.name}
+let more_ {none}
+fetch https://api.trello.com/1/cards
+  method POST
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  header Content-Type: application/json
+  body {"idList":"{value.1}","name":"{title_}"{more_|raw}}
+  as new_
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+keep places {value.1}\t{value.2}\t{value.3}
+keep made {new_.shortLink, new_.id}\t{new_.name}\t{value.2}\t{now}
+say Added to {value.2}
+
+[do * home]
+keep places {value}
+say New cards go to {value.2}
+
+[do * done]
+fetch https://api.trello.com/1/cards/{value.1}
+  method PUT
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  header Content-Type: application/json
+  body {"dueComplete":true}
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+say Done
+
+[do * undone]
+fetch https://api.trello.com/1/cards/{value.1}
+  method PUT
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  header Content-Type: application/json
+  body {"dueComplete":false}
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+say Not done yet
+
+[do * move]
+let top_ {none}
+when value.5
+  set top_ ,"pos":"top"
+end
+fetch https://api.trello.com/1/cards/{value.1}
+  method PUT
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  header Content-Type: application/json
+  body {"idList":"{value.2}","idBoard":"{value.3}"{top_|raw}}
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+say It is in {value.4} now
+
+[do * day]
+use days
+let off_ {value.2}
+let at_ {none}
+when off_
+  # Today until midnight, any other day at noon.
+  set at_ {=base + off_ * 86400 + 43200}
+  when off_ = 0
+    set at_ {=base + 86340}
+  end
+  set at_ {at_|iso}
+end
+fetch https://api.trello.com/1/cards/{value.1}
+  method PUT
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  header Content-Type: application/json
+  body {"due":"{at_}"}
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+say The date is changed
+
+[do * due]
+use moment
+let when_ null
+when at_
+  set when_ "{at_}"
+end
+fetch https://api.trello.com/1/cards/{value.1}
+  method PUT
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  header Content-Type: application/json
+  body {"due":{when_|raw}}
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+say The date is changed
+
+[do * rename]
+fetch https://api.trello.com/1/cards/{value.1}
+  method PUT
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  header Content-Type: application/json
+  body {"name":"{answer.name}"}
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+say It is called {answer.name} now
+
+[do * describe]
+fetch https://api.trello.com/1/cards/{value.1}
+  method PUT
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  header Content-Type: application/json
+  body {"desc":"{answer.text}"}
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+say The description is changed
+
+[do * archive]
+fetch https://api.trello.com/1/cards/{value.1}
+  method PUT
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  header Content-Type: application/json
+  body {"closed":true}
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+say Archived
+
+[do * back]
+fetch https://api.trello.com/1/cards/{value.1}
+  method PUT
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  header Content-Type: application/json
+  body {"closed":false}
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+say It is back
+
+[do * delete]
+fetch https://api.trello.com/1/cards/{value}
+  method DELETE
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+say Deleted
+
+[do * join]
+fetch https://api.trello.com/1/members/me?fields=username
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  as me
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+fetch https://api.trello.com/1/cards/{value}/idMembers?value={me.id}
+  method POST
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+say You are on it
+
+[do * leave]
+fetch https://api.trello.com/1/members/me?fields=username
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  as me
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+fetch https://api.trello.com/1/cards/{value}/idMembers/{me.id}
+  method DELETE
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+say You are off it
+
+[do * on]
+fetch https://api.trello.com/1/cards/{value.1}/idMembers?value={value.2}
+  method POST
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+say {value.3} is on it
+
+[do * off]
+fetch https://api.trello.com/1/cards/{value.1}/idMembers/{value.2}
+  method DELETE
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+say {value.3} is off it
+
+[do * tag]
+fetch https://api.trello.com/1/cards/{value.1}/idLabels?value={value.2}
+  method POST
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+say The label is on it
+
+[do * untag]
+fetch https://api.trello.com/1/cards/{value.1}/idLabels/{value.2}
+  method DELETE
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+say The label is off
+
+[do * comment]
+fetch https://api.trello.com/1/cards/{value}/actions/comments?text={answer.text}
+  method POST
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+say Said
+
+[do * link]
+fetch https://api.trello.com/1/cards/{value}/attachments?url={answer.url}
+  method POST
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+say The link is on it
+
+[do * twin]
+fetch https://api.trello.com/1/cards
+  method POST
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  header Content-Type: application/json
+  body {"idCardSource":"{value.1}","idList":"{value.2}","name":"{answer.name}","keepFromSource":"all"}
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+say Copied
+
+[do * list]
+fetch https://api.trello.com/1/cards/{value}/checklists?name={answer.name}
+  method POST
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  as new_
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+let items_ {answer.items|lines:full}
+each lines items_
+  take 5
+  fetch https://api.trello.com/1/checklists/{new_.id}/checkItems?name={.|trim}&pos=bottom
+    method POST
+    header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+    as one_
+    failed 404 Trello finds nothing here, or you may not see it
+    failed * Trello says: {refusal.message, refusal}
+end
+say The checklist is on it
+
+[do * item]
+fetch https://api.trello.com/1/checklists/{value}/checkItems?name={answer.name}
+  method POST
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+say Added
+
+[do * tick]
+fetch https://api.trello.com/1/cards/{value.1}/checkItem/{value.2}?state=complete
+  method PUT
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+say Ticked off
+
+[do * untick]
+fetch https://api.trello.com/1/cards/{value.1}/checkItem/{value.2}?state=incomplete
+  method PUT
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+say Not done yet
+
+[do * star]
+fetch https://api.trello.com/1/members/me/boardStars?idBoard={value}&pos=top
+  method POST
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+say It has a star
+
+[do * unstar]
+fetch https://api.trello.com/1/members/me/boardStars
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  as stars
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+let star_ {none}
+each stars
+  when idBoard = {value}
+    set star_ {id}
+  end
+end
+when star_
+  fetch https://api.trello.com/1/members/me/boardStars/{star_}
+    method DELETE
+    header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+    failed 404 Trello finds nothing here, or you may not see it
+    failed * Trello says: {refusal.message, refusal}
+end
+say Its star is gone
+
+[do * board-name]
+fetch https://api.trello.com/1/boards/{value}?name={answer.name}
+  method PUT
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+say It is called {answer.name} now
+
+[do * close]
+fetch https://api.trello.com/1/boards/{value}?closed=true
+  method PUT
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+say Closed. It is among the closed boards
+
+[do * reopen]
+fetch https://api.trello.com/1/boards/{value}?closed=false
+  method PUT
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+say It is open again
+
+[do * new-board]
+fetch https://api.trello.com/1/boards/?name={answer.name}
+  method POST
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+say {answer.name} is there
+
+[do * new-list]
+fetch https://api.trello.com/1/lists?name={answer.name}&idBoard={value}&pos=bottom
+  method POST
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+say {answer.name} is there
+
+[do * list-name]
+fetch https://api.trello.com/1/lists/{value}?name={answer.name}
+  method PUT
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+say It is called {answer.name} now
+
+[do * list-close]
+fetch https://api.trello.com/1/lists/{value}/closed?value=true
+  method PUT
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+say Archived
+
+[do * empty]
+fetch https://api.trello.com/1/lists/{value}/archiveAllCards
+  method POST
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+say All its cards are archived
+
+[inbox]
+let how_ {filter|or:unread}
+let page_ {more|or:0}
+fetch https://api.trello.com/1/members/me/notifications?read_filter={how_}&limit=50&page={page_}&fields=unread,type,date,data&memberCreator=true&memberCreator_fields=fullName
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+each .
+  let what_ {type|map:addedToCard=put you on this card,removedFromCard=took you off this card,addedToBoard=put you on this board,removedFromBoard=took you off this board,commentCard=wrote,mentionedOnCard=mentioned you,changeCard=changed this card,createdCard=made this card,cardDueSoon=Due soon,closeBoard=closed this board,makeAdminOfBoard=made you an admin,invitedToBoard=invited you,reactionAdded=reacted to your comment,addedAttachmentToCard=attached something,updateCheckItemStateOnCard=ticked something off,*=did something here}
+  when type != cardDueSoon
+    set what_ {memberCreator.fullName} {what_}
+  end
+  section {unread|map:true=New,*=Read}
+  row {data.card.name, data.board.name|or:Something in Trello}
+  beside {what_}{data.text|then:: }{data.text|line}
+  note {data.board.name} · {date|ago}
+  icon dot {unread|map:true=#e5484d,*=#8b8d98}
+  when data.card.id
+    go card {data.card.id}
+    label Read It
+    do comment {data.card.id}
+    label Answer
+    question text What do you want to say?
+    kind long
+    open https://trello.com/c/{data.card.shortLink}
+    label Open in Trello
+  else
+    open https://trello.com/b/{data.board.shortLink}
+    label Open in Trello
+  end
+  when unread = true
+    do read {id}
+    label Mark as Read
+    ask read-all
+    label Mark All as Read
+  else
+    do unread {id}
+    label Mark as New
+  end
+end
+let count_ {.|count}
+when count_ = 50
+  more {=page_ + 1}
+end
+nothing {how_|map:all=Your inbox is empty,*=Nothing new. You have read everything}
+
+[do * read]
+fetch https://api.trello.com/1/notifications/{value}?unread=false
+  method PUT
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+say Read
+
+[do * unread]
+fetch https://api.trello.com/1/notifications/{value}?unread=true
+  method PUT
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+say New again
+
+[do * read-all]
+fetch https://api.trello.com/1/notifications/all/read
+  method POST
+  header Authorization: OAuth oauth_consumer_key="{secret:key}", oauth_token="{secret:token}"
+  failed 404 Trello finds nothing here, or you may not see it
+  failed * Trello says: {refusal.message, refusal}
+say You have read everything

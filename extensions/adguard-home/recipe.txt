@@ -1,0 +1,215 @@
+[search]
+fetch {set.server|site}/control/status
+header Authorization: Basic {base64:{set.user}:{secret:password}}
+when protection_enabled = true
+  row Protection is on
+  icon dot #30a46c
+  do protect false
+  label Switch Off
+else
+  row Protection is off
+  beside {protection_disabled_duration|over:60000|fixed:0|then:Back on in {=ceil(protection_disabled_duration / 60000)} min}
+  icon dot #e5484d
+  do protect true
+  label Switch On
+end
+row Snooze Protection
+beside For a minute, ten, one or eight hours, or until tomorrow
+icon clock
+go snooze
+label Show
+row Statistics
+go stats now
+label Show
+row Latest Queries
+go log now
+label Show
+row Top Clients
+go top top_clients
+label Show
+row Top Queried Domains
+go top top_queried_domains
+label Show
+row Top Blocked Domains
+go top top_blocked_domains
+label Show
+row Top Upstreams
+go top top_upstreams_responses
+label Show
+row Custom Rules
+beside Add or remove your own filtering rules
+go rules now
+label Show
+row Open AdGuard Home
+open {set.server|site}
+label Open
+
+[search stats]
+fetch {set.server|site}/control/stats
+header Authorization: Basic {base64:{set.user}:{secret:password}}
+row {num_dns_queries|thousands}
+beside DNS queries
+copy {num_dns_queries}
+label Copy
+row {num_blocked_filtering|thousands}
+beside Blocked
+copy {num_blocked_filtering}
+label Copy
+[search top]
+fetch {set.server|site}/control/stats
+header Authorization: Basic {base64:{set.user}:{secret:password}}
+when value = top_clients
+  each top_clients
+    each pairs .
+      match {key}
+      row {key}
+      note {is|thousands}
+      copy {key}
+      label Copy
+    end
+  end
+end
+when value = top_queried_domains
+  each top_queried_domains
+    each pairs .
+      match {key}
+      row {key}
+      note {is|thousands}
+      copy {key}
+      label Copy
+    end
+  end
+end
+when value = top_blocked_domains
+  each top_blocked_domains
+    each pairs .
+      match {key}
+      row {key}
+      note {is|thousands}
+      copy {key}
+      label Copy
+    end
+  end
+end
+when value = top_upstreams_responses
+  each top_upstreams_responses
+    each pairs .
+      match {key}
+      row {key}
+      note {is|thousands}
+      copy {key}
+      label Copy
+    end
+  end
+end
+nothing Nothing counted yet
+
+[search snooze]
+let time {now|clock}
+let hours {time|before::}
+let minutes {time|after::}
+row For 1 Minute
+icon clock
+do snooze 60000
+label Switch Off
+row For 10 Minutes
+icon clock
+do snooze 600000
+label Switch Off
+row For an Hour
+icon clock
+do snooze 3600000
+label Switch Off
+row For 8 Hours
+icon clock
+do snooze 28800000
+label Switch Off
+row Until Tomorrow
+icon clock
+do snooze {=(1440 - hours * 60 - minutes) * 60000}
+label Switch Off
+
+[search rules]
+when typed
+  row Add Rule
+  beside {typed}
+  icon plus
+  do add {typed}
+  label Add
+end
+fetch {set.server|site}/control/filtering/status
+header Authorization: Basic {base64:{set.user}:{secret:password}}
+each user_rules
+  match {.}
+  when .
+    row {.}
+    icon shield
+    copy {.}
+    label Copy
+    ask unrule {.}
+    label Remove
+  end
+end
+nothing No rule of your own like this. Such as ||ads.example.com^
+
+[search log]
+fetch {set.server|site}/control/querylog?limit=50
+header Authorization: Basic {base64:{set.user}:{secret:password}}
+each data
+  match {question.name}
+  row {question.name}
+  beside {client}
+  note {question.type}
+  icon {reason|map:NotFilteredNotFound=dot #30a46c,NotFilteredWhiteList=dot #30a46c,*=dot #e5484d}
+  copy {question.name}
+  label Copy Domain
+end
+nothing No query like that
+
+[do search protect]
+fetch {set.server|site}/control/protection
+method POST
+header Authorization: Basic {base64:{set.user}:{secret:password}}
+header Content-Type: application/json
+body {"enabled":{value}}
+say Done
+
+[do search snooze]
+fetch {set.server|site}/control/protection
+  method POST
+header Authorization: Basic {base64:{set.user}:{secret:password}}
+  header Content-Type: application/json
+  body {"enabled":false,"duration":{value}}
+say Protection is off for a while
+
+[do search add]
+fetch {set.server|site}/control/filtering/status
+  header Authorization: Basic {base64:{set.user}:{secret:password}}
+let all [
+each user_rules
+  set all {all}"{.|replace:\=\\|replace:"=\"}",
+end
+fetch {set.server|site}/control/filtering/set_rules
+  method POST
+  header Authorization: Basic {base64:{set.user}:{secret:password}}
+  header Content-Type: application/json
+  body {"rules":{all|raw}"{value|replace:\=\\|replace:"=\"}"]}
+say Rule added
+
+[do search unrule]
+fetch {set.server|site}/control/filtering/status
+  header Authorization: Basic {base64:{set.user}:{secret:password}}
+let all [
+each user_rules
+  let one {.}
+  when one != {value}
+    set all {all}"{one|replace:\=\\|replace:"=\"}",
+  end
+end
+let list {all}]
+fetch {set.server|site}/control/filtering/set_rules
+  method POST
+  header Authorization: Basic {base64:{set.user}:{secret:password}}
+  header Content-Type: application/json
+  body {"rules":{list|replace:",]="]|raw}}
+say Rule removed

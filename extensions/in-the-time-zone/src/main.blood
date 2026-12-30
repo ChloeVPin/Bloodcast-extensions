@@ -1,0 +1,222 @@
+/// What time it is in several cities at once, now or at another hour. The zones and their summer time are those that the system knows.
+namespace in_the_time_zone
+
+priv const DAY: i64 = 86400
+priv const NAMES: [str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+priv const FIRST: str = "San Francisco\tAmerica/Los_Angeles\nNew York\tAmerica/New_York\nLondon\tEurope/London\nBerlin\tEurope/Berlin\nTokyo\tAsia/Tokyo"
+
+/// A city of the list, and how far it is from UTC at the moment that is looked at.
+pub struct City { pub name: str, pub zone: str, pub off: i64, pub short: str }
+
+priv fn kept(name: str, otherwise: str) -> str needs { std.sys.Fs } { std.text.from_utf8_lossy((std.sys.Fs.read(name) catch { _ => return otherwise.clone() }).view_of()) }
+
+priv fn keep(name: str, text: str) needs { std.sys.Fs } { let _ = try std.sys.Fs.write_atomic(name, std.bytes.of_str(text)) }
+
+/// The cities that are kept, as lines of a name and a zone.
+priv fn lines() -> Vec<str> needs { std.sys.Fs } { [l.clone() for l in kept("cities.txt", FIRST).lines() if l.contains("\t")] }
+
+priv fn city_at(line: str, at: i64) -> Option<City> needs { std.sys.Fs } {
+    let parts = line.split("\t")
+    if parts.len() < 2u64 { return .None }
+    let z = kit.zone_called(parts[1u64])?
+    .Some(City { name: parts[0u64].clone(), zone: parts[1u64].clone(), off: z.offset(at), short: z.short_name(at) })
+}
+
+/// `15`, `15:30`, `3pm` or `3:30 pm` as seconds of a day, and what stands behind it.
+pub fn time_in(typed: str) -> Option<(i64, str)> {
+    let t = typed.lower().trim().clone()
+    let i: u64 = 0
+    while i < t.len() && t.byte(i) >= 48u8 && t.byte(i) <= 57u8 { i += 1u64 }
+    if i == 0u64 || i > 2u64 { return .None }
+    let hour = std.num.parse_i64(t[0u64..i]) ?? return .None
+    let minute: i64 = 0
+    if i + 2u64 < t.len() && (t.byte(i) is 58u8 | 46u8) {
+        minute = std.num.parse_i64(t[i + 1u64..t.floor_char_boundary(i + 3u64)]) ?? return .None
+        i += 3u64
+    }
+    if i < t.len() && (t.byte(i) is 58u8 | 46u8) { return .None }
+    let rest = t[i..].trim().clone()
+    if rest is "am" | "pm" || rest.starts_with("am ") || rest.starts_with("pm ") {
+        if hour < 1 || hour > 12 { return .None }
+        hour = hour % 12 + if rest.starts_with("p") { 12 } else { 0 }
+        rest = rest[2u64..].trim().clone()
+    }
+    if hour > 23 || minute < 0 || minute > 59 { return .None }
+    .Some((hour * 3600 + minute * 60, rest))
+}
+
+/// The time at `at` where it is `off` from UTC.
+pub fn shown(at: i64, off: i64, twelve: bool) -> str {
+    let s = ((at + off) % DAY + DAY) % DAY
+    let (h, m) = (s / 3600, s % 3600 / 60)
+    let minutes = if m < 10 { "0$m" } else { "$m" }
+    if !twelve { return "${if h < 10 { "0" } else { "" }}$h:$minutes" }
+    "${if h % 12 == 0 { 12 } else { h % 12 }}:$minutes ${if h < 12 { "am" } else { "pm" }}"
+}
+
+priv fn day_at(at: i64, off: i64) -> i64 { let s = at + off; if s >= 0 { s / DAY } else { (s - DAY + 1) / DAY } }
+
+/// `Tomorrow · 8 hours ahead · JST`, beside a city `c`, seen from `from`.
+pub fn apart(c: City, from: i64, at: i64) -> str {
+    let days = day_at(at, c.off) - day_at(at, from)
+    let out: Vec<str> = []
+    if days != 0 { out.push(if days > 0 { "Next day" } else { "Day before" }) }
+    let gap = c.off - from
+    let long = std.num.max(gap, 0 - gap)
+    if gap != 0 {
+        let hours = if long % 3600 == 0 { kit.plural(long / 3600, "hour", "") } else { "${long / 3600}:${if long % 3600 / 60 < 10 { "0" } else { "" }}${long % 3600 / 60} hours" }
+        out.push("$hours ${if gap > 0 { "ahead" } else { "behind" }}")
+    }
+    if c.short.len() > 0u64 { out.push(c.short.clone()) }
+    std.text.join(out, " · ")
+}
+
+/// Whether people are up: green while they work, yellow while they are awake, and gray at night.
+priv fn sign_of(at: i64, off: i64) -> str {
+    let h = ((at + off) % DAY + DAY) % DAY / 3600
+    if h >= 9 && h < 17 { "sun #30a46c" } else if h >= 7 && h < 22 { "sun #f5a524" } else { "moon #8b8d98" }
+}
+
+/// Every hour of the day of `base`, in all cities. The hours in which everybody is at work stand out.
+pub fn day_page(all: Vec<City>, base: City, at: i64, twelve: bool) -> str {
+    let begins = day_at(at, base.off) * DAY - base.off
+    let good: Vec<str> = []
+    let rows: Vec<str> = []
+    for h in 0..24i64 {
+        let then = begins + h * 3600
+        let fits = all.all(|c| { let s = ((then + c.off) % DAY + DAY) % DAY / 3600; s >= 9 && s < 17 })
+        let times = [shown(then, c.off, twelve) for c in all]
+        if fits { good.push(shown(then, base.off, twelve)) }
+        rows.push("${if fits { "* " } else { "  " }}${std.text.join([padded(t, 8u64) for t in times], "  ")}")
+    }
+    "# The Day in ${base.name}\n${if good.len() > 0u64 { "All are at work at ${std.text.join(good, ", ")}." } else { "There is no hour in which all are at work." }}\n```\n  ${std.text.join([padded(kit.clipped(c.name, 8u64), 8u64) for c in all], "  ")}\n${std.text.join(rows, "\n")}\n```"
+}
+
+priv fn padded(text: str, long: u64) -> str {
+    let n: u64 = 0
+    for _ in text.chars() { n += 1u64 }
+    if n < long { "$text${" ".repeat(long - n)}" } else { text.clone() }
+}
+
+/// `2026-12-30T15:30:00+01:00`
+pub fn iso_at(at: i64, off: i64) -> str {
+    let (y, m, d) = kit.civil(at + off)
+    let s = ((at + off) % DAY + DAY) % DAY % 60
+    let far = std.num.max(off, 0 - off)
+    "$y-${two(m)}-${two(d)}T${shown(at, off, false)}:${two(s)}${if off < 0 { "-" } else { "+" }}${two(far / 3600)}:${two(far % 3600 / 60)}"
+}
+
+priv fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+/// How much earlier or later than now is looked at. After ten minutes it is now again.
+priv fn shift(now: i64) -> i64 needs { std.sys.Fs } {
+    let parts = kept("shift.txt", "").split(" ")
+    if parts.len() < 2u64 { return 0 }
+    let made = std.num.parse_i64(parts[0u64]) ?? 0
+    if now - made > 600 { 0 } else { std.num.parse_i64(parts[1u64]) ?? 0 }
+}
+
+priv fn done_for(a: kit.Ask) -> kit.Rows needs { std.sys.Fs } {
+    let r = kit.Rows {}
+    let at = std.text.find(a.value, " ") ?? a.value.len()
+    let one = if at < a.value.len() { a.value[at + 1u64..].clone() } else { "" }
+    let all = lines()
+    let here = all.find_index(|l| l == one)
+    match a.value[0u64..at].clone() {
+        "shift" => keep("shift.txt", "${kit.now(a)} ${shift(kit.now(a)) + (std.num.parse_i64(one) ?? 0)}")
+        "now" => keep("shift.txt", "")
+        "base" => { keep("base.txt", one); if here is .None { all.push(one.clone()); keep("cities.txt", std.text.join(all, "\n")) } }
+        "nobase" => keep("base.txt", "")
+        "add" => if here is .None { all.push(one.clone()); keep("cities.txt", std.text.join(all, "\n")) }
+        "remove" => { keep("cities.txt", std.text.join(all.filter(|l| l != one), "\n")); if kept("base.txt", "") == one { keep("base.txt", "") } }
+        "up" | "down" => if here is .Some(i) {
+            let to = if a.value.starts_with("up") { if i > 0u64 { i - 1u64 } else { i } } else { std.num.min(i + 1u64, all.len() - 1u64) }
+            let was = all[to].clone()
+            all[to] = one.clone()
+            all[i] = was
+            keep("cities.txt", std.text.join(all, "\n"))
+        }
+        _ => {}
+    }
+    r
+}
+
+/// The rows of what is typed that is a city: to add it, or to compare with it.
+priv fn found_rows(mut r: kit.Rows, a: kit.Ask, typed: str) needs { std.sys.Fs } {
+    let now = kit.now(a)
+    for (name, zone) in cities_like(typed, kit.zone_names()) {
+        let line = "$name\t$zone"
+        let .Some(c) = city_at(line, now) else { continue }
+        kit.row(mut r, name)
+        kit.beside(mut r, "${zone.replace("_", " ")} · ${c.short}")
+        kit.note(mut r, shown(now, c.off, kit.setting(a, "format") == "12"))
+        kit.icon(mut r, sign_of(now, c.off))
+        kit.do_it(mut r, "add $line", "Add City")
+        kit.do_it(mut r, "base $line", "Set as Base")
+        kit.copy(mut r, shown(now, c.off, kit.setting(a, "format") == "12"), "Copy Time")
+    }
+}
+
+pub fn rows_for(a: kit.Ask) -> kit.Rows needs { std.sys.Fs } {
+    if a.does { return done_for(a) }
+    let r = kit.Rows {}
+    let (now, twelve) = (kit.now(a), kit.setting(a, "format") == "12")
+    let at = now + shift(now)
+    let mine = City { name: "Where You Are", zone: "", off: kit.zone(a), short: "" }
+    let pinned = kept("base.txt", "")
+    let base = city_at(pinned, at) ?? mine.clone()
+    let asked = time_in(a.typed)
+    if asked is .Some((s, where)) {
+        // `15:30 tokyo` is a time there, and one alone is one at the base, both of today.
+        let there = if where.len() > 0u64 { cities_like(where, kit.zone_names()) } else { [] }
+        if where.len() > 0u64 && there.len() == 0u64 { kit.nothing(mut r, "No city is called $where"); return r }
+        if there.len() > 0u64 { base = city_at("${there[0u64].0}\t${there[0u64].1}", now) ?? base }
+        at = day_at(now, base.off) * DAY + s - base.off
+        if city_at("${base.name}\t${base.zone}", at) is .Some(c) { at += base.off - c.off; base = c }
+    } else if a.typed.trim().len() > 0u64 {
+        found_rows(mut r, a, a.typed)
+        kit.nothing(mut r, "No city is called that. Type 15:30, or 9am tokyo")
+        return r
+    }
+    let all: Vec<City> = []
+    for l in lines() { if city_at(l, at) is .Some(c) { if c.name != base.name { all.push(c) } } }
+    let order = kit.setting(a, "order")
+    if order != "own" { all.sort_by(|x, y| if x.off == y.off { .Equal } else if (x.off < y.off) == (order != "east") { .Less } else { .Greater }) }
+    if base.zone.len() > 0u64 && kit.setting(a, "local") != "no" { all.push(mine) }
+    let whole: Vec<City> = [base.clone()]
+    for c in all { whole.push(c.clone()) }
+    let page = day_page(whole, base, at, twelve)
+    let together = std.text.join(["${shown(at, c.off, twelve)} ${if c.zone.len() == 0u64 { "here" } else { c.name.clone() }}" for c in whole], ", ")
+    let step = (std.num.parse_i64(kit.setting(a, "step")) ?? 15) * 60
+    for i in 0u64..whole.len() {
+        let c = whole[i].clone()
+        let line = "${c.name}\t${c.zone}"
+        if i == 0u64 { kit.section(mut r, if at == now { "Now" } else { "${NAMES[kit.weekday_of(at + base.off).to_u64()]}, ${kit.date(at, base.off)}" }) }
+        if i == 1u64 { kit.section(mut r, "Cities") }
+        kit.row(mut r, c.name)
+        if i > 0u64 || c.short.len() > 0u64 { kit.beside(mut r, if i == 0u64 { c.short.clone() } else { apart(c, base.off, at) }) }
+        kit.note(mut r, shown(at, c.off, twelve))
+        kit.icon(mut r, sign_of(at, c.off))
+        kit.page(mut r, page)
+        kit.write(mut r, "label", "Show the Day")
+        kit.copy(mut r, together, "Copy All Times")
+        kit.copy(mut r, shown(at, c.off, twelve), "Copy Time")
+        kit.copy(mut r, iso_at(at, c.off), "Copy as ISO 8601")
+        if asked is .None {
+            kit.do_it(mut r, "shift $step", "${step / 60} Minutes Later")
+            kit.do_it(mut r, "shift ${0 - step}", "${step / 60} Minutes Earlier")
+            kit.do_it(mut r, "shift 3600", "One Hour Later")
+            kit.do_it(mut r, "shift -3600", "One Hour Earlier")
+            if at != now { kit.do_it(mut r, "now", "Back to Now") }
+        }
+        if i == 0u64 && pinned.len() > 0u64 { kit.do_it(mut r, "nobase", "Compare with Where You Are") }
+        if c.zone.len() == 0u64 { continue }
+        if i > 0u64 { kit.do_it(mut r, "base $line", "Set as Base") }
+        kit.do_it(mut r, "remove $line", "Remove City")
+        if order == "own" { kit.do_it(mut r, "up $line", "Move Up"); kit.do_it(mut r, "down $line", "Move Down") }
+    }
+    if at == now { kit.again(mut r, 20u64) }
+    r
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } { kit.answer(rows_for(kit.asked())) }

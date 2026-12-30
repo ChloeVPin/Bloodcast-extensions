@@ -1,0 +1,259 @@
+[part package]
+# Needs name, version, said, repo and web.
+let add {set.manager|or:npm|map:npm=npm install,pnpm=pnpm add,yarn=yarn add,bun=bun add}
+when !reading
+  when set.first = read
+    go about {name}
+    label Read About It
+  end
+end
+when set.first = open
+  open https://www.npmjs.com/package/{name}
+  label Open npm Page
+end
+when set.first = code
+  open {repo}
+  label Open Repository
+end
+copy {add} {name}
+label Copy Install Line
+copy {add} {set.manager|map:bun=-d,*=-D|or:-D} {name}
+label Copy Install Line for Development
+when !reading
+  when set.first != read
+    go about {name}
+    label Read About It
+  end
+end
+go versions {name}
+label Show Versions
+go parts {name}
+label Show What It Needs
+go holes {name} {version}
+label Show Known Holes
+go size {name}
+label Show Its Size
+when name in favorites
+  do drop {name}
+  label Remove from Favorites
+else
+  do save {name}\t{said}
+  label Add to Favorites
+end
+when set.first != open
+  open https://www.npmjs.com/package/{name}
+  label Open npm Page
+end
+when set.first != code
+  open {repo}
+  label Open Repository
+end
+open {web}
+label Open Homepage
+when repo has https://github.com/
+  open {repo}/releases
+  label Open Changelog
+  open {repo|replace:github.com=github.dev}
+  label Open Code in the Browser
+end
+open https://npmx.dev/package/{name}
+label Open on npmx
+open https://bundlephobia.com/package/{name}
+label Open on Bundlephobia
+open https://security.snyk.io/package/npm/{name}
+label Open on Snyk
+copy {name}
+label Copy Name
+copy {name}@{version}
+label Copy Name and Version
+copy {version}
+label Copy Version
+copy https://esm.sh/{name}@{version}
+label Copy Import Address
+
+[part tidy]
+# A repository as npm has it, as an address to open.
+let repo {link|replace:git+ssh://git@=https://|replace:ssh://git@=https://|replace:git+=|replace:git://=https://|replace:.git=}
+
+[search]
+when typed
+  fetch https://registry.npmjs.org/-/v1/search?size=30&text={typed}
+  each objects
+    section Packages
+    row {package.name}
+    beside {package.description|plain|line}
+    note {downloads.weekly|short|then:{downloads.weekly|short} a week} · {package.version}
+    when package.name in favorites
+      icon star #f5a524
+    end
+    when flags.insecure > 0
+      icon shield #e5484d
+    end
+    let name {package.name}
+    let version {package.version}
+    let said {package.description|line}
+    let web {package.links.homepage}
+    let link {package.links.repository}
+    use tidy
+    use package
+  end
+  nothing No package is called that
+else
+  use kept
+  nothing Type what a package does, such as date format
+end
+
+[part kept]
+kept favorites
+each lines
+  section Favorites
+  row {1}
+  beside {2}
+  icon star #f5a524
+  let name {1}
+  let version latest
+  let said {2}
+  use package
+end
+
+[favorites]
+use kept
+nothing Choose Add to Favorites in the menu of a package, and it stands here
+
+[do * save]
+keep favorites {value}
+say Kept
+
+[do * drop]
+forget favorites {value}
+say No longer kept
+
+[* about]
+fetch https://registry.npmjs.org/{value}/latest
+  as it
+  failed 404 No package is called {value}
+also https://api.npmjs.org/downloads/point/last-week/{value}
+  as week
+  failed * go on
+fetch https://unpkg.com/{it.name}@{it.version}/README.md
+  as readme
+  failed * go on
+let name {it.name}
+let version {it.version}
+let said {it.description|line}
+let web {it.homepage}
+let link {it.repository.url}
+use tidy
+page # {it.name}
+page 
+page {it.description|line}
+page 
+page - Version {it.version}
+page {it.license|then:- {it.license} license}
+page {week.downloads|then:- {week.downloads|short} downloads a week}
+page {it.dist.unpackedSize|then:- {it.dist.unpackedSize|size} unpacked}
+page {it.dependencies|count|then:- Needs {it.dependencies|count|plural:other package/other packages}}
+page {it.engines.node|then:- For Node {it.engines.node}}
+page {it.deprecated|then:- **No longer kept up**: {it.deprecated|line}}
+page 
+page {readme|markdown}
+let reading yes
+use package
+
+[* versions]
+fetch https://registry.npmjs.org/{value}
+let add {set.manager|or:npm|map:npm=npm install,pnpm=pnpm add,yarn=yarn add,bun=bun add}
+let all {.}
+each pairs dist-tags
+  section Tags
+  row {key}
+  beside {is}
+  icon tag
+  copy {add} {value}@{key}
+  label Copy Install Line
+  copy {is}
+  label Copy Version
+  open https://www.npmjs.com/package/{value}/v/{is}
+  label Open npm Page
+end
+each pairs time
+  sort is down
+  take 100
+  when key != created
+    when key != modified
+      section Versions
+      row {key}
+      note {is|ago}
+      copy {add} {value}@{key}
+      label Copy Install Line
+      copy {key}
+      label Copy Version
+      go holes {value} {key}
+      label Show Known Holes
+      open https://www.npmjs.com/package/{value}/v/{key}
+      label Open npm Page
+    end
+  end
+end
+
+[* parts]
+fetch https://registry.npmjs.org/{value}/latest
+each pairs dependencies
+  section {value} Needs
+  row {key}
+  note {is}
+  go about {key}
+  label Read About It
+  copy {key}
+  label Copy Name
+  open https://www.npmjs.com/package/{key}
+  label Open npm Page
+end
+each pairs peerDependencies
+  section Beside It
+  row {key}
+  note {is}
+  go about {key}
+  label Read About It
+  copy {key}
+  label Copy Name
+  open https://www.npmjs.com/package/{key}
+  label Open npm Page
+end
+nothing {value} needs no other package
+
+[* holes]
+fetch https://registry.npmjs.org/-/npm/v1/security/advisories/bulk
+  method POST
+  header Content-Type: application/json
+  body { "{value.1}":["{value.2}"]}
+each pairs .
+each is
+  section Known Holes in {value.1} {value.2}
+  row {title}
+  beside {vulnerable_versions|then:In {vulnerable_versions}}
+  note {severity|capital}
+  icon shield {severity|map:critical=#e5484d,high=#e5484d,moderate=#f5a524,*=#8f8f8f}
+  open {url}
+  copy {url}
+  label Copy Link
+end
+end
+nothing No hole is known in {value.1} {value.2}
+
+[* size]
+fetch https://deno.bundlejs.com/?q={value}
+  failed * It could not be weighed
+section {version|or:{value}}
+row {size.rawCompressedSize|size}
+beside What a visitor loads, packed with gzip
+icon download
+copy {size.rawCompressedSize|size}
+row {size.rawUncompressedSize|size}
+beside The same unpacked
+icon box
+copy {size.rawUncompressedSize|size}
+row {installSize.total}
+beside Installed, with all that it needs
+icon folder
+copy {installSize.total}

@@ -1,0 +1,35 @@
+[search]
+let land {set.country|or:US|upper}
+when typed
+  fetch https://apis.justwatch.com/graphql
+  method POST
+  header Content-Type: application/json
+  body {"query":"query($c:Country!,$f:TitleFilter){ popularTitles(country:$c,first:20,filter:$f){ edges{ node{ id objectType content(country:$c,language:\"en\"){ title originalReleaseYear fullPath scoring{ imdbScore } } } } } }","variables":{"c":"{land}","f":{"searchQuery":"{typed}"}}}
+  each data.popularTitles.edges
+    row {node.content.title}
+    beside {node.objectType|map:MOVIE=film,SHOW=series}
+    note {node.content.originalReleaseYear} · {node.content.scoring.imdbScore|then:★ }{node.content.scoring.imdbScore}
+    go offers {node.id}
+    label Where to Watch
+    open https://www.justwatch.com{node.content.fullPath|raw}
+    label Open Page
+  end
+  nothing Nothing is called that
+else
+  nothing Type a film or series
+end
+
+[search offers]
+fetch https://apis.justwatch.com/graphql
+method POST
+header Content-Type: application/json
+body {"query":"query($id:ID!,$c:Country!){ node(id:$id){ ... on MovieOrShow{ content(country:$c,language:\"en\"){ title fullPath } offers(country:$c,platform:WEB,filter:{ bestOnly:true }){ monetizationType retailPrice(language:\"en\") standardWebURL package{ clearName } } } } }","variables":{"id":"{value}","c":"{set.country|or:US|upper}"}}
+each data.node.offers
+  row {package.clearName}
+  beside {monetizationType|map:FLATRATE=streams,RENT=rent,BUY=buy,FREE=free,ADS=free with ads,CINEMA=in cinemas,*=}
+  note {retailPrice}
+  open {standardWebURL}
+  copy {standardWebURL}
+  label Copy Link
+end
+nothing Not on offer in this country

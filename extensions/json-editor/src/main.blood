@@ -1,0 +1,663 @@
+/// JSON from the clipboard, the selection or what is typed: formatted, narrowed by a path, and as YAML, TypeScript, Go, Swift or Objective-C.
+namespace jsoneditor
+
+pub enum Value {
+    Null
+    Bool(bool)
+    Number(str)
+    Str(str)
+    List(Vec<Value>)
+    Object(Vec<(str, Value)>)
+}
+
+/// `Inside` is the JSON that a text holds.
+pub enum Step {
+    Key(str)
+    Index(u64)
+    All
+    Inside
+}
+
+/// The value in `text`, when `text` is JSON from its start to its end.
+pub fn parse_json(text: str) -> Option<Value> fails { std.json.Bad } {
+    if !kit.is_json(text) { return .None }
+    .Some(value_at(std.json.Cursor.new(text))?)
+}
+
+priv fn value_at(c: std.json.Cursor) -> Value fails { std.json.Bad } {
+    match c.kind()? {
+        .Null => Value.Null
+        .Bool => Value.Bool(c.as_bool()?)
+        .Number => Value.Number(std.text.from_utf8_lossy(c.raw()?))
+        .Str => Value.Str(c.as_str()?)
+        .Array => {
+            let out: Vec<Value> = []
+            let each = c
+            while each.next_elem()? is .Some(one) { out.push(value_at(one)?) }
+            Value.List(out)
+        }
+        .Object => {
+            let out: Vec<(str, Value)> = []
+            let each = c
+            while each.next_field()? is .Some(f) {
+                let quoted = "\"${std.text.from_utf8_lossy(f.key_raw)}\""
+                let key = std.json.Cursor.new(quoted).as_str()?
+                out.push((key, value_at(f.value)?))
+            }
+            Value.Object(out)
+        }
+    }
+}
+
+/// The value as JSON on one line, keys in their order.
+pub fn encode(move v: Value) -> str {
+    match move v {
+        Value.Null => "null"
+        Value.Bool(b) => if b { "true" } else { "false" }
+        Value.Number(n) => n
+        Value.Str(s) => kit.in_json(s)
+        Value.List(items) => {
+            let out = "["
+            let first = true
+            for it in move items {
+                if !first { out.push(",") }
+                first = false
+                out.push(encode(it))
+            }
+            out.push("]")
+            out
+        }
+        Value.Object(pairs) => {
+            let out = "{"
+            let first = true
+            for (k, val) in move pairs {
+                if !first { out.push(",") }
+                first = false
+                out.push(kit.in_json(k))
+                out.push(":")
+                out.push(encode(val))
+            }
+            out.push("}")
+            out
+        }
+    }
+}
+
+/// The steps of a path such as `.data.items[0]`, `.items[*].name`, `["a.b"]` or `.payload[json]`.
+pub fn steps_of(path: str) -> Option<Vec<Step>> {
+    let t = path.trim()
+    if t.starts_with(".") { t = t[1u64..].clone() }
+    if t.len() == 0u64 { return .Some([]) }
+    let out: Vec<Step> = []
+    let at: u64 = 0
+    while at < t.len() {
+        if t.byte(at) == 91u8 && at + 1u64 < t.len() && t.byte(at + 1u64) == 34u8 {
+            // A key in quotes, for one with a dot in it.
+            let end = at + 2u64
+            while end < t.len() && t.byte(end) != 34u8 { end += if t.byte(end) == 92u8 { 2u64 } else { 1u64 } }
+            if end + 1u64 >= t.len() || t.byte(end + 1u64) != 93u8 { return .None }
+            let quoted = t[at + 1u64..end + 1u64].clone()
+            if !kit.is_json(quoted) { return .None }
+            out.push(Step.Key(kit.json(quoted).text()))
+            at = end + 2u64
+            if at < t.len() && t.byte(at) == 46u8 { at += 1u64 }
+        } else if t.byte(at) == 91u8 {
+            let close = std.text.find_from(t, "]", at) ?? t.len()
+            if close >= t.len() { return .None }
+            let inner = t[at + 1u64..close]
+            if inner == "*" { out.push(Step.All) } else if inner == "json" { out.push(Step.Inside) } else {
+                if inner.len() == 0u64 || inner.len() > 18u64 { return .None }
+                for i in 0u64..inner.len() {
+                    if inner.byte(i) < 48u8 || inner.byte(i) > 57u8 { return .None }
+                }
+                out.push(Step.Index(std.num.parse_u64(inner.clone()) ?? 0u64))
+            }
+            at = close + 1u64
+            if at < t.len() && t.byte(at) == 46u8 {
+                at += 1u64
+                if at >= t.len() { return .None }
+            }
+        } else {
+            let end = at
+            while end < t.len() && t.byte(end) != 46u8 && t.byte(end) != 91u8 { end += 1u64 }
+            if end == at { return .None }
+            out.push(Step.Key(t[at..end].clone()))
+            at = end
+            if at < t.len() && t.byte(at) == 46u8 {
+                at += 1u64
+                if at >= t.len() { return .None }
+            }
+        }
+    }
+    .Some(out)
+}
+
+/// What is at the end of `steps` in `v`, or `.None` when the path does not lead anywhere.
+pub fn pick(move v: Value, steps: Vec<Step>) -> Option<Value> {
+    if steps.len() == 0u64 { return .Some(v) }
+    let step = steps[0u64].clone()
+    let rest = steps.slice(1u64, steps.len())
+    match step {
+        Step.Key(k) => match move v {
+            Value.Object(pairs) => {
+                for (name, val) in move pairs { if name == k { return pick(val, rest) } }
+                .None
+            }
+            _ => .None
+        }
+        Step.Index(i) => match move v {
+            Value.List(items) => if i < items.len() { pick(items[i].clone(), rest) } else { .None },
+            _ => .None
+        }
+        Step.Inside => match move v {
+            Value.Str(s) => if read(s) is .Ok(x) { pick(x.value.clone(), rest) } else { .None }
+            _ => .None
+        }
+        Step.All => match move v {
+            Value.List(items) => {
+                let out: Vec<Value> = []
+                for it in move items {
+                    if pick(it, rest.clone()) is .Some(found) { out.push(found) }
+                }
+                .Some(Value.List(out))
+            }
+            _ => .None
+        }
+    }
+}
+
+// --- YAML
+
+priv fn spaces(n: u64) -> str {
+    let s = ""
+    for _ in 0u64..n { s.push(" ") }
+    s
+}
+
+priv fn reserved_word(word: str) -> bool {
+    let low = std.text.ascii_lower_str(word)
+    ["true", "false", "null", "yes", "no", "on", "off", "y", "n", "~", "inf", "nan", "infinity"].any(|w| w == low)
+}
+
+/// Whether `s` can stand in YAML without quotes.
+pub fn yaml_plain(s: str) -> bool {
+    if s.len() == 0u64 || reserved_word(s) { return false }
+    let first = s.byte(0u64)
+    let starts = (first >= 97u8 && first <= 122u8) || (first >= 65u8 && first <= 90u8) || first == 95u8
+    if !starts { return false }
+    for i in 0u64..s.len() {
+        let b = s.byte(i)
+        let ok = (b >= 97u8 && b <= 122u8) || (b >= 65u8 && b <= 90u8) || (b >= 48u8 && b <= 57u8) || b == 32u8 || b == 95u8 || b == 45u8 || b == 46u8 || b == 47u8 || b == 40u8 || b == 41u8 || b == 43u8 || b == 44u8 || b == 59u8 || b == 61u8 || b == 64u8 || b == 33u8 || b == 63u8 || b == 39u8 || b == 38u8
+        if !ok { return false }
+        if b == 58u8 && i + 1u64 < s.len() && s.byte(i + 1u64) == 32u8 { return false }
+        if b == 35u8 && i > 0u64 && s.byte(i - 1u64) == 32u8 { return false }
+    }
+    let last = s.byte(s.len() - 1u64)
+    if last == 32u8 || last == 58u8 || last == 35u8 { return false }
+    true
+}
+
+priv fn yaml_key(k: str) -> str { if yaml_plain(k) { k.clone() } else { kit.in_json(k) } }
+
+priv fn yaml_lines(move v: Value, indent: u64, lead: str, mut out: Vec<str>) {
+    match move v {
+        Value.Null => out.push("${lead}null")
+        Value.Bool(b) => out.push("${lead}${if b { "true" } else { "false" }}")
+        Value.Number(n) => out.push("$lead$n")
+        Value.Str(s) => out.push("$lead${if yaml_plain(s) { s.clone() } else { kit.in_json(s) }}")
+        Value.List(items) => {
+            if items.len() == 0u64 { out.push("${lead}[]"); return }
+            let first = true
+            for item in move items {
+                let prefix = if first { lead.clone() } else { spaces(indent) }
+                first = false
+                yaml_lines(item, indent + 2u64, "${prefix}- ", mut out)
+            }
+        }
+        Value.Object(pairs) => {
+            if pairs.len() == 0u64 { out.push("${lead}{}"); return }
+            let first = true
+            for (key, val) in move pairs {
+                let prefix = if first { lead.clone() } else { spaces(indent) }
+                first = false
+                let k = yaml_key(key)
+                match move val {
+                    Value.List(items) => if items.len() == 0u64 { out.push("${prefix}$k: []") } else { out.push("${prefix}$k:"); yaml_lines(Value.List(items), indent + 2u64, spaces(indent + 2u64), mut out) }
+                    Value.Object(inner) => if inner.len() == 0u64 { out.push("${prefix}$k: {}") } else { out.push("${prefix}$k:"); yaml_lines(Value.Object(inner), indent + 2u64, spaces(indent + 2u64), mut out) }
+                    other => yaml_lines(other, indent + 2u64, "${prefix}$k: ", mut out)
+                }
+            }
+        }
+    }
+}
+
+/// The value as YAML.
+pub fn yaml(move v: Value) -> str {
+    let lines: Vec<str> = []
+    yaml_lines(v, 0u64, "", mut lines)
+    std.text.join(lines, "\n")
+}
+
+// --- TypeScript
+
+pub struct Ts {
+    pub names: Vec<str> = []
+    pub owner: Vec<str> = []
+    pub key: Vec<str> = []
+    pub kind: Vec<str> = []
+}
+
+pub struct Go {
+    pub names: Vec<str> = []
+    pub owner: Vec<str> = []
+    pub key: Vec<str> = []
+    pub kind: Vec<str> = []
+}
+
+/// A type name made from a field name: `user_id` is `UserId`, `items` is `Item`.
+pub fn type_name(key: str, fallback: str) -> str {
+    let base = key.clone()
+    if base.len() > 1u64 && base.ends_with("s") && !base.ends_with("ss") { base = base[0u64..base.len() - 1u64].clone() }
+    let out = ""
+    let upper = true
+    for i in 0u64..base.len() {
+        let b = base.byte(i)
+        let letter = (b >= 97u8 && b <= 122u8) || (b >= 65u8 && b <= 90u8)
+        let digit = b >= 48u8 && b <= 57u8
+        if letter || digit {
+            if upper && letter { out.push(std.text.ascii_upper_str(base[i..i + 1u64].clone())) } else { out.push(base[i..i + 1u64]) }
+            upper = false
+        } else {
+            upper = true
+        }
+    }
+    if out.len() == 0u64 { return fallback.clone() }
+    if out.byte(0u64) >= 48u8 && out.byte(0u64) <= 57u8 { return "N$out" }
+    out
+}
+
+pub fn is_ident(s: str) -> bool {
+    if s.len() == 0u64 { return false }
+    let b0 = s.byte(0u64)
+    if !((b0 >= 97u8 && b0 <= 122u8) || (b0 >= 65u8 && b0 <= 90u8) || b0 == 95u8 || b0 == 36u8) { return false }
+    for i in 1u64..s.len() {
+        let b = s.byte(i)
+        if !((b >= 97u8 && b <= 122u8) || (b >= 65u8 && b <= 90u8) || (b >= 48u8 && b <= 57u8) || b == 95u8 || b == 36u8) { return false }
+    }
+    true
+}
+
+/// Two types for one field, joined: `string | null`, or the same array of what both hold.
+pub fn unify(a: str, b: str) -> str {
+    if a == b { return a.clone() }
+    if a.ends_with("[]") && b.ends_with("[]") && !a.contains(" | ") && !b.contains(" | ") {
+        let inner = unify(a[0u64..a.len() - 2u64].clone(), b[0u64..b.len() - 2u64].clone())
+        return if inner.contains(" | ") { "($inner)[]" } else { "$inner[]" }
+    }
+    let parts: Vec<str> = []
+    for p in a.split(" | ") { if !parts.any(|q| q == p) { parts.push(p.clone()) } }
+    for p in b.split(" | ") { if !parts.any(|q| q == p) { parts.push(p.clone()) } }
+    std.text.join(parts, " | ")
+}
+
+pub fn ts_type(mut ts: Ts, move v: Value, hint: str) -> str {
+    match move v {
+        Value.Null => "null"
+        Value.Bool(_) => "boolean"
+        Value.Number(_) => "number"
+        Value.Str(_) => "string"
+        Value.List(items) => {
+            if items.len() == 0u64 { return "unknown[]" }
+            let inner = ""
+            for it in move items {
+                let t = ts_type(mut ts, it, hint.clone())
+                inner = if inner.len() == 0u64 { t } else { unify(inner, t) }
+            }
+            if inner.contains(" | ") { "($inner)[]" } else { "$inner[]" }
+        }
+        Value.Object(pairs) => {
+            ts_register(mut ts, hint.clone(), pairs)
+            hint.clone()
+        }
+    }
+}
+
+priv fn ts_register(mut ts: Ts, name: str, move pairs: Vec<(str, Value)>) {
+    if !ts.names.any(|n| n == name) { ts.names.push(name.clone()) }
+    for (key, val) in move pairs {
+        let t = ts_type(mut ts, val, type_name(key, "Nested"))
+        ts.owner.push(name.clone())
+        ts.key.push(key)
+        ts.kind.push(t)
+    }
+}
+
+/// The value as TypeScript interfaces, and how many there are.
+pub fn typescript(move v: Value, root: str) -> (str, u64) {
+    let ts = Ts {}
+    let root_type = ""
+    match move v {
+        Value.Object(pairs) => ts_register(mut ts, root.clone(), pairs),
+        other => root_type = ts_type(mut ts, other, "Item")
+    }
+    let out = ""
+    if root_type.len() > 0u64 { out.push("type $root = $root_type\n\n") }
+    for i in 0u64..ts.names.len() {
+        let name = ts.names[i].clone()
+        let keys: Vec<str> = []
+        let kinds: Vec<str> = []
+        for j in 0u64..ts.owner.len() {
+            if ts.owner[j] == name {
+                let key = ts.key[j].clone()
+                let t = ts.kind[j].clone()
+                let at = keys.find_index(|k| k == key)
+                if at is .Some(n) {
+                    let old = kinds[n].clone()
+                    let merged = unify(old, t)
+                    kinds = [if x == n { merged.clone() } else { kinds[x].clone() } for x in 0u64..kinds.len()]
+                } else {
+                    keys.push(key)
+                    kinds.push(t)
+                }
+            }
+        }
+        out.push("interface $name {\n")
+        for f in 0u64..keys.len() {
+            let shown = if is_ident(keys[f]) { keys[f].clone() } else { kit.in_json(keys[f]) }
+            out.push("  $shown: ${kinds[f]}\n")
+        }
+        out.push("}\n\n")
+    }
+    let text = std.text.strip_suffix(out, "\n\n") ?? out
+    (text, ts.names.len())
+}
+
+// --- Go
+
+priv fn go_number(n: str) -> str {
+    if n.contains(".") || n.contains("e") || n.contains("E") { "float64" } else { "int" }
+}
+
+pub fn go_type(mut g: Go, move v: Value, hint: str) -> str {
+    match move v {
+        Value.Null => "interface{}"
+        Value.Bool(_) => "bool"
+        Value.Number(n) => go_number(n)
+        Value.Str(_) => "string"
+        Value.List(items) => {
+            if items.len() == 0u64 { return "[]interface{}" }
+            let inner = ""
+            for it in move items {
+                let t = go_type(mut g, it, hint.clone())
+                inner = if inner.len() == 0u64 { t } else { go_unify(inner, t) }
+            }
+            "[]$inner"
+        }
+        Value.Object(pairs) => {
+            go_register(mut g, hint.clone(), pairs)
+            hint.clone()
+        }
+    }
+}
+
+pub fn go_unify(a: str, b: str) -> str {
+    if a == b { return a.clone() }
+    if (a == "int" && b == "float64") || (a == "float64" && b == "int") { return "float64" }
+    "interface{}"
+}
+
+priv fn go_register(mut g: Go, name: str, move pairs: Vec<(str, Value)>) {
+    if !g.names.any(|n| n == name) { g.names.push(name.clone()) }
+    for (key, val) in move pairs {
+        let t = go_type(mut g, val, type_name(key, "Nested"))
+        g.owner.push(name.clone())
+        g.key.push(key)
+        g.kind.push(t)
+    }
+}
+
+priv fn acronym(word: str) -> str {
+    match std.text.ascii_lower_str(word) {
+        "id" => "ID"
+        "url" => "URL"
+        "uri" => "URI"
+        "api" => "API"
+        "http" => "HTTP"
+        "https" => "HTTPS"
+        "json" => "JSON"
+        "html" => "HTML"
+        "css" => "CSS"
+        "sql" => "SQL"
+        "uuid" => "UUID"
+        "ip" => "IP"
+        "xml" => "XML"
+        "db" => "DB"
+        "ok" => "OK"
+        "os" => "OS"
+        "io" => "IO"
+        "uid" => "UID"
+        _ => ""
+    }
+}
+
+/// A Go field name made from a key: `user_id` is `UserID`.
+pub fn go_field(key: str) -> str {
+    let out = ""
+    let start = 0u64
+    let at = 0u64
+    while at <= key.len() {
+        let sep = at == key.len() || !((key.byte(at) >= 97u8 && key.byte(at) <= 122u8) || (key.byte(at) >= 65u8 && key.byte(at) <= 90u8) || (key.byte(at) >= 48u8 && key.byte(at) <= 57u8))
+        if sep {
+            if at > start {
+                let word = key[start..at].clone()
+                let known = acronym(word)
+                if known.len() > 0u64 {
+                    out.push(known)
+                } else {
+                    out.push(std.text.ascii_upper_str(word[0u64..1u64].clone()))
+                    out.push(word[1u64..])
+                }
+            }
+            start = at + 1u64
+        }
+        at += 1u64
+    }
+    if out.len() == 0u64 { return "Field" }
+    if out.byte(0u64) >= 48u8 && out.byte(0u64) <= 57u8 { return "N$out" }
+    out
+}
+
+/// The value as Go structs, and how many there are.
+pub fn golang(move v: Value, root: str) -> (str, u64) {
+    let g = Go {}
+    let root_type = ""
+    match move v {
+        Value.Object(pairs) => go_register(mut g, root.clone(), pairs),
+        other => root_type = go_type(mut g, other, "Item")
+    }
+    let out = ""
+    if root_type.len() > 0u64 { out.push("type $root $root_type\n\n") }
+    for i in 0u64..g.names.len() {
+        let name = g.names[i].clone()
+        let keys: Vec<str> = []
+        let kinds: Vec<str> = []
+        for j in 0u64..g.owner.len() {
+            if g.owner[j] == name {
+                let key = g.key[j].clone()
+                let t = g.kind[j].clone()
+                let at = keys.find_index(|k| k == key)
+                if at is .Some(n) {
+                    let old = kinds[n].clone()
+                    let merged = go_unify(old, t)
+                    kinds = [if x == n { merged.clone() } else { kinds[x].clone() } for x in 0u64..kinds.len()]
+                } else {
+                    keys.push(key)
+                    kinds.push(t)
+                }
+            }
+        }
+        let fields: Vec<str> = [go_field(k) for k in keys]
+        let widest_field: u64 = 0
+        let widest_type: u64 = 0
+        for f in 0u64..keys.len() {
+            if fields[f].len() > widest_field { widest_field = fields[f].len() }
+            if kinds[f].len() > widest_type { widest_type = kinds[f].len() }
+        }
+        out.push("type $name struct {\n")
+        for f in 0u64..keys.len() {
+            let pad_field = spaces(widest_field - fields[f].len() + 1u64)
+            let pad_type = spaces(widest_type - kinds[f].len() + 1u64)
+            let tag = if keys[f].contains("`") || keys[f].contains("\"") || keys[f].contains("\n") { "" } else { "`json:\"${keys[f]}\"`" }
+            out.push("\t${fields[f]}$pad_field${kinds[f]}$pad_type$tag\n")
+        }
+        out.push("}\n\n")
+    }
+    let text = std.text.strip_suffix(out, "\n\n") ?? out
+    (text, g.names.len())
+}
+
+// --- Rows
+
+/// The result as a page to read before it is copied. A very long one is cut there, not where it is copied.
+priv fn show(mut r: kit.Rows, lang: str, text: str) {
+    let most: u64 = 60000
+    kit.page(mut r, "```$lang\n${if text.len() > most { "${text[0u64..text.floor_char_boundary(most)]}\n…" } else { text.clone() }}\n```")
+    kit.write(mut r, "label", "Show Result")
+}
+
+/// One form of the result.
+priv fn form(mut r: kit.Rows, name: str, note: str, lang: str, text: str, paste_first: bool) {
+    kit.row(mut r, name)
+    kit.note(mut r, if note.len() > 0u64 { note } else { kit.size(text.len().to_i64()) })
+    if paste_first { kit.paste(mut r, text, ""); kit.copy(mut r, text, "") } else { kit.copy(mut r, text, ""); kit.paste(mut r, text, "") }
+    show(mut r, lang, text)
+}
+
+priv const OWN: str = "text.txt"
+
+priv fn own() -> str needs { std.sys.Fs } { std.text.from_utf8_lossy((std.sys.Fs.read(OWN) catch { _ => [] }).view_of()) }
+
+priv fn keep(text: str) needs { std.sys.Fs } { let _ = try std.sys.Fs.write_atomic(OWN, std.bytes.of_str(text)) }
+
+/// The text that is looked at, and where it is from: typed here before, else selected, else copied.
+priv fn source(a: kit.Ask) -> (str, str) needs { std.sys.Fs } {
+    let typed = own()
+    if typed.trim().len() > 0u64 { return (typed, "Typed Here") }
+    let (marked, copied) = (kit.fact(a, "selection"), kit.fact(a, "clipboard"))
+    if marked.trim().len() > 0u64 && (read(marked) is .Ok(_) || copied.trim().len() == 0u64) { return (marked, "Selected") }
+    (copied, "Copied")
+}
+
+priv fn other_text(mut r: kit.Rows, from: str, text: str) {
+    kit.section(mut r, "Text")
+    kit.row(mut r, if text.trim().len() > 0u64 { kit.clipped(text, 80) } else { "Type Your Own JSON" })
+    kit.icon(mut r, "file-text")
+    if text.trim().len() > 0u64 { kit.note(mut r, from) }
+    kit.do_it(mut r, "text", if text.trim().len() > 0u64 { "Type or Change It" } else { "Type JSON" })
+    kit.question(mut r, "text", "JSON", "long", text)
+    if from == "Typed Here" { kit.do_it(mut r, "clear", "Use What Is Selected or Copied") }
+}
+
+priv fn style(a: kit.Ask) -> Style {
+    let unit = match kit.setting(a, "indent") { "4" => "    ", "8" => "        ", "tab" => "\t", _ => "  " }
+    Style { unit, short: kit.setting(a, "short") == "yes" }
+}
+
+priv fn done_for(a: kit.Ask) -> kit.Rows needs { std.sys.Fs } {
+    let r = kit.Rows {}
+    if a.value == "text" { keep(kit.answered(a, "text")); return r }
+    if a.value == "clear" { keep(""); return r }
+    let marked = kit.fact(a, "selection")
+    let text = if marked.trim().len() > 0u64 { marked } else { kit.fact(a, "clipboard") }
+    if text.trim().len() == 0u64 { kit.say(mut r, "Select or copy some JSON first"); return r }
+    let out = match read(text) {
+        .Err(why) => { kit.say(mut r, "That is no JSON. $why"); return r }
+        .Ok(got) => if a.command == "lines" {
+            let .Some(all) = json_lines(got.value) else { kit.say(mut r, "Only a list can become JSON Lines"); return r }
+            all
+        } else { pretty(got.value, style(a)) }
+    }
+    if kit.setting(a, "after") == "paste" { kit.paste(mut r, out, "") } else {
+        kit.copy(mut r, out, "")
+        kit.say(mut r, if a.command == "lines" { "JSON Lines copied" } else { "Formatted JSON copied" })
+    }
+    r
+}
+
+pub fn rows_for(a: kit.Ask) -> kit.Rows needs { std.sys.Fs } {
+    if a.does { return done_for(a) }
+    let r = kit.Rows {}
+    let typed = a.typed.trim()
+    let typed_json = (typed.starts_with("{") || typed.starts_with("[")) && a.command != "browse" && read(typed) is .Ok(_)
+    let (text, from) = if typed_json { (typed.clone(), "Typed") } else { source(a) }
+    if text.trim().len() == 0u64 {
+        other_text(mut r, "", "")
+        kit.beside(mut r, "Or copy some, or select it in another app")
+        return r
+    }
+    let got = match read(text) {
+        .Err(why) => {
+            kit.row(mut r, why)
+            kit.icon(mut r, "warning-triangle #f5a524")
+            kit.beside(mut r, "So it can't be read as JSON")
+            let one = kit.in_json(text)
+            kit.section(mut r, "As a Text in JSON")
+            kit.row(mut r, kit.clipped(one, 80))
+            kit.copy(mut r, one, "Copy JSON Text")
+            kit.paste(mut r, one, "Paste JSON Text")
+            other_text(mut r, from, text)
+            return r
+        }
+        .Ok(x) => Read { value: x.value.clone(), mended: x.mended.clone() }
+    }
+    if a.command == "browse" { browse(mut r, a, got.value, text); if a.value.len() == 0u64 && a.typed.trim().len() == 0u64 { other_text(mut r, from, text) }; return r }
+    let path = if typed_json { "" } else { typed.clone() }
+    let value = if path.len() > 0u64 {
+        let .Some(steps) = steps_of(path) else {
+            kit.nothing(mut r, "Type a path such as .data.items[0] or .items[*].name")
+            return r
+        }
+        let .Some(found) = pick(got.value, steps) else {
+            kit.nothing(mut r, "Nothing is at that path")
+            return r
+        }
+        found
+    } else { got.value }
+    if single(value) is .Some(pair) {
+        let (one, kind) = pair
+        kit.section(mut r, "Value")
+        kit.row(mut r, one)
+        kit.beside(mut r, kind)
+        kit.note(mut r, kit.size(one.len().to_i64()))
+        kit.copy(mut r, one, "")
+        kit.paste(mut r, one, "")
+    }
+    let paste = kit.setting(a, "after") == "paste"
+    let compact = encode(value.clone())
+    let root = type_name("${kit.setting(a, "root")} ", "Root")
+    let (ts_text, ts_count) = typescript(value.clone(), root)
+    let (go_text, go_count) = golang(value.clone(), root)
+    let classes = kit.setting(a, "swift") == "class"
+    let (swift_text, swift_count) = swift(value.clone(), root, classes)
+    let (objc_text, objc_count) = objective_c(value.clone(), root, small_prefix(kit.setting(a, "prefix")))
+    kit.section(mut r, if got.mended.len() > 0u64 { "Result, Mended: ${std.text.join(got.mended, ", ")}" } else { "Result" })
+    form(mut r, "Formatted JSON", "", "json", pretty(value, style(a)), paste)
+    kit.copy(mut r, escaped(compact), "Copy Escaped")
+    form(mut r, "Minified JSON", "", "json", compact, paste)
+    if json_lines(value) is .Some(all) { form(mut r, "JSON Lines", "", "json", all, paste) }
+    form(mut r, "YAML", "", "yaml", yaml(value.clone()), paste)
+    form(mut r, "TypeScript", if ts_count == 0u64 { "1 type" } else { kit.plural(ts_count.to_i64(), "interface", "") }, "typescript", ts_text, paste)
+    form(mut r, "Go", if go_count == 0u64 { "1 type" } else { kit.plural(go_count.to_i64(), "struct", "") }, "go", go_text, paste)
+    form(mut r, "Swift", if swift_count == 0u64 { "1 type" } else { kit.plural(swift_count.to_i64(), if classes { "class" } else { "struct" }, if classes { "classes" } else { "" }) }, "swift", swift_text, paste)
+    form(mut r, "Objective-C", if objc_count == 0u64 { "1 type" } else { kit.plural(objc_count.to_i64(), "interface", "") }, "objc", objc_text, paste)
+    form(mut r, "JSON as a Text", "", "json", kit.in_json(compact), paste)
+    if path.len() == 0u64 && !typed_json { other_text(mut r, from, text) }
+    r
+}
+
+/// Only letters and digits can stand before a class.
+priv fn small_prefix(said: str) -> str { let t = said.trim(); if is_ident(t) { t.clone() } else { "" } }
+
+priv fn escaped(compact: str) -> str { compact.replace("\\", "\\\\").replace("\"", "\\\"") }
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } { kit.answer(rows_for(kit.asked())) }

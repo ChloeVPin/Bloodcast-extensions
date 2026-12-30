@@ -1,0 +1,729 @@
+[domains]
+when set.ote = yes
+  fetch https://ote.namesilo.com/api/listDomains?version=1&type=json&key={secret:ote-key}
+    as r
+else
+  fetch https://www.namesilo.com/api/listDomains?version=1&type=json&key={secret:key}
+    as r
+end
+when r.reply.code != 300
+  nothing NameSilo says: {r.reply.detail}
+else
+  each r.reply.domains
+  match {domain}
+    row {domain, .}
+    beside expires {expires|date}
+    note created {created|date}
+    icon globe
+    go info {domain, .}
+    label Get Domain Info
+    go dns {domain, .}
+    label View DNS Records
+    go ns {domain, .}
+    label View Name Servers
+    go mail {domain, .}
+    label View Email Forwards
+    open https://{domain, .}
+    label Open Website
+    copy {domain, .}
+    label Copy Domain
+  end
+  when !r.reply.domains
+    row Find a Domain to Register
+    icon search
+    open https://www.namesilo.com/domain/search-domains
+    label Go to NameSilo Domain Search
+  end
+  nothing You have no active domains
+end
+
+[domains info]
+when set.ote = yes
+  fetch https://ote.namesilo.com/api/getDomainInfo?version=1&type=json&key={secret:ote-key}&domain={value}
+    as r
+else
+  fetch https://www.namesilo.com/api/getDomainInfo?version=1&type=json&key={secret:key}&domain={value}
+    as r
+end
+when r.reply.code != 300
+  nothing NameSilo says: {r.reply.detail}
+else
+  section {value}
+  row {r.reply.status}
+  beside Status
+  icon check
+  copy {r.reply.status}
+  row {r.reply.created|date}
+  beside Created
+  icon calendar
+  copy {r.reply.created}
+  row {r.reply.expires|date}
+  beside Expires
+  icon clock
+  copy {r.reply.expires}
+  row {r.reply.locked}
+  beside Locked
+  icon lock
+  copy {r.reply.locked}
+  row {r.reply.private}
+  beside Private
+  icon key
+  copy {r.reply.private}
+  row {r.reply.auto_renew}
+  beside Auto Renew
+  icon refresh
+  copy {r.reply.auto_renew}
+  row {r.reply.email_verification_required}
+  beside Email Verification Required
+  icon mail
+  copy {r.reply.email_verification_required}
+  section Name Servers
+  each r.reply.nameservers
+  sort position
+    row {nameserver, .}
+    icon server
+    copy {nameserver, .}
+    label Copy Name Server
+  end
+  section Contact IDs
+  row {r.reply.contact_ids.registrant}
+  beside Registrant
+  icon user
+  copy {r.reply.contact_ids.registrant}
+  row {r.reply.contact_ids.administrative}
+  beside Administrative
+  icon user
+  copy {r.reply.contact_ids.administrative}
+  row {r.reply.contact_ids.technical}
+  beside Technical
+  icon user
+  copy {r.reply.contact_ids.technical}
+  row {r.reply.contact_ids.billing}
+  beside Billing
+  icon user
+  copy {r.reply.contact_ids.billing}
+end
+
+[domains dns]
+let domain {value}
+when set.ote = yes
+  fetch https://ote.namesilo.com/api/dnsListRecords?version=1&type=json&key={secret:ote-key}&domain={value}
+    as r
+else
+  fetch https://www.namesilo.com/api/dnsListRecords?version=1&type=json&key={secret:key}&domain={value}
+    as r
+end
+when r.reply.code != 300
+  nothing NameSilo says: {r.reply.detail}
+else
+  section {value}
+  when r.reply.resource_record.record_id
+    read records [{r.reply.resource_record|json|replace:"value"="val"}]
+  else
+    read records {r.reply.resource_record|json|replace:"value"="val"}
+  end
+  each records
+  match {host} {type} {val}
+    row {host}
+    beside {type} {val}
+    note TTL {ttl} · distance {distance}
+    icon server
+    copy {val}
+    label Copy Value
+    copy {record_id}
+    label Copy Record ID
+    do add {domain}
+    label Add DNS Record
+    question type Type
+    kind choice
+    choice A A (IPv4 address)
+    choice AAAA AAAA (IPv6 address)
+    choice CNAME CNAME
+    choice MX MX
+    choice TXT TXT
+    choice SRV SRV (weight:port:target)
+    choice CAA CAA (flag:tag:value)
+    question host Host, @ for the domain itself
+    start @
+    question val Value
+    question distance Distance, for MX
+    start 10
+    question ttl TTL in seconds, 3600 or more
+    start 7207
+  end
+  row Add DNS Record
+  icon plus
+  do add {value}
+  label Add
+  question type Type
+  kind choice
+  choice A A (IPv4 address)
+  choice AAAA AAAA (IPv6 address)
+  choice CNAME CNAME
+  choice MX MX
+  choice TXT TXT
+  choice SRV SRV (weight:port:target)
+  choice CAA CAA (flag:tag:value)
+  question host Host, @ for the domain itself
+  start @
+  question val Value
+  question distance Distance, for MX
+  start 10
+  question ttl TTL in seconds, 3600 or more
+  start 7207
+  nothing No DNS records yet
+end
+
+[do domains add]
+when set.ote = yes
+  fetch https://ote.namesilo.com/api/dnsAddRecord?version=1&type=json&key={secret:ote-key}&domain={value}&rrtype={answer.type}&rrhost={answer.host|replace:@=}&rrvalue={answer.val}&rrdistance={answer.distance}&rrttl={answer.ttl}
+    as r
+else
+  fetch https://www.namesilo.com/api/dnsAddRecord?version=1&type=json&key={secret:key}&domain={value}&rrtype={answer.type}&rrhost={answer.host|replace:@=}&rrvalue={answer.val}&rrdistance={answer.distance}&rrttl={answer.ttl}
+    as r
+end
+when r.reply.code != 300
+  nothing NameSilo says: {r.reply.detail}
+else
+  say DNS record added
+end
+
+[domains ns]
+let domain {value}
+when set.ote = yes
+  fetch https://ote.namesilo.com/api/listRegisteredNameServers?version=1&type=json&key={secret:ote-key}&domain={value}
+    as r
+else
+  fetch https://www.namesilo.com/api/listRegisteredNameServers?version=1&type=json&key={secret:key}&domain={value}
+    as r
+end
+when r.reply.code != 300
+  nothing NameSilo says: {r.reply.detail}
+else
+  section {value}
+  when r.reply.hosts.host
+    read hosts [{r.reply.hosts|json}]
+  else
+    read hosts {r.reply.hosts|json}
+  end
+  each hosts
+  match {host}
+    row {host, .}
+    beside {ip}
+    note {ip2}
+    icon server
+    copy {host, .}
+    label Copy Name Server
+    copy {ip}
+    label Copy IP
+    do addns {domain}
+    label Add Name Server
+    question host Name of the Server, such as ns1.example.com
+    question ips Its IP addresses, with spaces between
+    do change {domain}
+    label Change Name Servers
+    question ns Name servers, two to thirteen with spaces between
+  end
+  row Add Name Server
+  icon plus
+  do addns {value}
+  label Add
+  question host Name of the Server, such as ns1.example.com
+  question ips Its IP addresses, with spaces between
+  row Change Name Servers
+  icon wrench
+  do change {value}
+  label Change
+  question ns Name servers, two to thirteen with spaces between
+  nothing No registered name server
+end
+
+[do domains addns]
+let ips {answer.ips}
+let more
+when answer.ips|word:2
+  set more {more}&ip2={ips|word:2}
+end
+when answer.ips|word:3
+  set more {more}&ip3={ips|word:3}
+end
+when answer.ips|word:4
+  set more {more}&ip4={ips|word:4}
+end
+when answer.ips|word:5
+  set more {more}&ip5={ips|word:5}
+end
+when set.ote = yes
+  fetch https://ote.namesilo.com/api/addRegisteredNameServer?version=1&type=json&key={secret:ote-key}&domain={value}&new_host={answer.host}&ip1={ips|word:1}{more|raw}
+    as r
+else
+  fetch https://www.namesilo.com/api/addRegisteredNameServer?version=1&type=json&key={secret:key}&domain={value}&new_host={answer.host}&ip1={ips|word:1}{more|raw}
+    as r
+end
+when r.reply.code != 300
+  nothing NameSilo says: {r.reply.detail}
+else
+  say Name server added
+end
+
+[do domains change]
+let more
+let n2 {answer.ns|word:2}
+when n2
+  set more {more}&ns2={n2}
+end
+let n3 {answer.ns|word:3}
+when n3
+  set more {more}&ns3={n3}
+end
+let n4 {answer.ns|word:4}
+when n4
+  set more {more}&ns4={n4}
+end
+let n5 {answer.ns|word:5}
+when n5
+  set more {more}&ns5={n5}
+end
+let n6 {answer.ns|word:6}
+when n6
+  set more {more}&ns6={n6}
+end
+let n7 {answer.ns|word:7}
+when n7
+  set more {more}&ns7={n7}
+end
+let n8 {answer.ns|word:8}
+when n8
+  set more {more}&ns8={n8}
+end
+let n9 {answer.ns|word:9}
+when n9
+  set more {more}&ns9={n9}
+end
+let n10 {answer.ns|word:10}
+when n10
+  set more {more}&ns10={n10}
+end
+let n11 {answer.ns|word:11}
+when n11
+  set more {more}&ns11={n11}
+end
+let n12 {answer.ns|word:12}
+when n12
+  set more {more}&ns12={n12}
+end
+let n13 {answer.ns|word:13}
+when n13
+  set more {more}&ns13={n13}
+end
+when set.ote = yes
+  fetch https://ote.namesilo.com/api/changeNameServers?version=1&type=json&key={secret:ote-key}&domain={value}&ns1={answer.ns|word:1}{more|raw}
+    as r
+else
+  fetch https://www.namesilo.com/api/changeNameServers?version=1&type=json&key={secret:key}&domain={value}&ns1={answer.ns|word:1}{more|raw}
+    as r
+end
+when r.reply.code != 300
+  nothing NameSilo says: {r.reply.detail}
+else
+  say Name servers changed
+end
+
+[domains mail]
+let domain {value}
+when set.ote = yes
+  fetch https://ote.namesilo.com/api/listEmailForwards?version=1&type=json&key={secret:ote-key}&domain={value}
+    as r
+else
+  fetch https://www.namesilo.com/api/listEmailForwards?version=1&type=json&key={secret:key}&domain={value}
+    as r
+end
+when r.reply.code != 300
+  nothing NameSilo says: {r.reply.detail}
+else
+  section {value}
+  when r.reply.addresses.email
+    read forwards [{r.reply.addresses|json}]
+  else
+    read forwards {r.reply.addresses|json}
+  end
+  each forwards
+  match {email} {forwards_to}
+    row {email}
+    beside {forwards_to}
+    icon mail
+    copy {email}
+    label Copy Address
+    copy {forwards_to}
+    label Copy Forward
+    do forward {domain} {email|before:@} {forwards_to}
+    label Configure Email Forward
+    question email Address before the @
+    when email|before:@
+      start {email|before:@}
+    end
+    question to Forward to
+    start {forwards_to}
+  end
+  row Configure Email Forward
+  icon plus
+  do forward {value}
+  label Configure
+  question email Address before the @
+  question to Forward to
+  nothing No email forwards yet
+end
+
+[do domains forward]
+when set.ote = yes
+  fetch https://ote.namesilo.com/api/configureEmailForward?version=1&type=json&key={secret:ote-key}&domain={value|word:1}&email={answer.email}&forward1={answer.to}
+    as r
+else
+  fetch https://www.namesilo.com/api/configureEmailForward?version=1&type=json&key={secret:key}&domain={value|word:1}&email={answer.email}&forward1={answer.to}
+    as r
+end
+when r.reply.code != 300
+  nothing NameSilo says: {r.reply.detail}
+else
+  say Email forward saved
+end
+
+[whois]
+let q {typed|trim|lower}
+when !q
+  nothing Type a domain such as example.com
+else
+  when set.ote = yes
+    fetch https://ote.namesilo.com/api/whoisInfo?version=1&type=json&key={secret:ote-key}&domain={q}
+      as r
+  else
+    fetch https://www.namesilo.com/api/whoisInfo?version=1&type=json&key={secret:key}&domain={q}
+      as r
+  end
+  when r.reply.code != 300
+    nothing NameSilo says: {r.reply.detail}
+  else
+    section {r.reply.domain}
+    row {r.reply.registrar|or:N/A}
+    beside Registrar
+    icon building
+    copy {r.reply.registrar|or:N/A}
+    row {r.reply.registered|or:N/A}
+    beside Registered
+    icon check
+    copy {r.reply.registered|or:N/A}
+    row {r.reply.created|date|or:N/A}
+    beside Created
+    icon calendar
+    copy {r.reply.created|or:N/A}
+    row {r.reply.changed|or:N/A}
+    beside Changed
+    icon refresh
+    copy {r.reply.changed|or:N/A}
+    row {r.reply.expires|date|or:N/A}
+    beside Expires
+    icon clock
+    copy {r.reply.expires|or:N/A}
+  end
+end
+
+[orders]
+when set.ote = yes
+  fetch https://ote.namesilo.com/api/listOrders?version=1&type=json&key={secret:ote-key}
+    as r
+else
+  fetch https://www.namesilo.com/api/listOrders?version=1&type=json&key={secret:key}
+    as r
+end
+when r.reply.code != 300
+  nothing NameSilo says: {r.reply.detail}
+else
+  when r.reply.order.order_number
+    read orders [{r.reply.order|json}]
+  else
+    read orders {r.reply.order|json}
+  end
+  each orders
+  match {order_number} {method} {order_date}
+    row {order_number}
+    beside {order_date|date}
+    note {method} · ${total}
+    icon file-text
+    go order {order_number}
+    label View Order Details
+    copy {order_number}
+    label Copy Order Number
+  end
+  nothing No orders yet
+end
+
+[orders order]
+when set.ote = yes
+  fetch https://ote.namesilo.com/api/orderDetails?version=1&type=json&key={secret:ote-key}&order_number={value}
+    as r
+else
+  fetch https://www.namesilo.com/api/orderDetails?version=1&type=json&key={secret:key}&order_number={value}
+    as r
+end
+when r.reply.code != 300
+  nothing NameSilo says: {r.reply.detail}
+else
+  section Order {value}
+  when r.reply.order_details.description
+    read details [{r.reply.order_details|json}]
+  else
+    read details {r.reply.order_details|json}
+  end
+  each details
+    row {description}
+    beside {years_qty|plural:year/years}
+    note price ${price} · subtotal ${subtotal} · {status}
+    icon dot
+    copy {description}
+  end
+  nothing No lines in this order
+end
+
+[prices]
+when set.ote = yes
+  fetch https://ote.namesilo.com/api/getPrices?version=1&type=json&key={secret:ote-key}
+    as r
+else
+  fetch https://www.namesilo.com/api/getPrices?version=1&type=json&key={secret:key}
+    as r
+end
+when r.reply.code != 300
+  nothing NameSilo says: {r.reply.detail}
+else
+  let order {filter|map:reg=is.registration,renew=is.renew,transfer=is.transfer,*=none}
+  each pairs r.reply
+  sort {order}
+  match {key}
+    when is.registration
+      row .{key}
+      beside ${is.registration} to register
+      note renew ${is.renew} · transfer ${is.transfer}
+      icon globe
+      copy .{key} ${is.registration}
+      label Copy Price
+      open https://www.namesilo.com/domain/search-domains
+      label Go to NameSilo Domain Search
+    end
+  end
+  nothing No ending matches
+end
+
+[balance]
+when set.ote = yes
+  fetch https://ote.namesilo.com/api/getAccountBalance?version=1&type=json&key={secret:ote-key}
+    as r
+else
+  fetch https://www.namesilo.com/api/getAccountBalance?version=1&type=json&key={secret:key}
+    as r
+end
+when r.reply.code != 300
+  nothing NameSilo says: {r.reply.detail}
+else
+  row ${r.reply.balance}
+  beside Account Balance
+  icon dollar
+  copy {r.reply.balance}
+  label Copy Balance
+end
+
+[auctions]
+when set.ote = yes
+  fetch https://ote.namesilo.com/public/api/listAuctions?version=1&type=json&key={secret:ote-key}
+    as r
+else
+  fetch https://www.namesilo.com/public/api/listAuctions?version=1&type=json&key={secret:key}
+    as r
+end
+when r.reply.code != 300
+  nothing NameSilo says: {r.reply.detail}
+else
+  each r.reply.body
+  match {domain}
+    row {domain}
+    beside {typeId|map:1=Customer auction,*=Expired domain auction}
+    note ${currentBid} · {statusId|map:2=expired domain active,3=closed with a winner,9=customer sale active,11=sale waiting,16=closed with a payment plan,*=} · ends {auctionEndsOn|date}
+    icon clock
+    go auction {id}
+    label View Auction
+    open {url}
+    label Open Auction
+    copy {domain}
+    label Copy Domain
+  end
+  nothing No auctions
+end
+
+[auctions auction]
+when set.ote = yes
+  fetch https://ote.namesilo.com/public/api/viewAuction?version=1&type=json&key={secret:ote-key}&auctionId={value}
+    as r
+else
+  fetch https://www.namesilo.com/public/api/viewAuction?version=1&type=json&key={secret:key}&auctionId={value}
+    as r
+end
+when r.reply.code != 300
+  nothing NameSilo says: {r.reply.detail}
+else
+  section {r.reply.body.domain}
+  row ${r.reply.body.minBid}
+  beside Minimum Bid
+  icon dollar
+  copy {r.reply.body.minBid}
+  row ${r.reply.body.currentBid}
+  beside Current Bid
+  icon dollar
+  copy {r.reply.body.currentBid}
+  row ${r.reply.body.maxBid}
+  beside Highest Bid
+  icon dollar
+  copy {r.reply.body.maxBid}
+  row {r.reply.body.isValid|map:true=Yes,*=No}
+  beside Valid
+  icon check
+  copy {r.reply.body.isValid}
+  row {r.reply.body.isPrivate|map:true=Yes,*=No}
+  beside Private
+  icon lock
+  copy {r.reply.body.isPrivate}
+  row {r.reply.body.showReserve|map:true=Yes,*=No}
+  beside Show Reserve
+  icon tag
+  copy {r.reply.body.showReserve}
+  row {r.reply.body.authKey}
+  beside Auth Key
+  icon key
+  copy {r.reply.body.authKey}
+  row {r.reply.body.errors.0.message}
+  icon warning-triangle
+end
+
+[contacts]
+when set.ote = yes
+  fetch https://ote.namesilo.com/api/contactList?version=1&type=json&key={secret:ote-key}
+    as r
+else
+  fetch https://www.namesilo.com/api/contactList?version=1&type=json&key={secret:key}
+    as r
+end
+when r.reply.code != 300
+  nothing NameSilo says: {r.reply.detail}
+else
+  when r.reply.contact.contact_id
+    read people [{r.reply.contact|json}]
+  else
+    read people {r.reply.contact|json}
+  end
+  each people
+  match {nickname} {first_name} {last_name} {email}
+    row {nickname, contact_id}
+    beside {first_name} {last_name}
+    note {email}
+    icon user
+    go contact {contact_id}
+    label Show Contact
+    copy {email}
+    label Copy Email
+  end
+  nothing No contacts
+end
+
+[contacts contact]
+when set.ote = yes
+  fetch https://ote.namesilo.com/api/contactList?version=1&type=json&key={secret:ote-key}
+    as r
+else
+  fetch https://www.namesilo.com/api/contactList?version=1&type=json&key={secret:key}
+    as r
+end
+when r.reply.code != 300
+  nothing NameSilo says: {r.reply.detail}
+else
+  when r.reply.contact.contact_id
+    read people [{r.reply.contact|json}]
+  else
+    read people {r.reply.contact|json}
+  end
+  each people
+    when contact_id = {value}
+      section {nickname}
+      when company
+        row {company}
+        beside Company
+        icon building
+        copy {company}
+      end
+      when first_name
+        row {first_name}
+        beside First Name
+        icon user
+        copy {first_name}
+      end
+      when last_name
+        row {last_name}
+        beside Last Name
+        icon user
+        copy {last_name}
+      end
+      when address
+        row {address}
+        beside Address
+        icon home
+        copy {address}
+      end
+      when address2
+        row {address2}
+        beside Address 2
+        icon home
+        copy {address2}
+      end
+      when city
+        row {city}
+        beside City
+        icon pin
+        copy {city}
+      end
+      when state
+        row {state}
+        beside State
+        icon pin
+        copy {state}
+      end
+      when zip
+        row {zip}
+        beside Zip
+        icon pin
+        copy {zip}
+      end
+      when country
+        row {country}
+        beside Country
+        icon globe
+        copy {country}
+      end
+      when email
+        row {email}
+        beside Email
+        icon mail
+        copy {email}
+      end
+      when phone
+        row {phone}
+        beside Phone
+        icon info
+        copy {phone}
+      end
+      when fax
+        row {fax}
+        beside Fax
+        icon info
+        copy {fax}
+      end
+    end
+  end
+  nothing That contact is gone
+end

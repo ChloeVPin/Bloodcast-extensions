@@ -1,0 +1,486 @@
+[part event-row]
+row {title}
+words {slug}
+note {volume24hr|short|then:$}{volume24hr|short} {volume24hr|then:today}
+icon bar-chart
+go event {slug}
+label View Markets
+open https://polymarket.com/event/{slug}/
+label Open Market
+copy https://polymarket.com/event/{slug}/
+label Copy Market URL
+go raw {slug}
+label View Raw Data
+
+# A price of 0.634 as a percentage.
+[part percent]
+set pc {=price * 100|decimal:1}%
+
+[markets]
+when typed
+  fetch https://gamma-api.polymarket.com/public-search?q={typed}&limit_per_type=25&events_status=active&sort=volume_24hr&page={more|or:1}
+    failed 429 Polymarket takes no more questions for a moment
+  section Search Results
+  each events
+    use event-row
+  end
+  when pagination.hasMore = true
+    more {=more + 1|or:2}
+  end
+  when !more && !events.0
+    nothing No market found
+  end
+else
+  let offset {more|or:0}
+  fetch https://gamma-api.polymarket.com/events?limit=10&active=true&closed=false&order=volume24hr&ascending=false&offset={offset}
+    failed 429 Polymarket takes no more questions for a moment
+  section Top Markets by 24h Volume
+  each .
+    use event-row
+  end
+  when .9
+    more {=offset + 10}
+  end
+end
+
+[markets event]
+fetch https://gamma-api.polymarket.com/events?slug={value}
+  failed 429 Polymarket takes no more questions for a moment
+each .
+  let eslug {slug}
+  section {title}
+  each markets
+    read names {outcomes}
+    read prices {outcomePrices}
+    let shown
+    let n 0
+    each names
+      let at {n}
+      set n {=n + 1}
+      let price {prices.{at}}
+      let pc
+      use percent
+      set shown {shown} {.} {pc}
+    end
+    row {groupItemTitle|or:{question}}
+    beside {shown|trim}
+    words {question}
+    note {volume24hr|short}
+    when closed = true
+      icon close
+    else
+      icon bar-chart
+    end
+    go market {slug}
+    label View Market Details
+    open https://polymarket.com/event/{eslug}/
+    label Open Market
+    copy {question}: {shown|trim} https://polymarket.com/event/{eslug}/
+    label Copy Market Summary
+    copy https://polymarket.com/event/{eslug}/
+    label Copy Market URL
+  end
+  row Full Event Details
+  icon file-text
+  go about {slug}
+  label View Full Market Details
+end
+nothing No market found
+
+[markets about]
+fetch https://gamma-api.polymarket.com/events?slug={value}
+each .
+  page # {title}
+  page
+  page {description}
+  page
+  page - Volume, 24 hours: {volume24hr|decimal:2}
+  page - Volume: {volume|decimal:2}
+  page - Liquidity: {liquidity|decimal:2}
+  page - Ends: {endDate|date}
+  let tags
+  each tags
+    set tags {tags} #{label}
+  end
+  page - Tags: {tags|trim}
+  open https://polymarket.com/event/{slug}/
+  label Open Market
+  copy https://polymarket.com/event/{slug}/
+  label Copy Market URL
+  go raw {slug}
+  label View Raw Data
+end
+
+[markets raw]
+fetch https://gamma-api.polymarket.com/events?slug={value}
+page ```
+page {.|json}
+page ```
+copy {.|json}
+label Copy Raw Data
+
+[markets market]
+fetch https://gamma-api.polymarket.com/markets?slug={value}
+  as open
+also https://gamma-api.polymarket.com/markets?slug={value}&closed=true
+  as shut
+let token
+let first
+each open
+  read ids {clobTokenIds}
+  read names {outcomes}
+  set token {ids.0}
+  set first {names.0}
+end
+each shut
+  read ids {clobTokenIds}
+  read names {outcomes}
+  set token {ids.0}
+  set first {names.0}
+end
+when token
+  fetch https://clob.polymarket.com/prices-history?interval=max&market={token}&fidelity=1440
+    failed * go on
+    as past
+end
+each open
+  use market-page
+end
+each shut
+  use market-page
+end
+
+[part market-page]
+read names {outcomes}
+read prices {outcomePrices}
+let eslug {events.0.slug|or:{slug}}
+page # {question}
+page
+let n 0
+let summary
+each names
+  let at {n}
+  set n {=n + 1}
+  let price {prices.{at}}
+  let pc
+  use percent
+  page - **{.}** {pc}  (${price})
+  set summary {summary} {.} {pc}
+end
+page
+let state
+when active = true
+  set state Active
+end
+when closed = true
+  set state Closed
+end
+when archived = true
+  set state Archived
+end
+page - Status: {state}
+page - Volume, 24 hours: {volume24hr|decimal:2}
+page - Spread: {spread}
+page - Smallest price step: {orderPriceMinTickSize}
+page - Smallest order: {orderMinSize}
+when past.history.0
+  page
+  page ## {first}, the last days
+  page ```
+  each past.history
+    reverse
+    take 21
+    let price {p}
+    let pc
+    use percent
+    let width {=round(p * 30, 0)}
+    page {t|date}  {pc}  {width|then:█|repeat:{width}}
+  end
+  page ```
+end
+open https://polymarket.com/event/{eslug}/
+label Open Market
+copy https://polymarket.com/event/{eslug}/
+label Copy Market URL
+copy {question}: {summary|trim} https://polymarket.com/event/{eslug}/
+label Copy Market Summary
+go rawmarket {slug}
+label View Raw Data
+
+[markets rawmarket]
+fetch https://gamma-api.polymarket.com/markets?slug={value}
+  as open
+also https://gamma-api.polymarket.com/markets?slug={value}&closed=true
+  as shut
+let found {open|json}
+when !open.0
+  set found {shut|json}
+end
+page ```
+page {found|raw}
+page ```
+copy {found|raw}
+label Copy Raw Data
+
+[part trader-row]
+let shown {user_name}
+let wallet {user_id}
+row {shown|or:{wallet}}
+when shown|cut:0,2|lower != 0x
+  when shown
+    beside {wallet}
+  end
+end
+let money {pnl|decimal:0|then:$}{pnl|decimal:0}
+note {rank|then:#}{rank} · {money|replace:$-=-$}
+when verified = true
+  icon check #30a46c
+else
+  icon user
+end
+go trader {wallet}
+label View Details
+copy {wallet}
+label Copy Wallet Address
+open https://polymarket.com/profile/{wallet}
+label Open Polymarket Profile
+when x_username
+  open https://x.com/{x_username}
+  label Open X Profile
+end
+
+[traders]
+when !typed
+  fetch https://data-api.polymarket.com/v2/leaderboard?time_period=day&limit=20
+    failed 429 Polymarket takes no more questions for a moment
+  section Today's Top Traders
+  each data
+    use trader-row
+  end
+else
+  when typed|length = 42 && typed has 0x
+    fetch https://gamma-api.polymarket.com/public-profile?address={typed}
+      failed 404 No profile has this address
+      failed 429 Polymarket takes no more questions for a moment
+    row {name|or:{pseudonym|or:{typed}}}
+    beside {bio}
+    icon user
+    go trader {typed}
+    label View Details
+    copy {typed}
+    label Copy Wallet Address
+    open https://polymarket.com/profile/{typed}
+    label Open Polymarket Profile
+    when x_username
+      open https://x.com/{x_username}
+      label Open X Profile
+    end
+  else
+    fetch https://gamma-api.polymarket.com/public-search?q={typed}&search_profiles=true&limit_per_type=30
+      failed 429 Polymarket takes no more questions for a moment
+    section Traders
+    each profiles
+      row {name|or:{pseudonym}}
+      beside {proxyWallet}
+      icon user
+      go trader {proxyWallet}
+      label View Details
+      copy {proxyWallet}
+      label Copy Wallet Address
+      open https://polymarket.com/profile/{proxyWallet}
+      label Open Polymarket Profile
+    end
+    nothing No trader of this name
+  end
+end
+
+[traders trader]
+let w {value}
+fetch https://data-api.polymarket.com/v2/leaderboard?time_period=day&user={w}
+  as day
+also https://data-api.polymarket.com/v2/leaderboard?time_period=week&user={w}
+  as week
+also https://data-api.polymarket.com/v2/leaderboard?time_period=month&user={w}
+  as month
+also https://data-api.polymarket.com/v2/leaderboard?time_period=all&user={w}
+  as all
+also https://gamma-api.polymarket.com/public-profile?address={w}
+  failed * go on
+  as who
+section Profit and Loss
+row All Time
+let allmoney {all.data.pnl|then:$}{all.data.pnl|decimal:2}
+note {allmoney|replace:$-=-$}
+beside {all.data.rank_pnl|then:Rank }{all.data.rank_pnl}
+icon trophy
+open https://polymarket.com/profile/{w}
+label Open Polymarket Profile
+when who.xUsername
+  open https://x.com/{who.xUsername}
+  label Open X (twitter) Profile
+end
+row This Month
+let monthmoney {month.data.pnl|then:$}{month.data.pnl|decimal:2}
+note {monthmoney|replace:$-=-$}
+beside {month.data.rank_pnl|then:Rank }{month.data.rank_pnl}
+icon calendar
+open https://polymarket.com/profile/{w}
+label Open Polymarket Profile
+row This Week
+let weekmoney {week.data.pnl|then:$}{week.data.pnl|decimal:2}
+note {weekmoney|replace:$-=-$}
+beside {week.data.rank_pnl|then:Rank }{week.data.rank_pnl}
+icon calendar
+open https://polymarket.com/profile/{w}
+label Open Polymarket Profile
+row Today
+let daymoney {day.data.pnl|then:$}{day.data.pnl|decimal:2}
+note {daymoney|replace:$-=-$}
+beside {day.data.rank_pnl|then:Rank }{day.data.rank_pnl}
+icon clock
+open https://polymarket.com/profile/{w}
+label Open Polymarket Profile
+section More
+row Ranks by Category
+icon list
+go ranks {w}
+row Open Positions
+icon bar-chart
+go open {w}
+row Closed Positions
+icon check
+go closed {w}
+
+[traders ranks]
+let w {value}
+fetch https://data-api.polymarket.com/v2/leaderboard?time_period=all&category=POLITICS&user={w}
+  as politics
+also https://data-api.polymarket.com/v2/leaderboard?time_period=all&category=CRYPTO&user={w}
+  as crypto
+also https://data-api.polymarket.com/v2/leaderboard?time_period=all&category=SPORTS&user={w}
+  as sports
+also https://data-api.polymarket.com/v2/leaderboard?time_period=all&category=FINANCE&user={w}
+  as finance
+also https://data-api.polymarket.com/v2/leaderboard?time_period=all&category=CULTURE&user={w}
+  as culture
+fetch https://data-api.polymarket.com/v2/leaderboard?time_period=all&category=MENTIONS&user={w}
+  as mentions
+also https://data-api.polymarket.com/v2/leaderboard?time_period=all&category=WEATHER&user={w}
+  as weather
+also https://data-api.polymarket.com/v2/leaderboard?time_period=all&category=ECONOMICS&user={w}
+  as economics
+also https://data-api.polymarket.com/v2/leaderboard?time_period=all&category=TECH&user={w}
+  as tech
+row Politics
+note {politics.data.rank_pnl|then:Rank }{politics.data.rank_pnl|or:Not ranked}
+let money {politics.data.pnl|decimal:0|then:$}{politics.data.pnl|decimal:0}
+beside {money|replace:$-=-$}
+icon trophy
+row Crypto
+note {crypto.data.rank_pnl|then:Rank }{crypto.data.rank_pnl|or:Not ranked}
+let money {crypto.data.pnl|decimal:0|then:$}{crypto.data.pnl|decimal:0}
+beside {money|replace:$-=-$}
+icon trophy
+row Sports
+note {sports.data.rank_pnl|then:Rank }{sports.data.rank_pnl|or:Not ranked}
+let money {sports.data.pnl|decimal:0|then:$}{sports.data.pnl|decimal:0}
+beside {money|replace:$-=-$}
+icon trophy
+row Finance
+note {finance.data.rank_pnl|then:Rank }{finance.data.rank_pnl|or:Not ranked}
+let money {finance.data.pnl|decimal:0|then:$}{finance.data.pnl|decimal:0}
+beside {money|replace:$-=-$}
+icon trophy
+row Culture
+note {culture.data.rank_pnl|then:Rank }{culture.data.rank_pnl|or:Not ranked}
+let money {culture.data.pnl|decimal:0|then:$}{culture.data.pnl|decimal:0}
+beside {money|replace:$-=-$}
+icon trophy
+row Mentions
+note {mentions.data.rank_pnl|then:Rank }{mentions.data.rank_pnl|or:Not ranked}
+let money {mentions.data.pnl|decimal:0|then:$}{mentions.data.pnl|decimal:0}
+beside {money|replace:$-=-$}
+icon trophy
+row Weather
+note {weather.data.rank_pnl|then:Rank }{weather.data.rank_pnl|or:Not ranked}
+let money {weather.data.pnl|decimal:0|then:$}{weather.data.pnl|decimal:0}
+beside {money|replace:$-=-$}
+icon trophy
+row Economics
+note {economics.data.rank_pnl|then:Rank }{economics.data.rank_pnl|or:Not ranked}
+let money {economics.data.pnl|decimal:0|then:$}{economics.data.pnl|decimal:0}
+beside {money|replace:$-=-$}
+icon trophy
+row Tech
+note {tech.data.rank_pnl|then:Rank }{tech.data.rank_pnl|or:Not ranked}
+let money {tech.data.pnl|decimal:0|then:$}{tech.data.pnl|decimal:0}
+beside {money|replace:$-=-$}
+icon trophy
+
+[traders open]
+fetch https://data-api.polymarket.com/v2/positions?user={value}&sort_by=CURRENT_VALUE&sort_direction=DESC&limit=50&title={typed}{more|then:&cursor={more}}
+  failed 429 Polymarket takes no more questions for a moment
+each data
+  when redeemable != true && current_price > 0
+    row {title}
+    beside {outcome}
+    note ${current_value|decimal:2} · {percent_pnl|decimal:1}%
+    when total_pnl < 0
+      icon dot #e5484d
+    else
+      icon dot #30a46c
+    end
+    go position {event_slug|or:{slug}}
+    label View Markets
+    open https://polymarket.com/event/{event_slug|or:{slug}}/
+    label Open Market
+    copy {title}: {outcome}, {current_size|decimal:1} shares at {avg_price|decimal:3}, now {current_price|decimal:3}, {total_pnl|decimal:2} USD
+    label Copy Market Summary
+  end
+end
+when pagination.has_more = true
+  more {pagination.next_cursor}
+end
+nothing No open position
+
+[traders closed]
+fetch https://data-api.polymarket.com/v2/positions?user={value}&status=CLOSED&limit=50&title={typed}{more|then:&cursor={more}}
+  failed 429 Polymarket takes no more questions for a moment
+each data
+  row {title}
+  beside {outcome}
+  note ${realized_pnl|decimal:2} · {end_date|date}
+  when realized_pnl < 0
+    icon dot #e5484d
+  else
+    icon dot #30a46c
+  end
+  go position {event_slug|or:{slug}}
+  label View Markets
+  open https://polymarket.com/event/{event_slug|or:{slug}}/
+  label Open Market
+  copy {title}: {outcome}, {realized_pnl|decimal:2} USD realized
+  label Copy Market Summary
+end
+when pagination.has_more = true
+  more {pagination.next_cursor}
+end
+nothing No closed position
+
+[traders position]
+fetch https://gamma-api.polymarket.com/events?slug={value}
+each .
+  page # {title}
+  page
+  each markets
+    read names {outcomes}
+    read prices {outcomePrices}
+    page - {groupItemTitle|or:{question}}: {names.0} {=prices.0 * 100|decimal:1}%
+  end
+  page
+  page {description}
+  open https://polymarket.com/event/{slug}/
+  label Open Market
+  copy https://polymarket.com/event/{slug}/
+  label Copy Market URL
+end

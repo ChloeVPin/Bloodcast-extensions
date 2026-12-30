@@ -1,0 +1,370 @@
+[search]
+when typed has http
+  row GET {typed}
+  icon download
+  do fetch GET {typed}
+  label Send Webhook
+  row POST {typed}
+  icon upload
+  do push POST {typed}
+  label Send Webhook
+  question type Body Type
+  kind choice
+  start fields
+  choice fields Key-Value Fields
+  choice raw Raw JSON
+  question body Body
+  about Fields as name=value, one to a line
+  kind text
+  start
+  question name Save As
+  about Leave empty to send only
+  start
+  row PUT {typed}
+  icon upload
+  do push PUT {typed}
+  label Send Webhook
+  question type Body Type
+  kind choice
+  start fields
+  choice fields Key-Value Fields
+  choice raw Raw JSON
+  question body Body
+  about Fields as name=value, one to a line
+  kind text
+  start
+  question name Save As
+  about Leave empty to send only
+  start
+  row PATCH {typed}
+  icon upload
+  do push PATCH {typed}
+  label Send Webhook
+  question type Body Type
+  kind choice
+  start fields
+  choice fields Key-Value Fields
+  choice raw Raw JSON
+  question body Body
+  about Fields as name=value, one to a line
+  kind text
+  start
+  question name Save As
+  about Leave empty to send only
+  start
+  row DELETE {typed}
+  icon trash
+  do fetch DELETE {typed}
+  label Send Webhook
+else
+  nothing Type the address, with https://
+end
+
+[saved]
+kept saved
+each lines
+  match {1} {3}
+  row {1}
+  beside {3}
+  note {2}
+  icon star
+  do again {2} {3} {4}
+  label Send Webhook
+  copy {3}
+  label Copy URL
+  copy {4}
+  label Copy Request Body
+  ask drop {1}
+  label Delete Saved Webhook
+end
+nothing Nothing saved: give a request a name when you send it
+
+[history]
+kept history
+each lines
+  match {2} {1}
+  row {1} {2}
+  beside {3|ago}
+  note {5}
+  icon clock
+  go response {nr}
+  label Show Response
+  do again {1} {2} {6}
+  label Retry
+  copy {4}
+  label Copy Response
+  copy {2}
+  label Copy URL
+  copy {6}
+  label Copy Request Body
+  do forget {3}
+  label Delete Entry
+  ask clear
+  label Clear All History
+end
+nothing Nothing sent yet
+
+[history response]
+kept history
+let wanted {value}
+each lines
+  when nr = {wanted}
+    page ## {1} {2}
+    page {4}
+    copy {4}
+    label Copy Response
+  end
+end
+
+[do search fetch]
+let m {value|word:1}
+let u {value|after: }
+when m = GET
+  fetch {u|raw}
+    method GET
+    failed * {refusal}
+    as got
+end
+when m = DELETE
+  fetch {u|raw}
+    method DELETE
+    failed * {refusal}
+    as got
+end
+keep history {m}\t{u}\t{now}\t{got|json|line}\tSent\t
+say Sent, the answer is under History
+
+[do search push]
+let m {value|word:1}
+let u {value|after: }
+let out
+let sep
+when answer.type = fields
+  each lines answer.body
+    let k {.|before:=}
+    let v {.|after:=}
+    let quoted yes
+    when v = true
+      set quoted no
+    end
+    when v = false
+      set quoted no
+    end
+    when v = null
+      set quoted no
+    end
+    when =v == v
+      set quoted no
+    end
+    when quoted = yes
+      set out {out}{sep}"{k}":"{v}"
+    else
+      set out {out}{sep}"{k}":{v}
+    end
+    set sep ,
+  end
+  set out {{out}}
+else
+  set out {answer.body}
+end
+when m = POST
+  fetch {u|raw}
+    method POST
+    header Content-Type: application/json
+    body {out|raw}
+    failed * {refusal}
+    as got
+end
+when m = PUT
+  fetch {u|raw}
+    method PUT
+    header Content-Type: application/json
+    body {out|raw}
+    failed * {refusal}
+    as got
+end
+when m = PATCH
+  fetch {u|raw}
+    method PATCH
+    header Content-Type: application/json
+    body {out|raw}
+    failed * {refusal}
+    as got
+end
+keep history {m}\t{u}\t{now}\t{got|json|line}\tSent\t{out}
+when answer.name
+  keep saved {answer.name}\t{m}\t{u}\t{out}
+end
+say Sent, the answer is under History
+
+[do saved again]
+let m {value|word:1}
+let u {value|word:2}
+let b {value|after: |after: }
+when b
+  when m = POST
+    fetch {u|raw}
+      method POST
+      header Content-Type: application/json
+      body {b|raw}
+      failed * {refusal}
+      as got
+  end
+  when m = PUT
+    fetch {u|raw}
+      method PUT
+      header Content-Type: application/json
+      body {b|raw}
+      failed * {refusal}
+      as got
+  end
+  when m = PATCH
+    fetch {u|raw}
+      method PATCH
+      header Content-Type: application/json
+      body {b|raw}
+      failed * {refusal}
+      as got
+  end
+  when m = DELETE
+    fetch {u|raw}
+      method DELETE
+      header Content-Type: application/json
+      body {b|raw}
+      failed * {refusal}
+      as got
+  end
+  when m = GET
+    fetch {u|raw}
+      method GET
+      header Content-Type: application/json
+      body {b|raw}
+      failed * {refusal}
+      as got
+  end
+else
+  when m = GET
+    fetch {u|raw}
+      method GET
+      failed * {refusal}
+      as got
+  end
+  when m = DELETE
+    fetch {u|raw}
+      method DELETE
+      failed * {refusal}
+      as got
+  end
+  when m = POST
+    fetch {u|raw}
+      method POST
+      failed * {refusal}
+      as got
+  end
+  when m = PUT
+    fetch {u|raw}
+      method PUT
+      failed * {refusal}
+      as got
+  end
+  when m = PATCH
+    fetch {u|raw}
+      method PATCH
+      failed * {refusal}
+      as got
+  end
+end
+keep history {m}\t{u}\t{now}\t{got|json|line}\tSent\t{b}
+say Sent
+
+[do history again]
+let m {value|word:1}
+let u {value|word:2}
+let b {value|after: |after: }
+when b
+  when m = POST
+    fetch {u|raw}
+      method POST
+      header Content-Type: application/json
+      body {b|raw}
+      failed * {refusal}
+      as got
+  end
+  when m = PUT
+    fetch {u|raw}
+      method PUT
+      header Content-Type: application/json
+      body {b|raw}
+      failed * {refusal}
+      as got
+  end
+  when m = PATCH
+    fetch {u|raw}
+      method PATCH
+      header Content-Type: application/json
+      body {b|raw}
+      failed * {refusal}
+      as got
+  end
+  when m = DELETE
+    fetch {u|raw}
+      method DELETE
+      header Content-Type: application/json
+      body {b|raw}
+      failed * {refusal}
+      as got
+  end
+  when m = GET
+    fetch {u|raw}
+      method GET
+      header Content-Type: application/json
+      body {b|raw}
+      failed * {refusal}
+      as got
+  end
+else
+  when m = GET
+    fetch {u|raw}
+      method GET
+      failed * {refusal}
+      as got
+  end
+  when m = DELETE
+    fetch {u|raw}
+      method DELETE
+      failed * {refusal}
+      as got
+  end
+  when m = POST
+    fetch {u|raw}
+      method POST
+      failed * {refusal}
+      as got
+  end
+  when m = PUT
+    fetch {u|raw}
+      method PUT
+      failed * {refusal}
+      as got
+  end
+  when m = PATCH
+    fetch {u|raw}
+      method PATCH
+      failed * {refusal}
+      as got
+  end
+end
+keep history {m}\t{u}\t{now}\t{got|json|line}\tSent\t{b}
+say Sent
+
+[do saved drop]
+forget saved {value}
+say Deleted
+
+[do history forget]
+forget history {value}
+say Deleted
+
+[do history clear]
+forget history
+say History cleared

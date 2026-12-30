@@ -1,0 +1,170 @@
+[track]
+when !set.employee
+  row Set Your Employee Number
+    settings employee
+    label Change Employee Number
+else
+  row Track Today
+    beside {set.employee}
+    do today
+    label Submit Time
+    question date Date
+    about A day such as 2026-12-30
+    start {now|iso|cut:0,10}
+    question start Start
+    about Such as 09:00
+    start 09:00
+    question end End
+    about Such as 17:30
+    start 17:00
+    question break Break
+    about In minutes
+    start 30
+  row Add Past Times
+    do earlier
+    label Submit Time
+    question date Date
+    about A day such as 2026-12-30
+    question start Start
+    about Such as 09:00
+    start 09:00
+    question end End
+    about Such as 17:30
+    start 17:00
+    question break Break
+    about In minutes
+    start 30
+end
+
+[past]
+row Add Past Times
+  do earlier
+  label Submit Time
+  question date Date
+  about A day such as 2026-12-30
+  question start Start
+  about Such as 09:00
+  start 09:00
+  question end End
+  about Such as 17:30
+  start 17:00
+  question break Break
+  about In minutes
+  start 30
+
+[do track today]
+use send
+
+[do track earlier]
+use send
+
+[do past earlier]
+use send
+
+[part send]
+when !set.employee
+  say Set your employee number first
+else
+  fetch https://api.personio.de/v1/auth
+  method POST
+  header Content-Type: application/json
+  body {"client_id":"{set.id}","client_secret":"{secret:secret}"}
+  failed * Personio did not accept the client ID and secret
+  let token {data.token}
+  fetch https://api.personio.de/v1/company/attendances
+  method POST
+  header Authorization: Bearer {token}
+  header Content-Type: application/json
+  body {"attendances":[{"employee":{set.employee},"date":"{answer.date}","start_time":"{answer.start}","end_time":"{answer.end}","break":{answer.break|or:0}}]}
+  failed * Personio did not take these times. Check the day and the hours
+  say Time tracked
+end
+
+[attendances]
+when !set.employee
+  row Set Your Employee Number
+    settings employee
+    label Change Employee Number
+  row Find Your Employee Number
+    go mine
+    label Find Employee Number
+else
+  let year {now|iso|cut:0,4}
+  let month {now|iso|cut:5,2}
+  when filter = last
+    set month {=(month + 10) % 12 + 1|pad:2}
+    when month = 12
+      set year {=year - 1}
+    end
+  end
+  when filter > 0
+    set month {filter}
+  end
+  let days {month|map:02=28,04=30,06=30,09=30,11=30,*=31}
+  when month = 02
+    when =year % 4 == 0
+      set days 29
+    end
+  end
+  fetch https://api.personio.de/v1/auth
+  method POST
+  header Content-Type: application/json
+  body {"client_id":"{set.id}","client_secret":"{secret:secret}"}
+  failed * Personio did not accept the client ID and secret
+  let token {data.token}
+  fetch https://api.personio.de/v1/company/attendances?employees[]={set.employee}&start_date={year}-{month}-01&end_date={year}-{month}-{days}&includePending=true&limit=200
+  header Authorization: Bearer {token}
+  let total 0
+  let count 0
+  each data
+    sort attributes.date down
+    let from {attributes.start_time}
+    let to {attributes.end_time}
+    let fh {from|before::}
+    let fm {from|after::}
+    let th {to|before::}
+    let tm {to|after::}
+    let minutes {=th * 60 + tm - fh * 60 - fm - attributes.break}
+    set total {=total + minutes}
+    set count {=count + 1}
+    row {attributes.date|date}
+    beside {from} - {to} · {attributes.comment}
+    note {=floor(minutes / 60)} h {=minutes % 60} min · {attributes.break} min break · {attributes.status|capital}
+    words {attributes.comment}
+    copy {attributes.date} {from} - {to}
+  end
+  when count > 0
+    section Month
+    row Total {=floor(total / 60)} h {=total % 60} min
+      beside {count|plural:attendance/attendances}
+      copy {=floor(total / 60)}:{=total % 60|pad:2}
+  end
+  nothing No attendances in this month
+end
+
+[attendances mine]
+use people
+
+[employees]
+use people
+
+[part people]
+fetch https://api.personio.de/v1/auth
+method POST
+header Content-Type: application/json
+body {"client_id":"{set.id}","client_secret":"{secret:secret}"}
+failed * Personio did not accept the client ID and secret
+let token {data.token}
+fetch https://api.personio.de/v1/company/employees?limit=200
+header Authorization: Bearer {token}
+each data
+  match {attributes.first_name.value} {attributes.last_name.value} {attributes.preferred_name.value}
+  row {attributes.first_name.value} {attributes.last_name.value}
+  beside {attributes.preferred_name.value}
+  note {attributes.id.value}
+  copy {attributes.id.value}
+  label Copy Employee Number
+  paste {attributes.id.value}
+  label Paste Employee Number
+end
+nothing Nobody is called that

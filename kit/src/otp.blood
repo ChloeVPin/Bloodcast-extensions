@@ -1,0 +1,186 @@
+/// Codes that change every 30 seconds, as RFC 6238 reckons them, and the links that carry their keys.
+namespace kit
+
+pub struct OneTime {
+    pub id: u64 = 0
+    pub site: str = ""
+    pub name: str = ""
+    /// The setup key in Base32, without spaces.
+    pub key: str = ""
+    /// `SHA1`, `SHA256` or `SHA512`.
+    pub hash: str = "SHA1"
+    pub digits: u64 = 6
+    pub period: i64 = 30
+}
+
+pub fn one_time_title(x: OneTime) -> str { if x.site.len() > 0u64 { x.site.clone() } else if x.name.len() > 0u64 { x.name.clone() } else { "Account ${x.id}" } }
+
+/// A setup key as sites show it: in groups, small or large, with `=` at the end or without. `""` when it is none.
+pub fn setup_key(text: str) -> str {
+    let out = ""
+    for b in std.bytes.of_str(text.upper()) {
+        if b is 32u8 | 45u8 | 61u8 | 10u8 | 9u8 { continue }
+        if !(b >= 65u8 && b <= 90u8 || b >= 50u8 && b <= 55u8) { return "" }
+        out.push(std.text.from_utf8_lossy([b]))
+    }
+    if setup_bytes(out).len() < 4u64 { "" } else { out }
+}
+
+/// What the key says: five bits for a letter. What is left at the end is nothing.
+pub fn setup_bytes(key: str) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let (held, bits): (u64, u64) = (0, 0)
+    for b in std.bytes.of_str(key) {
+        let v = if b >= 65u8 { (b - 65u8).to_u64() } else { (b - 50u8).to_u64() + 26u64 }
+        held = (held * 32u64 + v) % 65536u64
+        bits += 5u64
+        if bits >= 8u64 { bits -= 8u64; out.push((held / otp_power(bits) % 256u64).to_u8()) }
+    }
+    out
+}
+
+priv fn otp_power(n: u64) -> u64 { let x = 1u64; for _ in 0u64..n { x *= 2u64 }; x }
+
+pub fn setup_text(data: [u8]) -> str { std.enc.base32_str(data, std.enc.Base32.Standard).replace("=", "") }
+
+priv fn otp_hashed(name: str, data: [u8]) -> Vec<u8> {
+    match name {
+        "SHA256" => { let h = std.crypto.Sha256.new(); h.update(data); [b for b in h.finish()] }
+        "SHA512" => { let h = std.crypto.Sha512.new(); h.update(data); [b for b in h.finish()] }
+        _ => { let h = std.crypto.Sha1.new(); h.update(data); [b for b in h.finish()] }
+    }
+}
+
+priv fn otp_signed(name: str, key: Vec<u8>, data: Vec<u8>) -> Vec<u8> {
+    let block = if name == "SHA512" { 128u64 } else { 64u64 }
+    let k = if key.len() > block { otp_hashed(name, key) } else { key.clone() }
+    while k.len() < block { k.push(0u8) }
+    let inner: Vec<u8> = [b ^ 54u8 for b in k]
+    for b in data { inner.push(b) }
+    let outer: Vec<u8> = [b ^ 92u8 for b in k]
+    for b in otp_hashed(name, inner) { outer.push(b) }
+    otp_hashed(name, outer)
+}
+
+/// The code of the time `at`, in seconds since 1970.
+pub fn one_time_code(x: OneTime, at: i64) -> str {
+    let nr = (at / x.period).to_u64()
+    let count: Vec<u8> = [0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8]
+    for i in 0u64..8u64 { count[7u64 - i] = (nr % 256u64).to_u8(); nr /= 256u64 }
+    let h = otp_signed(x.hash, setup_bytes(x.key), count)
+    let from = (h[h.len() - 1u64] % 16u8).to_u64()
+    let n = (h[from] % 128u8).to_u64() * 16777216u64 + h[from + 1u64].to_u64() * 65536u64 + h[from + 2u64].to_u64() * 256u64 + h[from + 3u64].to_u64()
+    let out = ""
+    for _ in 0u64..x.digits { out = "${n % 10u64}$out"; n /= 10u64 }
+    out
+}
+
+/// `123 456`, easier to read.
+pub fn code_in_two(code: str) -> str { let half = code.len() / 2u64; "${code[0u64..half]} ${code[half..]}" }
+
+/// The accounts in a link of a QR code: `otpauth://` for one, `otpauth-migration://` for those that Google Authenticator hands over. Behind
+/// them how many can't be taken, for they count up in place of following the clock.
+pub fn from_otp_link(text: str) -> (Vec<OneTime>, u64) {
+    let link = text.trim()
+    if rest(link, "otpauth-migration://") is .Some(more) {
+        let data = std.text.find(more, "data=") ?? return ([], 0u64)
+        let carried = more[data + 5u64..].clone()
+        let word = otp_plain(carried[0u64..std.text.find(carried, "&") ?? carried.len()].clone(), false).replace("-", "+").replace("_", "/").replace(" ", "+")
+        while word.ends_with("=") { word = word[0u64..word.len() - 1u64].clone() }
+        while word.len() % 4u64 != 0u64 { word = "$word=" }
+        let bytes = std.enc.base64_decode_vec(std.bytes.of_str(word), std.enc.Base64.Standard) catch { _ => return ([], 0u64) }
+        return otp_payload(bytes)
+    }
+    let .Some(more) = rest(link, "otpauth://") else { return ([], 0u64) }
+    let mid = std.text.find(more, "?") ?? return ([], 0u64)
+    let path = more[0u64..mid].clone()
+    let asked = more[mid + 1u64..].clone()
+    if !path.lower().starts_with("totp/") { return ([], 1u64) }
+    let out = OneTime {}
+    let label = otp_plain(path[5u64..], false)
+    let colon = std.text.find(label, ":") ?? label.len()
+    if colon < label.len() { out.site = one_line(label[0u64..colon]); out.name = one_line(label[colon + 1u64..]) } else { out.name = one_line(label) }
+    for p in asked.split("&") {
+        let at = std.text.find(p, "=") ?? continue
+        let said = otp_plain(p[at + 1u64..], true)
+        match p[0u64..at].lower() {
+            "secret" => out.key = setup_key(said)
+            "issuer" => if said.trim().len() > 0u64 { out.site = one_line(said) }
+            "algorithm" => { let h = said.upper().replace("-", ""); if h is "SHA256" | "SHA512" { out.hash = h } else if h != "SHA1" { return ([], 1u64) } }
+            "digits" => out.digits = std.num.parse_u64(said) ?? 6u64
+            "period" => out.period = std.num.parse_i64(said) ?? 30
+            _ => {}
+        }
+    }
+    if out.key.len() == 0u64 || out.digits < 4u64 || out.digits > 9u64 || out.period < 5 || out.period > 3600 { return ([], 1u64) }
+    ([out], 0u64)
+}
+
+pub fn one_line(text: str) -> str { text.replace("\n", " ").replace("\t", " ").trim().clone() }
+
+priv fn otp_plain(text: str, form: bool) -> str { let out = ""; if form { std.enc.push_percent_decode_form_lossy(mut out, text) } else { std.enc.push_percent_decode_lossy(mut out, text) }; out }
+
+/// A number as protobuf writes it, from `at`, and what stands behind it. Behind the end when it is broken off.
+priv fn otp_number(data: [u8], at: u64) -> (u64, u64) {
+    let (n, by, i) = (0u64, 1u64, at)
+    while i < data.len() && i < at + 9u64 {
+        n += (data[i] % 128u8).to_u64() * by
+        i += 1u64
+        if data[i - 1u64] < 128u8 { return (n, i) }
+        by *= 128u64
+    }
+    (0u64, data.len() + 1u64)
+}
+
+/// The otp_fields of a message: its number, the number that it says, and its bytes.
+priv fn otp_fields(data: [u8]) -> Vec<(u64, u64, Vec<u8>)> {
+    let out: Vec<(u64, u64, Vec<u8>)> = []
+    let at = 0u64
+    while at < data.len() {
+        let (head, from) = otp_number(data, at)
+        if from > data.len() { break }
+        let (n, behind) = otp_number(data, from)
+        if behind > data.len() { break }
+        match head % 8u64 {
+            0u64 => { out.push((head / 8u64, n, [])); at = behind }
+            2u64 => {
+                if n > data.len() - behind { break }
+                out.push((head / 8u64, 0u64, [b for b in data[behind..behind + n]]))
+                at = behind + n
+            }
+            _ => break
+        }
+    }
+    out
+}
+
+priv fn otp_payload(data: Vec<u8>) -> (Vec<OneTime>, u64) {
+    let (out, left): (Vec<OneTime>, u64) = ([], 0)
+    for (nr, _, one) in otp_fields(data) {
+        if nr != 1u64 { continue }
+        let x = OneTime {}
+        let taken = true
+        for (field, n, said) in otp_fields(one) {
+            match field {
+                1u64 => x.key = setup_text(said)
+                2u64 => x.name = one_line(std.text.from_utf8_lossy(said))
+                3u64 => x.site = one_line(std.text.from_utf8_lossy(said))
+                4u64 => { if n == 2u64 { x.hash = "SHA256" } else if n == 3u64 { x.hash = "SHA512" } else if n > 3u64 { taken = false } }
+                5u64 => if n == 2u64 { x.digits = 8u64 }
+                6u64 => if n == 1u64 { taken = false }
+                _ => {}
+            }
+        }
+        // `Site:name` in the name, when the site is not said on its own or is said twice.
+        let colon = std.text.find(x.name, ":") ?? 0u64
+        if colon > 0u64 && (x.site.len() == 0u64 || x.name[0u64..colon] == x.site) { x.site = x.name[0u64..colon].clone(); x.name = one_line(x.name[colon + 1u64..]) }
+        if taken && x.key.len() > 0u64 { out.push(x) } else { left += 1u64 }
+    }
+    (out, left)
+}
+
+/// The link for another app.
+pub fn to_otp_link(x: OneTime) -> str {
+    let label = if x.site.len() > 0u64 { "${encoded(x.site)}:${encoded(x.name)}" } else { encoded(x.name) }
+    "otpauth://totp/$label?secret=${x.key}${if x.site.len() > 0u64 { "&issuer=${encoded(x.site)}" } else { "" }}&algorithm=${x.hash}&digits=${x.digits}&period=${x.period}"
+}

@@ -1,0 +1,400 @@
+[part view]
+when set.app = yes
+  open wiseread://{path}
+else
+  open https://read.readwise.io/{path}
+end
+
+[do inbox]
+let path new
+use view
+
+[do later]
+let path later
+use view
+
+[do shortlist]
+let path shortlist
+use view
+
+[do archive]
+let path archive
+use view
+
+[do home]
+let path home
+use view
+
+[do find]
+let path search
+use view
+
+# The tags as a list: "a","b"
+[part tags]
+let tags -
+set tags
+let parts {said_tags|replace:,=\n}
+each lines parts
+  set tags {tags},"{.|trim|replace:"=}"
+end
+let tags {tags|after:,}
+
+[part one]
+when tags
+  when author
+    fetch https://readwise.io/api/v3/save/
+    method POST
+    header Authorization: Token {secret:token}
+    header Content-Type: application/json
+    body {"url":"{url}","saved_using":"bloodcast","author":"{author}","tags":[{tags|raw}]}
+    failed * Readwise did not take it
+  else
+    fetch https://readwise.io/api/v3/save/
+    method POST
+    header Authorization: Token {secret:token}
+    header Content-Type: application/json
+    body {"url":"{url}","saved_using":"bloodcast","tags":[{tags|raw}]}
+    failed * Readwise did not take it
+  end
+else
+  when author
+    fetch https://readwise.io/api/v3/save/
+    method POST
+    header Authorization: Token {secret:token}
+    header Content-Type: application/json
+    body {"url":"{url}","saved_using":"bloodcast","author":"{author}"}
+    failed * Readwise did not take it
+  else
+    fetch https://readwise.io/api/v3/save/
+    method POST
+    header Authorization: Token {secret:token}
+    header Content-Type: application/json
+    body {"url":"{url}","saved_using":"bloodcast"}
+    failed * Readwise did not take it
+  end
+end
+
+[part save-one]
+let url {said|trim}
+when url has ://
+  let author {answer.author|trim}
+  let said_tags {answer.tags}
+  use tags
+  use one
+  say Saved to Reader
+else
+  when url
+    say Invalid URL
+  else
+    say No URL to save
+  end
+end
+
+[part extras]
+question author Author
+about Optional
+question tags Tags
+about Optional, with commas between them
+
+[link]
+let url {typed|trim}
+when url
+  row Save {url}
+  beside To Reader
+  icon plus
+  do save {url}
+  label Save Link
+  do save {url}
+  label Save with Author and Tags
+  use extras
+else
+  let copied {clipboard|trim}
+  when copied has ://
+    row Save the Copied Link
+    beside {copied|line}
+    icon plus
+    do save {copied|line}
+    label Save Link
+    do save {copied|line}
+    label Save with Author and Tags
+    use extras
+  else
+    nothing Type or paste a link
+  end
+end
+
+[do link save]
+let said {value}
+use save-one
+
+[do selection]
+let said {selection}
+use save-one
+
+[do clipboard]
+let said {clipboard}
+use save-one
+
+[links]
+let urls {typed|trim}
+when urls
+  row Save the Links
+  beside {urls}
+  icon plus
+  do many {urls}
+  label Save to Readwise
+  do many {urls}
+  label Save with Author and Tags
+  use extras
+else
+  row Paste Several Links
+  beside One on each line
+  icon plus
+  do many ask
+  label Save to Readwise
+  question urls Links
+  kind long
+  use extras
+end
+
+[do links many]
+let all {value}
+when value = ask
+  let all {answer.urls}
+end
+let author {answer.author|trim}
+let said_tags {answer.tags}
+use tags
+let n 0
+let left 0
+let spread {all|replace: =\n}
+each lines spread
+  when . has http
+    when n < 48
+      let url {.|trim}
+      set n {=n + 1}
+      use one
+    else
+      set left {=left + 1}
+    end
+  end
+end
+when n = 0
+  say No URLs to save
+else
+  when left = 0
+    say Saved {n} to Reader
+  else
+    say Saved {n} to Reader, {left} are left
+  end
+end
+
+[part docs]
+let cursor
+when more
+  let cursor &pageCursor={more}
+end
+let only
+when kindof
+  let only &category={kindof}
+end
+fetch https://readwise.io/api/v3/list?location={location}{only|raw}{cursor|raw}
+header Authorization: Token {secret:token}
+failed 401 The access token was refused: check it in the settings
+failed 429 Readwise asks to wait a moment
+failed * Readwise did not answer
+when order = random
+  each results
+    match {title} {author} {site_name}
+    shuffle
+    let did {id}
+    row {title|or:Untitled}
+    beside {author|or:{site_name}}
+    note {category|map:rss=RSS,pdf=PDF,epub=EPUB,article=Article,email=Email,highlight=Highlight,note=Note,tweet=Tweet,video=Video} · {reading_progress|times:100|decimal:0}% read · {site_name}
+    icon book
+    let path {url|after:.io/}
+    use view
+    label Open Article in Readwise
+    open {source_url}
+    label Open Article in Source Website
+    go about {did}
+    label Show Details
+    go pick {location};{kindof};{order};{way}
+    label Filter and Sort
+    copy {source_url}
+    label Copy Link
+  end
+else
+  when way = up
+    each results
+      match {title} {author} {site_name}
+      sort {order}
+      let did {id}
+      row {title|or:Untitled}
+      beside {author|or:{site_name}}
+      note {category|map:rss=RSS,pdf=PDF,epub=EPUB,article=Article,email=Email,highlight=Highlight,note=Note,tweet=Tweet,video=Video} · {reading_progress|times:100|decimal:0}% read · {site_name}
+      icon book
+      let path {url|after:.io/}
+      use view
+      label Open Article in Readwise
+      open {source_url}
+      label Open Article in Source Website
+      go about {did}
+      label Show Details
+      go pick {location};{kindof};{order};{way}
+      label Filter and Sort
+      copy {source_url}
+      label Copy Link
+    end
+  else
+    each results
+      match {title} {author} {site_name}
+      sort {order} down
+      let did {id}
+      row {title|or:Untitled}
+      beside {author|or:{site_name}}
+      note {category|map:rss=RSS,pdf=PDF,epub=EPUB,article=Article,email=Email,highlight=Highlight,note=Note,tweet=Tweet,video=Video} · {reading_progress|times:100|decimal:0}% read · {site_name}
+      icon book
+      let path {url|after:.io/}
+      use view
+      label Open Article in Readwise
+      open {source_url}
+      label Open Article in Source Website
+      go about {did}
+      label Show Details
+      go pick {location};{kindof};{order};{way}
+      label Filter and Sort
+      copy {source_url}
+      label Copy Link
+    end
+  end
+end
+when nextPageCursor
+  more {nextPageCursor}
+end
+when kindof
+  nothing No documents found in the "{kindof}" category
+  go pick {location};;{order};{way}
+else
+  nothing No documents here
+end
+
+[part direction]
+let way down
+when order = author
+  set way up
+end
+when order = category
+  set way up
+end
+when order = title
+  set way up
+end
+
+[list]
+let location {filter|or:default}
+when location = default
+  set location {set.location|or:shortlist}
+end
+let kindof
+let order {set.sort|or:last_moved_at}
+use direction
+use docs
+
+# location;category;order;way
+[part parse]
+let location {value|before:;}
+let rest {value|after:;}
+let kindof {rest|before:;}
+set rest {rest|after:;}
+let order {rest|before:;}
+let way {rest|after:;}
+
+[list only]
+use parse
+use docs
+
+[list pick]
+use parse
+section Filter by Category
+data kinds
+each lines
+  row {2}
+  icon list
+  go only {location};{1|map:all=,article=article,email=email,rss=rss,highlight=highlight,note=note,pdf=pdf,epub=epub,tweet=tweet,video=video};{order};{way}
+  label Show
+end
+section Sort Documents By
+data sorts
+each lines
+  let o {1}
+  let w down
+  when o = author
+    set w up
+  end
+  when o = category
+    set w up
+  end
+  when o = title
+    set w up
+  end
+  row {2}
+  icon sliders
+  go only {location};{kindof};{o};{w}
+  label Sort
+end
+row Toggle Sort Direction
+beside Now {way|map:up=ascending,down=descending}
+icon sliders
+go only {location};{kindof};{order};{way|map:up=down,down=up}
+
+[list about]
+fetch https://readwise.io/api/v3/list?id={value}
+header Authorization: Token {secret:token}
+failed * Readwise did not answer
+each results
+  page # {title}
+  page {summary}
+  page
+  page **Author:** {author}
+  page
+  page **Website:** {site_name}
+  page
+  page **Category:** {category|map:rss=RSS,pdf=PDF,epub=EPUB,article=Article,email=Email,highlight=Highlight,note=Note,tweet=Tweet,video=Video}
+  let names
+  each pairs tags
+    set names {names}, {is.name|or:{key}}
+  end
+  page
+  page **Tags:** {names|after:, }
+  let path {url|after:.io/}
+  use view
+  label Open Article in Readwise
+  open {source_url}
+  label Open Article in Source Website
+end
+nothing This article is gone
+
+[data kinds]
+all	All Categories
+article	Article
+email	Email
+rss	RSS
+highlight	Highlight
+note	Note
+pdf	PDF
+epub	EPUB
+tweet	Tweet
+video	Video
+
+[data sorts]
+last_moved_at	Date Moved
+saved_at	Date Saved
+published_date	Date Published
+last_opened_at	Date Last Opened
+author	Author
+category	Category
+word_count	Length
+reading_progress	Progress
+title	Title
+random	Random

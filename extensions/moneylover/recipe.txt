@@ -1,0 +1,134 @@
+[part login]
+fetch https://web.moneylover.me/api/user/login-url
+method POST
+as login
+when login.data.request_token
+  fetch https://oauth.moneylover.me/token
+  method POST
+  header Authorization: Bearer {login.data.request_token}
+  header Client: {login.data.login_url|after:client=|before:&}
+  header Content-Type: application/json
+  body {"email":"{set.email}","password":"{secret:password}"}
+  as auth
+end
+
+[part categories]
+fetch https://web.moneylover.me/api/category/list-all
+method POST
+header Authorization: AuthJWT {auth.access_token}
+as categories
+
+[wallets]
+use login
+when auth.access_token
+  fetch https://web.moneylover.me/api/wallet/list
+  method POST
+  header Authorization: AuthJWT {auth.access_token}
+  as wallets
+  also https://web.moneylover.me/api/category/list-all
+  method POST
+  header Authorization: AuthJWT {auth.access_token}
+  as categories
+  let currency -
+  let amount 0
+  each wallets.data
+    match {name}
+    when !archived
+      let wallet {_id}
+      let title {name}
+      each pairs balance.0
+        take 1
+        set currency {key}
+        set amount {is}
+      end
+      row {title}
+      beside {amount|decimal:2} {currency}
+      note {updateAt|date} · {transaction_notification|map:true=Notifications on,*=}
+      picture https://static.moneylover.me/img/icon/{icon}.png
+      do adjust {wallet};{amount}
+      label Adjust Balance
+      question balance Balance
+      about What the wallet holds now
+      start {amount}
+      do add {wallet};{title}
+      label Add Transaction
+      question amount Amount
+      question category Category
+      kind choice
+      each categories.data
+        when account = {wallet}
+          choice {_id} {name}
+        end
+      end
+      question date Date
+      about Empty for now, or such as 2026-12-30
+      question report Report
+      kind choice
+      choice false Include in reports
+      choice true Exclude from reports
+      question note Note
+    end
+  end
+  nothing No wallets
+else
+  nothing {auth.message|or:Check your email and password in the settings}
+end
+
+[do * adjust]
+let wallet {value|before:;}
+let old {value|after:;}
+let new {answer.balance|trim}
+let diff {=new - old}
+when diff = 0
+  say The balance is that already
+else
+  when !diff
+    say Write a number such as 100
+  else
+    use login
+    use categories
+    let kind IS_OTHER_INCOME
+    let amount {diff}
+    when diff < 0
+      set kind IS_OTHER_EXPENSE
+      set amount {=0 - diff}
+    end
+    let category -
+    each categories.data
+      when account = {wallet}
+        when metadata = {kind}
+          set category {_id}
+        end
+      end
+    end
+    fetch https://web.moneylover.me/api/transaction/add
+    method POST
+    header Authorization: AuthJWT {auth.access_token}
+    header Content-Type: application/json
+    body {"account":"{wallet}","amount":{amount},"category":"{category}","displayDate":"{now|iso}","note":"[API] Adjust Balance"}
+    say Balance updated
+  end
+end
+
+[do * add]
+let wallet {value|before:;}
+let amount {answer.amount|trim}
+let date {now|iso}
+when answer.date
+  set date {answer.date|unix|iso|or:-}
+end
+when amount >= 1
+  when date = -
+    say Write a date such as 2026-12-30
+  else
+    use login
+    fetch https://web.moneylover.me/api/transaction/add
+    method POST
+    header Authorization: AuthJWT {auth.access_token}
+    header Content-Type: application/json
+    body {"account":"{wallet}","amount":{amount},"category":"{answer.category}","displayDate":"{date}","excludeReport":{answer.report|or:false},"note":"{answer.note}"}
+    say Added Transaction
+  end
+else
+  say The amount must be 1 or more
+end

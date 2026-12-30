@@ -1,0 +1,130 @@
+/// What LanguageTool finds in a text, and the text with it corrected.
+namespace languagetool
+
+/// One thing it found: from where to where in the text, in bytes, and what to say instead.
+pub struct Found {
+    pub at: u64 = 0
+    pub end: u64 = 0
+    pub old: str = ""
+    pub all: Vec<str> = []
+    pub why: str = ""
+    pub kind: str = ""
+    pub rule: str = ""
+    pub about: str = ""
+    pub link: str = ""
+    pub spelling: bool = false
+}
+
+/// A piece of the text, and whether it is a correction.
+pub struct Piece { pub said: str = "", pub new: bool = false }
+
+/// Where in `text` its letters `wanted` begin. LanguageTool counts as Java does: a letter such as an emoji is two.
+/// `wanted` goes upwards.
+pub fn places(text: str, wanted: Vec<u64>) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let (at, units): (u64, u64) = (0, 0)
+    for w in wanted {
+        while units < w && at < text.len() {
+            let b = text.byte(at)
+            let wide: u64 = if b < 128u8 { 1 } else if b < 224u8 { 2 } else if b < 240u8 { 3 } else { 4 }
+            at += wide
+            units += if wide == 4u64 { 2u64 } else { 1u64 }
+        }
+        out.push(std.num.min(at, text.len()))
+    }
+    out
+}
+
+/// What was found, in the order of the text. Of two that lie over each other the first one stays, and the longer one where both
+/// begin at the same letter: only one of them can be corrected.
+pub fn found(text: str, said: kit.Json) -> Vec<Found> {
+    let all: Vec<(u64, u64, kit.Json)> = []
+    for m in said.list("matches") {
+        let (at, long) = (m.count("offset"), m.count("length"))
+        if at < 0 || long < 0 { continue }
+        let one = (at.to_u64(), at.to_u64() + long.to_u64(), m.clone())
+        let i = all.len()
+        while i > 0u64 && (all[i - 1u64].0 > one.0 || (all[i - 1u64].0 == one.0 && all[i - 1u64].1 < one.1)) { i -= 1u64 }
+        let _ = try all.insert(i, one)
+    }
+    let kept: Vec<(u64, u64, kit.Json)> = []
+    let (over, grammar) = (0u64, false)
+    for one in all {
+        let is = one.2.say("rule.issueType") != "misspelling"
+        // Two about words side by side are two ways to say it right, such as `these are` and `this is`: both at once would be wrong.
+        if one.0 < over || (is && grammar && one.0 <= over + 1u64) { continue }
+        over = one.1
+        grammar = is
+        kept.push(one.clone())
+    }
+    let wanted: Vec<u64> = []
+    for one in kept { wanted.push(one.0); wanted.push(one.1) }
+    let where = places(text, wanted)
+    let out: Vec<Found> = []
+    for i in 0u64..kept.len() {
+        let m = kept[i].2.clone()
+        let (at, end) = (where[i * 2u64], where[i * 2u64 + 1u64])
+        let old = text[at..end].clone()
+        // One that ends a line and is answered with a blank keeps the end of its line.
+        let news = [if old.ends_with("\n") && v.ends_with(" ") { "${v.trim_end()}\n" } else { v.clone() } for v in [x.say("value") for x in m.list("replacements")]]
+        out.push(Found {
+            at: at, end: end, old: old, all: [n.clone() for n in news if n.trim().len() > 0u64 || n == " "]
+            why: m.say("message"), kind: m.say("rule.category.name"), rule: m.say("rule.id"), about: m.say("rule.description")
+            link: m.say("rule.urls.0.value"), spelling: m.say("rule.issueType") == "misspelling" && m.say("rule.category.id") == "TYPOS"
+        })
+    }
+    out
+}
+
+/// The text in pieces. `news` says for each thing found what stands there now, or nothing when it stays.
+pub fn pieces(text: str, all: Vec<Found>, news: Vec<Option<str>>) -> Vec<Piece> {
+    let out: Vec<Piece> = []
+    let from: u64 = 0
+    for i in 0u64..all.len() {
+        if news[i] is .Some(new) {
+            out.push(Piece { said: text[from..all[i].at].clone() })
+            out.push(Piece { said: new.clone(), new: true })
+            from = all[i].end
+        }
+    }
+    out.push(Piece { said: text[from..].clone() })
+    out
+}
+
+pub fn joined(all: Vec<Piece>) -> str { std.text.join([p.said.clone() for p in all], "") }
+
+/// The text to read, with what is new in bold.
+pub fn as_page(all: Vec<Piece>) -> str {
+    let out = ""
+    for p in all {
+        let said = plain_there(p.said)
+        let core = said.trim()
+        if !p.new || core.len() == 0u64 || !has_word(core) { out.push(said); continue }
+        let at = std.text.find(said, core) ?? 0u64
+        out.push("${said[0u64..at]}**$core**${said[at + core.len()..]}")
+    }
+    // A single new line is a blank on a page.
+    out.replace("\n", "\n\n")
+}
+
+priv fn has_word(text: str) -> bool {
+    for i in 0u64..text.len() {
+        let b = text.byte(i)
+        if b >= 128u8 || (b >= 48u8 && b <= 57u8) || (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) { return true }
+    }
+    false
+}
+
+/// What means something on a page stands there as it is.
+priv fn plain_there(text: str) -> str {
+    let out = text.clone()
+    for sign in ["\\", "*", "_", "`", "[", "]", "#", ">", "|", "~"] { if out.contains(sign) { out = out.replace(sign, "\\$sign") } }
+    out
+}
+
+/// A short name for a text, to know it again.
+pub fn mark_of(text: str) -> str {
+    let n: u64 = 7
+    for i in 0u64..text.len() { n = (n * 131u64 + text.byte(i).to_u64()) % 1000000000039u64 }
+    "$n.${text.len()}"
+}
