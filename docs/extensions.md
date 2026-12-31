@@ -1,6 +1,6 @@
 # All extensions
 
-1451 of them, made by `tools/market.py index`. In Bloodcast, type `marketplace`.
+1452 of them, made by `tools/market.py index`. In Bloodcast, type `marketplace`.
 
 [Apps](#apps) · [Work](#work) · [Web](#web) · [AI](#ai) · [Text](#text) · [Design](#design) · [Media](#media) · [Files](#files) · [News](#news) · [Money](#money) · [Travel](#travel) · [Everyday](#everyday) · [Fun](#fun) · [Knowledge](#knowledge) · [Tools](#tools) · [Code](#code)
 
@@ -1061,6 +1061,7 @@
 - [NBA Scores](../extensions/nba) - Games, standings and news of the NBA and WNBA
 - [NFL Scores](../extensions/nfl) - Games, news and teams of the NFL
 - [NHL Scores](../extensions/nhl) - Games, standings and news of the NHL
+- [No as a Service](../extensions/no-as-a-service) - A random reason to say no
 - [OSRS Wiki](../extensions/osrs-wiki) - Search the Old School RuneScape Wiki
 - [Playtester](../extensions/playtester) - Find games that look for playtesters, on playtester.io
 - [Pokédex](../extensions/pokedex) - Pokémon profiles, regional Pokédexes, type chart, moves, abilities, items, natures
